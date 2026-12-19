@@ -3,7 +3,7 @@ module
 import Operations.RecordScalar
 import Operations.StartupTransfer
 import Operations.Schedule
-import EsmSplit.CoreJS.AppendExchangeReplay
+import EsmSplit.CoreJS.ExchangeScript
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -20,10 +20,9 @@ public def main : IO Unit := do
   let check (width : Nat) (p q : Program) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
-    let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-    unless plan == some [width] && (ExactProjectedSwap.checkSchedule pair.before.ready
-        rows.before.units rows.after.units plan).isOk do
-      throw (IO.userError "expected original literal-prefix replay")
+    let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
+    unless plan == some [width] do
+      throw (IO.userError "unexpected record exchange position")
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
     let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "prefix bypassed record witness")
     let .behavioral .allOutcomes _ (.machine _) := checked.proof

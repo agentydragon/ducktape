@@ -583,7 +583,7 @@ private def testSpreadPlacement : IO Unit := do
   let moved ← IO.ofExcept (moveIn graph request)
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
-  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
   let initial := StateMatch.probe pair.before.ready pair.after.ready
   unless (checkDensePlacement? native pair rows initial plan).isSome do
     throw (IO.userError "missed the direct dense marker exchange")
@@ -604,7 +604,7 @@ private def testSpreadPlacement : IO Unit := do
   for (src, dst) in [(graph.installed, moved.layout.installed), (moved.layout.installed, graph.installed)] do
     let pair ← IO.ofExcept (checkProbePair src dst)
     let rows := OrderedMachine.scheduleRows pair
-    let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
     let initial := StateMatch.probe pair.before.ready pair.after.ready
     unless (checkDensePlacement? native pair rows initial plan).isSome do
       throw (IO.userError "missed the discarded array exchange")
@@ -631,7 +631,7 @@ private def testSpreadPlacement : IO Unit := do
   let unsafeRead ← IO.ofExcept (checkProbePair (placementEntry [table, read, copy])
     (placementEntry [table, copy, read]))
   let unsafeRows := OrderedMachine.scheduleRows unsafeRead
-  let unsafePlan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor unsafeRows.before.units unsafeRows.after.units
+  let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeRows.before.units unsafeRows.after.units
   if (checkDensePlacement? native unsafeRead unsafeRows
       (StateMatch.probe unsafeRead.before.ready unsafeRead.after.ready) unsafePlan).isSome then
     throw (IO.userError "discarded array read the copy before initialization")

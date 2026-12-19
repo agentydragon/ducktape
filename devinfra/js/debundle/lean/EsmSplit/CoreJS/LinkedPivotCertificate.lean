@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.ClassAliasWindow
-public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.HiddenRegion
 public import EsmSplit.CoreJS.KeptPivot

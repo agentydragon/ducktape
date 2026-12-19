@@ -193,6 +193,10 @@ inductive Reached (p : Program) (d : Display) : {k : Kind} → Cut w n k → Pro
   | active {k : Kind} (link : CheckedLink p w d) (root : link.ready.region = 0)
       (found : Found n (OrderedMachine.active link) link.ready k) :
       Reached p d found.cut
+  | captured {k : Kind} (link : CheckedLink p w d) (root : link.ready.region = 0)
+      (ok : OrderedMachine.compatible (HoistedFunctionLink.executableUnits link) (OrderedMachine.active link) = true)
+      (found : Found n (HoistedFunctionLink.executableUnits link) link.ready k) :
+      Reached p d found.cut
   | next {priorKind k : Kind} {c : Cut w n priorKind} {v t} (prior : Reached p d c)
       (ok : c.production = .ok v t) (found : Found n c.rest (c.after v t) k) :
       Reached p d found.cut
@@ -237,6 +241,12 @@ theorem Reached.before {c : Cut w n k} (h : Reached p d c) :
     simp only [beforeJobs, M.bind_apply, link.equation]
     rw [OrderedMachine.filter_inert (n+13) _ _ root]
     exact found.run
+  | captured link root ok found =>
+    simp only [beforeJobs, M.bind_apply, link.equation]
+    rw [OrderedMachine.filter_inert (n+13) _ _ root]
+    have same := OrderedMachine.runTwo (w := w)
+      (HoistedFunctionLink.captured (OrderedMachine.active link)) ok (n+13)
+    exact (congrFun same link.ready).symm.trans found.run
   | next _ ok found ih =>
     rw [ih, ok]
     exact found.run

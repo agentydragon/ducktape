@@ -65,9 +65,10 @@ The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
 The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
-a primitive throw past a fresh literal declaration. Removing the CLI dependency
-on recursive literal evaluation still needs the projected-swap checker to
-stop requesting evaluator runs, including depth-padded record and string reads.
+a primitive throw past a fresh literal declaration. Exact exchanges and the
+[callback prefix audit](Operations/ExchangeCutAudit.lean) now use machine
+runs at equal budgets. The weaker pivot paths still need their depth-indexed
+locality and completion arguments replaced.
 
 For an admitted `Object.defineProperty` capture moved across two scalar
 declarations, the [property test](Operations/PropertyReadTest.lean) now checks

@@ -1766,11 +1766,15 @@ copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](Operations/InstalledPropertyReadTest.lean) check
 both rotation directions and the identity of the exported function.
 
-The old `LinkedPivotCheck.pureInitializer?` still supplies a depth-indexed
-locality and completion proof to `ExactProjectedSwap`. For the same
-property read, depth three suffices there, while three machine ticks
-do not reach the property. Retire that caller's contract before removing
-its evaluator dependency; the two bounds cannot be substituted.
+[Callback exchanges](Operations/ExchangeCut.lean) replay a nonempty
+script on the captured prefix. They compare the unchanged tail by ID,
+syntax and free names and check that each captured schedule runs like its
+original linked rows. For a call outside the exchange, split its prefix
+into the exchanged rows and the shared rows up to the declaration.
+[Machine run equality](Operations/ExchangeCutAudit.lean) transfers that
+successful prefix at the same budget in either direction. This preserves
+the argument, host state and continuation for every retained reply.
+A throw before the declaration cannot supply the required witness.
 
 A [reached record](Operations/ReachedRecord.lean) allocates one fresh receiver.
 Each data-property definition uses the preceding state and preserves the objects

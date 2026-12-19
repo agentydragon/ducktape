@@ -12,7 +12,7 @@ private def compare (a b : Program) (expected : Bool) (positions : List Nat := [
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some positions do throw (IO.userError "unexpected scalar exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let dense := fun promises => checkDensePlacement? promises pair rows work.initial (Thunk.mk fun _ => plan)

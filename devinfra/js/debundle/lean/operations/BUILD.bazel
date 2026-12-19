@@ -2288,7 +2288,6 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_eval_fuel$",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
     ],
     targets = [
         "//devinfra/js/debundle/lean:corejs_exchange_trace",
@@ -2811,10 +2810,10 @@ lean_library(
         ":operations_ordered_placement",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
+        "//devinfra/js/debundle/lean:corejs_linked_schedule_difference",
         "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -4695,7 +4694,7 @@ lean_library(
 
 assert_no_deps(
     name = "string_append_audit_no_legacy_swap_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_append_exchange_replay$"],
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = ["//devinfra/js/debundle/lean/operations:operations_machine_string_append_placement"],
 )
 
@@ -4726,8 +4725,8 @@ executable_test(
     src = "Operations/StringAppendFallbackTest.lean",
     module_system = True,
     deps = [
+        ":operations_linked_exchange",
         ":operations_machine_string_append_placement",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
     ],
 )
 
@@ -6061,7 +6060,6 @@ lean_library(
         ":operations_graph_realization",
         ":operations_ordered_machine",
         ":operations_suspended_prefix",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
 
@@ -7854,7 +7852,6 @@ lean_library(
 assert_no_deps(
     name = "operations_main_no_recursive_schedules_test",
     forbidden = [
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay$",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
         "//devinfra/js/debundle/lean:corejs_schedule$",
     ],
@@ -10730,7 +10727,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        ":operations_linked_exchange",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -10768,7 +10765,7 @@ lean_library(
     name = "operations_graph_exchange_retained_reply",
     srcs = ["Operations/GraphExchangeRetainedReply.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_host_dispatch_client"],
+    deps = [":operations_machine_retained_reply"],
 )
 
 lean_proof_test(
@@ -10787,12 +10784,12 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_trace",
+        ":operations_linked_exchange",
         ":operations_machine_exchange",
         ":operations_machine_retained_reply",
         ":operations_normal_export",
         ":operations_retained_delivery",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
@@ -11894,7 +11891,7 @@ executable_test(
         ":operations_record_scalar",
         ":operations_schedule",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )
 
@@ -11906,7 +11903,7 @@ executable_test(
         ":operations_record_scalar",
         ":operations_schedule",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )
 

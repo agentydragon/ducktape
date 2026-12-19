@@ -19,7 +19,7 @@ private def compareCopies (a b : Program) (expected : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [2] do throw (IO.userError "unexpected copy exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   for (ps, offered) in [([HostPromise.ecmascript, .nativeArrayIteration], true), ([.ecmascript], false)] do
@@ -70,7 +70,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [4,3,5,4,6,5] do throw (IO.userError "unexpected installed exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let check := fun ps => DenseDecision.joint? ps work plan ⟨exported, empty⟩

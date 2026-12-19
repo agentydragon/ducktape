@@ -20,10 +20,14 @@ def reverse (cut : ExchangeCut.Checked p q) : ExchangeCut.Checked q p where
   tail := cut.tail
   source := cut.target
   target := cut.source
+  beforeScope := cut.afterScope
+  afterScope := cut.beforeScope
   runs := by
-    change ExactProjectedSwap.EqualRuns cut.pair.after.ready cut.right cut.left
+    intro w d n
+    change Machine.runUnits _ _ (linkState w d cut.pair.after.ready) =
+      Machine.runUnits _ _ (linkState w d cut.pair.after.ready)
     rw [← cut.ready]
-    exact fun world display fuel => (cut.runs world display fuel).symm
+    exact (cut.runs w d n).symm
 
 open MachineGuardedRegistration
 
