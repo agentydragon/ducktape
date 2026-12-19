@@ -3,8 +3,8 @@ node, host processes included. The agent writes JSON events to a file, and the c
 `hubble-export-stdout` sidecar prints them, so the node-local Alloy's pod-log collection ships them
 to Loki with no extra scrape or hostPath wiring.
 
-Spike scope: one node (`_NODE`), exec and exit events only, no `TracingPolicy`, no metrics scrape.
-Event-field and export-volume settings are in `_values`. To widen, drop `nodeSelector`."""
+Scope: every in-service node (control plane and roaming nodes included), exec and exit events only,
+no `TracingPolicy`, no metrics scrape. Event-field and export-volume settings are in `_values`."""
 
 from __future__ import annotations
 
@@ -18,15 +18,15 @@ from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 NAME = "tetragon"
 NAMESPACE = "tetragon"
 OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
-# The one node the agent runs on while we learn its event volume and kernel behaviour. `rugged` is
-# the NixOS laptop on the newest kernel (7.3), so it is where a probe or verifier problem shows
-# first; the DaemonSet pod failing there does not touch the CNI.
-_NODE = "rugged"
 
 
 def _values() -> dict[str, object]:
     return {
-        "nodeSelector": {"kubernetes.io/hostname": _NODE},
+        # Every NoSchedule taint (control plane, roaming laptops), but not every NoExecute taint:
+        # the chart's default `- operator: Exists` also tolerates the out-of-service taint on an
+        # offline laptop. The DaemonSet controller adds the not-ready and unreachable NoExecute
+        # tolerations itself. Same rule as Cilium's (cluster/terraform/main/cilium-values.yaml).
+        "tolerations": [{"operator": "Exists", "effect": "NoSchedule"}],
         "extraVolumes": [{"name": "host-cgroup2", "hostPath": {"path": "/sys/fs/cgroup", "type": "Directory"}}],
         "tetragon": {
             # On start the agent mounts cgroup2 at /run/tetragon/cgroup2 with no options. Being

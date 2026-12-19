@@ -50,8 +50,6 @@ spec:
           path: /sys/fs/cgroup
           type: Directory
         name: host-cgroup2
-    nodeSelector:
-      kubernetes.io/hostname: rugged
     tetragon:
       exportAllowList: '{"event_set":["PROCESS_EXEC","PROCESS_EXIT"]}'
       exportDenyList: '{"health_check":true}'
@@ -73,3 +71,6 @@ spec:
         requests:
           cpu: 10m
           memory: 64Mi
+    tolerations:
+      - effect: NoSchedule
+        operator: Exists
