@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ClusterRole, ClusterRolePolicyRule, ServiceAccount, k8s
-from cnpg_cluster_crds.io.cnpg.postgresql import Cluster, ClusterSpecPostgresql
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecBootstrapInitdb, ClusterSpecPostgresql
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -61,7 +61,7 @@ _ROTATOR = "attic-jwt-rotator"
 _ROTATOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
-_NEXT_CONFIG_MAP = "attic-local-config"
+_SERVER_CONFIG_MAP = "attic-config"
 _CACHE_DATABASE = "attic_s3"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
@@ -139,7 +139,7 @@ ROTATOR_CONFIG = Config(
     ],
 )
 
-NEXT_CONFIG_MAP = ConfigMapArgs(name=_NEXT_CONFIG_MAP, namespace=NAMESPACE, files=["server.toml=server-local.toml"])
+SERVER_CONFIG_MAP = ConfigMapArgs(name=_SERVER_CONFIG_MAP, namespace=NAMESPACE, files=["server.toml"])
 
 
 ROTATORS_CONFIG_MAP = ConfigMapArgs(
@@ -147,18 +147,18 @@ ROTATORS_CONFIG_MAP = ConfigMapArgs(
 )
 
 
-def _database(scope: Construct) -> Cluster:
-    return cluster.cluster(
+def _database(scope: Construct) -> None:
+    cluster.cluster(
         scope,
         "db",
         ref=DATABASE,
         image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
-        # Leave room for the old and replacement cache databases to coexist during migration.
+        # The cache metadata reached 7.4 GB (27k NARs, 1.8M chunks) on the local volume.
         size="24Gi",
         resize_in_use_volumes=True,
         instances=2,
-        initdb=cluster.same_owner_initdb("attic"),
+        initdb=ClusterSpecBootstrapInitdb(database=_CACHE_DATABASE, owner="attic"),
         # Cache metadata is rebuildable, so this cluster is not backed up.
         wal_archive=False,
         # Attic autocommits several statements per ~64 KiB chunk. With a commit per fsync on the HDD
@@ -186,15 +186,7 @@ def _service(scope: Construct) -> None:
     )
 
 
-def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -> None:
-    cluster.Database(
-        scope,
-        "s3-database",
-        metadata=ApiObjectMetadata(name="attic-s3-database", namespace=NAMESPACE),
-        cluster=postgres,
-        name=_CACHE_DATABASE,
-        owner="attic",
-    )
+def _server(scope: Construct, *, storage: s3.PrivateBucket) -> None:
     k8s.KubeDeployment(
         scope,
         "candidate-deployment",
@@ -275,7 +267,7 @@ def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -
                         )
                     ],
                     volumes=[
-                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_NEXT_CONFIG_MAP)),
+                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_SERVER_CONFIG_MAP)),
                         k8s.Volume(name="tmp", empty_dir=k8s.EmptyDirVolumeSource()),
                     ],
                 ),
@@ -529,7 +521,7 @@ def _cache_bucket(scope: Construct) -> s3.PrivateBucket:
 
     `replication` is `001`, the cluster default, written out so the bucket does not depend on that
     default. `quota` is 100Gi: the cache held 47-82 GiB over the 14 days to 2026-12-19 (the 7-day
-    retention in `server-local.toml` bounds growth). Each volume has two copies on two of the three
+    retention in `server.toml` bounds growth). Each volume has two copies on two of the three
     SSD servers, so a full bucket can put 100 GiB on one server, and `ovh-ns104952`'s SSD pool had
     150 GiB free then. A runaway cache stops at the quota instead of filling that pool."""
     return s3.PrivateBucket(
@@ -547,8 +539,8 @@ def _cache_bucket(scope: Construct) -> s3.PrivateBucket:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
-    postgres = _database(chart)
+    _database(chart)
     _service(chart)
     _rotation(chart)
-    _server(chart, postgres, storage=_cache_bucket(chart))
+    _server(chart, storage=_cache_bucket(chart))
     return chart
