@@ -27,23 +27,28 @@ function split(name, operations, input = entry, flags = []) {
   return { out, status: result.status, verdict };
 }
 
-test("publish a whole block with two lexical declarations before an inert export", () => {
-  const dir = path.join(tmp, "two-let-source");
-  mkdirSync(dir);
-  const input = path.join(dir, "entry.mjs");
-  writeFileSync(input, "export var idle; { let a = 1; let b = 2; }");
-  const request = {
-    op: "batch",
-    moves: [{ source: "entry.mjs", target: "block.mjs", units: [1], importOrder: [] }],
-    imports: { "entry.mjs": ["block.mjs"] },
-  };
-  const { out, status, verdict } = split("two-let-output", [request], input);
-  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict));
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(readdirSync(out).sort(), ["block.mjs", "entry.mjs"]);
-  assert.match(readFileSync(path.join(out, "block.mjs"), "utf8"), /let a = 1;\s*let b = 2;/);
-});
+for (const [name, tail] of [
+  ["two-let", "let b = 2;"],
+  ["mixed", "0;"],
+]) {
+  test(`publish the whole ${name} block before an inert export`, () => {
+    const dir = path.join(tmp, `${name}-source`);
+    mkdirSync(dir);
+    const input = path.join(dir, "entry.mjs");
+    writeFileSync(input, `export var idle; { let a = 1; ${tail} }`);
+    const request = {
+      op: "batch",
+      moves: [{ source: "entry.mjs", target: "block.mjs", units: [1], importOrder: [] }],
+      imports: { "entry.mjs": ["block.mjs"] },
+    };
+    const { out, status, verdict } = split(`${name}-output`, [request], input);
+    assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict));
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(readdirSync(out).sort(), ["block.mjs", "entry.mjs"]);
+    assert.ok(readFileSync(path.join(out, "block.mjs"), "utf8").replace(/\s+/g, " ").includes(`let a = 1; ${tail}`));
+  });
+}
 
 const tree = (dir) =>
   Object.fromEntries(readdirSync(dir).map((file) => [file, readFileSync(path.join(dir, file), "utf8")]));
