@@ -70,9 +70,13 @@ func run(ctx context.Context, c config) error {
 	if c.environments == nil {
 		return listenAndServe(ctx, c)
 	}
+	serve := c.environments.Run
+	if c.settings.GetEmbedEnvironmentApiOnly() {
+		serve = c.environments.RunAPI
+	}
 	return runTogether(ctx, func(ctx context.Context) error {
 		return listenAndServe(ctx, c)
-	}, c.environments.Run)
+	}, serve)
 }
 
 // Neither service can outlive its sibling. Join both before closing telemetry.

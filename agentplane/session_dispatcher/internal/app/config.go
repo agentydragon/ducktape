@@ -44,7 +44,7 @@ func loadConfig() (config, error) {
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
-	if settings.GetEmbedEnvironments() {
+	if settings.GetEmbedEnvironments() || settings.GetEmbedEnvironmentApiOnly() {
 		env, err := controlplane.LoadConfig()
 		if err != nil {
 			return config{}, fmt.Errorf("embedded Environments: %w", err)
