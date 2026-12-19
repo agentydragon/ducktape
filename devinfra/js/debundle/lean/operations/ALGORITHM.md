@@ -767,8 +767,6 @@ The [guard](Operations/ReachedCallGuard.lean) survives a lexical write
 that preserves the dispatch cell, callee object and captured inputs.
 For example, `snapshot = calls` leaves the writer ready to run, but the
 writer cannot cross it: the snapshot reads the very cell the call writes.
-V still needs to maintain the cut invariant over the whole layout using
-one frontier scan. All six [M blockers](PLAN.md#stage-m) remain open.
 
 **One earlier move (test only).** [EarlierMove](Operations/EarlierMove.lean)
 finds the first displaced slot in the accepted index. Its inverse gives the
@@ -782,6 +780,34 @@ pair equality at the original fuel for enabled crossings. After the moved
 row runs or the last peer passes, no inversion remains. The tail may throw:
 in the [writer test](Operations/CallIntervalTest.lean), moving the writer
 across a snapshot changes its value from 0 to 1 despite the same throw.
+
+#### Choosing one scan
+
+In a [private staging test](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback),
+`CommonValidator.check` aligned the linked rows and checked their keys.
+In the source prefix before the unchanged suffix, the first named nullary
+call initializer selected the call proof. Otherwise the checker used the
+arithmetic proof. It scanned the chosen effects once and required that
+proof to finish on the validated plan. All six layouts passed after
+readback, with the legacy selector still choosing each attempt.
+
+This choice lost [three scalar controls](ENGINEERING_LOG.md#2026-12-18-three-scalar-controls-lost-and-recovered).
+For example, swapping two literals after a fixed host call needed an
+arithmetic budget for a call neither literal crossed. The successor
+classifies inversions **before** the frontier scan:
+
+1. If only literal writes cross, use the full scalar order. Opaque rows
+   must separate the same slots on both sides, even if their positions match.
+2. If removing inert rows makes that condition hold, check the original
+   machine starts and validate the active order. Lift the result back to
+   the full programs, including zero and one tick.
+3. Otherwise use the guarded call or arithmetic proof on the full order.
+   Combining inert projection with guarded exchanges is still unsupported.
+
+This chooses one index and effect summary. A failed scan or proof ends
+the check; never retry with another view. The successor has separate
+focused tests. Recheck staging, refusals and cost together before closing
+the [migration gates](PLAN.md#stage-m).
 
 **Diagnostic order.** Preserve the first failure the caller reports.
 In the [legacy check](#one-layout-attempt), motion can fail before
