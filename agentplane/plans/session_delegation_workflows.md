@@ -97,9 +97,10 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
   environment management. Other lifecycle Actions (stop, delete, resize, edit) need their own
   reviewed scope and must account for every Session sharing the environment.
 
-The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) creates a new
-SA and remains a separate legacy capability; its `launcher_drives_only_the_sandbox_it_launched`
-scenario proves that brokered flow, not this interface.
+The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) provisions an
+Environment and Identity. The [launcher scenario](../system_tests/scenarios/mcp.py)
+exercises brokered launch with explicit `session_create` and `session_control` grants.
+It does not exercise the proposed caller-owned provisioning interface.
 
 ### Sketch: workflow
 
