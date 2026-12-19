@@ -178,9 +178,10 @@ private def ReportSink.normalStartup (sink : ReportSink) : Json :=
 /-- AST-only clients need just the reference result. Retain the original
 probe links for the one remaining check at physical publication. -/
 private structure StartupReport (sink : ReportSink) {ps before after}
-    (proof : MoveProof ps before after) (claim : Prop) where
+    (_proof : MoveProof ps before after) (claim : Prop) where
   matched : sink.placementOnly = false → claim
-  forFiles : Thunk (Except String (PLift (sink.placementOnly = false → proof.OrderedFamily after)))
+  forFiles : Thunk (Except String (PLift (sink.placementOnly = false →
+    MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
   previewFamily : Thunk (Option (PLift (MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
@@ -209,13 +210,13 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let installed ← IO.ofExcept candidate
   let layout : CheckedSchedule ps before after := ⟨⟨original, installed⟩, proof⟩
   let transfer := Task.spawn (prio := .dedicated) fun _ =>
-    match hit : checkStartupAt completed layout exactProof with
+    let decision := layout.prepareStartup completed exactProof
+    match hit : decision.atReference with
     | .error reason => Except.error reason
     | .ok ⟨matched⟩ =>
       Except.ok (show StartupReport sink proof (StartupAt ps before after display w referenceFuel) from
         ⟨fun _ => matched, Thunk.mk fun _ => do
-          let ⟨family⟩ ← layout.publicationFamily (completed := completed) (level := exactProof)
-            (by rw [hit]; rfl)
+          let ⟨family⟩ ← decision.publicationFamily (by rw [hit]; rfl)
           return ⟨fun _ => family⟩, Thunk.mk fun _ => none⟩)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
   IO.ofExcept (← IO.waitAny [transfer,

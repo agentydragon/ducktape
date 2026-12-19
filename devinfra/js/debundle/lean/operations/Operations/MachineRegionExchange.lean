@@ -16,7 +16,7 @@ abbrev rowAction (n : Nat) (u : LinkedUnit) : M w Flow :=
   CoreJS.inRegion u.id (Machine.execStmt n u.env u.stmt)
 
 /-- GetBindingValue needs an initialized source only for a row that actually reads it. -/
-def Initialized (src : Option Addr) (s : State w) : Prop :=
+@[expose] def Initialized (src : Option Addr) (s : State w) : Prop :=
   ∀ c, src = some c → ∃ v mutable_, s.cellAt c = some ⟨some v, mutable_⟩
 
 private theorem noRead (s : State w) : Initialized none s := by simp [Initialized]
