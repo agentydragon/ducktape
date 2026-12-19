@@ -544,7 +544,7 @@ A prior handoff alone does not trigger another compaction.
 
 Each model with `chat_compaction` must configure `summary_prompt_template` and `replacement`.
 Both Go text templates receive `.KeepRecentTokens`. The replacement template also receives
-`.Summary` and must include it verbatim. Choose `assistant` or `user` for `replacement.role`.
+`.Summary` and must include it verbatim. Choose `CHAT_ROLE_ASSISTANT` or `CHAT_ROLE_USER` for `replacement.message_role`.
 
 ```yaml
 auto_compact_tokens: 160000
@@ -555,7 +555,7 @@ chat_compaction:
     Write a handoff with the user’s goals, decisions, and open work.
     The continuation receives the same system instructions and tool definitions. Omit restatements of them.
   replacement:
-    role: user
+    message_role: CHAT_ROLE_USER
     template: |
       <handoff>
       {{.Summary}}
