@@ -6,11 +6,16 @@
 locals {
   # The agent probes eBPF helpers against each node's kernel at startup, so this version and the
   # NixOS workers' kernel series (nix/nixos/modules/kernel-series.nix) must be moved together.
-  cilium_version      = "1.19.12"
-  gateway_api_version = "v1.5.1"
+  cilium_version      = "1.20.6"
+  gateway_api_version = "v1.6.1"
 }
 
 resource "null_resource" "gateway_api_crds" {
+  # A provisioner runs only when its resource is created: recreate it when the version moves.
+  triggers = {
+    gateway_api_version = local.gateway_api_version
+  }
+
   depends_on = [
     null_resource.wait_for_k8s_api,
     local_file.kubeconfig,
@@ -20,8 +25,9 @@ resource "null_resource" "gateway_api_crds" {
     environment = {
       KUBECONFIG = local_file.kubeconfig.filename
     }
-    # Experimental channel — Cilium 1.19 requires TLSRoute v1alpha2, which the
-    # standard channel dropped in v1.5.0 (graduated to v1 only).
+    # Cilium 1.20 needs Gateway API >= v1.6.1 (TLSRoute v1). Keep the experimental
+    # channel: it serves TLSRoute v1alpha2 beside v1, and the standard v1.6 CRD would make
+    # existing TLSRoute objects unreadable from etcd.
     # Server-side apply required: HTTPRoute CRD exceeds 256KB annotation limit.
     command = <<-EOT
       set -e
