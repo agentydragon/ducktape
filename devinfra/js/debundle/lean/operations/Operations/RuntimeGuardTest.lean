@@ -6,7 +6,7 @@ meta import Lean.Elab.Command
 
 open Lean
 
--- The CLI imports proofs about the recursive evaluator. Follow emitted calls
+-- The CLI may import proofs about the recursive evaluator. Follow emitted calls
 -- and closure targets instead of proof terms. A meta import supplies full IR
 -- even for private helpers; ordinary imports can leave only signatures.
 set_option maxHeartbeats 8000000 in
@@ -20,8 +20,10 @@ run_cmd do
       decls := decls.insert d.name d
       if evaluator then recursive := recursive.insert d.name
 
-  -- A renamed module or a missing IR body must not silently disable the guard.
+  -- Retiring a runner removes its declaration and IR. While either remains,
+  -- a renamed module or a missing body must not silently disable the guard.
   for runner in [`CoreJS.runProgram, `CoreJS.runUnits] do
+    unless env.contains runner || decls.contains runner do continue
     unless recursive.contains runner && (decls[runner]? matches some (.fdecl ..)) do
       throwError "Missing recursive evaluator body in EsmSplit.CoreJS.Eval: {runner}"
 
