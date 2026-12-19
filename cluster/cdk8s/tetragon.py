@@ -3,9 +3,8 @@ node, host processes included. The agent writes JSON events to a file, and the c
 `hubble-export-stdout` sidecar prints them, so the node-local Alloy's pod-log collection ships them
 to Loki with no extra scrape or hostPath wiring.
 
-Scope: every node (the chart tolerates all taints, control plane and roaming nodes included), exec
-and exit events only, no `TracingPolicy`, no metrics scrape. Event-field and export-volume settings
-are in `_values`."""
+Scope: every in-service node (control plane and roaming nodes included), exec and exit events only,
+no `TracingPolicy`, no metrics scrape. Event-field and export-volume settings are in `_values`."""
 
 from __future__ import annotations
 
@@ -23,6 +22,11 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
 
 def _values() -> dict[str, object]:
     return {
+        # Every NoSchedule taint (control plane, roaming laptops), but not every NoExecute taint:
+        # the chart's default `- operator: Exists` also tolerates the out-of-service taint on an
+        # offline laptop. The DaemonSet controller adds the not-ready and unreachable NoExecute
+        # tolerations itself. Same rule as Cilium's (cluster/terraform/main/cilium-values.yaml).
+        "tolerations": [{"operator": "Exists", "effect": "NoSchedule"}],
         "extraVolumes": [{"name": "host-cgroup2", "hostPath": {"path": "/sys/fs/cgroup", "type": "Directory"}}],
         "tetragon": {
             # On start the agent mounts cgroup2 at /run/tetragon/cgroup2 with no options. Being
