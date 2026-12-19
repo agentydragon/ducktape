@@ -87,7 +87,7 @@ func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environme
 
 // GetRuntimeAssignment reads the assignment from the exact current Environment row.
 func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environmentpb.GetRuntimeAssignmentRequest) (*environmentpb.GetRuntimeAssignmentResponse, error) {
-	if err := checkRuntimeAssignmentCaller(ctx, true); err != nil {
+	if err := checkRuntimeAssignmentCaller(ctx, false); err != nil {
 		return nil, err
 	}
 	if request == nil || request.GetEnvironmentUid() == "" {
