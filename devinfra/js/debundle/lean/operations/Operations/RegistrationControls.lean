@@ -20,7 +20,7 @@ private def crossings (first : String) : IO (Program × Program × Program) := d
 -- states. In particular it cannot skip a second initializer or hide an export.
 private def hop? (rows : EntryExports.Bindings) (cell : Addr) (flag : Bool)
     (early late : Res (host true) Unit) : Option (PLift (Corresponds rows early late)) := do
-  match early, late with
+  match l : early, r : late with
   | .throw e s, .throw f t => do
     if error : e = f then
       if hidden : cell ∉ rows.map Prod.snd then
@@ -28,7 +28,7 @@ private def hop? (rows : EntryExports.Bindings) (cell : Addr) (flag : Bool)
         return ⟨⟨[(cell, .bool flag)], by
           intro row mem name hit
           obtain rfl := List.mem_singleton.mp mem
-          exact hidden (List.mem_map.mpr ⟨(name, cell), hit, rfl⟩), by rw [error, patch]; rfl⟩⟩
+          exact hidden (List.mem_map.mpr ⟨(name, cell), hit, rfl⟩), by rw [l, r, error, patch]; rfl⟩⟩
       else none
     else none
   | _, _ => none
