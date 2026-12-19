@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
@@ -130,8 +131,8 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 	}))
 }
 
-func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
+	return mutated(&emptypb.Empty{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Delete(ctx, name, uid)
 	}))
 }

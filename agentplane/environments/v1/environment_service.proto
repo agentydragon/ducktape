@@ -92,7 +92,7 @@ service EnvironmentService {
       post: "/v1/environment-uids/{environment_uid}:suspend" body: "*"
     };
   }
-  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       delete: "/v1/environment-uids/{environment_uid}"
     };
@@ -122,7 +122,7 @@ service EnvironmentService {
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
     option (google.api.http) = {get: "/v1/volumes"};
   }
-  rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse);
+  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty);
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
   rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
@@ -180,7 +180,6 @@ message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
   string environment_uid = 3;
 }
-message DeleteEnvironmentResponse {}
 
 message SetEnvironmentWakeOnSendRequest {
   bool wake_on_send = 2;
@@ -700,4 +699,3 @@ message ListVolumesResponse {
   string next_after_uid = 2;
 }
 message DeleteVolumeRequest { string uid = 1; }
-message DeleteVolumeResponse {}
