@@ -11856,6 +11856,7 @@ data:
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
       database_max_connections: 4
+    lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -12386,6 +12387,25 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: runtime-gateway-client-environments
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: environments
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: runtime-gateway-client-central-sampler
   namespace: agentplane-staging
 spec:
@@ -12449,6 +12469,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: environments
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
