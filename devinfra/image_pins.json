@@ -95,34 +95,34 @@
     "tag": "v0.25.0"
   },
   "kubevirt_virt_operator": {
-    "digest": "sha256:3596b23097e0e2709d7ea744d018a9b40990735fab04aa5a415bca034b22f68a",
+    "digest": "sha256:a8adf7b772e9ce0bf7e2ce889910fc41ebadf552c9dbe843e9b86641e34f5df9",
     "image": "quay.io/kubevirt/virt-operator",
     "platforms": ["linux/amd64"],
-    "tag": "v1.8.2"
+    "tag": "v1.9.1"
   },
   "kubevirt_virt_api": {
-    "digest": "sha256:3f5ed85fc6563a5a2d27dcf282bcceec6ff00a38f43b572a1f33f5d819c713b4",
+    "digest": "sha256:d341c751dbe632d183989cce78203a888293e0e2a32719f32461bd6273322485",
     "image": "quay.io/kubevirt/virt-api",
     "platforms": ["linux/amd64"],
-    "tag": "v1.8.2"
+    "tag": "v1.9.1"
   },
   "kubevirt_virt_controller": {
-    "digest": "sha256:76669dbe9f1c4a7635406050738480770fe0e50eca8a532692c48f40ee087b68",
+    "digest": "sha256:75c94c787eec15458729848e00fe0b421ca8998c6219de8c2d3cae72ff0bd287",
     "image": "quay.io/kubevirt/virt-controller",
     "platforms": ["linux/amd64"],
-    "tag": "v1.8.2"
+    "tag": "v1.9.1"
   },
   "kubevirt_virt_handler": {
-    "digest": "sha256:1a9b89a11bc90d536ec78c8462cf83592ce1429a7acd1d31af5359fa094303f6",
+    "digest": "sha256:c23b635ea4aff7f0779c6c061c431da0469c7796255e6de90a5970236b5ea61b",
     "image": "quay.io/kubevirt/virt-handler",
     "platforms": ["linux/amd64"],
-    "tag": "v1.8.2"
+    "tag": "v1.9.1"
   },
   "kubevirt_virt_launcher": {
-    "digest": "sha256:574fabe0ff9719fa1e3800dcca8530fa4e02fd71ef74109508e59800e13e8b5d",
+    "digest": "sha256:53e6d12197761cda653201f82e295ac6098d689a58bc2c68df0970c248d61fa6",
     "image": "quay.io/kubevirt/virt-launcher",
     "platforms": ["linux/amd64"],
-    "tag": "v1.8.2"
+    "tag": "v1.9.1"
   },
   "kyverno_kyverno": {
     "digest": "sha256:b31d8511ae5fd6010e2a01ea72ebae08eb82fa51d91af14a1d9fe989949b4edb",
