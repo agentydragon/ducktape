@@ -35,7 +35,7 @@ private def sparse : IO Unit := do
   let q ← IO.ofExcept (decode [7,41,0] (key ++ table ++ tail))
   let swapped ← IO.ofExcept (checkProbePair p q)
   let ps := [HostPromise.ecmascript]
-  discard <| IO.ofExcept (CommonValidator.checkViewFor ps swapped (AdmittedCaptureCut.leading ps))
+  discard <| IO.ofExcept (CommonValidator.checkFor ps swapped)
   let r ← IO.ofExcept (decode [41,0,7] (table ++ tail ++ key))
   let crossed ← IO.ofExcept (checkProbePair p r)
   let .error "conflicting schedule" := CommonValidator.checkViewFor ps crossed (AdmittedCaptureCut.leading ps) |
@@ -56,8 +56,13 @@ public def main : IO Unit := do
       CommonValidator.checkViewFor [] plain.pair (AdmittedCaptureCut.leading []) |
     throw (IO.userError "accepted an unpromised read")
 
-  let r ← IO.ofExcept (CommonValidator.checkViewFor s.promises plain.pair
-    (AdmittedCaptureCut.leading s.promises))
+  for ref in [HostRef.binding "Object", .property IntrinsicName.object "defineProperty"] do
+    let ⟨effective, _⟩ := HostPromise.withoutReads [ref] s.promises
+    let .error "conflicting schedule" := CommonValidator.checkFor effective plain.pair |
+      throw (IO.userError "used a revoked host read")
+  let ⟨unrelated, _⟩ := HostPromise.withoutReads [.binding "Math"] s.promises
+  discard <| IO.ofExcept (CommonValidator.checkFor unrelated plain.pair)
+  let r ← IO.ofExcept (CommonValidator.checkFor s.promises plain.pair)
   have receipt := InstalledExact.ofResultFor r plain.publicExports
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) s.promises)
@@ -66,9 +71,8 @@ public def main : IO Unit := do
   have _eval := receipt.evaluator ScalarStartup.world hw
   have _checkpoint := receipt.machine.before ScalarStartup.world hw
 
-  -- A separate retained layout can use the unconditional view directly.
-  let keptResult ← IO.ofExcept (CommonValidator.checkViewFor s.promises kept.pair fun _ =>
-    return .ordinary (.literal .full))
+  -- The unchanged retained schedule needs no host-specific law.
+  let keptResult ← IO.ofExcept (CommonValidator.checkFor s.promises kept.pair)
   have _kept := InstalledExact.ofResultFor keptResult kept.publicExports
   let bindingsOnly := ({refs := [(.binding "Object",.identity IntrinsicName.object)]} : HostPremises).specialize World.probe
   let before := unitsOf plain.pair.before.linked

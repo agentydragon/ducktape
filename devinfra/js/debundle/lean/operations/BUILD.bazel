@@ -12576,6 +12576,7 @@ lean_library(
     srcs = ["Operations/CommonEntry.lean"],
     module_system = True,
     deps = [
+        ":operations_admitted_capture_cut",
         ":operations_common_prefix",
         ":operations_literal_view",
         ":operations_projected_suffix",
@@ -12586,7 +12587,11 @@ lean_library(
 lean_proof_test(
     name = "common_entry_axioms_test",
     modules = ["Operations.CommonEntry"],
-    required_theorems = ["EsmSplit.Approaches.Operations.CommonValidator.check"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonValidator.check",
+        "EsmSplit.Approaches.Operations.CommonValidator.checkFor",
+        "EsmSplit.Approaches.Operations.CommonValidator.readyOfCheckFor",
+    ],
     deps = [":operations_common_entry"],
 )
 
