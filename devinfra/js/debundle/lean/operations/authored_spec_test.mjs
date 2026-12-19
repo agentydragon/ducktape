@@ -92,7 +92,7 @@ function moduleImports(names) {
   return JSON.stringify(names.map((module) => ({ module })));
 }
 
-test("catchall intervals surround named owners without changing startup order", async () => {
+test("named owners preserve startup order across a two-statement interval", async () => {
   const root = path.join(tmp, "intervals");
   const entry = path.join(root, "main.js");
   const owners = path.join(root, "modules");
@@ -101,16 +101,28 @@ test("catchall intervals surround named owners without changing startup order", 
   const config = `main_chunk_id: main
 module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
-import_order: {main: [rest, left, right]}
 `;
-  writeFileSync(spec, config);
-  for (const name of ["left", "right"]) {
+  writeFileSync(
+    spec,
+    config +
+      `unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [start, left, middle, right, finish]}
+chunk_imports: {main: [{module: start}, {module: left}, {module: middle}, {module: right}, {module: finish}]}
+`
+  );
+  function pin(owner, names, imports) {
     writeFileSync(
-      path.join(owners, "main", name + ".yaml"),
-      `members: [{selector: {binding: {name: ${name}, kind: variable_declarator}}}]`
+      path.join(owners, "main", owner + ".yaml"),
+      `imports: ${moduleImports(imports)}
+members: ${JSON.stringify(names.map((name) => ({ selector: { binding: { name, kind: "variable_declarator" } } })))}
+`
     );
   }
+  pin("start", ["a"], []);
+  pin("left", ["left"], ["start"]);
+  pin("middle", ["b", "c"], ["left"]);
+  pin("right", ["right"], ["middle"]);
+  pin("finish", ["result"], ["right"]);
   writeFileSync(
     entry,
     "const a = 1; const left = a + 1; const b = left + 1; const c = b + 1; const right = c + 1; export const result = right + 1;"
@@ -119,14 +131,41 @@ import_order: {main: [rest, left, right]}
   const good = split("split-runs");
   certified(good);
   assert.deepEqual(Object.fromEntries(good.verdict.moves.map(({ owner, units }) => [owner, units])), {
-    rest: [0],
+    start: [0],
     left: [1],
-    "rest-part-2": [2, 3],
+    middle: [2, 3],
     right: [4],
-    "rest-part-5": [5],
+    finish: [5],
   });
   assert.equal((await load(good.out, "main.js")).result, 6);
 
+  pin("middle", ["b", "c"], []);
+  const missing = split("missing-left");
+  assert.equal(missing.status, 1);
+  assert.match(missing.verdict.reason, /middle\.mjs: imports: missing main\/left\.mjs/);
+  assert.equal(existsSync(missing.out), false);
+});
+
+test("interval requests reject explicit lists and interleaved owners", () => {
+  const root = path.join(tmp, "interleaved-intervals");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  const split = (name) => run(name, { entry, owners, spec });
+  const config = `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
+import_order: {main: [rest, left, right]}
+`;
+  for (const name of ["left", "right"]) {
+    writeFileSync(
+      path.join(owners, "main", name + ".yaml"),
+      `members: [{selector: {binding: {name: ${name}, kind: variable_declarator}}}]`
+    );
+  }
+  writeFileSync(entry, "const a = 7; const left = 7; const right = 7; export const end = 7;");
   writeFileSync(spec, config + "chunk_imports: {main: []}\n");
   const explicit = split("explicit-interval-imports");
   assert.equal(explicit.status, 1);
@@ -135,7 +174,6 @@ import_order: {main: [rest, left, right]}
 
   // The two equal literals in left cannot straddle right in one physical module.
   writeFileSync(spec, config);
-  writeFileSync(entry, "const a = 7; const left = 7; const right = 7; export const end = 7;");
   writeFileSync(
     path.join(owners, "main/left.yaml"),
     `members:
@@ -162,7 +200,7 @@ import_order: {main: [rest, left, right]}
   }
 });
 
-test("strict intervals split only the inferred private helper", async () => {
+test("explicit helper and public owners retain their own annotations", async () => {
   const root = path.join(tmp, "private-helper-runs");
   const entry = path.join(root, "main.js");
   const owners = path.join(root, "modules");
@@ -177,33 +215,38 @@ test("strict intervals split only the inferred private helper", async () => {
     `main_chunk_id: main
 module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
-import_order: {main: [rest, middle, quantile]}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [helper, middle, quantile]}
+chunk_imports: {main: [{module: helper}, {module: middle}, {module: quantile}]}
 `
   );
-  writeFileSync(path.join(owners, "main/middle.yaml"), "members: [{selector: {export: middle}}]");
-  const quantileSpec = path.join(owners, "main/quantile.yaml");
-  const config = "private_helpers: true\nmembers: [{selector: {export: quantile}}]";
-  const annotated =
-    config +
-    `
-comment: Quantile module
+  const helperSpec = path.join(owners, "main/helper.yaml");
+  const annotated = `imports: []
+members: [{selector: {binding: {name: helper}}}]
 annotations:
   helper: {comment: Increment input}
+`;
+  writeFileSync(helperSpec, annotated);
+  writeFileSync(path.join(owners, "main/middle.yaml"), "imports: []\nmembers: [{selector: {export: middle}}]");
+  const quantileSpec = path.join(owners, "main/quantile.yaml");
+  const config = `imports: [{module: helper}, {module: middle}]
+members: [{selector: {export: quantile}}]
+comment: Quantile module
+annotations:
   quantile: {comment: Public entry}
 `;
-  writeFileSync(quantileSpec, annotated);
+  writeFileSync(quantileSpec, config);
   const split = (name) => run(name, { entry, owners, spec });
   const good = split("private-helper-runs-good");
   certified(good);
   assert.deepEqual(Object.fromEntries(good.verdict.moves.map(({ owner, units }) => [owner, units])), {
-    "quantile-part-0": [0],
+    helper: [0],
     middle: [1],
     quantile: [2],
   });
   assert.equal((await load(good.out, "main.js")).quantile(), 41);
 
-  const helper = readFileSync(path.join(good.out, "main/quantile-part-0.mjs"), "utf8");
+  const helper = readFileSync(path.join(good.out, "main/helper.mjs"), "utf8");
   const canonical = readFileSync(path.join(good.out, "main/quantile.mjs"), "utf8");
   assert.match(helper, /\/\/ Increment input\nfunction helper\(/);
   assert.doesNotMatch(helper, /Quantile module|Public entry/);
@@ -211,20 +254,21 @@ annotations:
   assert.match(canonical, /\/\/ Public entry\nfunction quantile\(/);
   assert.doesNotMatch(canonical, /Increment input/);
 
-  writeFileSync(quantileSpec, annotated.replace("helper:", "stale:"));
+  writeFileSync(helperSpec, annotated.replace("helper:", "stale:"));
   const stale = split("stale-helper-annotation");
   assert.equal(stale.status, 1);
   assert.match(stale.verdict.reason, /annotation stale names 0 members/);
   assert.equal(existsSync(stale.out), false);
 
-  // The fallback cannot trade an explicit pin for a helper-only sibling.
+  writeFileSync(helperSpec, annotated);
+  // A second explicit claim cannot take the helper away from its owner.
   writeFileSync(
     quantileSpec,
     config + '\nsource_matches: [{match: "function pinned(x){return x+1}", bindings: [pinned]}]'
   );
   const refused = split("explicit-helper-part");
   assert.equal(refused.status, 1);
-  assert.match(refused.verdict.reason, /interleaved modules/);
+  assert.match(refused.verdict.reason, /duplicate_claim/);
   assert.equal(existsSync(refused.out), false);
 
   writeFileSync(quantileSpec, config + '\nsource_matches: [{match: "const absent = 81;", bindings: [absent]}]');
@@ -1277,31 +1321,50 @@ test("a trailing export list selects a factory independently of template names",
   const owners = path.join(root, "modules");
   mkdirSync(path.join(owners, "main"), { recursive: true });
   writeFileSync(
-    spec,
-    `main_chunk_id: main
-module_roots: {main: main}
-inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
-import_order: {main: [rest, picked]}
-`
-  );
-  writeFileSync(
     entry,
     "function q(x){return x()} function a(){return 1} function b(){return 2} function f(){return q(a)} function g(){return q(b)} export {f as first, g as second};"
   );
+  writeFileSync(path.join(owners, "main/apply.yaml"), "imports: []\nmembers: [{selector: {binding: {name: q}}}]");
+  writeFileSync(
+    path.join(owners, "main/factories.yaml"),
+    `imports: [{module: apply}, {module: picked}, {module: other}]
+members: [{selector: {export: first}}, {selector: {export: second}}]
+`
+  );
+  function layout(name, requests) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [apply, picked, other, factories]}
+chunk_imports: {main: ${moduleImports(requests)}}
+`
+    );
+    writeFileSync(
+      path.join(owners, "main/other.yaml"),
+      `imports: []
+members: [{selector: {binding: {name: ${name}}}}]
+`
+    );
+  }
   const split = (tag, local, clause = "") => {
     const pattern = "function " + local + "() { return apply(arg); } " + clause;
     writeFileSync(
       path.join(owners, "main/picked.yaml"),
-      "source_matches:\n  - match: '" + pattern + "'\n    bindings: [arg]\n"
+      "imports: []\nsource_matches:\n  - match: '" + pattern + "'\n    bindings: [arg]\n"
     );
     return run("factory-" + tag, { entry, owners, spec, flags: ["--renames=on"] });
   };
-  for (const [local, pub, unit, helper] of [
-    ["plain", "first", 1, "a"],
-    ["plain", "second", 2, "b"],
-    ["first", "second", 2, "b"],
+  const first = ["apply", "picked", "other", "factories"];
+  const second = ["apply", "other", "picked", "factories"];
+  for (const [local, pub, unit, helper, unpicked, requests] of [
+    ["plain", "first", 1, "a", "b", first],
+    ["plain", "second", 2, "b", "a", second],
+    ["first", "second", 2, "b", "a", second],
   ]) {
+    layout(unpicked, requests);
     const good = split(local + pub, local, "export {" + local + " as " + pub + "};");
     certified(good);
     const picked = good.verdict.moves.find((m) => m.owner === "picked");
@@ -1309,6 +1372,7 @@ import_order: {main: [rest, picked]}
     const api = await load(good.out, "main.js");
     assert.deepEqual([api.first(), api.second()], [1, 2]);
   }
+  layout("a", second);
   const refused = (tag, local, clause, reason) => {
     const bad = split(tag, local, clause);
     assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
