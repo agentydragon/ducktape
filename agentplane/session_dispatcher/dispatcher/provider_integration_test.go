@@ -314,7 +314,7 @@ func TestWatchProviderSubscriptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recv := func() *dispatcherpb.ProviderSubscriptionChange {
+	recv := func() *dispatcherpb.WatchProviderSubscriptionsResponse {
 		t.Helper()
 		f, err := stream.Recv()
 		if err != nil {

@@ -82,7 +82,7 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 	if err != nil {
 		return err
 	}
-	frames := make(chan *pb.ProviderSubscriptionChange)
+	frames := make(chan *pb.WatchProviderSubscriptionsResponse)
 	failed := make(chan error, 1)
 	go func() {
 		for {
