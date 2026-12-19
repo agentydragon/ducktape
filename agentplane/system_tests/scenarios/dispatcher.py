@@ -1042,3 +1042,74 @@ async def _wakes_only_opted_in_sandbox(
 
 
 # gazelle:include_dep @pypi//protobuf
+
+
+async def controller_handoff(cluster: Cluster) -> None:
+    """Exercise both directions in the disposable Dispatcher deployment."""
+    settings = f"{WORKLOAD}-settings"
+    original = (await cluster.get_object("configmap", settings))["data"]["settings.yaml"]
+    embedded = yaml.safe_load(original)
+    assert embedded.pop("embed_environment_api_only")
+    embedded["embed_environments"] = True
+
+    async def roll(contents: str) -> None:
+        patch = json.dumps({"data": {"settings.yaml": contents}})
+        await cluster.kubectl("patch", "configmap", settings, "--type=merge", "-p", patch)
+        await cluster.kubectl("rollout", "restart", f"deployment/{WORKLOAD}")
+        await cluster.wait_for_rollout(f"deployment/{WORKLOAD}")
+
+    async def holder(prefix: str, previous: str = "") -> str:
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+        ):
+            with attempt:
+                lease = await cluster.get_object("lease", "agentplane-sandbox-controller")
+                owner = lease["spec"].get("holderIdentity", "")
+                assert owner.startswith(prefix + "-")
+                assert owner != previous
+                return owner
+        raise AssertionError("election timed out")
+
+    standalone = await holder("environments")
+    deployment = await cluster.get_object("deployment", "environments")
+    replicas = deployment["spec"]["replicas"]
+    await cluster.kubectl(
+        "create", "rolebinding", "handoff", "--role=environments", f"--serviceaccount={cluster.namespace}:{WORKLOAD}"
+    )
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_callback(cluster.kubectl, "delete", "rolebinding", "handoff")
+        cleanup.push_async_callback(roll, original)
+        await roll(yaml.safe_dump(embedded))
+        cleanup.push_async_callback(cluster.kubectl, "scale", "deployment/environments", f"--replicas={replicas}")
+        await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
+        first = await holder("sessions")
+        sandbox = f"handoff-{uuid4().hex[:8]}"
+        identity = await cleanup.enter_async_context(
+            scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
+        )
+        async with native_environment_client(cluster) as environment:
+            target = await environment.create_environment(
+                environments_pb.CreateEnvironmentRequest(
+                    name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+                )
+            )
+            initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+            incarnation = initial.observed_state.runtime_incarnation_uid
+            assert incarnation
+
+        async def continuity() -> None:
+            async with native_environment_client(cluster) as environment:
+                view = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+                assert view.observed_state.runtime_incarnation_uid == incarnation
+
+        uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
+        async with _replace_original_with_peer(cluster, uid, {}):
+            await holder("sessions", first)
+            await continuity()
+        await cluster.kubectl("scale", "deployment/environments", f"--replicas={replicas}")
+        await cluster.wait_for_rollout("deployment/environments")
+        await roll(original)
+        await holder("environments", standalone)
+        await continuity()
+        async with native_environment_client(cluster) as environment:
+            await delete_sandbox(environment, target)
