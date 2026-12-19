@@ -15305,7 +15305,7 @@ data:
         api_version: "2022-11-28"
         freshness: 600s
         pr_repair_interval: 600s
-        pr_api_requests_per_hour: 3600
+        pr_api_requests_per_hour: 4500
         pr_api_request_burst: 32
         max_body_bytes: 1048576
         webhook_concurrency: 8
