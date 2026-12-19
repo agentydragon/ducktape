@@ -1561,6 +1561,9 @@ the same traversal after a possibly suspending call:
   reach. A callback writing `flag` breaks this proof. The reset takes
   four ticks. With no preceding write to establish that lower bound,
   check that the linked nullary call also exhausts at two and three ticks.
+  A global call at either budget cannot yet consult the host. The
+  [callback test](Operations/GraphVarUndefinedCallTest.lean) covers
+  this case at the first crossing and inside the common prefix.
   For a [sequence of three calls](var_call_sequence_test.mjs), check
   the reset at each adjacent position. A throw from the middle call
   still leaves the earlier effects visible. Reading the reset binding

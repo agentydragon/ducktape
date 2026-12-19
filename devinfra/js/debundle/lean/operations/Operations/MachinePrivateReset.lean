@@ -100,6 +100,15 @@ theorem nullaryShort {w : World} {env : Env} {f : Name} {src : Addr} {v : Val} {
     | k+2 => omega
   simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
 
+/-- A global call must enter the argument list of the global reference
+before it can observe the host. No host premise is needed at this cut. -/
+private theorem globalShort {w : World} (id : Nat) (env : Env) (k : DeclKind) (x f : Name)
+    (args : List Expr) (s : State w) (n : Nat) (low : n+2 < 4) :
+    inRegion id (Machine.execStmt (n+2) env (.decl k x (.call (.prim (.globalRef f) []) args))) s = .fuel := by
+  match n with
+  | 0 | 1 => rfl
+  | n+2 => omega
+
 abbrev Short (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUnit) :=
   ∀ w d n mid, Machine.runUnits (n+2) pre (linkState w d ready) = .ok () mid →
     n+2 < 4 → Machine.runUnits (n+2) [peer] mid = .fuel
@@ -109,6 +118,11 @@ def short? (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUni
   match hp : pre with
   | [] =>
     match form : peer with
+    | (id, .decl k x (.call (.prim (.globalRef f) []) args), env) =>
+      return ⟨by
+        intro w d n mid hit low
+        rw [form]
+        simp only [Machine.runUnits, M.bind_apply, globalShort id env k x f args mid n low]⟩
     | (id, .decl .const x (.call (.var f) []), env) =>
       let ⟨src, bound⟩ ← (env.vars.lookup f).attach
       match stored : ready.cellAt src with
@@ -120,6 +134,12 @@ def short? (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUni
           exact nullaryShort id x _ bound (show (linkState w d ready).cellAt src = _ from stored) n low⟩
       | _ => none
     | _ => none
+  | (id, .decl k x (.call (.prim (.globalRef f) []) args), env) :: rest =>
+    return ⟨by
+      intro w d n mid hit low
+      rw [hp] at hit
+      simp only [Machine.runUnits, M.bind_apply, globalShort id env k x f args (linkState w d ready) n low] at hit
+      cases hit⟩
   | (id, .decl kind x (.obj ps), env) :: rest => do
     let budget ← MachineObject.check? ready (id, .decl kind x (.obj ps), env)
     let .isTrue enough := (inferInstance : Decidable (4 ≤ budget.threshold)) | none

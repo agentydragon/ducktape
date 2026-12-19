@@ -190,7 +190,9 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
   | [a,b] => do
     return ⟨[b,a], ← pair? s a b⟩
   | row :: a :: b :: tail => do
-    let r ← row? s row
+    let r ← row? s row <|> (do
+      guard (row.stmt matches .decl .const _ (.cond ..))
+      MachinePrefix.ordinary? false s row)
     let ⟨out, ⟨rest⟩⟩ ← saved? r.next (a :: b :: tail)
     return ⟨row :: out, ⟨prepend r rest⟩⟩
   | _ => none

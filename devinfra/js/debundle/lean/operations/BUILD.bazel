@@ -8638,10 +8638,11 @@ executable_test(
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
     deps = [
+        ":operations_constant_call_placement",
         ":operations_graph_realization",
+        ":operations_linked_exchange",
         ":operations_live_throw_fixture",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -10985,7 +10986,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        ":operations_linked_exchange",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",

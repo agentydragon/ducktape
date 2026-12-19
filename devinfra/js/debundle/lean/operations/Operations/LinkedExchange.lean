@@ -60,6 +60,10 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   match a.stmt, b.stmt with
   | .ite (.bool true) (.expr (.assign (.var _) _)) _, .decl .const _ _
   | .decl .const _ _, .ite (.bool true) (.expr (.assign (.var _) _)) _
+  | .decl .const _ (.func _), .decl .const _ (.regexp _)
+  | .decl .const _ (.regexp _), .decl .const _ (.func _)
+  | .decl .const _ (.num _), .decl .const _ (.regexp _)
+  | .decl .const _ (.regexp _), .decl .const _ (.num _)
   | .expr (.num _), .expr (.num _)
   | .expr (.num _), .decl .const _ _ | .decl .const _ _, .expr (.num _)
   | .expr (.call (.func _) []), _ | _, .expr (.call (.func _) [])
