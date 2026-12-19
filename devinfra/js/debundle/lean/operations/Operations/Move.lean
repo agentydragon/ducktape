@@ -132,23 +132,17 @@ def SelectionRows.prepare (nodes : Array ESTree.TopLevel) (origin : ModuleInput.
     intro i
     simp [rows, Array.getElem?_map, Option.map_map, Function.comp_def] <;> rfl⟩
 
-/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
-    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
-    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
-  let some source := program.find operation.source
-    | throw s!"the operation source `{operation.source}` does not name a current module"
-  unless (program.find operation.target).isNone do
-    throw s!"the operation target `{operation.target}` must be a new module"
+/-- Check statements by their original file ordinals. The caller supplies the
+owner lookup for this point in the sequence of moves. -/
+def MoveOperation.checkUnits (operation : MoveOperation) (lookup : Nat → Except String CoreJS.Stmt)
+    (origin : ModuleInput.Location) (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
+    (prepared : Option (SelectionRows sourceNodes origin absent)) : Except String Unit := do
   unless operation.units.Nodup do
     throw "the operation selects a unit more than once"
   unless !operation.units.isEmpty do
     throw "the operation must select at least one unit"
   for unit in operation.units do
-    let some stmt := source.body.lookup unit |
-      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
-      | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
-      | none => throw s!"unknown source unit {unit}"
+    let stmt ← lookup unit
     let row := match prepared with
       | some rows => rows.atUnit unit
       | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin absent)
@@ -160,6 +154,21 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       else primitiveConst stmt
     unless movable do
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
+
+/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
+    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
+    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
+  let some source := program.find operation.source
+    | throw s!"the operation source `{operation.source}` does not name a current module"
+  unless (program.find operation.target).isNone do
+    throw s!"the operation target `{operation.target}` must be a new module"
+  operation.checkUnits (fun unit => do
+    let some stmt := source.body.lookup unit |
+      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
+      | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
+      | none => throw s!"unknown source unit {unit}"
+    return stmt) origin sourceNodes absent prepared
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do

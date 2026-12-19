@@ -1271,8 +1271,8 @@ execution separately. JavaScript startup has no general completion bound.
 ### One layout attempt
 
 **Graph validation.** The graph checks a single request order. The
-[outer selector](#independent-retries) can still change the graph before
-publication. The [target](#representation) fixes all requests up front.
+[selector](#request-order-at-the-two-boundaries) can still infer omitted
+rows during conversion. The [target](#representation) fixes all requests up front.
 
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
@@ -1318,8 +1318,17 @@ tests](operation_receipt_test.mjs) now require terminal refusal in both
 cases. Only explicit sequential execution can proceed after an owner fails,
 with the singleton refusal evidence required by
 [SelectorCoverage](Operations/SelectorCoverage.lean).
+Conversion can still supply omitted rows.
 
 ### Inspecting a fixed batch
+
+A fully declared batch used to discard a construction failure and replay its
+moves serially. This could diagnose a temporary layout even though the authored
+imports describe the final one. The graph planner now validates selections in
+creation order against the current owner of each original file ordinal. It builds
+each touched file once, then checks the declared providers on that graph.
+[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
+and checks the stale owner, duplicate target and omitted provider refusals.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
 once with the current graph, existing paths, moves, import declarations,
@@ -1419,6 +1428,21 @@ display and fuel. Discharge each host read from those promises. Keep a
 barrier when a premise is missing. Restricting a universal certificate
 after the scan cannot recover a plain attempt the scan already refused.
 
+### Checking each exchange against its prefix
+
+After `var seed = 32`, a later `const alias = seed` can cross an independent
+literal declaration. The literal-only checker could not justify the read.
+[Schedule](Operations/Schedule.lean) now follows the fixed script once,
+using [the same local check](Operations/MachineLiveBindings.lean) for literal
+and alias steps. A successful prefix establishes which mutable cells are
+initialized. An unrecognized row discards those facts. The two declarations
+must write different cells and neither may read the other's destination.
+A prefix that stops before the pair has the same outcome in both schedules.
+
+Each crossing can scan its own prefix. After the last crossing the checker
+still compares the resulting rows, including captures, with the actual
+target. A truncated script cannot certify a different target.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
@@ -1503,9 +1527,10 @@ thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
 
-**Replacement gates.** Remove the [outer proposal](#independent-retries)
-and the serial fallback after failed declared planning. A failed
-`checkUnder` route currently leads to further shape-specific checks.
+**Replacement gates.** The graph planner selects serial planning only for
+incomplete declarations, before checking any move. Require complete
+declarations and remove that path. A failed `checkUnder` route currently
+leads to further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 

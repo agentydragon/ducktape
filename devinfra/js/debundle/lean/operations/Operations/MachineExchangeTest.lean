@@ -181,6 +181,9 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
+    let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
+    let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
+    unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "expected to need reached-state evidence")
     let some _ := transferSchedule [.ecmascript] left right 248
@@ -272,6 +275,16 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 34
     deliveryAlias left moved 34
 
+    -- The first crossing needs the common var write; the next is literal.
+    -- Truncating the script must still fail the final target comparison.
+    let (id,.decl _ name rhs,scope) := seed | throw (IO.userError "missing seed declaration")
+    let mutableSeed : LinkedUnit := (id,.decl .var name rhs,scope)
+    let before := [start,mutableSeed,spare,alias,extra]
+    let after := [start,mutableSeed,alias,extra,spare]
+    let check := MachineExchange.checkStepsFor? (starts := fun _ _ => True)
+      MachineLiveBindings.step? before after
+    unless (check (some [2,3])).isSome && (check (some [2])).isNone do
+      throw (IO.userError "mixed replay missed a crossing or skipped target validation")
     let (_, _, spareEnv) := spare
     let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "mixed literal destination was missing")
@@ -305,9 +318,15 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    let .behavioral _ _ (.script _ saved) := next.layout.proof
-      | throw (IO.userError "expected the suspended alias to need a reached-state check")
-    unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
+    let lexicalPair := (spare.stmt matches .decl .const ..) && (alias.stmt matches .decl .const ..)
+    if mode == "alias" && lexicalPair then
+      let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
+      let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
+      unless layout.checkedFor?.isSome do throw (IO.userError "missing family after the seed write")
+    else
+      let .behavioral _ _ (.script _ saved) := next.layout.proof
+        | throw (IO.userError "unproved live destination received a family")
+      unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then

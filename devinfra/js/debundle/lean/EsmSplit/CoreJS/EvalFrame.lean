@@ -24,31 +24,6 @@ theorem evalExpr_str_inert (n : Nat) (env : Env) (key : JSString) :
   · trivial
   · rfl
 
-theorem evalMembers_plain_keeps (n : Nat) (env : Env) (proto c : Addr) (ms : List ClassMember)
-    (h : plainClassMembers ms = true) {base s : State W} (hb : Extends base s)
-    (hp : base.objAt proto = none) (hc : base.objAt c = none) :
-    (evalMembers n env proto c ms s).Keeps base := by
-  induction n generalizing ms s with
-  | zero =>
-    unfold evalMembers; trivial
-  | succ n ih =>
-    cases ms with
-    | nil => exact (inert_pure _).keeps hb
-    | cons m ms =>
-      cases m <;> try simp only [plainClassMembers, Bool.false_eq_true] at h
-      all_goals
-        rename_i static k f
-        cases k <;> simp only [plainClassMembers, Bool.false_eq_true] at h
-      all_goals
-        unfold evalMembers
-        refine keeps_bind ((evalExpr_str_inert n env _).keeps hb) fun key s1 _ hb1 => ?_
-        refine keeps_bind ((inert_lift _).keeps hb1) fun name s2 _ hb2 => ?_
-        refine keeps_bind (makeClassMethod_keeps env _ name _ f hb2) fun value s3 _ hb3 => ?_
-        refine keeps_bind (defineOwn_keeps _ name _ hb3 ?_) fun _ s4 _ hb4 => ?_
-        · cases static <;> assumption
-        · refine keeps_bind ((inert_pure _).keeps hb4) fun field s5 _ hb5 => ?_
-          exact keeps_bind (ih ms h hb5) fun _ s6 _ hb6 => (inert_pure _).keeps hb6
-
 theorem evalMembers_literal_keeps (n : Nat) (env : Env) (proto c : Addr) (ms : List ClassMember)
     (h : literalClassMembers ms = true) {base s : State W} (hb : Extends base s)
     (hp : base.objAt proto = none) (hc : base.objAt c = none) :
@@ -101,22 +76,6 @@ theorem evalStaticInitializers_keeps (n : Nat) (env : Env) (target : Addr)
     cases key with
     | none => exact (inert_pure _).keeps hb1
     | some key => exact defineOwn_keeps target key _ hb1 ha
-
-/-- With fixed prototype parents, an anonymous class with plain members preserves the existing state. -/
-theorem finishDerived_plain_keeps (n : Nat) (env : Env) (name : DisplayName) (members : List ClassMember)
-    (parents : Addr × Option Addr) (h : plainClassMembers members = true) {base s : State W}
-    (hb : Extends base s) :
-    ((finishDerived (evalMembers n) env name false members parents none) s).Keeps base := by
-  unfold finishDerived finishDerivedMembers
-  simp only [plainClassMembers_fieldInits h, List.zip_nil_right, List.filterMap_nil,
-    List.isEmpty_nil]
-  refine keeps_bind (alloc_keeps _ hb) fun proto s1 h1 hb1 => ?_
-  have hp : base.objAt proto = none := hb.fresh (alloc_ok h1).1
-  refine keeps_bind (alloc_keeps _ hb1) fun c s2 h2 hb2 => ?_
-  have hc : base.objAt c = none := hb1.fresh (alloc_ok h2).1
-  refine keeps_bind (initializeObj_keeps proto _ hb2 hp) fun _ s3 _ hb3 => ?_
-  refine keeps_bind (evalMembers_plain_keeps n env proto c members h hb3 hp hc) fun _ s4 _ hb4 => ?_
-  exact keeps_bind ((inert_pure ()).keeps hb4) fun _ s5 _ hb5 => (inert_pure _).keeps hb5
 
 /-! ## The shape, and the theorem -/
 

@@ -8,21 +8,23 @@ namespace EsmSplit.Approaches.Operations.Receipt
 
 open Lean (Json)
 
-/-- Omission and an explicit empty list have different meanings in a request. -/
-private def moveJson (move : MoveOperation) : Json :=
-  Json.mkObj <| [("source", .str move.source), ("target", .str move.target), ("units", Lean.toJson move.units)] ++
+private def targetFields (move : MoveOperation) : List (String × Json) :=
+  [("target", .str move.target), ("units", Lean.toJson move.units)] ++
     match move.importOrder with
     | .exact _ => []
     | .declared order => [("importOrder", Lean.toJson order)]
+
+private def moveJson (move : MoveOperation) : Json :=
+  Json.mkObj (("source", .str move.source) :: targetFields move)
 
 def requestJson : Operation → Json
   | .move move => moveJson move
   | .rename r => Json.mkObj [("op", .str "rename"), ("module", .str r.module),
       ("binding", .str r.binding), ("to", .str r.to)]
   -- Keep the exact-order request replayable with the original CLI spelling.
-  | .batch (first :: rest) [] .preserve => Json.mkObj [("op", .str "phases"), ("source", .str first.source),
-      ("phases", Lean.toJson ((first :: rest).map fun p =>
-        Json.mkObj [("target", .str p.target), ("units", Lean.toJson p.units)]))]
+  | .batch (first :: rest) imports .preserve => Json.mkObj [("op", .str "phases"), ("source", .str first.source),
+      ("imports", Json.mkObj (imports.map fun (name, order) => (name, Lean.toJson order))),
+      ("phases", Lean.toJson ((first :: rest).map fun p => Json.mkObj (targetFields p)))]
   | .batch moves imports _ => Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (moves.map moveJson)),
       ("imports", Json.mkObj (imports.map fun (name, order) => (name, Lean.toJson order)))]
 

@@ -300,8 +300,16 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if err == nil && g.refreshFresh(key, row, now()) {
-		return nil, nil
+	if err == nil {
+		at := now()
+		if g.refreshFresh(key, row, at) {
+			return nil, nil
+		}
+		// A deferral changes nothing, so answer it without queueing for the GitHub lock. The locked path below
+		// still decides every claim.
+		if err := deferUnlocked(ctx, g.db, key, row, at); err != nil {
+			return nil, err
+		}
 	}
 
 	var acquired *RefreshLease
@@ -379,7 +387,49 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 	return acquired, err
 }
 
-func deferRefreshBackoff(ctx context.Context, tx transaction.Tx, key RefreshKey, row refreshRow) error {
+// deferUnlocked returns the *RefreshDeferredError the locked path of Acquire would return for row: a backoff that
+// has not passed, or another holder's live lease. It returns nil whenever the locked path must decide, including
+// when a commit or review parent check would end that path before the row is consulted.
+func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRow, at time.Time) error {
+	backoff := row.nextAttempt.Valid && row.nextAttempt.Time.After(at)
+	if !backoff && !row.claimUntil.Valid {
+		return nil
+	}
+	switch k := key.(type) {
+	case CommitRefreshKey:
+		_, headSHA, err := githubCommitParent(ctx, q, k)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && headSHA == "" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	case feedbackResource:
+		_, exists, err := githubReviewParent(ctx, q, k.parent())
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !exists {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if backoff {
+		return deferRefreshBackoff(ctx, q, key, row)
+	}
+	table, where, args := refreshWhere(key)
+	var until time.Time
+	err := q.QueryRowContext(ctx, fmt.Sprintf(`SELECT claim_until FROM %s WHERE %s AND claim_until > clock_timestamp()`,
+		table, where), args...).Scan(&until)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &RefreshDeferredError{Until: until.UTC()}
+}
+
+func deferRefreshBackoff(ctx context.Context, tx Querier, key RefreshKey, row refreshRow) error {
 	until := row.nextAttempt.Time
 	if row.claimUntil.Valid {
 		// A live lease takes precedence over backoff and is timed by the database clock.
