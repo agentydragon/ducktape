@@ -89,6 +89,9 @@ class DbProps:
     database_reader: Mapping[Database, tuple[str, ...]] | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
+    # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
+    # memory request in `resources` to cover it. None leaves the 128 MiB default.
+    shared_buffers_mib: int | None = None
 
 
 class Db(Construct):
@@ -159,11 +162,20 @@ class Db(Construct):
             # and row counts attribute write load to the query that causes it.
             "pg_stat_statements.max": "5000",
             "pg_stat_statements.track": "top",
+            # Time every block read and write, so pg_stat_statements and pg_stat_database show
+            # how long queries wait on reads, not only how many blocks they read. This tells a
+            # read served by the kernel's page cache (microseconds) from one that waits on disk.
+            # Costs a clock read per I/O, which is cheap with the TSC clock source; a reload
+            # applies it without a restart.
+            "track_io_timing": "on",
         }
         if props.log_min_duration_statement is not None:
             postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
         if props.wal_compression is not None:
             postgresql_parameters["wal_compression"] = props.wal_compression
+        if props.shared_buffers_mib is not None:
+            # Read only at server start: CNPG applies a change with a rolling restart.
+            postgresql_parameters["shared_buffers"] = f"{props.shared_buffers_mib}MB"
 
         custom_queries = None
         if env.central_sampler is not None:

@@ -2029,6 +2029,8 @@ spec:
       max_slot_wal_keep_size: 512MB
       pg_stat_statements.max: "5000"
       pg_stat_statements.track: top
+      shared_buffers: 1024MB
+      track_io_timing: "on"
       wal_compression: lz4
   primaryUpdateMethod: switchover
   probes:
@@ -2038,7 +2040,7 @@ spec:
   resources:
     requests:
       cpu: 2000m
-      memory: 1536Mi
+      memory: 2560Mi
   storage:
     resizeInUseVolumes: true
     size: 256Gi

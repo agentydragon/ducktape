@@ -1195,7 +1195,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             wal_archive=False,
             profile=cluster.OVH_PIRAEUS_SSD,
             size="256Gi",
-            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
+            # The memory request covers shared_buffers on top of the 1.5 GiB the Pods needed
+            # before. At the 128 MiB default, 14-35% of the sampler's block reads missed the
+            # buffer pool (Dec 2026); its busiest table heaps, content and context, are ~1.1 GB.
+            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536 + 1024),
+            shared_buffers_mib=1024,
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
