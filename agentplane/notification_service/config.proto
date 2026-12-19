@@ -168,6 +168,11 @@ message GitHubApp {
     expression: "!has(this.pr_repair_interval) || this.pr_repair_interval >= (has(this.freshness) ? this.freshness : duration('600s'))"
   };
   option (buf.validate.message).cel = {
+    id: "github_app.closed_pr_repair_interval"
+    message: "closed_pr_repair_interval must be at least pr_repair_interval"
+    expression: "!has(this.closed_pr_repair_interval) || this.closed_pr_repair_interval >= (has(this.pr_repair_interval) ? this.pr_repair_interval : has(this.freshness) ? this.freshness : duration('600s'))"
+  };
+  option (buf.validate.message).cel = {
     id: "github_app.webhook_deadlines"
     message: "webhook_queue_wait must leave time for ingestion"
     expression: "(has(this.webhook_queue_wait) ? this.webhook_queue_wait : duration('250ms')) < (has(this.webhook_timeout) ? this.webhook_timeout : duration('10s'))"
@@ -247,5 +252,12 @@ message GitHubApp {
   google.protobuf.Duration webhook_timeout = 15 [(buf.validate.field).duration = {
     gte: {nanos: 1000000}
     lte: {seconds: 60}
+  }];
+  // Base interval between periodic repairs of merged or closed PRs, before adding up to 20% jitter. Their webhooks
+  // still apply at once; a reopen returns the PR to pr_repair_interval. Absent means the longer of 1h and
+  // pr_repair_interval.
+  google.protobuf.Duration closed_pr_repair_interval = 16 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 604800}
   }];
 }

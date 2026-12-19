@@ -36,8 +36,10 @@ type Provider struct {
 	appID            int64
 	metrics          *reconciliationMetrics
 	prRepairInterval time.Duration
-	prRequestSpacing time.Duration
-	prRequestBurst   int
+	// closedPRRepairInterval spaces the repairs of merged and closed PRs.
+	closedPRRepairInterval time.Duration
+	prRequestSpacing       time.Duration
+	prRequestBurst         int
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHubApp) (*Provider, error) {
@@ -47,10 +49,11 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: int64(settings.GetAppId()),
-		metrics:          metrics,
-		prRepairInterval: durations.AppPRRepairInterval(settings),
-		prRequestSpacing: time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
-		prRequestBurst:   int(settings.GetPrApiRequestBurst()),
+		metrics:                metrics,
+		prRepairInterval:       durations.AppPRRepairInterval(settings),
+		closedPRRepairInterval: durations.AppClosedPRRepairInterval(settings),
+		prRequestSpacing:       time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
+		prRequestBurst:         int(settings.GetPrApiRequestBurst()),
 	}, nil
 }
 
@@ -85,8 +88,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if err != nil {
 		return err
 	}
-	prDelay := p.prRepairDelay(subject)
-	if prDelay > 0 {
+	if subject.Kind == "pull_request" {
 		ctx = context.WithValue(ctx, prRequestBudgetKey{}, true)
 	}
 	base, err := p.refreshAccess(ctx, binding)
@@ -103,6 +105,8 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if state.LastSuccessAt == nil {
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
+	// The subject refresh above has read the PR's state, so a reopen is seen before these deadlines are set.
+	prDelay := p.prRepairDelay(subject, state.Closed)
 	retryAt := nextRepair(state.RetryAt, state.LastSuccessAt, prDelay)
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
@@ -124,7 +128,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		key := githubstate.CommitRefreshKey{
 			AppID: p.appID, InstallationID: base.Key.InstallationID, Subject: subject, Event: selection.event,
 		}
-		resourceRetry, err := p.refreshCommitResource(ctx, key, base)
+		resourceRetry, err := p.refreshCommitResource(ctx, key, base, prDelay)
 		if err != nil {
 			return err
 		}
@@ -132,7 +136,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	}
 
 	if reviewsSelected(source) {
-		reviewRetry, err := p.refreshReviews(ctx, subject, base)
+		reviewRetry, err := p.refreshReviews(ctx, subject, base, prDelay)
 		if err != nil {
 			return err
 		}
@@ -140,7 +144,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	}
 
 	for _, event := range source.CommentEvents() {
-		commentRetry, err := p.refreshComments(ctx, subject, base, event)
+		commentRetry, err := p.refreshComments(ctx, subject, base, event, prDelay)
 		if err != nil {
 			return err
 		}
@@ -164,7 +168,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 }
 
 // Each selected PR resource contributes its own retry deadline to reconciliation.
-func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
+func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, repairDelay time.Duration, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
 		err = refresh(p.budgetOperation(ctx, *lease), *lease)
@@ -183,7 +187,7 @@ func (p *Provider) refreshResource(ctx context.Context, key githubstate.Resource
 	if status.Failure != nil {
 		return status.RetryAt, nil
 	}
-	return nextRepair(status.RetryAt, status.LastSuccessAt, p.prRepairDelay(subject)), nil
+	return nextRepair(status.RetryAt, status.LastSuccessAt, repairDelay), nil
 }
 
 func earlierRetryAt(a, b *time.Time) *time.Time {

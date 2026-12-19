@@ -262,7 +262,10 @@ The [provider](internal/sources/github/provider.go) schedules the earliest of su
 selected resource repair, mergeability settling and explicit retries. Each successful read
 starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
 `github.app.pr_repair_interval`. The interval defaults to `github.app.freshness` and
-must be at least that long. See the [settings schema](config.proto)
+must be at least that long. A PR last read as merged or closed uses
+`github.app.closed_pr_repair_interval` instead, which defaults to the longer of 1 hour and
+`pr_repair_interval`. Its webhooks still apply at once, and a reopen webhook refreshes the PR and
+returns it to the open interval. See the [settings schema](config.proto)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
 A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
