@@ -31,7 +31,7 @@ test("a packed declaration has independent dependencies for each owner", async (
 const unsafeOrder = /source order|throw ahead|cannot exchange/;
 
 test("a record can read initialized bindings across an independent declaration", async () => {
-  const split = runSpec("realizability_declarators", { entry: "record.mjs" });
+  const split = runSpec("realizability_declarators", { entry: "record.mjs", config: "record.yaml" });
   for (const { result, second, other } of [await import(split.entry), await split.importOutput()]) {
     assert.deepEqual(result, { base: 1, first: "x" });
     assert.equal(second, result);
@@ -40,7 +40,7 @@ test("a record can read initialized bindings across an independent declaration",
 });
 
 test("a record cannot read a binding from the owner that needs the record", async () => {
-  const split = runSpec("realizability_declarators", { entry: "record_cycle.mjs", expected: 1 });
+  const split = runSpec("realizability_declarators", { entry: "record_cycle.mjs", config: "cycle.yaml", expected: 1 });
   assert.match(split.verdict.reason, unsafeOrder);
   const { result, second } = await import(split.entry);
   assert.equal(result.other, 42);
@@ -49,7 +49,7 @@ test("a record cannot read a binding from the owner that needs the record", asyn
 
 for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
   test(`neither owner can run first without an early lexical read in ${entry}`, async () => {
-    const attempt = runSpec("realizability_declarators", { entry, expected: 1 });
+    const attempt = runSpec("realizability_declarators", { entry, config: "cycle.yaml", expected: 1 });
     assert.match(attempt.verdict.reason, unsafeOrder);
     const { result } = await import(attempt.entry);
     assert.deepEqual(result, entry === "cycle.mjs" ? 1 : { value: 42 });
@@ -57,7 +57,7 @@ for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
 }
 
 test("an array reading the record owner cannot move ahead of the record's input", async () => {
-  const split = runSpec("realizability_declarators", { entry: "array_cycle.mjs", expected: 1 });
+  const split = runSpec("realizability_declarators", { entry: "array_cycle.mjs", config: "cycle.yaml", expected: 1 });
   assert.match(split.verdict.reason, unsafeOrder);
   const { result, second } = await import(split.entry);
   assert.deepEqual(result, { base: 1, first: "x", other: 42 });
@@ -129,7 +129,7 @@ test("a startup read can cross owners directly or through two residual calls", a
 test("a public mediator observes the initialized value from a cycle of private owners", async () => {
   // Entering through helpers would evaluate state before its seed.
   const entry = "mediated.mjs";
-  const refused = runSpec("realizability_init", { entry, config: "chain.yaml", expected: 1 });
+  const refused = runSpec("realizability_init", { entry, config: "helpers_first.yaml", expected: 1 });
   assert.match(refused.verdict.reason, /cannot exchange units 0 and 1/);
   const ordered = runSpec("realizability_init", { entry, config: "mediated.yaml" });
   const { entry: source, importOutput } = ordered;
@@ -216,8 +216,18 @@ test("the checked and emitted entry requests preserve registration order", async
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
   const { entry, verdict } = runSpec("realizability_init", { entry: "early.mjs", ecmascript: true, expected: 1 });
   await assert.rejects(import(entry), ReferenceError);
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /cannot access .*state.* before initialization/);
+  assert.ok(verdict.refusal.scheduleFailure);
+  assert.match(verdict.reason, /cannot exchange units 1 and 2/);
+
+  // Keeping the read before the initializer reaches the source's TDZ at startup.
+  const originalOrder = runSpec("realizability_init", {
+    entry: "early.mjs",
+    config: "source_order.yaml",
+    ecmascript: true,
+    expected: 1,
+  });
+  assert.equal(originalOrder.verdict.reference.end, "stopped");
+  assert.match(originalOrder.verdict.reference.reason, /cannot access .*state.* before initialization/);
 });
 
 test("a hoisted factory can close the import cycle without reading the list early", async () => {
@@ -241,7 +251,7 @@ test("heritage invokes its callback eagerly while a back reference stays lazy", 
 });
 
 test("pruning a named import from the entry retains its module's load order", async () => {
-  const { importOutput } = runSpec("realizability_load");
+  const { importOutput } = runSpec("realizability_load", { chunks: ["source=source.mjs", "events=events.mjs"] });
   const { first, second } = await importOutput();
   assert.deepEqual([first, second], ["source:first", "source:first:second"]);
 });

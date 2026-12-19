@@ -12,3 +12,4 @@ source_matches:
   - match: |
       const factory = (options) => ({kind: "widget", ANYTHING, render: EXPR});
     bindings: [factory]
+imports: []

@@ -3,3 +3,4 @@ source_matches:
     bindings: [first]
   - match: "function second() { return 2; }"
     bindings: [second]
+imports: []

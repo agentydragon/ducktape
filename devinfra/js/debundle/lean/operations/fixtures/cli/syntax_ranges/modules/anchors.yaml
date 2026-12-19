@@ -6,3 +6,4 @@ source_matches:
       export const bottom = STR_LITERAL_MATCHING_RE("^Style-end-[A-Z][0-9]$");
       STMT_LIST_TAIL;
     bindings: [top, bottom]
+imports: []

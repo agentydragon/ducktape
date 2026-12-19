@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: makeResult } }
+  - selector: { binding: { name: readLabel } }
+imports: [{ chunk: main }]

@@ -5,3 +5,4 @@ source_matches:
     bindings: [firstAlias]
   - match: "const secondAlias = AST_CONTAINS_BINDING(second);"
     bindings: [secondAlias]
+imports: [{ module: values }]

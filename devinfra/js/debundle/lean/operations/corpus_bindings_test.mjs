@@ -52,7 +52,11 @@ test("moving a dependency's const and writer together keeps the entry's public b
 });
 
 test("a moved writer can assign its parameter even when it shadows a module constant", async () => {
-  const split = runSpec("bindings_initialized", { entry: "shadow.mjs", flags: ["--renames=off"] });
+  const split = runSpec("bindings_initialized", {
+    entry: "shadow.mjs",
+    config: "shadow.yaml",
+    flags: ["--renames=off"],
+  });
   for (const api of [await import(split.entry), await split.importOutput()]) {
     assert.equal(api.write(2), 3);
     assert.equal(api.initial, 1);
@@ -143,7 +147,7 @@ for (const [file, config] of [
   ["entry.mjs", "config.yaml"],
   ["entry.mjs", "structural.yaml"],
   ["unpacked.mjs", "structural.yaml"],
-  ["dependent.mjs", "config.yaml"],
+  ["dependent.mjs", "dependent.yaml"],
 ]) {
   test(`give x and y distinct owners in ${file} with ${config}`, async () => {
     const { entry, importOutput, ast } = runSpec("bindings_owners", { entry: file, config });
@@ -171,7 +175,11 @@ test("a structural selector cannot choose between identical initializers in a pa
 });
 
 test("extracting x alone would read y before its initializer in the packed export", () => {
-  const { verdict } = runSpec("bindings_owners", { entry: "dependent.mjs", config: "one.yaml", expected: 1 });
+  const { verdict } = runSpec("bindings_owners", {
+    entry: "dependent.mjs",
+    config: "one_from_entry.yaml",
+    expected: 1,
+  });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
@@ -354,7 +362,7 @@ for (const [entry, marker] of [
   ["class.mjs", "C"],
 ]) {
   test(`extract the prefix of ${entry} without moving an effect ahead of the default export`, async () => {
-    const split = runSpec("bindings_default", { entry, exclude: ["main::end"] });
+    const split = runSpec("bindings_default", { entry, config: "prefix.yaml", exclude: ["main::end"] });
     const api = await split.importOutput();
     assert.equal(api.order, (await split.importOutput("main/start.mjs")).order);
     for (const mod of [await import(split.entry), api]) {
