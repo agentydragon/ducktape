@@ -402,6 +402,46 @@ test("retain table facts when a linked factory stores callbacks for later", () =
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
 });
 
+test("carry both linked records past the factory call in one projected comparison", () => {
+  const source = `${factory}
+    const left = { text: "left" };
+    const right = { text: "right" };
+    const action = makeAction(() => left.text, () => right.text);
+    report(0);
+    const leftRows = [[left.text]];
+    const rightRows = [[right.text]];
+    const value = action.run();
+    export { leftRows, rightRows, value };`;
+  const { entry, operation, out } = stageMove(source, [1, 2, 5, 6], movedLeaf);
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, {
+    output: "[0]\n",
+    exports: { leftRows: [["left"]], rightRows: [["right"]], value: "right" },
+  });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse both reads when an alias writes to one of the factory's two captured records", () => {
+  const source = `${factory}
+    const left = { text: "left" };
+    const right = { text: "right" };
+    const action = makeAction(() => left.text, () => right.text);
+    const alias = right;
+    alias.text = "changed";
+    report(0);
+    const leftRows = [[left.text]];
+    const rightRows = [[right.text]];
+    const value = action.run();
+    export { leftRows, rightRows, value };`;
+  const { entry, operation, out } = stageMove(source, [1, 2, 7, 8], movedLeaf);
+  assert.deepEqual(observeModule(entry, host), {
+    output: "[0]\n",
+    exports: { leftRows: [["left"]], rightRows: [["changed"]], value: "changed" },
+  });
+  refuseStagedSchedule([entry, operation, out]);
+});
+
 test("refuse to move a table read across a factory that invokes its callback", () => {
   const eager = factory.replace("return { guard", "read(); return { guard");
   const source = `${eager} ${flatTable}

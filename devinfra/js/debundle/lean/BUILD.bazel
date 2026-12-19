@@ -3089,6 +3089,17 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_record_receiver"],
 )
 
+executable_test(
+    name = "projection_budget_test",
+    src = "ProjectionBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_prefix_projection",
+        ":corejs_unit_match",
+    ],
+)
+
 lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
@@ -5447,6 +5458,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.PrefixProjection",
     ],
     required_theorems = [
+        "CoreJS.PrefixProjection.prepareRows",
         "CoreJS.LinkedBehavior.exactAtDepth",
         "CoreJS.LinkedBehavior.LinkedRows.Certificate.holds",
         "CoreJS.LinkedBehavior.checkDenseExchangeRows?",
