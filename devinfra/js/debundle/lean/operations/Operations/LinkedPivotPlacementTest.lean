@@ -1,5 +1,6 @@
 module
 
+import Operations.LinkedExchange
 import Operations.ExchangeTransfer
 import Operations.Schedule
 import Operations.LinkedPivotPlacement
@@ -25,7 +26,8 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let some [i] := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
     | throw (IO.userError "expected one exchange position")
-  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units (some [i])
+  let .error raw := MachineExchange.checkStepsFor
+      (LinkedExchange.step? pair.before.ready) work.left work.right (some [i])
     | throw (IO.userError "fixture no longer needs the weaker pivot route")
   unless raw.units == [1,2] && first.get.reason == raw.reason do
     throw (IO.userError "pivot lost the first exact refusal for the crossed read and allocation")

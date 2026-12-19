@@ -38,7 +38,6 @@ namespace ExactProjectedSwap
 are diagnostic data, computed only when the caller requests the inventory. -/
 structure RefusedExchange where
   pair : Nat × Nat
-  remaining : Nat
   untested : Thunk (Option (Array (Nat × Nat)))
 
 /-- Why a schedule was refused, and the units it names. -/

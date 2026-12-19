@@ -55,8 +55,7 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for script-only replay and pivot
-audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
+still uses recursive `CoreJS.runProgram` for pivot audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
 always preserves order, captures and exports. With certified scopes it
 also preserves both machine checkpoints at zero and from two ticks on.
 At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
@@ -961,7 +960,7 @@ after the move. [The factory test](Operations/RegExpFactoryAuditTest.lean)
 shows why equal budgets alone do not suffice: a missing destination
 can alias the parameter allocated during the call.
 
-**Proof substitutions.** [Adjacent replay](Operations/StableRead.lean)
+**Proof substitutions (test only).** [Adjacent replay](Operations/StableRead.lean)
 can use a promised property or RegExp substitution to prove a crossing,
 including a read in the preceding rows. Only the proof sees the substitutes.
 The next position, any refusal and the final row comparison use the original
@@ -1541,9 +1540,9 @@ A prefix that stops before the pair has the same outcome in both schedules.
 The [alias pair](alias_pair_test.mjs) checks that the two exported
 bindings refer to one object in either order. A read of the other
 alias before its initialization would instead copy `undefined`.
-When both the linked machine and projected replay refuse a pair, report
-the refusal farther into the script. Compare the counts of remaining
-positions without constructing the inventory of untested pairs.
+The linked machine reports the first refused pair. Keep later positions
+as a lazy inventory, so a caller that only needs the failure does not
+construct the list of untested pairs.
 
 [LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
 from the two linked statements at each position. Three more cases use

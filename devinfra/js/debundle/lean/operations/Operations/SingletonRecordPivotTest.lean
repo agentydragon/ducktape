@@ -1,5 +1,6 @@
 module
 
+import Operations.LinkedExchange
 import Operations.ExchangeTransfer
 import Operations.PivotObservation
 import Operations.Schedule
@@ -36,7 +37,8 @@ public def main : IO Unit := do
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless steps == some [1] do throw (IO.userError "expected the singleton record script")
   let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
-  let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+  let .error exact := MachineExchange.checkStepsFor
+      (LinkedExchange.step? pair.before.ready) work.left work.right steps
     | throw (IO.userError "singleton record no longer needs weak placement")
   unless exact.reason == firstFailure.get.reason do
     throw (IO.userError "changed the singleton record verdict or its first refusal")

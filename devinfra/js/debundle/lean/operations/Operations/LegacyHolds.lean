@@ -1,14 +1,13 @@
 module
 
 public import Operations.SeedReadPivotAudit
-public import Operations.StableProjectionAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.LinkedRun
 
 public section
 
-/-! Schedule guarantees, including the remaining recursive replay and pivot audits. -/
+/-! Schedule guarantees, including the remaining recursive pivot audits. -/
 
 namespace EsmSplit.Approaches.Operations
 
@@ -16,41 +15,14 @@ open CoreJS CoreJS.LinkedBehavior
 
 variable {ps : List HostPromise} {a b : Program}
 
-/-- The script-only exact fallback has equality on the active rows even
-when it cannot certify the machine at every fuel. Keep the link boundary
-with those rows so the audit can restore the inert declarations. -/
-structure ExactRows (worlds : World → Prop) (work : MachineFamily.Prepared p q) : Prop where
-  ready : work.pair.before.ready = work.pair.after.ready
-  boundary : MachineFamily.Boundary work.pair
-  runs : ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units
-
-/-- Recover the program result at its original fuel, including the
-zero-fuel distinction between an empty schedule and inert declarations. -/
-theorem ExactRows.holds {worlds : World → Prop} {work : MachineFamily.Prepared a b}
-    (saved : ExactRows worlds work) : Strength.allOutcomes.Holds worlds a b := by
-  intro w hw display fuel
-  refine work.pair.run_of_active saved.ready work.pair.before.ready_root saved.boundary.empty w display
-    runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-  · intro units s
-    cases units with
-    | nil => rfl
-    | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-  · intro n
-    have ran := saved.runs w hw display (n+1)
-    rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
-    exact ran
-
 theorem ScheduleAudit.holds {level : Strength} (evidence : ScheduleAudit ps a b level) :
     level.Holds (HostPromise.Worlds ps) a b := by
   cases evidence with
   | seed hit => exact hit.holds ps
   | linked certificate => exact certificate.holds
-  | @replayed effective work ready boundary replay admitted =>
-    let saved : ExactRows (HostPromise.Worlds effective) work := ⟨ready, boundary, replay.runs⟩
-    exact saved.holds.mono admitted
 
 /-- Exact placements retain the original machine budget on both sides of
-the job queue. Replay and pivot checks retain their own observation level. -/
+the job queue. Pivot checks retain their own observation level. -/
 def BehaviorEvidence.Guarantee {level : Strength} (evidence : BehaviorEvidence ps a b level)
     (legacy : Prop) : Prop :=
   match evidence with

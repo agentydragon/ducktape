@@ -1,5 +1,6 @@
 module
 
+import Operations.StableRead
 import Operations.PropertyRead
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.AppendExchangeReplay

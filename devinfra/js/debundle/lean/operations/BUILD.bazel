@@ -2583,6 +2583,7 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_property_read",
+        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -2594,6 +2595,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_property_read",
+        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
     ],
@@ -2623,7 +2625,7 @@ assert_no_deps(
 
 lean_library(
     name = "operations_stable_read",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
@@ -2877,7 +2879,6 @@ lean_library(
         ":operations_ordered_placement",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
-        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -3063,7 +3064,6 @@ lean_library(
     deps = [
         ":operations_graph",
         ":operations_seed_read_pivot_audit",
-        ":operations_stable_projection_audit",
         "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
@@ -3074,7 +3074,6 @@ lean_proof_test(
     modules = ["Operations.LegacyHolds"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.BehaviorEvidence.holds",
-        "EsmSplit.Approaches.Operations.ExactRows.holds",
         "EsmSplit.Approaches.Operations.ScheduleAudit.holds",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.OrderedPlacement.holds",
@@ -5038,6 +5037,7 @@ executable_test(
         ":operations_machine_exchange",
         ":operations_machine_regexp",
         ":operations_machine_regexp_reader",
+        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5091,6 +5091,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_exchange",
         ":operations_schedule",
         ":pivot_observation",
     ],
@@ -5208,6 +5209,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_exchange",
         ":operations_linked_pivot_placement",
         ":operations_schedule",
         ":pivot_observation",
@@ -5220,6 +5222,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_exchange",
         ":operations_schedule",
         ":pivot_observation",
     ],
@@ -5233,6 +5236,7 @@ executable_test(
         ":operations_deployment_startup",
         ":operations_exchange_transfer",
         ":operations_graph",
+        ":operations_linked_exchange",
         ":operations_linked_pivot_placement",
         ":operations_schedule",
         ":pivot_observation",
@@ -5246,6 +5250,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_exchange",
         ":operations_schedule",
         ":pivot_observation",
     ],
@@ -5257,6 +5262,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
+        ":operations_linked_exchange",
         ":operations_linked_pivot_placement",
         ":operations_schedule",
     ],
@@ -5854,6 +5860,7 @@ executable_test(
     deps = [
         ":operations_record_rotation",
         ":operations_schedule",
+        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
     ],

@@ -13,7 +13,6 @@ public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
-public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
@@ -36,13 +35,8 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- Only replay and pivot decisions still need the legacy interpretation. -/
+/-- Only pivot decisions still need the legacy interpretation. -/
 inductive ScheduleAudit (ps : List HostPromise) (a b : Program) : Strength → Prop where
-  | replayed {effective : List HostPromise} {work : MachineFamily.Prepared a b}
-      (ready : work.pair.before.ready = work.pair.after.ready) (boundary : MachineFamily.Boundary work.pair)
-      (replay : StableRead.Replay effective work.pair.before.ready work.rows.before.units work.rows.after.units)
-      (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
-      ScheduleAudit ps a b .allOutcomes
   | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : ScheduleAudit ps a b .upToStop
   | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
       (certificate : rows.Certificate ps level) : ScheduleAudit ps a b level
@@ -51,8 +45,6 @@ theorem ScheduleAudit.mono {ps qs : List HostPromise} {level : Strength} {a b : 
     (evidence : ScheduleAudit ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
     ScheduleAudit qs a b level := by
   cases evidence with
-  | @replayed effective work ready boundary replay admitted =>
-    exact .replayed (work := work) ready boundary replay (fun w hw => admitted w (admit w hw))
   | seed hit => exact .seed hit
   | linked certificate => exact .linked (certificate.mono admit)
 
@@ -267,13 +259,10 @@ exchange against the actual linked prefix. -/
 private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
     (work : MachineFamily.Prepared source candidate) (compact : Thunk (Option ExchangeScript.Plan))
     (plan : Thunk (Option (List Nat)))
-    (ready : work.pair.before.ready = work.pair.after.ready)
     {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
   let pair := work.pair
   let rows := work.rows
-  let first := rows.before.units
-  let second := rows.after.units
   let boundary := Thunk.mk fun _ => checkLinkBoundary pair rows
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
@@ -318,23 +307,14 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   -- Replay linked crossings at the reached machine states. The script
   -- checks the final units and captures, and the lift restores the full
   -- schedules, including the zero- and one-tick cases.
-  let machine := MachineExchange.checkStepsFor
+  let ⟨runs⟩ ← MachineExchange.checkStepsFor
     (LinkedExchange.step? pair.before.ready) work.left work.right plan.get
-  if let .ok ⟨runs⟩ := machine then
-    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
-        (fun w _ d n => runs w n (linkState w d pair.before.ready) ⟨d,rfl⟩) then
-      return .ofMachinePlacement swap saved
-  let replay ← (StableRead.checkPlan promises pair.before.ready first second compact.get).mapError fun refusal =>
-    match machine, refusal.exchange with
-    | .error denied, some stop =>
-      if denied.exchange.any (·.remaining < stop.remaining) then denied else refusal
-    | _, _ => refusal
-  let ⟨empty, _, exported⟩ ← boundary.get
-  let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  let route := planFor promises work plan (some ⟨linked⟩)
-  let audit : ScheduleAudit promises source candidate .allOutcomes :=
-    .replayed (work := work) ready linked replay (fun _ hw => hw)
-  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, route.evidence pair audit⟩) none route
+  let _ ← boundary.get
+  let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+      (fun w _ d n => runs w n (linkState w d pair.before.ready) ⟨d,rfl⟩) |
+    throw ("cannot restore the checked machine exchange to both linked schedules" :
+      ExactProjectedSwap.ExchangeRefusal)
+  return .ofMachinePlacement swap saved
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
@@ -492,7 +472,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
     if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
-      return ← checkExactExchange promises work.get compact plan ready swap.1
+      return ← checkExactExchange promises work.get compact plan swap.1
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
   match attempt with
   | .ok checked => return checked
