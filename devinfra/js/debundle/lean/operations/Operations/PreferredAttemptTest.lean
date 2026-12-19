@@ -27,7 +27,7 @@ private def inspectSelected (current : GraphState) (run : Selection current [] f
     (expected : List String) : IO Unit := do
   match batch : operations false run.steps.toList with
   | [.batch moves rows order] =>
-    match seen : current.inspectBatch [] moves rows order false with
+    match seen : current.inspectBatch [] moves rows order with
     | .error why => throw (IO.userError why.reason)
     | .ok attempt =>
       unless requests attempt.candidate entry == some expected &&

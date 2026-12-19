@@ -26,7 +26,7 @@ private def run (root : System.FilePath) (authored : Bool) : IO Unit := do
   | .ok s =>
     match Resolved.Step.batch h.steps with
     | .batch ms rs order =>
-      match seen : s.inspectBatch [] ms rs order false with
+      match seen : s.inspectBatch [] ms rs order with
       | .error why => throw (IO.userError why.reason)
       | .ok a =>
         let ⟨receipt⟩ ← IO.ofExcept (InspectedIntent.check intent init seen)
@@ -34,7 +34,7 @@ private def run (root : System.FilePath) (authored : Bool) : IO Unit := do
         unless (ScalarTree.owners a.program).Perm ScalarTree.wanted do throw (IO.userError "incorrect split")
         live a
       let swapped := rs.map fun (file,requests) => (file,requests.reverse)
-      match seen : s.inspectBatch [] ms swapped order false with
+      match seen : s.inspectBatch [] ms swapped order with
       | .error why => throw (IO.userError why.reason)
       | .ok a =>
         -- Inspection and cell identity still succeed. The inspected order differs from the frozen order.

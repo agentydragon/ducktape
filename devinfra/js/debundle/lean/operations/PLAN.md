@@ -100,8 +100,8 @@ explicit empty lists, side-effect edges and interleaved owners. Replace
 their exact requests. Missing is different from `[]` even for a raw move.
 [Resolved](Operations/Resolved.lean) still derives omitted rows during
 conversion. [Graph](Operations/Graph.lean) checks each move or batch once.
-It builds each touched file once for a fully declared batch and reports
-failures directly. Require complete rows so the serial planner can be deleted.
+For batches it requires complete rows on touched files, builds each file
+once and reports failures directly.
 
 **Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
 entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):

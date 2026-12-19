@@ -44,13 +44,13 @@ public def main : IO Unit := do
   sparse
   let entry := "entry.mjs"
   let start ← original
-  let t ← IO.ofExcept ((start.apply (.move ⟨entry,"table.mjs",[0],.exact []⟩) []).mapError (·.reason))
-  let s ← IO.ofExcept ((t.apply (.move ⟨entry,"key.mjs",[1],.exact []⟩) []).mapError (·.reason))
-  let moves := [⟨entry,"alias.mjs",[2],.exact ["table.mjs"]⟩]
+  let t ← IO.ofExcept ((start.apply (.batch [⟨entry, "table.mjs", [0], .declared []⟩] [(entry, ["table.mjs"])]) []).mapError (·.reason))
+  let s ← IO.ofExcept ((t.apply (.batch [⟨entry, "key.mjs", [1], .declared []⟩] [(entry, ["table.mjs", "key.mjs"])]) []).mapError (·.reason))
+  let moves := [⟨entry,"alias.mjs",[2],.declared ["table.mjs"]⟩]
   let keyFirst := [(entry, ["key.mjs", "alias.mjs"])]
   let tableFirst := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
-  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked false).mapError (·.reason))
-  let table ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked false).mapError (·.reason))
+  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked).mapError (·.reason))
+  let table ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked).mapError (·.reason))
   let .error "conflicting schedule" := CommonValidator.check plain.pair |
     throw (IO.userError "unconditional validation should refuse")
   let .error "unsupported first capture" :=

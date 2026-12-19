@@ -1361,13 +1361,12 @@ each touched file once, then checks the declared providers on that graph.
 and checks the stale owner, duplicate target and omitted provider refusals.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
-once with the current graph, existing paths, moves, import declarations,
-order and retention flag. Planning, order or preparation failures return
+once with the current graph, existing paths, moves, import declarations
+and order policy. Planning, order or preparation failures return
 the original refusal without a pair. Otherwise run the comparison on
 `attempt.pair` and force `attempt.resume.get` for the ordinary verdict.
 `observeBeforeMotion_erase` proves that this gives exactly `batchVerdict`
-for the supplied flag, including the entire refusal on every failure path.
-Neither flag tells the observer which attempt a selector would choose.
+for those declarations, including the entire refusal on every failure path.
 
 In the [boundary test](Operations/MotionBoundaryTest.lean), reversing
 two reads changes which one can throw first. Moving a helper can also
@@ -1398,9 +1397,9 @@ guarantees that resuming gives the same verdict as the ordinary check.
 
 Use `BatchAttempt.parts` to inspect owners, renames and effective import
 declarations before resuming. `inspectBatch_parts` proves that these parts
-produce the inspected program and came from the batch planner with the
-supplied retention flag. This includes the last declaration for each
-module, even when it replaces an earlier list with an empty one.
+produce the inspected program and came from the same batch plan. A new
+declaration may replace an earlier list with an empty one. Duplicate
+rows within the same batch are refused.
 
 [BatchAttemptTest](Operations/BatchAttemptTest.lean) changes just the order
 of two requests. Both layouts reach inspection; only one keeps the first
@@ -1562,10 +1561,8 @@ thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
 
-**Replacement gates.** The graph planner selects serial planning only for
-incomplete declarations, before checking any move. Require complete
-declarations and remove that path. A failed `checkUnder` route currently
-leads to further shape-specific checks.
+**Replacement gates.** A failed `checkUnder` route currently leads to
+further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 
@@ -1631,6 +1628,14 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+An undeclared request used to send the whole batch through a second planner
+that rebuilt each intermediate layout. A batch now requires a request list
+for every target and a supplied or persisted row for every existing module
+of each touched file. Inspection and application use the same final layout
+planner. The [forwarding control](Operations/MotionBoundaryTest.lean) selects
+original ordinal 2 from a new owner; omitting its empty target list or
+selecting stale ordinal 1 instead identifies the second move.
 
 A `var` destination in a swap after an async call needs to be writable at the
 swap, even if the call changed its value. The [machine frame](../EsmSplit/CoreJS/MachineCallIsolation.lean)

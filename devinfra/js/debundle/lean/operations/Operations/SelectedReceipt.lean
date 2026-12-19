@@ -12,12 +12,12 @@ open CoreJS ModuleFiles
 
 /-- The program reinstalled by the callback is the one checked by batch application. -/
 theorem selectedReceipt {s : GraphState} {existing moves rows order a}
-    (seen : s.inspectBatch existing moves rows order false = .ok a)
+    (seen : s.inspectBatch existing moves rows order = .ok a)
     (full : a.resume.get = .ok .allOutcomes)
     {ps input tree w fuel}
     (physical : PreparedReadback.Evidence input s a.parts a.program tree)
     (run : InstalledStartup.Receipt ps input s (PreparedReadback.view s a.parts) tree w fuel) :
-    s.FromBatchPlan existing moves rows order false a.parts ∧
+    s.FromBatchPlan existing moves rows order a.parts ∧
     run.program = a.candidate ∧
     ∃ next, Picked s existing moves rows order (.ok (false, next)) ∧
       s.apply (.batch moves rows order) existing = .ok next ∧

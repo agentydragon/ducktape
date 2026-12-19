@@ -23,7 +23,7 @@ private def exercise (hidden stop : Bool) : IO Unit := do
   let input ← IO.ofExcept (source hidden stop)
   let s ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let req := [("entry.mjs", [library]), (library, [right, left])]
-  match seen : s.inspectBatch [] moves req .checked false with
+  match seen : s.inspectBatch [] moves req .checked with
   | .error why =>
     unless hidden && why.reason.contains "hidden" && why.reason.contains "extra 1" do
       throw (IO.userError why.reason)

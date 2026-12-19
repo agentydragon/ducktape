@@ -21,7 +21,7 @@ theorem erase {result} (picked : Picked s existing moves rows order result) :
   cases s.apply (.batch moves rows order) existing <;> rfl
 
 theorem plain_full {attempt}
-    (seen : s.inspectBatch existing moves rows order false = .ok attempt)
+    (seen : s.inspectBatch existing moves rows order = .ok attempt)
     (full : attempt.resume.get = .ok .allOutcomes) :
     ∃ next, Picked s existing moves rows order (.ok (false, next)) ∧
       s.apply (.batch moves rows order) existing = .ok next ∧

@@ -14,7 +14,7 @@ private structure Bound {f : Frozen} (h : Handoff f) (s : GraphState) (a : Batch
   same : run.program = a.candidate
   selected : ∃ moves rows order next,
     Resolved.Step.batch h.steps = .batch moves rows order ∧
-    s.FromBatchPlan [] moves rows order false a.parts ∧
+    s.FromBatchPlan [] moves rows order a.parts ∧
     s.apply (Resolved.Step.batch h.steps) [] = .ok next ∧
     next.parts = a.parts ∧ next.layout.strength = .allOutcomes ∧
     next.layout.installed = run.program
@@ -25,7 +25,7 @@ private def stage {f : Frozen} (h : Handoff f) (out : System.FilePath) : IO Unit
   | .ok s =>
     match op : Resolved.Step.batch h.steps with
     | .batch moves rows order =>
-      match seen : s.inspectBatch [] moves rows order false with
+      match seen : s.inspectBatch [] moves rows order with
       | .error why => throw (IO.userError why.reason)
       | .ok a =>
         match full : a.resume.get with

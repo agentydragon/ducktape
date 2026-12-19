@@ -17,7 +17,7 @@ private def split (text : String) : IO GraphState := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let values := "main/values.mjs"
   let cell := "main/cell.mjs"
-  let batch := Operation.batch [⟨entry, values, [0, 2], .exact []⟩, ⟨entry, cell, [1, 3], .exact []⟩]
+  let batch := Operation.batch [⟨entry, values, [0, 2], .declared []⟩, ⟨entry, cell, [1, 3], .declared []⟩]
     [(entry, [values, cell])]
   let ops := [batch, .rename ⟨cell, "receive", "deliver"⟩]
   let state ← IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)

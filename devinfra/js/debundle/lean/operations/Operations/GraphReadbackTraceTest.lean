@@ -768,7 +768,9 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
       let move : MoveOperation := ⟨graph.entry, "right.mjs", [rightUnit], .exact []⟩
       let stale := { move with target := "stale.mjs" }
       let rename : RenameOperation := ⟨graph.entry, "tag", "renamedTag"⟩
-      let ops := [Operation.batch [move, stale] [], .move move, .move stale, .rename rename]
+      let batch := Operation.batch [{ move with importOrder := .declared [] },
+        { stale with importOrder := .declared [] }] [(graph.entry, [move.target, stale.target])]
+      let ops := [batch, .move move, .move stale, .rename rename]
       let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
       match run : applyKeepGoing step (graph, #[]) ops with
       | ((next, levels), refused) =>

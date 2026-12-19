@@ -38,7 +38,7 @@ private def exercise (hidden : Bool) : IO Unit := do
   let ms : List MoveOperation := [⟨"library.mjs", "left.mjs", [0,3], .declared ["library.mjs"]⟩,
     ⟨"library.mjs", "right.mjs", [1], .declared []⟩]
   let req := [("library.mjs", ["right.mjs","left.mjs"])]
-  match s.inspectBatch [] ms req .checked false with
+  match s.inspectBatch [] ms req .checked with
   | .error why =>
     unless hidden && why.reason.contains "hidden" do throw (IO.userError why.reason)
   | .ok a =>
