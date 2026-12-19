@@ -28,9 +28,9 @@ def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p
     (saved : OrderedPlacement p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) := do
   let some ⟨ev⟩ := saved.machine | none
-  if start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
+  if start : linkedStart pair = true then
     return ⟨saved.links.sameExports, fun w _ d fuel =>
-      (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
+      ev.beforeLinked pair fuel (fun _ => start) w d⟩
   else none
 
 /-- The full schedule can already settle the comparison, e.g. when

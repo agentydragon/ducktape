@@ -27,19 +27,18 @@ def OrderedPlacement.before? {p q : Program} (saved : OrderedPlacement p q)
   match saved.machine with
   | none => none
   | some ev =>
-    if safe : (fuel != 1 || OrderedMachine.sameStart (unitsOf pair.before.linked)
-        (unitsOf pair.after.linked)) = true then
-      some ⟨ev.down.before pair fuel (fun one => by simpa [one] using safe)⟩
+    if safe : (fuel != 1 || OrderedMachine.linkedStart pair) = true then
+      some ⟨ev.down.beforeLinked pair fuel (fun one => by simpa [one] using safe)⟩
     else none
 
 theorem OrderedPlacement.before?_isSome_iff {p q : Program} (saved : OrderedPlacement p q)
     (pair : CheckedProbePair p q) (fuel : Nat) :
     (saved.before? pair fuel).isSome = true ↔ saved.machine.isSome = true ∧
-      (fuel = 1 → OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) := by
+      (fuel = 1 → OrderedMachine.linkedStart pair = true) := by
   cases h : saved.machine with
   | none => simp [OrderedPlacement.before?, h]
   | some ev =>
-    cases start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) <;>
+    cases start : OrderedMachine.linkedStart pair <;>
       by_cases one : fuel = 1 <;> simp [OrderedPlacement.before?, h, start, one]
 
 /-- The full schedules must agree at the link boundary, including when there are
