@@ -165,7 +165,8 @@ in
   config = lib.mkIf cfg.enable {
     # CLEANUP(added 2026-12-18): Make this an `assertions` entry once the Talos `kubernetes_version`
     #   in cluster/terraform/main/variables.tf is 1.37 and `apiServerMinor` above matches it. Today
-    #   it is 1.35 against 1.37 kubelets, so an assertion would block every rebuild.
+    #   it is 1.35 against 1.37 kubelets, so an assertion would block every rebuild. Same gate: un-mute
+    #   `KubeVersionMismatch` (CLEANUP in cluster/cdk8s/monitoring/stack.py).
     warnings = lib.optional (!kubeletWithinSkew) (
       "kubelet ${pkgs.kubernetes.version} is outside the supported skew of the Talos API server"
       + " (${apiServerMinor}; cluster/terraform/main/variables.tf `kubernetes_version`)"
