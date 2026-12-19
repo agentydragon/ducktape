@@ -20,13 +20,23 @@ for (const entry of [
 }
 
 test("moving the same division before its denominator would read an uninitialized binding", async () => {
-  const { entry, verdict } = runSpec("division_pair", { entry: "dependent.mjs", ecmascript: true, expected: 1 });
+  const { entry, verdict } = runSpec("division_pair", {
+    entry: "dependent.mjs",
+    config: "from_entry.yaml",
+    ecmascript: true,
+    expected: 1,
+  });
   assert.deepEqual({ ...(await import(entry)) }, { half: Math.PI / 2, marker: 2 });
   assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
 });
 
 test("a local Math read cannot borrow the host descriptor before initialization", async () => {
-  const { entry, verdict } = runSpec("division_pair", { entry: "stale.mjs", ecmascript: true, expected: 1 });
+  const { entry, verdict } = runSpec("division_pair", {
+    entry: "stale.mjs",
+    config: "from_entry.yaml",
+    ecmascript: true,
+    expected: 1,
+  });
   assert.deepEqual({ ...(await import(entry)) }, { half: 0.5, marker: 2 });
   assert.match(verdict.reason, /cannot exchange|import cycle|initializ/i);
 });

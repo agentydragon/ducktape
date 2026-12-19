@@ -77,11 +77,11 @@ private def describeUnits (source candidate : List String) (units : List Schedul
   let order (modules : List String) := ", ".intercalate (modules.map moduleName)
   s!"{"; ".intercalate (units.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
-/-- Refused steps in the exchange script, in replay order. For each step
-after the first refusal, its prefix assumes the earlier requested exchanges. -/
+/-- The checked prefix (including the refused exchange) and the untested suffix. -/
 structure ExchangeInventory where
   checked : Nat
   refusals : Array (Nat × Nat)
+  untested : Array (Nat × Nat)
   units : List ScheduleUnit
 
 /-- Why the exact check could not establish a layout that passed a weaker rule. -/
@@ -89,6 +89,21 @@ structure AllOutcomesFailure where
   reason : String
   namedUnits : List ScheduleUnit
   exchangeInventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => none
+
+/-- Preserve the original reason and locations. The optional inventory
+describes the saved stop; computing it cannot change the verdict. -/
+def AllOutcomesFailure.ofExchange (refusal : ExactProjectedSwap.ExchangeRefusal)
+    (locate : Nat → ScheduleUnit) (total : Thunk (Option Nat)) : AllOutcomesFailure :=
+  { reason := refusal.reason
+    namedUnits := refusal.units.eraseDups.map locate
+    exchangeInventory := Thunk.mk fun _ => do
+      let stop ← refusal.exchange
+      let untested ← stop.untested.get
+      let count ← total.get
+      guard (untested.size < count)
+      let ids := (stop.pair :: untested.toList).flatMap fun (a, b) => [a, b]
+      return { checked := count - untested.size, refusals := #[stop.pair], untested,
+               units := ids.eraseDups.map locate } }
 
 /-- A linked-schedule obligation and the units it would move across. -/
 structure ScheduleFailure where

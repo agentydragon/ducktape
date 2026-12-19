@@ -35,7 +35,7 @@ type discovered struct {
 // It fetches the documents itself and decodes them into oauthex's types. The SDK's own fetches refuse servers this
 // service links: GitHub's MCP server answers its protected resource metadata as `application/json,application/json`,
 // the Kubernetes MCP server (containers/kubernetes-mcp-server v0.0.66) serves Authentik's metadata, whose issuer is
-// Authentik's, at its own origin, and the testing deployment's MCP server is plain HTTP inside the cluster.
+// Authentik's, at its own origin, and the system-test stack's OAuth fixture MCP server is plain HTTP inside the cluster.
 func (a *Authority) discover(ctx context.Context, server *actionconfig.McpServer) (discovered, error) {
 	started := time.Now()
 	found, outcome, err := a.discoverMetadata(ctx, server)

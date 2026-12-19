@@ -99,11 +99,11 @@ func pushJournal(t *testing.T, service running, sessionID uuid.UUID, entries ...
 	if err != nil {
 		t.Fatal(err)
 	}
-	frames := []*session_ingresspb.PushFrame{
-		{Frame: &session_ingresspb.PushFrame_Announce{Announce: &sessionpb.Attached{SessionId: sessionID.String(), ExecutionIdentity: service.runner}}},
+	frames := []*session_ingresspb.PushRequest{
+		{Frame: &session_ingresspb.PushRequest_Announce{Announce: &sessionpb.Attached{SessionId: sessionID.String(), ExecutionIdentity: service.runner}}},
 	}
 	for _, entry := range entries {
-		frames = append(frames, &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Entry{Entry: entry}})
+		frames = append(frames, &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Entry{Entry: entry}})
 	}
 	for _, frame := range frames {
 		if err := push.Send(frame); err != nil {

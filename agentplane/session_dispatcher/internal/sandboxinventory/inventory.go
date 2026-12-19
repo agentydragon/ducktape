@@ -20,7 +20,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // listPage bounds each ListEnvironments call, every item of which EnvironmentService reads afresh, so a page
@@ -66,7 +65,7 @@ func (i *Inventory) Run(ctx context.Context) error {
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (i *Inventory) follow(ctx context.Context) (bool, error) {
-	stream, err := i.environments.WatchEnvironments(ctx, &emptypb.Empty{})
+	stream, err := i.environments.WatchEnvironments(ctx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		return false, err
 	}

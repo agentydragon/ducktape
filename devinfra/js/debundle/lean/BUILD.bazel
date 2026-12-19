@@ -766,6 +766,7 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.unitStep_le",
         "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
         "CoreJS.Machine.Suspending.runUnits_le",
+        "CoreJS.Machine.Suspending.resultAtBoundary",
         "CoreJS.Machine.Suspending.executeJob_le",
         "CoreJS.Machine.Suspending.runJob_le",
         "CoreJS.Machine.Suspending.stepJob_le",
@@ -838,6 +839,10 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.reaches_iff_run",
         "CoreJS.Machine.Suspending.reaches_iff",
         "CoreJS.Machine.Suspending.run_eq_of_units",
+        "CoreJS.Machine.Suspending.EndingsAt.of_units",
+        "CoreJS.Machine.Suspending.Equivalent.of_endingsAt",
+        "CoreJS.Machine.Suspending.Equivalent.endings_of_unknown",
+        "CoreJS.Machine.Suspending.Equivalent.withStop",
         "CoreJS.Machine.Suspending.ends_of_offset",
         "CoreJS.Machine.Suspending.Equivalent.of_ends",
         "CoreJS.Machine.Suspending.Equivalent.of_offset",
@@ -1196,7 +1201,10 @@ lean_library(
     name = "corejs_machine_expression",
     srcs = ["EsmSplit/CoreJS/MachineExpression.lean"],
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [
+        ":corejs_machine",
+        ":corejs_primitive_literal",
+    ],
 )
 
 lean_proof_test(
@@ -1210,6 +1218,7 @@ lean_proof_test(
         "CoreJS.Machine.Evaluates.member",
         "CoreJS.Machine.Evaluates.named",
         "CoreJS.Machine.Evaluates.operands",
+        "CoreJS.Machine.literalStep",
         "CoreJS.Machine.resumeValue",
     ],
     deps = [":corejs_machine_expression"],
@@ -2467,7 +2476,10 @@ lean_library(
     name = "corejs_string_initializer",
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
     module_system = True,
-    deps = [":corejs_eval_literal_value"],
+    deps = [
+        ":corejs_eval_literal_value",
+        ":corejs_string_initializer_shape",
+    ],
 )
 
 lean_library(
@@ -2543,6 +2555,37 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic_recognition",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic_recognition_test",
+    ],
+)
+
+lean_library(
+    name = "corejs_machine_stable_intrinsic",
+    srcs = ["EsmSplit/CoreJS/MachineStableIntrinsic.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_expression",
+        ":corejs_stable_intrinsic_recognition",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_stable_intrinsic_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineStableIntrinsic"],
+    required_theorems = [
+        "CoreJS.Machine.Evaluates.intrinsic",
+        "CoreJS.Machine.Evaluates.registry",
+        "CoreJS.Machine.Evaluates.stableBinding",
+        "CoreJS.StableIntrinsic.ValueShape.result",
+    ],
+    deps = [":corejs_machine_stable_intrinsic"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_stable_intrinsic_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic_test",
     ],
 )
 
@@ -2711,10 +2754,10 @@ executable_test(
 )
 
 executable_test(
-    name = "corejs_stable_intrinsic_eval_test",
-    src = "EsmSplit/CoreJS/StableIntrinsicEvalTest.lean",
+    name = "corejs_machine_stable_intrinsic_test",
+    src = "EsmSplit/CoreJS/MachineStableIntrinsicTest.lean",
     module_system = True,
-    deps = [":corejs_stable_intrinsic"],
+    deps = [":corejs_machine_stable_intrinsic"],
 )
 
 lean_library(
@@ -2945,14 +2988,45 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_machine_argument_frame",
+    srcs = ["EsmSplit/CoreJS/MachineArgumentFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_frame",
+        ":corejs_machine",
+    ],
+)
+
+lean_library(
     name = "corejs_set_constructor_frame",
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
-        ":corejs_frame",
-        ":corejs_host_promise",
+        ":corejs_machine_argument_frame",
+        ":corejs_machine_expression",
+        ":corejs_stable_intrinsic_descriptor",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_set_argument_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_set_constructor_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_set_argument_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.SetConstructorFrame"],
+    required_theorems = [
+        "CoreJS.Machine.KeepsArgs.cons",
+        "CoreJS.Machine.KeepsOperand.array",
+        "CoreJS.Machine.globalSet_keeps",
+        "CoreJS.Machine.setArgs_keeps",
+    ],
+    deps = [":corejs_set_constructor_frame"],
 )
 
 lean_library(
@@ -3047,6 +3121,17 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_record_receiver"],
 )
 
+executable_test(
+    name = "projection_budget_test",
+    src = "ProjectionBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_prefix_projection",
+        ":corejs_unit_match",
+    ],
+)
+
 lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
@@ -3089,6 +3174,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
     module_system = True,
     deps = [
+        ":corejs_allocation_shape",
         ":corejs_host_promise",
         ":corejs_ready_completion",
     ],
@@ -3110,6 +3196,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_scope_kernel",
     ],
 )
@@ -3120,6 +3207,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_eval_fuel",
         ":corejs_fresh_property_write",
         ":corejs_linked_cells",
@@ -3189,6 +3277,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_ready_completion",
         ":corejs_scope_kernel",
     ],
@@ -3200,6 +3289,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_ready_completion",
     ],
 )
@@ -3210,6 +3300,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_class_initializer",
         ":corejs_eval_literal_value",
         ":corejs_freeze_initializer",
@@ -3243,6 +3334,47 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_total_initializer_shape",
+    srcs = ["EsmSplit/CoreJS/TotalInitializerShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+    ],
+)
+
+lean_library(
+    name = "corejs_string_initializer_shape",
+    srcs = ["EsmSplit/CoreJS/StringInitializerShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_syntax",
+    ],
+)
+
+lean_library(
+    name = "corejs_allocation_shape",
+    srcs = ["EsmSplit/CoreJS/AllocationShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_primitive_literal",
+        ":corejs_total_initializer_shape",
+    ],
+)
+
+lean_library(
+    name = "corejs_local_pivot_shape",
+    srcs = ["EsmSplit/CoreJS/LocalPivotShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_allocation_shape",
+        ":corejs_linked_pivot_structure",
+        ":corejs_stable_intrinsic_recognition",
+        ":corejs_string_initializer_shape",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_structure",
     srcs = ["EsmSplit/CoreJS/LinkedPivotStructure.lean"],
     module_system = True,
@@ -3266,9 +3398,20 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot_structure",
+        ":corejs_local_pivot_shape",
         ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
     ],
+)
+
+lean_proof_test(
+    name = "local_pivot_shape_axioms_test",
+    modules = ["EsmSplit.CoreJS.LinkedPivotCheck"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.LocalPivotShape.localFor",
+        "CoreJS.LinkedBehavior.checkedLocal?_isSome",
+    ],
+    deps = [":corejs_linked_pivot_check"],
 )
 
 executable_test(
@@ -3852,6 +3995,8 @@ lean_proof_test(
     name = "corejs_machine_call_isolation_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineCallIsolation"],
     required_theorems = [
+        "CoreJS.Machine.execStmt_preservesWritable",
+        "CoreJS.Machine.runUnits_preservesWritable",
         "CoreJS.Machine.isolatedCallFrame",
         "CoreJS.Machine.isolatedCall",
         "CoreJS.Machine.machineFrames",
@@ -5110,17 +5255,17 @@ lean_library(
 assert_no_deps(
     name = "corejs_guarded_property_write_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean:corejs_guarded_property_write"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_guarded_property_write"],
 )
 
 lean_library(
-    name = "corejs_guarded_property_write_eval",
+    name = "corejs_machine_guarded_property_write",
     testonly = True,
-    srcs = ["EsmSplit/CoreJS/GuardedPropertyWriteEval.lean"],
+    srcs = ["EsmSplit/CoreJS/MachineGuardedPropertyWrite.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_guarded_property_write",
+        ":corejs_machine_expression",
     ],
 )
 
@@ -5128,15 +5273,15 @@ lean_proof_test(
     name = "guarded_property_write_axioms_test",
     modules = [
         "EsmSplit.CoreJS.GuardedPropertyWrite",
-        "EsmSplit.CoreJS.GuardedPropertyWriteEval",
+        "EsmSplit.CoreJS.MachineGuardedPropertyWrite",
     ],
     required_theorems = [
         "CoreJS.setProp_after_absent",
-        "CoreJS.eval_guardedPropertyWrite",
+        "CoreJS.Machine.guardedPropertyWrite",
     ],
     deps = [
         ":corejs_guarded_property_write",
-        ":corejs_guarded_property_write_eval",
+        ":corejs_machine_guarded_property_write",
     ],
 )
 
@@ -5144,7 +5289,10 @@ lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
     module_system = True,
-    deps = [":corejs_quiet_ahead"],
+    deps = [
+        ":corejs_quiet_ahead",
+        ":corejs_total_initializer_shape",
+    ],
 )
 
 lean_library(
@@ -5205,19 +5353,34 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_check",
+        ":corejs_local_pivot_shape",
         ":corejs_ordinary_enum_admission",
         ":corejs_prefix_read_shape",
     ],
 )
 
+executable_test(
+    name = "corejs_run_ahead_test",
+    src = "EsmSplit/CoreJS/RunAheadTest.lean",
+    module_system = True,
+    deps = [":corejs_run_ahead"],
+)
+
 assert_no_deps(
-    name = "corejs_run_ahead_no_prefix_projection_test",
+    name = "corejs_run_ahead_no_eval_test",
     forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_eval_frame$",
+        "//devinfra/js/debundle/lean:corejs_eval_fuel$",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check$",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic$",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_reads$",
         "//devinfra/js/debundle/lean:corejs_prefix_projection$",
     ],
-    targets = ["//devinfra/js/debundle/lean:corejs_run_ahead"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_run_ahead",
+        "//devinfra/js/debundle/lean:corejs_run_ahead_test",
+    ],
 )
 
 lean_library(
@@ -5327,6 +5490,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.PrefixProjection",
     ],
     required_theorems = [
+        "CoreJS.PrefixProjection.prepareRows",
         "CoreJS.LinkedBehavior.exactAtDepth",
         "CoreJS.LinkedBehavior.LinkedRows.Certificate.holds",
         "CoreJS.LinkedBehavior.checkDenseExchangeRows?",
@@ -5941,7 +6105,7 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
         "EsmSplit.Approaches.Operations.machineTrace_normal",
-        "EsmSplit.Approaches.Operations.preferRequests_checked",
+        "EsmSplit.Approaches.Operations.GraphState.applyBatch_inspected",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
@@ -6057,16 +6221,50 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        ":corejs_captured_run",
+        ":corejs_checked_link",
         ":corejs_deployment_placement",
-        ":corejs_linked_pivot_certificate",
+        ":corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
     ],
+)
+
+assert_no_deps(
+    name = "sparse_metadata_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:sparse_metadata_axioms_test_modules",
+        "//devinfra/js/debundle/lean:sparse_metadata_machine_run_test_runner",
+    ],
+)
+
+lean_library(
+    name = "sparse_metadata_padding_test_modules",
+    testonly = True,
+    srcs = ["SparseMetadataPaddingTest.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval_fuel",
+        ":sparse_metadata_axioms_test_modules",
+    ],
+)
+
+executable_test(
+    name = "sparse_metadata_machine_run_test",
+    src = "SparseMetadataMachineRunTest.lean",
+    module_system = True,
+    deps = [":sparse_metadata_axioms_test_modules"],
 )
 
 lean_proof_test(
     name = "sparse_metadata_axioms_test",
     allow_empty = True,
-    modules = ["SparseMetadataTest"],
+    modules = [
+        "SparseMetadataPaddingTest",
+        "SparseMetadataTest",
+    ],
     required_theorems = [
         "SparseMetadataExamples.abrupt_region_counterexamples",
         "SparseMetadataExamples.hoisted_region_counterexample",
@@ -6080,7 +6278,7 @@ lean_proof_test(
         "SparseMetadataExamples.terminal_region_counterexample",
         "SparseMetadataExamples.wrong_order_observed",
     ],
-    deps = [":sparse_metadata_axioms_test_modules"],
+    deps = [":sparse_metadata_padding_test_modules"],
 )
 
 lean_library(
@@ -7979,10 +8177,8 @@ lean_proof_test(
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",
         "CoreJS.plainClassMembers_fieldInits",
-        "CoreJS.intrinsicSet_extends",
-        "CoreJS.evalMembers_plain_keeps",
+        "CoreJS.Machine.constructSet_keeps",
         "CoreJS.local_evalMembers_plain",
-        "CoreJS.finishDerived_plain_keeps",
         "CoreJS.local_finishDerived_plain",
         "CoreJS.allocOnlyClassMembers_literal",
         "CoreJS.evalMembers_literal_keeps",
@@ -8358,23 +8554,18 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_const_writer_entry_audit",
-    srcs = ["EsmSplit/CoreJS/ConstWriterEntryAudit.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_const_writer_entry",
-        ":corejs_eval",
-    ],
+assert_no_deps(
+    name = "corejs_const_writer_entry_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_const_writer_entry_test_runner_modules"],
 )
 
 lean_proof_test(
     name = "corejs_const_writer_entry_axioms_test",
-    modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
+    modules = ["EsmSplit.CoreJS.ConstWriterEntry"],
     required_theorems = [
         "CoreJS.ConstWriterEntry.Source.dispatch",
         "CoreJS.ConstWriterEntry.Source.entry",
-        "CoreJS.ConstWriterEntry.Source.evaluator",
         "CoreJS.ConstWriterEntry.Source.initialized",
         "CoreJS.ConstWriterEntry.Source.machine",
         "CoreJS.ConstWriterEntry.Source.write",
@@ -8382,12 +8573,12 @@ lean_proof_test(
         "CoreJS.ConstWriterEntry.machineAssignment",
         "CoreJS.ConstWriterEntry.put",
     ],
-    deps = [":corejs_const_writer_entry_audit"],
+    deps = [":corejs_const_writer_entry"],
 )
 
 executable_test(
     name = "corejs_const_writer_entry_test",
     src = "EsmSplit/CoreJS/ConstWriterEntryTest.lean",
     module_system = True,
-    deps = [":corejs_const_writer_entry_audit"],
+    deps = [":corejs_const_writer_entry"],
 )

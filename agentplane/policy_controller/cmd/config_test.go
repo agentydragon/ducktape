@@ -147,16 +147,7 @@ func TestRequiredRPCListenerUsesAbsoluteFiles(t *testing.T) {
 }
 
 func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
-	// CLEANUP(added 2026-12-18): drop with grpc_tls; rpc always names a client CA.
 	settings := requiredSettings()
-	settings["reader_services"] = []string{"spiffe://agentplane/actions"}
-	useLegacyGRPCTLS(settings, false)
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted service callers without grpc_tls.client_ca_file")
-	}
-
-	settings = requiredSettings()
 	settings["reader_services"] = []string{"spiffe://agentplane/actions"}
 	settings["writer_services"] = []string{"spiffe://agentplane/egress-proxy"}
 	writeSettings(t, settings)
@@ -175,23 +166,19 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 func TestScopedWorkloadReaderSettings(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
 	for _, tc := range []struct {
-		name, caller  string
-		namespaces    []any
-		trust, accept bool
+		name, caller string
+		namespaces   []any
+		accept       bool
 	}{
-		{"valid scope", scopedCaller, []any{"agents"}, true, true},
-		{"legacy without client CA", scopedCaller, []any{"agents"}, false, false},
-		{"empty scope", scopedCaller, []any{}, true, false},
-		{"unknown namespace", scopedCaller, []any{"other"}, true, false},
-		{"non-string namespace", scopedCaller, []any{7}, true, false},
-		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []any{"agents"}, true, false},
+		{"valid scope", scopedCaller, []any{"agents"}, true},
+		{"empty scope", scopedCaller, []any{}, false},
+		{"unknown namespace", scopedCaller, []any{"other"}, false},
+		{"non-string namespace", scopedCaller, []any{7}, false},
+		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []any{"agents"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := issuing()
 			settings["workload_reader_scopes"] = map[string]any{tc.caller: map[string][]any{"namespaces": tc.namespaces}}
-			if !tc.trust {
-				useLegacyGRPCTLS(settings, false)
-			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if tc.accept {
@@ -243,10 +230,6 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 		"unknown owner kind": {func(s map[string]any) {
 			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_POD"}
 		}, false},
-		"legacy owners without client CA": {func(s map[string]any) {
-			useLegacyGRPCTLS(s, false)
-			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_SESSION"}
-		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
@@ -284,12 +267,6 @@ func TestClaimOwnerKinds(t *testing.T) {
 		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
 			t.Errorf("%s violated rules %v, want [%s]", kind, got, rule)
 		}
-	}
-	settings := withOwners(map[string]string{peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"})
-	useLegacyGRPCTLS(settings, false)
-	writeSettings(t, settings)
-	if got := settingstest.RuleIDs(t, func() error { _, err := loadConfig(); return err }()); !slices.Equal(got, []string{"settings.service_client_trust"}) {
-		t.Errorf("claim_owner_kinds without a client CA violated %v, want [settings.service_client_trust]", got)
 	}
 }
 

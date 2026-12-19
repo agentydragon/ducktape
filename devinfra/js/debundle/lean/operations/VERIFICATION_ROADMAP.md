@@ -10,6 +10,10 @@ Record every additional realm assumption.
 
 ## What the checker establishes
 
+These are current checks. [Acceptance](../SPEC.md#acceptance) requires
+one machine throughout. The historical strength tag alone cannot justify
+machine agreement at every budget.
+
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
    discover the reachable modules, bind chunks and resolve selectors.
    [Coverage](Operations/SelectorCoverage.lean) accounts for each requested owner.
@@ -25,16 +29,27 @@ Record every additional realm assumption.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
-3. **Synchronous execution.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
+   The [display fixture](Operations/DisplayMoveTest.lean) consumes a saved
+   ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
+   distinguishes the stale binding on a truthy reply and checks that a
+   throwing microtask leaves no successful observation.
+3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
    interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
    the evaluator results agree in every admitted world, for every common
    display and bound. This includes equal stops. The proof audit interprets
    the evidence without requiring the CLI to rerun the recursive evaluator.
+   For physical preview, run `certified_startup_test`: the ordered move
+   publishes machine evidence on staged output; the weak WeakMap move keeps
+   its placement verdict without machine evidence. Neither certifies startup.
+   Run `authored_spec_test` for Window preview and rejection of unused replay
+   input even with a family. Run `machine_literal_script_test` to distinguish
+   a script alone from a saved family at the weaker displayed level, and
+   `preview_receipt_axioms_test` for the staged guarantee.
 4. **Normal startup.** `ReportSink.checkRun` requires
-   [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
+   [`strictSource` and `prepareStartup`](Operations/StartupTransfer.lean).
    The source must finish normally in an admitted world. The checker
    proves equality before the job drain at the startup bound, reusing
-   a saved machine proof when available. [`StartupAt`](Operations/GraphTrace.lean) retains that
+   a saved machine proof when available. [`StartupAt`](Operations/StartupCheckpoint.lean) retains that
    checkpoint and the common normal state after the drain. `MatchedStartup`
    quantifies existentially over the world and bound.
 5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
@@ -47,7 +62,14 @@ Record every additional realm assumption.
    freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
    checks any physical slices against accepted moves. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
+   For all strict files, [`PublishedStartup`](Operations/GraphTrace.lean)
+   also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
+
+The [ordered callback replay](ordered_second_site_test.mjs) pins the accepted
+singleton batch and rename around a refused operation. It compares published
+files against strict replay and calls the retained writer. A two-child batch
+with the right accepted positions must fail before startup or publication.
 
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
 verdict status and the entry file. It relies on the checker for certification.
@@ -59,11 +81,69 @@ test those assumptions.
 
 ## What to investigate first
 
-**Check the [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
-and `ordered_alias_test` in this package. The [ordered test](Operations/OrderedAliasTest.lean)
-instantiates [Exact](Operations/FixedLayoutContract.lean) and checks the
-empty versus inert schedule, one-tick cutoff and redirected entry export.
-This exercises the proof interface; the CLI still uses the callers above.
+**[Deletion gates](PLAN.md#stage-d).** Verify these on the production
+path and its fixtures before removing the superseded controls:
+
+- Require exact requests for every owner. Pair `[]` with omission in
+  selector YAML and raw logs. Hold placement fixed and change a side-effect
+  edge, entry order or loop back edge. Check the resulting ordered graph or
+  refusal. A failed declared plan must never reach serial planning or retry.
+- For ordered and exchanged rows, compare both machine checkpoints at the
+  original budget. Test zero, one, empty versus inert rows, suspension,
+  pending jobs, callback throws and revoked host reads. Keep the weak-only
+  [WeakMap](Operations/ExplicitBatchOrderTest.lean) case and strict refusal. Run `explicit_batch_order_test` and
+  [`retained_requests_test`](retained_requests_test.mjs) for both authored
+  orders. With the barrier, require each primary refusal and no output.
+- Corrupt a staged import, alias, placement or writer. Require refusal
+  without promotion from the same readback used on success. Check the
+  CLI, deployment and fixture consumers actually call the shared code.
+- Audit production, proofs and tests after deleting `Eval`. Check erased
+  traces against the same machine. The CLI guard tolerates absent runners;
+  verify their absence across dependencies and IR as well.
+
+**[Strict ordered files](PLAN.md#stage-o).** Check
+`operations_startup_transfer_axioms_test` for the separate reference
+and publication conditions and `startup_display_axioms_test` for readback.
+Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
+loop moved before an inert export. Check mixed-block readback with
+`operations_graph_realization_test`. Keep `operations_ordered_placement_no_eval_test` for imports.
+The [runtime guard](Operations/RuntimeGuardTest.lean)
+(`operations_runtime_guard_test`) follows emitted calls and closure targets
+from CLI `main` after erasure. It requires `Machine.run` and rejects paths
+to `Eval`. Proof dependencies still need their own audits.
+
+**[Held reader](PLAN.md#after-startup-a-stateful-caller).** Run
+[`corpus_exports_test`](corpus_exports_test.mjs). It invokes the
+[graph runner](Operations/GraphRealizationTest.lean) with `live-throw`,
+outside the default suite. The [fixture](Operations/LiveThrowFixture.lean)
+requires successful source and reinstalled runs before promotion. Node
+checks the held reader, both aliases and snapshot on source and output,
+including both caught throws. Audit `stage`, `observe` and `sharedSteps` with
+`live_throw_fixture_axioms_test`, and `installed` and `caught` with
+`machine_client_axioms_test`. `sharedSteps` links the intermediate states
+of one successful exercise. Reader identity, read results, alias addresses
+and values, and the snapshot remain runtime checks.
+
+**Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
+for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
+inert schedules, one-tick cutoff and redirected entry export. The same
+test moves a lexical loop ahead of an inert declaration and checks the
+all-bound family. Keep the missing-region controls for each scope form
+and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
+`ordered_alias_no_recursive_comparison_test` excludes
+`corejs_ordered_run_comparison` transitively from the alias runner.
+Run `machine_literal_consumers_no_eval_literal_test` to check the machine
+literal consumers for imports of the old evaluator lemma. Exercise field
+order and its two-tick cutoff with `operations_machine_class_static_test`,
+and the throw, captured callback, TDZ and array budget controls with
+`private_throw_pivot_test`. Run `projected_stop_test` for the linked
+unresolved import, differing stopped cells, normal completion on either
+side and changed export name. Audit the two witnesses with
+`private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
+Other schedule dependencies still reach `Eval`. Run
+`fixed_layout_contract_axioms_test` for the remaining layout theorems and
+`legacy_holds_axioms_test` for the generic recursive claim, including
+the ordered branch of `MoveProof.holds`.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact
 YAML, flags, first differing observation and emitted owner. Determine
@@ -84,11 +164,30 @@ alone could miss.
   initialization across a barrier and a changed first machine tick.
   Check both families of cuts on the same guarded plan with sparse IDs.
 
+- [Installed machine receipt](Operations/InstalledMachineTest.lean): run
+  `installed_machine_test` and `installed_exact_no_eval_test`. Transfer a
+  completed source startup across an inert move with a live export.
+  Check the receipt and graph adapter with `installed_exact_axioms_test`,
+  `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
+  `installed_exact_test` checks the reordered library and rejects an exposed
+  internal export. Only graph construction in `CommonNext` still needs the
+  evaluator row proof required by `MoveProof.behavioral`.
+  Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/MachineFuelBoundary.lean).
+  Check the different active schedules, equal results before and after draining at every
+  budget, and normal startup at reference fuel. This proof does not exercise the file writer.
+
+- [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
+  `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,
+  `literal_view_axioms_test` and `installed_readback_axioms_test` audits.
+  Check both batch layouts in an admitted world and the different key
+  stores on an unanswered Object read. Refuse a missing promise and
+  a crossing outside the first two slots.
+
 - [Common entry](Operations/CommonEntryTest.lean): run `common_entry_test`
   and `common_entry_axioms_test` for sparse IDs, aliases, original machine
   starts and unchanged tails. [`common_layouts_test`](Operations/CommonLayoutsTest.lean)
-  resolves the authored capture and arithmetic batches under both retention
-  settings. Check linked orders, preservation of the snapshot and refusal
+  resolves the authored capture and arithmetic batches. Check linked
+  orders, preservation of the snapshot and refusal
   on 0 to 1, 10 to 15 or an early reference error. These controls exercise
   the inspected pair before staging.
 
@@ -99,6 +198,18 @@ alone could miss.
   root, missing or extra listed source, or a swapped path with identical bytes. Check the
   [emitted exports](scalar_authored_test.mjs) in Node.
 
+- [Machine exchange](Operations/MachineExchangeTest.lean): run
+  `machine_exchange_test` and `operations_machine_exchange_axioms_test`.
+  Check the production schedule after a seed write and with two live
+  sources. Refuse a truncated mixed script and a read before initialization.
+  Check both mutable destinations after suspension. Redirecting either
+  write to an immutable binding must fail. Audit the prefix proof with
+  `corejs_machine_call_isolation_axioms_test`. Check the installed family
+  for arrays, calls and resets. Refuse a redirected seed, a rebound callee
+  and a callback writing the reset cell. Run `registration_frame_test`
+  through staged readback, plus `machine_region_exchange_axioms_test`,
+  `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
+  and `kept_crossing_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
@@ -115,7 +226,13 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-**Check frames ([E](PLAN.md#stage-e)) and composition ([V](PLAN.md#stage-v)).**
+For fresh record definitions run `reached_record_axioms_test` and
+`reached_record_no_eval_frame_test`. Use `reached_fields_test` for repeated
+keys, the exact completion budget, and a frozen destination; use
+`record_rotation_test` for a changed receiver at the same field value and
+the candidate's actual import binding.
+
+**Exchange regressions: frames and composition ([E](PLAN.md#stage-e)).**
 Use the [startup calls](corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
@@ -130,8 +247,9 @@ and the two orders must finish with different counts (2 versus 1).
 
 For [S](PLAN.md#stage-s),
 verify the linked startup witness even when the exchange proof succeeds.
-Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
-[standalone witness](ALGORITHM.md#publication). Check the one-tick
+Run `scalar_startup_axioms_test`, `scalar_startup_test` and
+`scalar_startup_no_legacy_test` for the [standalone witness](ALGORITHM.md#publication).
+Require the saved all-bound checkpoint and read 14 through both links. Check the one-tick
 refusal on the split and the one-job cutoff on the separate FIFO control.
 Run `scalar_joined_axioms_test` and `scalar_tree_test` for the
 [staged split](Operations/ScalarTreeTest.lean).
@@ -166,6 +284,19 @@ control, change the body to `return f();` and the last declaration to
 `export var later = "later";`. The source now exports `early === undefined`.
 Advancing the initializer would change it to `"later"`. Require refusal.
 
+For a closure passed to an identity function, run `installed_forwarded_closure_test`,
+`closure_test` and `forwarded_closure_axioms_test`. The installed check used to
+compare two recursive-evaluator depths after it had already compared the
+machine thresholds and complete stores. It now publishes the checked machine
+family directly; the verified swap suffices for the historical test audit.
+The CLI fixture supplies the request order, imports the emitted module and
+calls its exported reader. Calling that reader eagerly instead must refuse.
+
+Arithmetic and dense placement still have depth-indexed rows. Stable-read
+replay and linked pivots can still supply an evaluator guarantee without an
+all-budget machine certificate. Retire each only when its replacement covers
+the same public cells, admitted worlds and observations at the claimed strength.
+
 For [one arithmetic row](Operations/ArithmeticFrame.lean), run
 `arithmetic_frame_test` and `arithmetic_frame_axioms_test`. Check that
 replay preserves an unrelated cell and the two runner thresholds. A
@@ -188,13 +319,22 @@ Moving past the multiplication must preserve
 `[area, before, posted, after] = [42, 10, 15, 15]`. Leaving `before` in the
 entry too would change its value to 15. Reject that layout.
 
+### Staged output checks
+
+- [Graph output](Operations/GraphOutput.lean) now shares preparation and
+  name restoration. In [the live counter test](corpus_exports_test.mjs),
+  check that the CLI and fixture publish identical entry and counter files.
+  Declaring an empty request list for the entry must leave no output.
+  The [selector checks](Operations/SelectorRealization.lean) now share
+  the staged decode. Audit `verifyDecode` and `checkSites` with
+  `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
+  and `selector_bindings_test` for stale locations and spelling: distinct
+  printed names can restore to one original name. Recheck stand-in preview
+  and strict refusal with `static_graph_test`, and reinstallation with
+  `template_provider_first_test`.
+
 ## What can be removed
 
-- Share [`GraphRealization.restore`](Operations/GraphRealization.lean)
-  with `graphOutput`. To eliminate a second decode, first align the
-  source nodes, paths, profile, pinned files, stand-ins and import premises.
-  Retain both physical and restored slot checks. Restoration can map
-  different printed names to one original name.
 - A separate runtime replay for one successful modeled call adds no evidence
   once both sides have the same lookup function and post-drain state.
   In the [default export cases](corpus_exports_test.mjs), read the default,
@@ -213,8 +353,7 @@ For a rule, assumption, refactor, counterexample or proof failure, update
 and regression or missing evidence. Update the [stage](PLAN.md#current-priorities)
 if its status changes and this roadmap if the caller or check changes.
 
-Run the relevant controls on one revision along with the [feature ladder](FEATURE_LADDER.md)
-and [complete libraries](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+Run the relevant controls on one revision with the fixed authored layout.
 Verify original versus emitted public behavior and intended ownership
 separately. Label temporary probes and any extra premises in the report.
 

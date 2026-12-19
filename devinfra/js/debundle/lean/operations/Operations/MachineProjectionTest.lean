@@ -74,9 +74,9 @@ private def promised : IO Unit := do
       let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
         let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
         return ⟨exported, empty⟩
-      let result := JointDecision.capture? [.ecmascript] work boundary
+      let result := JointDecision.capture? [.ecmascript] work (Thunk.mk fun _ => some (.ofList [0])) boundary
       unless result.isSome == (last == 2) do throw (IO.userError "wrong capture suffix")
-      if (JointDecision.capture? [] work boundary).isSome then
+      if (JointDecision.capture? [] work (Thunk.mk fun _ => some (.ofList [0])) boundary).isSome then
         throw (IO.userError "joint capture without a descriptor")
       if let some placed := result then
         have _machine : ∀ world, HostPromise.Worlds [.ecmascript] world → ∀ d fuel,
@@ -295,6 +295,12 @@ private def ordered : IO Unit := do
   unless layout.checkedFor?.isSome do throw (IO.userError "lost ordered evidence")
   let structural : CheckedSchedule [] p p := ⟨pair, .ordered {saved with machine := none}⟩
   if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
+  have hw : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup hw pair.before)
+  let _ ← IO.ofExcept (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl)
+  let .error "cannot transfer startup: unsupported machine schedule" :=
+      checkStartupAt completed structural rfl
+    | throw (IO.userError "structural order transferred startup without machine evidence")
 
 public def main : IO Unit := do
   for kind in [DeclKind.var, .let_, .const] do closure kind

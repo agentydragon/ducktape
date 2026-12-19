@@ -1,0 +1,13 @@
+apiVersion: attic.m.allegedly.works/v1alpha1
+kind: ProviderConfig
+metadata:
+  name: default
+  namespace: nix-cache
+spec:
+  credentials:
+    secretRef:
+      key: jwt-token
+      name: attic-jwt-token
+      namespace: nix-cache
+    source: Secret
+  serverURL: http://attic-next.nix-cache.svc.cluster.local:8080

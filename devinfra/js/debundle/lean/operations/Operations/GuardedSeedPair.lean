@@ -33,13 +33,13 @@ theorem preserve (ga : Guard a s v) (gb : Guard b s v)
     writableAfterAssign gb.writable a.dest v⟩
 
 /-- A step for the suffix invariant: starting from two established guards,
-a normally completed copy in either runner retains the other's guard. -/
+a normally completed copy retains the other's guard. -/
 theorem preserveNormal (ga : Guard a s v) (gb : Guard b s v) (shared : a.src = b.src)
     (i n : Nat) {t : State w}
-    (hit : runUnits n [unit i e x p] s = .ok () t ∨
-      Machine.runUnits n [unit i e x p] s = .ok () t) : Guard b t v := by
-  rw [GuardedSeed.evaluator a ga, GuardedSeed.machine a ga] at hit
-  rcases hit with h | h <;> split at h <;> cases h <;> exact preserve ga gb shared
+    (hit : Machine.runUnits n [unit i e x p] s = .ok () t) : Guard b t v := by
+  rw [GuardedSeed.machine a ga] at hit
+  split at hit <;> cases hit
+  exact preserve ga gb shared
 
 /-- Both guards must hold at the same cut. Each order uses the same per-row
 budget: either the first row exhausts it or the peer runs with its guard intact. -/
@@ -62,13 +62,6 @@ private theorem swap (ga : Guard a s v) (gb : Guard b s v)
   · simp only [one a ga, one b gb, short, ↓reduceIte]
   · simp only [one a ga, one b gb, short, ↓reduceIte,
       one b (preserve ga gb shared), one a (preserve gb ga shared.symm), same]
-
-theorem evaluator (ga : Guard a s v) (gb : Guard b s v)
-    (shared : a.src = b.src) (apart : a.dest ≠ b.dest) (i j n : Nat) :
-    runUnits n [unit i e x p, unit j f y q] s = runUnits n [unit j f y q, unit i e x p] s :=
-  swap ga gb shared apart i j n 2 (runUnits n)
-    (OrderedRows.append _ (execStmt n) (fun _ _ => rfl) rfl)
-    (fun {_ _ _} r {_} g id => GuardedSeed.evaluator r g id n)
 
 theorem machine (ga : Guard a s v) (gb : Guard b s v)
     (shared : a.src = b.src) (apart : a.dest ≠ b.dest) (i j n : Nat) :

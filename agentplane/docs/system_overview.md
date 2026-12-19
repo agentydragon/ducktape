@@ -151,7 +151,7 @@ flowchart LR
     cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| hs
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
-    sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
+    sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods| k8s
@@ -257,7 +257,7 @@ Each runner incarnation has one Secret, issued by the Policy Controller for the 
 workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
 through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
-annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
+annotations. Staging uses the SVID hop; TLS mode never falls back to token mode.
 
 Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Runtime Gateway
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,
@@ -474,7 +474,7 @@ flowchart LR
     cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| history
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
-    sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
+    sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
 
@@ -489,7 +489,8 @@ The staging picker gives direct Anthropic models only to the central sampler, ke
 subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
 LiteLLM-owned secret and mounted only in the sampler container; Cilium pins direct API traffic to
 `api.anthropic.com` and its TLS server name. Responses calls use the LLM ingress HTTPS endpoint with
-the sampler's service SVID over mTLS and typed Identity/Session delegation. The ingress authorizes
+the sampler's service SVID over mTLS and typed Identity/Session delegation. A route with the WebSocket transport
+keeps one Responses WebSocket per resident Session through the same endpoint; the ingress relays it to LiteLLM. The ingress authorizes
 the recorded effective Identity; the sampler certificate supplies only the actor proof.
 
 The sampler lazily starts one shared Codex host process when code-mode work needs it and multiplexes
@@ -826,8 +827,8 @@ flowchart LR
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
-    sampler -->|HTTPS mTLS :8080; sampler SVID + typed Identity/Session delegation| llm
-    llm -->|model API + server-held key| litellm
+    sampler -->|HTTPS or WebSocket mTLS :8080; sampler SVID + typed Identity/Session delegation| llm
+    llm -->|model API or WebSocket relay + server-held key| litellm
     actions -->|MCP calls| mcp_servers
     actions -->|REST + web push| github
 ```

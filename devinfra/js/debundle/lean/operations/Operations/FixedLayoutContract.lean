@@ -3,8 +3,6 @@ module
 public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import Operations.MachineStartupEvidence
-public import Operations.OrderedPlacement
-public import EsmSplit.CoreJS.OrderedRunComparison
 public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
@@ -32,14 +30,6 @@ theorem Exact.allOutcomes {ps p q} (c : Exact ps p q) :
   let r := c.pair.after.forWorld w d
   exact (run_after_link n l).trans ((c.rows w hw d n l r).trans (run_after_link n r).symm)
 
-/-- Existing ordered links instantiate the evaluator part with no machine
-assumption. Their saved evidence includes the empty versus inert boundary. -/
-def ordered {ps p q} (pair : CheckedProbePair p q) (saved : OrderedPlacement p q) : Exact ps p q where
-  pair := pair
-  exports := saved.links.sameExports
-  rows := fun w _ d n l r =>
-    (run_after_link n l).symm.trans ((saved.links.equalRuns w d n).trans (run_after_link n r))
-
 /-- Distinct obligation for the suspending machine at the deployment's chosen
 bound. A normal source run is required even when both evaluators agree. -/
 theorem Exact.startup {ps p q w d k} (c : Exact ps p q)
@@ -50,15 +40,6 @@ theorem Exact.startup {ps p q w d k} (c : Exact ps p q)
       Machine.runProgram w d k q = .ok () src.final := by
   let dst := MachineStartup.carry src (c.pair.after.forWorld w d) checkpoint
   exact ⟨dst, rfl, rfl, dst.normal⟩
-
-/-- On the ordered route the independent machine check can supply precisely
-this checkpoint. Its absence leaves the startup premise open. -/
-theorem orderedStartup {ps p q w d k} (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
-    (src : MachineStartup.Evidence ps p w d k)
-    (checked : (saved.before? pair k).isSome = true) :
-    Machine.runProgram w d k q = .ok () src.final := by
-  have same := ((saved.before? pair k).get checked).down w d
-  exact (MachineCheckpoint.transfer same).symm.trans src.normal
 
 /-- For a supplied checked readback, recover placement, scanned sites, import-write
 accounting and reinstallation. The graph log supplies the original modules' live

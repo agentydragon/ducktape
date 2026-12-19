@@ -110,6 +110,8 @@ def settings(
             config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
         ),
         max_live_sessions=2,
+        # Tests assert on the requests the Code Mode host received.
+        journal_code_mode_frames=True,
         rpc_timeout=duration_pb2.Duration(seconds=10),
         lease=duration_pb2.Duration(seconds=60),
     )

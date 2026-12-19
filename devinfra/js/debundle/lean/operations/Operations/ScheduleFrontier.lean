@@ -68,6 +68,80 @@ def scan (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Na
   | i :: ids =>
     allowed f (rank i) (effect i) && scan effect rank (advance f (rank i) (effect i)) ids
 
+/-- The resource test that first refused the current source row. -/
+inductive Hazard where
+  | currentOpaque | priorOpaque
+  | writeRead (key : Nat)
+  | readWrite (key : Nat)
+  | writeWrite (key : Nat)
+  deriving Repr, BEq
+
+structure Hit where
+  slot : Nat
+  rank : Nat
+  priorRank : Nat
+  hazard : Hazard
+  deriving Repr, BEq
+
+private def firstBound (t : Table) (r : Nat) (cs : List Nat) : Option (Nat × Nat) :=
+  match cs with
+  | [] => none
+  | c :: rest => let b := bound t c; if b < r then firstBound t r rest else some (c,b)
+
+private theorem firstBound_none (t : Table) (r : Nat) (cs : List Nat) :
+    (firstBound t r cs).isNone = below t r cs := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    by_cases ok : bound t c < r <;> simp [firstBound, below, ok, ih, below] at *
+
+private def firstHit (f : Frontier) (i r : Nat) : Effect → Option Hit
+  | none => if f.allRanks < r then none else some ⟨i,r,f.allRanks,.currentOpaque⟩
+  | some a =>
+    if f.barriers < r then
+      match firstBound f.writers r a.reads with
+      | some (key,prev) => some ⟨i,r,prev,.writeRead key⟩
+      | none =>
+        match firstBound f.touches r a.writes with
+        | some (key,prev) => some ⟨i,r,prev,
+            if bound f.writers key = prev then .writeWrite key else .readWrite key⟩
+        | none => none
+    else some ⟨i,r,f.barriers,.priorOpaque⟩
+
+private theorem firstHit_none (f : Frontier) (i r : Nat) (e : Effect) :
+    (firstHit f i r e).isNone = allowed f r e := by
+  cases e with
+  | none => by_cases h : f.allRanks < r <;> simp [firstHit, allowed, h]
+  | some a =>
+    rw [allowed, ← firstBound_none, ← firstBound_none]
+    by_cases h : f.barriers < r <;> simp only [firstHit, h, ↓reduceIte, decide_true, decide_false,
+      Bool.true_and, Bool.false_and]
+    · cases firstBound f.writers r a.reads with
+      | some v => cases v; rfl
+      | none => cases firstBound f.touches r a.writes with
+                | some v => cases v; rfl
+                | none => rfl
+    · rfl
+
+/-- Keep the failing maximum from the actual scan. Successful rows use the
+same frontier update; no list of prior rows is retained or searched. -/
+def scanHit (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Nat → Option Hit
+  | [] => none
+  | i :: ids =>
+    let e := effect i
+    let r := rank i
+    match firstHit f i r e with
+    | some hit => some hit
+    | none => scanHit effect rank (advance f r e) ids
+
+theorem scanHit_erase (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) (ids : List Nat) :
+    (scanHit effect rank f ids).isNone = scan effect rank f ids := by
+  induction ids generalizing f with
+  | nil => rfl
+  | cons i rest ih =>
+    rw [scan, ← firstHit_none f i]
+    cases h : firstHit f i (rank i) (effect i) <;> simp [scanHit, h, ih]
+
 /-- Every earlier action keeps a bound, even after intervening actions. -/
 def Covered (f : Frontier) (r : Nat) (e : Effect) : Prop :=
   r ≤ f.allRanks ∧ match e with
@@ -104,6 +178,189 @@ theorem Covered.keep {f : Frontier} {r : Nat} {e : Effect} (h : Covered f r e)
       intro c hc
       exact Nat.le_trans (prior.2 c hc) (Nat.le_trans (raised s f.touches b.reads c).1
         (raised s (raiseAll s f.touches b.reads) b.writes c).1)
+
+/-- What the diagnostic claims about the two summaries. An opaque summary
+is a conservative scheduling barrier, with no claim about actual effects. -/
+def Hazard.matches : Hazard → Effect → Effect → Prop
+  | .currentOpaque, _, b => b = none
+  | .priorOpaque, a, _ => a = none
+  | .writeRead k, some a, some b => k ∈ a.writes ∧ k ∈ b.reads
+  | .readWrite k, some a, some b => k ∈ a.reads ∧ k ∈ b.writes
+  | .writeWrite k, some a, some b => k ∈ a.writes ∧ k ∈ b.writes
+  | _, _, _ => False
+
+private theorem raisedFrom (r : Nat) (t : Table) (cs : List Nat) (k : Nat) :
+    bound (raiseAll r t cs) k = bound t k ∨
+      bound (raiseAll r t cs) k = r ∧ k ∈ cs := by
+  induction cs generalizing t with
+  | nil => exact .inl rfl
+  | cons c cs ih =>
+    let t' := t.insert c (max (bound t c) r)
+    change bound (raiseAll r t' cs) k = _ ∨ _
+    rcases ih t' with old | ⟨eq, mem⟩
+    · by_cases same : k = c
+      · subst k
+        have v : bound t' c = max (bound t c) r := by simp [t', bound]
+        by_cases le : r ≤ bound t c
+        · exact .inl (old.trans (v.trans (Nat.max_eq_left le)))
+        · exact .inr ⟨old.trans (v.trans (Nat.max_eq_right (by omega))), by simp⟩
+      · exact .inl (old.trans (by simp [t', bound, Std.HashMap.getElem?_insert, Ne.symm same]))
+    · exact .inr ⟨eq, List.mem_cons_of_mem _ mem⟩
+
+private def Origin (seen : Nat → Prop) (rank : Nat → Nat) (r : Nat) (P : Nat → Prop) :=
+  r = 0 ∨ ∃ j, seen j ∧ rank j = r ∧ P j
+
+private def Wrote (fx : Nat → Effect) (k j : Nat) := ∃ a, fx j = some a ∧ k ∈ a.writes
+private def Touched (fx : Nat → Effect) (k j : Nat) :=
+  ∃ a, fx j = some a ∧ (k ∈ a.reads ∨ k ∈ a.writes)
+
+private structure History (seen : Nat → Prop) (rank : Nat → Nat) (fx : Nat → Effect) (f : Frontier) : Prop where
+  allR : Origin seen rank f.allRanks fun _ => True
+  bar : Origin seen rank f.barriers fun j => fx j = none
+  wr : ∀ k, Origin seen rank (bound f.writers k) (Wrote fx k)
+  touch : ∀ k, Origin seen rank (bound f.touches k) (Touched fx k)
+  covered : ∀ j, seen j → Covered f (rank j) (fx j)
+
+private theorem Origin.old (h : Origin seen rank r P) (i : Nat) :
+    Origin (fun j => seen j ∨ j = i) rank r P := by
+  rcases h with h | ⟨j,s,e,p⟩
+  · exact .inl h
+  · exact .inr ⟨j,.inl s,e,p⟩
+
+private theorem Origin.addMax (h : Origin seen rank r P) (hi : P i) :
+    Origin (fun j => seen j ∨ j = i) rank (max r (rank i)) P := by
+  by_cases le : rank i ≤ r
+  · rw [Nat.max_eq_left le]; exact h.old i
+  · exact .inr ⟨i,.inr rfl,(Nat.max_eq_right (by omega)).symm,hi⟩
+
+private theorem History.step (h : History seen rank fx f) (i : Nat) :
+    History (fun j => seen j ∨ j = i) rank fx (advance f (rank i) (fx i)) := by
+  have cov : ∀ j, seen j ∨ j = i → Covered (advance f (rank i) (fx i)) (rank j) (fx j) := by
+    rintro j (old | rfl)
+    · exact (h.covered j old).keep _ _
+    · exact covered_here ..
+  cases he : fx i with
+  | none =>
+    rw [he] at cov
+    exact ⟨h.allR.addMax trivial, h.bar.addMax he, fun k => (h.wr k).old i,
+      fun k => (h.touch k).old i, cov⟩
+  | some a =>
+    rw [he] at cov
+    refine ⟨h.allR.addMax trivial, h.bar.old i, ?_, ?_, cov⟩
+    · intro k
+      change Origin _ _ (bound (raiseAll (rank i) f.writers a.writes) k) _
+      rcases raisedFrom (rank i) f.writers a.writes k with old | ⟨eq,mem⟩
+      · rw [old]; exact (h.wr k).old i
+      · exact .inr ⟨i,.inr rfl,eq.symm,a,he,mem⟩
+    · intro k
+      let t := raiseAll (rank i) f.touches a.reads
+      change Origin _ _ (bound (raiseAll (rank i) t a.writes) k) _
+      rcases raisedFrom (rank i) t a.writes k with old | ⟨eq,mem⟩
+      · rw [old]
+        rcases raisedFrom (rank i) f.touches a.reads k with prior | ⟨eq,mem⟩
+        · change Origin _ _ (bound (raiseAll _ _ _) _) _; rw [prior]; exact (h.touch k).old i
+        · exact .inr ⟨i,.inr rfl,eq.symm,a,he,.inl mem⟩
+      · exact .inr ⟨i,.inr rfl,eq.symm,a,he,.inr mem⟩
+
+private theorem Origin.get (h : Origin seen rank r P) (pos : 0 < r) :
+    ∃ j, seen j ∧ rank j = r ∧ P j := h.resolve_left (by omega)
+
+private theorem firstBound_spec {t r cs k b} (hit : firstBound t r cs = some (k,b)) :
+    k ∈ cs ∧ bound t k = b ∧ r ≤ b := by
+  induction cs with
+  | nil => contradiction
+  | cons c cs ih =>
+    simp only [firstBound] at hit
+    split at hit
+    · obtain ⟨m,h⟩ := ih hit
+      exact ⟨List.mem_cons_of_mem _ m,h⟩
+    · cases hit
+      exact ⟨List.mem_cons_self,rfl,by omega⟩
+
+private theorem History.hit (h : History seen rank fx f) (pos : 0 < rank i)
+    (got : firstHit f i (rank i) (fx i) = some b) :
+    b.slot = i ∧ b.rank = rank i ∧ b.rank ≤ b.priorRank ∧
+    ∃ j, seen j ∧ rank j = b.priorRank ∧ b.hazard.matches (fx j) (fx i) := by
+  cases he : fx i with
+  | none =>
+    rw [he] at got
+    simp only [firstHit] at got
+    split at got <;> cases got
+    obtain ⟨j,s,r,_⟩ := h.allR.get (by omega)
+    exact ⟨rfl,rfl,by dsimp; omega,j,s,r,rfl⟩
+  | some a =>
+    rw [he] at got
+    simp only [firstHit] at got
+    split at got
+    · cases rd : firstBound f.writers (rank i) a.reads with
+      | some v =>
+        obtain ⟨k,p⟩ := v
+        simp only [rd, Option.some.injEq] at got
+        subst b
+        obtain ⟨mem,eq,le⟩ := firstBound_spec rd
+        obtain ⟨j,s,r,v,ev,w⟩ := (h.wr k).get (by omega)
+        exact ⟨rfl,rfl,le,j,s,r.trans eq,by simpa [ev,Hazard.matches] using And.intro w mem⟩
+      | none =>
+        cases wr : firstBound f.touches (rank i) a.writes with
+        | none => simp [rd, wr] at got
+        | some v =>
+          obtain ⟨k,p⟩ := v
+          simp only [rd, wr, Option.some.injEq] at got
+          subst b
+          obtain ⟨mem,eq,le⟩ := firstBound_spec wr
+          by_cases isWr : bound f.writers k = p
+          · obtain ⟨j,s,r,v,ev,w⟩ := (h.wr k).get (by omega)
+            exact ⟨rfl,rfl,le,j,s,r.trans isWr,by simpa [ev,isWr,Hazard.matches] using And.intro w mem⟩
+          · obtain ⟨j,s,r,v,ev,t⟩ := (h.touch k).get (by omega)
+            have rdMem : k ∈ v.reads := by
+              apply t.resolve_right
+              intro wrote
+              have cov := h.covered j s
+              unfold Covered at cov
+              rw [ev] at cov
+              have lower := cov.2.1 k wrote
+              obtain ⟨w,sw,rw',a',ew,mem'⟩ := (h.wr k).get (by omega)
+              have cw := h.covered w sw
+              unfold Covered at cw
+              rw [ew] at cw
+              have upper := cw.2.2 k (.inr mem')
+              omega
+            exact ⟨rfl,rfl,le,j,s,r.trans eq,by simpa [ev,isWr,Hazard.matches] using And.intro rdMem mem⟩
+    · cases got
+      obtain ⟨j,s,r,e⟩ := h.bar.get (by omega)
+      exact ⟨rfl,rfl,by dsimp; omega,j,s,r,e⟩
+
+/-- The maximum used by the first failed test is attained by a strictly earlier
+source slot. A checked index below upgrades the rank bound to a strict inversion. -/
+theorem scanHit_origin (fx : Nat → Effect) (rank : Nat → Nat) (n : Nat)
+    (positive : ∀ i, 0 < rank i) {b} (got : scanHit fx rank {} (List.range n) = some b) :
+    b.slot < n ∧ b.rank = rank b.slot ∧ b.rank ≤ b.priorRank ∧
+    ∃ j, j < b.slot ∧ rank j = b.priorRank ∧ b.hazard.matches (fx j) (fx b.slot) := by
+  have go (xs : List Nat) (ordered : xs.Pairwise (· < ·)) (small : ∀ i ∈ xs, i < n)
+      {seen f} (h : History seen rank fx f) (earlier : ∀ j, seen j → ∀ i ∈ xs, j < i)
+      (hit : scanHit fx rank f xs = some b) :
+      b.slot < n ∧ b.rank = rank b.slot ∧ b.rank ≤ b.priorRank ∧
+      ∃ j, j < b.slot ∧ rank j = b.priorRank ∧ b.hazard.matches (fx j) (fx b.slot) := by
+    induction xs generalizing f seen with
+    | nil => contradiction
+    | cons i xs ih =>
+      have parts := List.pairwise_cons.mp ordered
+      cases atI : firstHit f i (rank i) (fx i) with
+      | some v =>
+        simp only [scanHit, atI, Option.some.injEq] at hit
+        subst v
+        obtain ⟨slot,r,le,j,s,prev,cause⟩ := h.hit (positive i) atI
+        exact ⟨slot ▸ small i List.mem_cons_self,slot ▸ r,le,j,
+          slot ▸ earlier j s i List.mem_cons_self,prev,slot ▸ cause⟩
+      | none =>
+        simp only [scanHit, atI] at hit
+        apply ih parts.2 (fun k m => small k (.tail _ m)) (h.step i) _ hit
+        rintro j (s | rfl) k m
+        · exact earlier j s k (.tail _ m)
+        · exact parts.1 k m
+  exact go _ List.pairwise_lt_range (fun _ => List.mem_range.mp)
+    (seen := fun _ => False) ⟨.inl rfl,.inl rfl,fun _ => .inl (by simp [bound]),
+      fun _ => .inl (by simp [bound]),fun _ h => h.elim⟩ (by intros; contradiction) got
 
 /-- Directed to match source order. In particular both footprints must be known. -/
 @[expose] def Independent (e d : Effect) : Prop :=

@@ -1,3 +1,5 @@
+imports:
+  - module: v4/core/json-schema-generator
 source_matches:
   - match: |
       register(core, {ANYTHING, JSONSchema: () => JSONSchema, ANYTHING});

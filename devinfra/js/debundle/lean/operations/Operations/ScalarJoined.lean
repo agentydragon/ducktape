@@ -22,7 +22,7 @@ def Verified.ofSchedule {input initial final fuel tree q}
     (schedule : ScalarSchedule.Witness links mode)
     (src : MachineStartup.Evidence [.ecmascript] initial.installed ScalarStartup.world final.startupDisplay fuel) :
     Verified input initial final fuel tree :=
-  InstalledStartup.Receipt.ofExact installed (schedule.exactLayout [.ecmascript]) src (schedule.checkpoint _ _ _)
+  InstalledStartup.Receipt.ofMachine installed ⟨schedule.aligned.exports, fun w _ => schedule.checkpoint w⟩ src
 
 /-- Run inside the staging callback, before rename. The strict log is
 still needed for realization. Both execution equalities come from checking

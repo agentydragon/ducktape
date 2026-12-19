@@ -2,6 +2,7 @@ module
 
 public import Operations.ScheduleFrontier
 public import Operations.SemanticCut
+public import EsmSplit.CoreJS.Eval
 
 public section
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -62,21 +63,27 @@ func (p *Provider) budgetOperation(ctx context.Context, lease state.RefreshLease
 
 // prRepairDelay staggers distinct PRs over an extra fifth of the interval. Followers
 // of the same PR use the same offset, allowing their shared refreshes to coalesce.
-func (p *Provider) prRepairDelay(subject state.SubjectKey) time.Duration {
+// Merged and closed PRs take the longer interval; their webhooks still apply at once.
+func (p *Provider) prRepairDelay(subject state.SubjectKey, closed bool) time.Duration {
 	if subject.Kind != "pull_request" {
 		return 0
+	}
+	interval := p.prRepairInterval
+	if closed {
+		interval = p.closedPRRepairInterval
 	}
 	hash := fnv.New64a()
 	_, _ = hash.Write(strconv.AppendInt(nil, subject.RepositoryID, 10))
 	_, _ = hash.Write([]byte{':'})
 	_, _ = hash.Write([]byte(subject.Key))
-	return p.prRepairInterval + time.Duration(hash.Sum64()%uint64(p.prRepairInterval/5))
+	return interval + time.Duration(hash.Sum64()%uint64(interval/5))
 }
 
-func nextRepair(retryAt, lastSuccessAt *time.Time, delay time.Duration) *time.Time {
+// nextRepair is the earlier of a pending retry, for its reason, and the periodic repair after the last success.
+func nextRepair(retry deadline, lastSuccessAt *time.Time, delay time.Duration) deadline {
 	if delay > 0 && lastSuccessAt != nil {
 		repairAt := lastSuccessAt.Add(delay)
-		return earlierRetryAt(retryAt, &repairAt)
+		return retry.earlier(deadline{at: &repairAt, reason: subscriptionstore.DueRepair})
 	}
-	return retryAt
+	return retry
 }

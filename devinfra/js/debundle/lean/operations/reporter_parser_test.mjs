@@ -58,7 +58,7 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
     operations,
     JSON.stringify([
       { op: "rename", module: entry, binding: "requireElement", to: "findElement" },
-      { source: entry, target: worker, units: [1] },
+      { source: entry, target: worker, units: [1], importOrder: [], imports: { [entry]: [worker] } },
     ])
   );
   const out = path.join(root, "out-" + round);

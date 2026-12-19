@@ -2,9 +2,11 @@
 package durations
 
 import (
+	"math"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -49,6 +51,28 @@ func AppFreshness(app *notificationconfig.GitHubApp) time.Duration {
 // AppPRRepairInterval inherits AppFreshness when unset.
 func AppPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetPrRepairInterval(), AppFreshness(app))
+}
+
+// AppClosedPRRepairInterval is at least an hour, and never shorter than AppPRRepairInterval, when unset.
+func AppClosedPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetClosedPrRepairInterval(), max(time.Hour, AppPRRepairInterval(app)))
+}
+
+func AppPRAPIRetry(app *notificationconfig.GitHubApp) protosettings.Backoff {
+	return protosettings.BackoffOr(app.GetPrApiRetry(), protosettings.Backoff{
+		Initial: 5 * time.Second, Max: 300 * time.Second, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt,
+	})
+}
+
+// AppMergeabilityRecheck defaults to 5s, 15s, 45s, then 60s, for at most 8 rechecks per head.
+func AppMergeabilityRecheck(app *notificationconfig.GitHubApp) protosettings.Backoff {
+	return protosettings.BackoffOr(app.GetMergeabilityRecheck(), protosettings.Backoff{
+		Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8,
+	})
+}
+
+func SourceFailureRetry(s *notificationconfig.Settings) protosettings.Backoff {
+	return protosettings.BackoffOr(s.GetSourceFailureRetry(), protosettings.Fixed(60*time.Second))
 }
 
 func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {

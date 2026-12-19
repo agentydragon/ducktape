@@ -86,7 +86,15 @@ test("refuse a cycle that silently snapshots a hoisted var before assignment", a
   const safe = split("snapshot", "with-initializer", (input) =>
     writeFileSync(
       path.join(input, "operations.json"),
-      JSON.stringify([{ source: "entry.mjs", target: "snapshot.mjs", units: [0, 1] }])
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "snapshot.mjs",
+          units: [0, 1],
+          importOrder: [],
+          imports: { "entry.mjs": ["snapshot.mjs"] },
+        },
+      ])
     )
   );
   assert.equal(safe.result.status, 0, safe.result.stdout + safe.result.stderr);
@@ -107,7 +115,15 @@ test("refuse moving the factory call before its var constructor is assigned", ()
   const { out, result } = split("constructor", "eager-call", (input) =>
     writeFileSync(
       path.join(input, "operations.json"),
-      JSON.stringify([{ source: "entry.mjs", target: "factory.mjs", units: [1, 3], importOrder: ["entry.mjs"] }])
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "factory.mjs",
+          units: [1, 3],
+          importOrder: ["entry.mjs"],
+          imports: { "entry.mjs": ["log.mjs", "factory.mjs"] },
+        },
+      ])
     )
   );
   assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -120,14 +136,19 @@ test("refuse a lazy read of a binding the entry does not export", () => {
   const { out, result } = split("facade", "private-lazy", (input) =>
     writeFileSync(
       path.join(input, "operations.json"),
-      JSON.stringify([{ source: "entry.mjs", target: "describe.mjs", units: [1], importOrder: ["entry.mjs"] }])
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "describe.mjs",
+          units: [1],
+          importOrder: ["entry.mjs"],
+          imports: { "entry.mjs": ["log.mjs", "describe.mjs"] },
+        },
+      ])
     )
   );
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(
-    JSON.parse(result.stdout).reason,
-    /operation 1: .*import cycle between describe\.mjs and entry\.mjs; entry exports do not resolve/
-  );
+  assert.match(JSON.parse(result.stdout).reason, /operation 1: entry exports do not resolve to the same live cells/);
   assert.equal(existsSync(out), false);
 });
 
@@ -176,7 +197,13 @@ test("refuse a private reader that would expand another original module's namesp
       const reader = { ...batch.moves[1], importOrder: ["entry.mjs"] };
       writeFileSync(
         operationPath,
-        JSON.stringify([{ op: "batch", imports: { "entry.mjs": ["log.mjs", "reader.mjs"] }, moves: [reader] }])
+        JSON.stringify([
+          {
+            op: "batch",
+            imports: { "entry.mjs": ["log.mjs", "reader.mjs"], "driver.mjs": ["entry.mjs"] },
+            moves: [reader],
+          },
+        ])
       );
     },
     "driver.mjs"

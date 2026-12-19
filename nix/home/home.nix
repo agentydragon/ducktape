@@ -226,7 +226,9 @@ in
   nix.gc = {
     automatic = true;
     dates = "weekly";
-    options = "--delete-older-than 14d";
+    # --quiet drops the ~6k per-path "deleting ..." journal lines per run; the summary line and
+    # warnings/errors still print.
+    options = "--delete-older-than 14d --quiet";
   };
 
   nix.settings = {

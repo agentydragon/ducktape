@@ -179,7 +179,7 @@ service ActionService {
   // The same subject and viewer-specific policy as GetActionPolicy: the current snapshot followed by changed
   // snapshots. Intermediate states may be coalesced; reconnecting starts with a fresh snapshot. The stream remains
   // open while the caller is authorized and the service is running.
-  rpc WatchActionPolicy(GetActionPolicyRequest) returns (stream GetActionPolicyResponse) {
+  rpc WatchActionPolicy(WatchActionPolicyRequest) returns (stream WatchActionPolicyResponse) {
     option (google.api.http) = {get: "/v1/action-policy:watch"};
   }
 }
@@ -419,6 +419,20 @@ message GetActionPolicyRequest {
 }
 
 message GetActionPolicyResponse {
+  CallerActionPolicy action_policy = 1;
+}
+
+// The same selector as GetActionPolicyRequest.
+message WatchActionPolicyRequest {
+  reserved 2, 3;
+  reserved "identity", "identity_selector";
+  // Set at most one. Omit both to read the authenticated workload's policy.
+  agentplane.proto.ServiceAccount subject = 1;
+  // Canonical nonzero Identity UUID.
+  optional string identity_uid = 4;
+}
+
+message WatchActionPolicyResponse {
   CallerActionPolicy action_policy = 1;
 }
 

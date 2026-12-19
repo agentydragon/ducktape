@@ -206,3 +206,44 @@ func TestQuiesceResultTreatsOnlyQuiescedAsFinal(t *testing.T) {
 		})
 	}
 }
+
+type lostReplyGateway struct {
+	environmentruntimepb.UnimplementedGatewayLifecycleServer
+	calls atomic.Int32
+}
+
+func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+	g.calls.Add(1)
+	if req.GetFence().GetHolder() != "leader" || req.EnvironmentUid != "uid" || req.IncarnationUid != "pod" || req.AssignmentGeneration != 7 ||
+		req.AcceptedBootId != "boot" || req.Request.GetIfIdleSince().GetSeconds() != 42 {
+		return nil, status.Error(codes.InvalidArgument, "missing assignment or idle guard")
+	}
+	return nil, status.Error(codes.Unavailable, "reply lost after acceptance")
+}
+
+func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	credentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.SandboxControllerURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(credentials))
+	g := &lostReplyGateway{}
+	environmentruntimepb.RegisterGatewayLifecycleServer(server, g)
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "leader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
+	sb.Status.Incarnation = &sandboxapi.Incarnation{UID: "pod"}
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: sandboxapi.RuntimeDraining, AcceptedBootID: "boot"}
+	idle := time.Unix(42, 0)
+	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing attempt: %v", err)
+	}
+	sb.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.Unavailable || g.calls.Load() != 1 {
+		t.Fatalf("lost reply: %v, calls=%d", err, g.calls.Load())
+	}
+}

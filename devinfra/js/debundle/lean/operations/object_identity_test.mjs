@@ -4,8 +4,10 @@ import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
+const convertLeaf = { target: "convert.mjs", importOrder: [], imports: { "entry.mjs": ["convert.mjs"] } };
+
 function check(body, { refusal, expected = {}, promise = "ecmascript" } = {}) {
-  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], "convert.mjs");
+  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], convertLeaf);
   const native = observeModule(entry);
   assert.deepEqual(native, { output: "", exports: expected });
   const flags = ["--host-promise", promise];

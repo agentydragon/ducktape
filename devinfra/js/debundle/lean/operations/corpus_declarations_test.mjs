@@ -4,12 +4,12 @@ import { runSpec } from "./cli_fixture.mjs";
 
 const options = { ecmascript: true, flags: ["--renames=off"] };
 
-for (const [file, snapshot] of [
-  ["entry.mjs", undefined],
-  ["lexical.mjs", 7],
+for (const [file, snapshot, config] of [
+  ["entry.mjs", undefined, "config.yaml"],
+  ["lexical.mjs", 7, "lexical.yaml"],
 ]) {
   test(`moving both declarations preserves the early read in ${file}`, async () => {
-    const { entry, importOutput, ast } = runSpec("declarations_reads", { ...options, entry: file });
+    const { entry, importOutput, ast } = runSpec("declarations_reads", { ...options, entry: file, config });
     const locals = ast("main/values.mjs").body.flatMap((item) => (item.declaration ?? item).declarations ?? []);
     for (const name of ["current", "snapshot"]) {
       assert.ok(

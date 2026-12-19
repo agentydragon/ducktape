@@ -100,7 +100,7 @@ New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxP
 method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
-verify clients against `rpc.spiffe.ca_file` (or the deprecated `grpc_tls.client_ca_file`). Bearers, workload SVIDs and delegation envelopes
+verify clients against `rpc.spiffe.ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
 identity. Revoke requires the Sandbox UID and the
 binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
@@ -161,7 +161,7 @@ checks apply to every authorized writer.
 `claim_owner_kinds` maps exact service SPIFFE IDs to the claim kind they own (`CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
-register, release nor sync another kind's claims. It requires a client CA and defaults to empty,
+register, release nor sync another kind's claims. It defaults to empty,
 which denies the methods.
 
 - `RegisterIdentityClaim{identity_name, identity_uid, claim_key}`: `NOT_FOUND` unless a live Identity has that
@@ -215,6 +215,17 @@ declares the ServiceAccount, EgressCredential, PolicySet and grant independently
 removes the grant's native bindings and leaves the account intact. RBAC matches by name, so a
 live grant can bind a replacement ServiceAccount. Deleting an account alone does not revoke
 impersonation. Remove its grants and access to its credential when retiring the account.
+
+## Egress credential definitions
+
+`EgressCredential` definitions live in PostgreSQL and are served through PolicyService. A
+definition holds only a source reference (a Secret key or a Kubernetes ServiceAccount) and exact
+presentation targets; no secret value is part of an API message or database row. The egress proxy
+reads them through `WatchEgressCredentials` over its SVID connection. Get and the mutating methods
+require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
+the authenticated caller, so a retried create never adopts a same-named foreign record. Update
+and deletion require the exact record UID, and refuse a record with a managed owner
+(`FailedPrecondition`). Never resolve a name collision by copying ownership metadata.
 
 ## Workload credentials
 

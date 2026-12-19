@@ -119,7 +119,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))
-  let (run, _) ← IO.ofExcept ((executePreferred initial [] false [chunk] steps).mapError (·.refusal.reason))
+  let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
   unless run.moves.map (·.operation.units) == [[0, 2], [1, 3]] do throw (IO.userError "wrong owner groups")
   if (planEdits run facts true false).isOk then throw (IO.userError "strict collision accepted")
   let plan ← IO.ofExcept ((planEdits run facts true true).mapError (·.2.reason))
@@ -139,7 +139,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained [chosen] run.moves = true))
       | throw "stale selector"
     let ⟨physical⟩ ← GraphRealization.check input initial final tree
-    let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded
+    let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded (fun _ => pure ⟨physical⟩)
     let family ← MachineFamily.check initial.installed final.layout.installed
     let ⟨output, read⟩ ← DisplayMove.result (reinstall (GraphRealization.decode input final tree) final.templates)
     have files : Installed [chosen] [] (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run)

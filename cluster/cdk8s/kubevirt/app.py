@@ -66,7 +66,7 @@ def chart(app: App) -> Chart:
             certificate_rotate_strategy=KubeVirtSpecCertificateRotateStrategy(),
             configuration=KubeVirtSpecConfiguration(
                 developer_configuration=KubeVirtSpecConfigurationDeveloperConfiguration(
-                    # EnableVirtioFsStorageVolumes (alpha in v1.8.2) lets a guest mount a PVC as a
+                    # EnableVirtioFsStorageVolumes (alpha in v1.10.0) lets a guest mount a PVC as a
                     # directory over virtiofs, which Agentplane VM Sandboxes need for their state volume.
                     # Gotcha: virtiofsd runs as uid/gid 107 with no capabilities, so everything a guest
                     # writes lands as 107:107, `chown` fails, and only guest root and 107:107 can write.

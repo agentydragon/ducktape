@@ -95,7 +95,7 @@ def machineCall? (rows : List Nat) (s : State W) (callee : Addr) (args : List Va
           match entered : enterFunction (.mk name .normal false params [.ret e] site)
               closed .undef args .undef s with
           | .ok inner u =>
-            let ⟨operand⟩ ← MachineRegion.check W s.region u.cells.size inner e
+            let ⟨allWorlds⟩ ← MachineRegion.check s.region u.cells.size inner e
             return ⟨by
               intro fuel result t ran
               cases fuel with
@@ -111,7 +111,7 @@ def machineCall? (rows : List Nat) (s : State W) (callee : Addr) (args : List Va
                   obtain ⟨_, _, rfl, _⟩ := entry s s inner u (Sees.refl rfl) entered
                   rfl
                 exact (confined away rfl entry _ _ entered).trans
-                  (Kept.ofLocal away here (return_local operand n) ran)⟩
+                  (Kept.ofLocal away here (return_local (allWorlds W) n) ran)⟩
           | _ => none
         | _ => none
       else none

@@ -37,34 +37,13 @@ Keep the existing controller as sole writer.
 HarnessHost and Executor already use the [standalone gateway](../environments/runtimegateway/SPEC.md),
 which watches [Runtime assignments](../environments/internal/service/SPEC.md#runtime-assignments).
 
-**Remaining lifecycle handoff.** Environments still serves lifecycle and diagnostics.
-Its elected controller observes the Runtime directly and binds the workload.
-Move `Quiesce` forwarding first. Keep the elected controller's authenticated
-`WatchState(observe_only=true)` stream as the source of binding and completion
-evidence throughout this step.
-
-1. Deploy a controller-only gateway method before switching callers. Publish the
-   drain authorization with the durable attempt, before the first call.
-   Use the controller-verified boot from the
-   [draining assignment](../environments/internal/service/SPEC.md#runtime-assignments).
-   Never infer a missing boot from a gateway connection or grant new execution while draining.
-2. Require the current leader's authorization and match Environment UID, assignment
-   generation, incarnation and boot against a live assignment and authenticated
-   connection. Reject missing or stale evidence. Test withdrawal and replacement
-   while a call is in flight; discard replies for superseded targets.
-3. Select one transport per attempt. On timeout, wait for fresh `Quiesced` evidence
-   for that incarnation or the persisted retry deadline. Even after rollback,
-   never replay immediately through the old path. Exercise the
-   [lost-reply leader change](../environments/internal/controller/controller_test.go)
-   through the gateway before enabling it. Test the idle and generation guards
-   separately before moving `PrepareSuspend` and `ResumeAdmission`.
-
-**Observation handoff.** Before retiring the direct stream, demonstrate how the
-controller authenticates the first Runtime snapshot before an accepted boot exists.
-Keep binding authority in the control plane. Fence the old observer before accepting
-a successor's evidence in either rollout direction. Require a fresh authenticated
-snapshot before enabling idle shutdown. Inventory reports alone cannot authorize
-shutdown. Keep the existing dial direction; reverse connections are separate work.
+**Lifecycle and observation handoff.** The [gateway lifecycle protocol](../environments/runtimegateway/SPEC.md#controller-lifecycle)
+moves Quiesce, checkpoint admission and ongoing observations together. Environments keeps
+diagnostics and binding authority. Roll out the new gateway and Environments binaries before
+enabling `lifecycle_gateway_target`. Confirm successful fresh observations and held Executor
+operations during a drain. Rehearse leader loss, a lost reply, withdrawal, wake during idle
+quiescence and checkpoint restore before retiring the compatibility path. Inventory reports
+are never shutdown receipts.
 
 **Observation reporting (proposal, not deployed).** If observations must cross the boundary,
 reassess which ones before implementing this. The temporary report table was

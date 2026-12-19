@@ -293,5 +293,26 @@ def test_enabled_image_import_profiles_cancel_incomplete_on_short_fixture_failur
         assert metadata["complete"] is False
 
 
+def test_stuck_namespace_reports_finalizers_even_when_object_query_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
+    failure = RuntimeError("timed out waiting for namespace deletion")
+
+    def kubectl(*args: str, **kwargs: object) -> str:
+        if args[0] == "delete":
+            raise failure
+        if args[1] == "namespace":
+            return "NamespaceFinalizersRemaining: pvc-protection"
+        raise RuntimeError("discovery unavailable")
+
+    monkeypatch.setattr(node, "kubectl", kubectl)
+    with pytest.raises(RuntimeError, match="timed out") as info:
+        stack._delete_namespaces(node, [NAMESPACE])
+    assert info.value is failure
+    assert "pvc-protection" in str(info.value.__notes__)
+    assert "discovery unavailable" in str(info.value.__notes__)
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

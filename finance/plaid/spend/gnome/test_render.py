@@ -28,7 +28,15 @@ from finance.plaid.spend.allowance import PeriodId
 from finance.plaid.spend.models import SpendView
 from finance.plaid.spend.testing import dashboard
 from gnome.testing.fake_daemon import FakeDaemon, fake_daemon
-from gnome.testing.session import GnomeMenuCapture, GnomeSession, exec_output, gnome_session, string_reply, wait_until
+from gnome.testing.session import (
+    GnomeMenuCapture,
+    GnomeSession,
+    exec_output,
+    gnome_session,
+    layout_debug_enabled,
+    string_reply,
+    wait_until,
+)
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
@@ -350,7 +358,9 @@ def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(session, test_outputs, title="Plaid Spend GNOME extension")
+    return GnomeMenuCapture(
+        session, test_outputs, title="Plaid Spend GNOME extension", layout_debug=layout_debug_enabled()
+    )
 
 
 @pytest.mark.parametrize(
@@ -597,7 +607,7 @@ def test_sparkline_options(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
     def sparkline_image() -> Image.Image:
-        x, y, width, height = session.geometry("GetSparklineGeometry")
+        x, y, width, height = session.geometry("GetSparklineGeometry", interface=session.destination)
         return Image.open(BytesIO(session.screenshot())).convert("RGB").crop((x, y, x + width, y + height))
 
     try:

@@ -7,6 +7,7 @@ package agentplane.notification_service;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/backoff.proto";
 import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -18,6 +19,11 @@ message Settings {
     id: "settings.database_pool"
     message: "database_max_idle cannot exceed database_max_open"
     expression: "this.database_max_idle <= this.database_max_open"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.source_failure_retry"
+    message: "source_failure_retry.max_attempts is not supported: a failing source keeps retrying"
+    expression: "!has(this.source_failure_retry) || !has(this.source_failure_retry.max_attempts)"
   };
 
   // Workload credential, Identity and destination Sandbox namespace.
@@ -77,6 +83,9 @@ message Settings {
   reserved policy_service;
   // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
+  // The wait after a source fails, growing with how long it has failed the same way. A wait the source names
+  // itself, such as GitHub's rate-limit reset, is used instead. Default: a fixed 60s.
+  agentplane.proto.ExponentialBackoff source_failure_retry = 18;
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, runner_gateway;
@@ -168,6 +177,11 @@ message GitHubApp {
     expression: "!has(this.pr_repair_interval) || this.pr_repair_interval >= (has(this.freshness) ? this.freshness : duration('600s'))"
   };
   option (buf.validate.message).cel = {
+    id: "github_app.closed_pr_repair_interval"
+    message: "closed_pr_repair_interval must be at least pr_repair_interval"
+    expression: "!has(this.closed_pr_repair_interval) || this.closed_pr_repair_interval >= (has(this.pr_repair_interval) ? this.pr_repair_interval : has(this.freshness) ? this.freshness : duration('600s'))"
+  };
+  option (buf.validate.message).cel = {
     id: "github_app.webhook_deadlines"
     message: "webhook_queue_wait must leave time for ingestion"
     expression: "(has(this.webhook_queue_wait) ? this.webhook_queue_wait : duration('250ms')) < (has(this.webhook_timeout) ? this.webhook_timeout : duration('10s'))"
@@ -248,4 +262,19 @@ message GitHubApp {
     gte: {nanos: 1000000}
     lte: {seconds: 60}
   }];
+  // Base interval between periodic repairs of merged or closed PRs, before adding up to 20% jitter. Their webhooks
+  // still apply at once; a reopen returns the PR to pr_repair_interval. Absent means the longer of 1h and
+  // pr_repair_interval.
+  google.protobuf.Duration closed_pr_repair_interval = 16 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 604800}
+  }];
+  // A PR refresh the request budget turns away retries after the budget's next slot plus a delay for its wait so far
+  // (protosettings.Backoff.AfterWait; max_attempts does not apply). Absent means 5s to 300s, multiplier 2, jitter 0.5.
+  agentplane.proto.ExponentialBackoff pr_api_retry = 17;
+  // Rechecks of an open PR whose mergeability GitHub has not settled. Retry n waits per the schedule, restarting at
+  // a new mergeability result; CONFLICTING gets at most three. max_attempts caps the rechecks of one head commit,
+  // base ref and state, however often the base branch moves; zero disables them, and periodic repair still reads
+  // the PR. Absent means 5s growing 3x to 60s, no jitter, 8 attempts.
+  agentplane.proto.ExponentialBackoff mergeability_recheck = 18;
 }

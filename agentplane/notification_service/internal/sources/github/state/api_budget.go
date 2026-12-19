@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 // APIRequestDecision separates local pacing from a block signalled by GitHub.
@@ -84,21 +86,36 @@ func apiWaitColumn(installationID int64) string {
 	return "api_wait_since"
 }
 
-// ReleaseDeferred starts the wait on the same write that releases the claim.
-// Repeated denials keep the first timestamp, even across replicas. During a
-// rolling upgrade an older writer can complete a refresh without clearing it.
-func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError) error {
+// ReleaseDeferred starts the wait on the same write that releases the claim, and returns the deferral to report.
+// For a budget denial that is the budget's next slot plus retry's delay for the wait so far: every denial in one
+// instant gets the same next slot, so without that spread the turned-away refreshes wake together, one is admitted
+// and the rest are turned away again. The wait lives on the shared row (api_wait_since), so the delay is a function
+// of it rather than of a retry loop. Repeated denials keep
+// the first timestamp, even across replicas. During a rolling upgrade an older writer can complete a refresh
+// without clearing it.
+func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError, retry protosettings.Backoff) (*RefreshDeferredError, error) {
 	if deferred.budgetInstallation == nil {
 		table, _ := held.Key.refresh()
-		return table.Release(ctx, g.db, held.held)
+		return deferred, table.Release(ctx, g.db, held.held)
 	}
 	table, where, args := refreshWhere(held.Key)
 	column := apiWaitColumn(*deferred.budgetInstallation)
 	query := fmt.Sprintf(`UPDATE %[1]s SET claim = NULL, claim_until = least(claim_until, clock_timestamp()),
 		%[2]s = CASE WHEN %[2]s IS NULL OR %[2]s <= last_success_at THEN clock_timestamp() ELSE %[2]s END
-		WHERE %[3]s AND claim = $%[4]d`, table, column, where, len(args)+1)
-	_, err := g.db.ExecContext(ctx, query, append(args, held.held.Holder)...)
-	return err
+		WHERE %[3]s AND claim = $%[4]d
+		RETURNING extract(epoch FROM clock_timestamp() - %[2]s)`, table, column, where, len(args)+1)
+	var waitedSeconds float64
+	err := g.db.QueryRowContext(ctx, query, append(args, held.held.Holder)...).Scan(&waitedSeconds)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The claim was taken over; its holder owns the wait.
+		waitedSeconds = 0
+	} else if err != nil {
+		return nil, err
+	}
+	return &RefreshDeferredError{
+		Until:              deferred.Until.Add(retry.AfterWait(time.Duration(waitedSeconds * float64(time.Second)))),
+		budgetInstallation: deferred.budgetInstallation,
+	}, nil
 }
 
 // FinishAPIWait consumes the first deferral once, only if this lease still owns
@@ -126,4 +143,13 @@ func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installati
 		return 0, err
 	}
 	return admitted.Sub(since.Time), nil
+}
+
+// PRAPIBudgetLag is how far the App's furthest installation budget clock runs ahead of now, zero when none does.
+func (g *State) PRAPIBudgetLag(ctx context.Context, appID int64) (time.Duration, error) {
+	var seconds float64
+	err := g.db.QueryRowContext(ctx, `
+		SELECT greatest(0, coalesce(extract(epoch FROM max(request_clock) - clock_timestamp()), 0))
+		FROM github_pr_api_budget WHERE app_id = $1`, appID).Scan(&seconds)
+	return time.Duration(seconds * float64(time.Second)), err
 }

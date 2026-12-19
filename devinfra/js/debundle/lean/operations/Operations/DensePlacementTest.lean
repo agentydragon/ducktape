@@ -1,7 +1,8 @@
 module
 
+import Operations.DenseDecision
 import Operations.Graph
-import Operations.DenseAudit
+import Operations.MachineFamily
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -32,9 +33,28 @@ private def compareCopies (a b : Program) (expected : Bool) : IO Unit := do
     unless (published.toOption.any fun result => result.proof.strength == .allOutcomes) == ok do
       throw (IO.userError "wrong installed copy strength")
 
+/-- The plain producer needs no iterator premise. Even with identical row IDs
+and budgets, changing a value in the extracted array must prevent the exchange. -/
+private def plainAggregates : IO Unit := do
+  let record : Nat × Stmt := (0, .decl .const "r" (.obj [.init (.str "x") (.num 3)]))
+  let array (v : String) : Nat × Stmt := (1, .decl .const "a" (.arr [.str v]))
+  let exports := [("r","r"),("a","a")]
+  let source : Program := ⟨"entry", [⟨"entry", [], [record, array "left"], exports⟩]⟩
+  for (value, expect) in [("left", true), ("different", false)] do
+    let candidate : Program := ⟨"entry", [⟨"array", [], [array value], [("a","a")]⟩,
+      ⟨"entry", [⟨"array", [("a","a")]⟩], [record], exports⟩]⟩
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let plan := Thunk.mk fun _ => ExchangeScript.planFor rows.before.units rows.after.units
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let found := JointDecision.aggregates? work plan (Thunk.mk fun _ => some ⟨⟨exported, empty⟩⟩)
+    unless found.isSome == expect do throw (IO.userError "wrong plain record/array exchange")
+
 /-- Extract three copies across both a local marker and an allocation
 whose result is discarded. The graph move alone could use the fallback. -/
 public def main : IO Unit := do
+  plainAggregates
   let text := "const xs = ['a', 'b']; const ys = ['c', 'd']; const empty = []; " ++
     "const marker = 7; ['retained']; const both = [...xs, ...ys]; " ++
     "const label = ['date:', ...xs]; const copy = [...empty]; export {both, label, copy, marker};"
@@ -54,10 +74,9 @@ public def main : IO Unit := do
   unless plan == some [4,3,5,4,6,5] do throw (IO.userError "unexpected installed exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let check := fun ps => DenseDecision.joint? ps work plan ⟨exported, empty⟩
-  let some (checkpoint, ⟨checked⟩) := check moved.promises
+  let some (checkpoint, _) := check moved.promises
     | throw (IO.userError "missed the installed dense block")
-  have _audit := checked.holds
-  have _machine := checkpoint.before
+  discard <| IO.ofExcept (checkpoint.branch World.probe [] 128 none)
   if (check []).isSome then throw (IO.userError "accepted without native iteration")
 
   let graph ← copies "ys"

@@ -52,13 +52,18 @@ test("peel classes front to back, moving subclasses after their parents", () => 
   assert.deepEqual(observed, original);
 });
 
-function rejectMove(input, units, reason) {
+function rejectMove(input, units, importOrder, reason) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-refusal-"));
   const source = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, input);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   assert.match(move(source, log, out, 1).reason, reason);
   assert.equal(existsSync(out), false);
 }
@@ -67,6 +72,7 @@ test("refuse moving a subclass ahead of the parent that stays behind", () => {
   rejectMove(
     "class Base { method() { return 1; } } class Derived extends Base {} console.log(new Derived().method());",
     [1],
+    ["entry.mjs"],
     /cannot exchange units 0 and 1/
   );
 });
@@ -76,6 +82,7 @@ test("refuse a class with a static member named prototype", () => {
   rejectMove(
     "class Box { static prototype() { return 1; } } export { Box };",
     [0],
+    [],
     /static (?:property named|class method called) prototype/
   );
 });

@@ -1,3 +1,4 @@
+imports: [{ module: stringify/foldFlowLines }, { module: nodes/Scalar }]
 source_matches:
   - match: |
       var getFoldOptions = (ctx, isBlock) => ({ indentAtStart: EXPR, lineWidth: ctx.options.lineWidth, ANYTHING }),

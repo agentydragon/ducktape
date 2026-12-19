@@ -166,8 +166,8 @@ Deploy the sampler image before
 adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
-Set `gateway.target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
-each call names its environment by UID. Each Environments replica observes Runtimes independently, so the
+Set `gateway.target` to the standalone Runtime Gateway, `runtime-gateway.<namespace>.svc:8082`;
+each call names its environment by UID. Each Gateway replica watches assignments independently, so the
 load-balanced Service works with multiple replicas. A fixed
 `insecure_localtest_direct_executor.target` supports standalone fixtures without the proxy only
 when the target is a loopback IP address.
@@ -222,6 +222,18 @@ Historical `provider_wire/received` records retain their cursors and fragment di
 [inline cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration).
 An empty payload with a digest means that the original bytes are unavailable. No retry,
 recovery or continuation depends on those bytes.
+
+## Code Mode host frames
+
+The required `journal_code_mode_frames` setting journals every frame exchanged with the Code Mode
+host as a `javascript` boundary record. Staging turns it off (operator decision, 2026-12-19):
+each `session/execute` frame repeats the whole tool catalog, ~0.8 MiB with staging's Actions,
+and these frames had grown to ~69 GiB across the Sampler and History journals. With it off, the
+`cell`, `tool` and `executor` records still tie each exec call to its nested effects and result,
+but the host's requests, replies and delegate exchanges are not kept, and the
+`sampler_javascript_send_*` metrics record nothing. No recovery path reads these frames.
+[`prune-code-mode-frames`](../journalmaintenance/README.md#empty-stored-code-mode-host-frames)
+empties frames already stored in both journals.
 
 ## APB v1 journal repacking and verification
 
@@ -415,9 +427,8 @@ Gateway and History callers have no bearer option.
 
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
   The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
-  The Environments Runtime proxy's `environment_service.runtime_proxy.executor_callers` allowlist authorizes
-  access to the same `Executor` API the Runner serves inside the Sandbox. Default empty settings preserve
-  native operation and do not enable the new transport.
+  The [Gateway method rules](../environments/runtimeproxy/server.go) authorize the Central Sampler
+  service SVID for the `Executor` API the Runner serves inside the Sandbox.
 - The sampler exports to History with `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly
   grants the sampler service in its ingress policy; it retains the distinct executor
@@ -509,15 +520,15 @@ nested tools, executor, effect journal and History export.
       "provider_model": "native-code-model",
       "extra_headers": { "x-codex-exclude": "tools,usage.attribution" },
       "api": "responses",
-      "responses": { "dialect": "lite" },
-      "exec_encoding": "freeform",
+      "responses": { "api_dialect": "RESPONSES_DIALECT_LITE" },
+      "exec_tool_encoding": "EXEC_ENCODING_FREEFORM",
       "reasoning_efforts": ["", "high"]
     },
     "anthropic-api/ant-messages/claude-haiku-5-5": {
       "connection": "anthropic-organization",
       "provider_model": "claude-haiku-5-5",
       "api": "anthropic_messages",
-      "exec_encoding": "json",
+      "exec_tool_encoding": "EXEC_ENCODING_JSON",
       "auto_compact_tokens": 160000,
       "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
       "anthropic_messages": {
@@ -596,7 +607,7 @@ definitions remain in the [task DAG](../plans/task_dag.md).
 Langfuse export is an independent deferred follow-up; native exchanges are already retained in
 the sampler DB.
 
-`responses.dialect` and `exec_encoding` are independent; all four combinations are supported. `lite` uses Codex's
+`responses.api_dialect` and `exec_tool_encoding` are independent; all four combinations are supported. `lite` uses Codex's
 Responses Lite header, `additional_tools` input item and all-turn reasoning context. `standard`
 declares top-level Responses `tools` and omits the private Lite header, reasoning context and
 client metadata. With no reasoning effort selected, standard requests omit reasoning configuration
@@ -653,7 +664,7 @@ the matching contract. The sampler replays the active conversation window, inclu
 compaction, and leaves the provider to handle incompatible reasoning.
 If a Chat Completions route is removed, an idle, settled Session can switch to another Chat
 Completions route and replay its retained messages and tool calls. The top-level
-`context_compatibility_route_groups` map (formerly `context_compatibility_groups`) lists routes that can consume
+`context_compatibility_route_groups` map lists routes that can consume
 each other's context windows.
 Each named group uses one API shape. Chat Completions, Responses and Anthropic Messages support switches between group
 members with matching connection, tool encoding and continuation settings. Other switches require the
@@ -684,8 +695,7 @@ central Session into a native harness Session.
 ## Service certificate admission
 
 `service_callers` and `admin_service_callers` grant exact service SPIFFE IDs access to their
-respective RPC services and require a client CA: `rpc.spiffe.ca_file`, or `client_ca_file` in the
-deprecated `listen_tls`. Both default empty, which admits
+respective RPC services; `rpc.spiffe.ca_file` verifies their SVIDs. Both default empty, which admits
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 

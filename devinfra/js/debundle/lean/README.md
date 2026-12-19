@@ -1,6 +1,12 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. An accepted operation preserves normal completion and uncaught exceptions in every modeled host, and it keeps the same public exports and live bindings. Runs that reach code the model does not define stop there, and nothing after a stop is claimed; the verdict reports the level each check proved and where a reference run of the original stops ([SPEC § Acceptance](SPEC.md#acceptance)). A refused operation names the reason and changes nothing. [Operations CLI](operations/README.md)
+The **operations CLI**, `//devinfra/js/debundle/lean:operations`, checks
+an authored JavaScript split against the original program. The
+[contract](SPEC.md#acceptance) requires explicit ordered requests for
+every owner and agreement on one suspending machine through startup.
+[Current gaps](operations/PLAN.md#current-priorities) include inferred
+requests, retries and recursive proof dependencies. See the
+[CLI guide](operations/README.md) for current behavior.
 
 ```sh
 p=devinfra/js/debundle/lean

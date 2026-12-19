@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -34,6 +35,9 @@ import (
 )
 
 var database *postgres.Database
+
+// testFailureRetry is the production default: a fixed minute.
+var testFailureRetry = protosettings.Fixed(time.Minute)
 
 func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
@@ -183,9 +187,11 @@ func (h *harness) restart() {
 		h.t.Fatal(err)
 	}
 	publisher := publication.Adapter{Mode: "app"}
-	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings), publisher)
+	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings),
+		durations.AppMergeabilityRecheck(h.settings),
+		publisher)
 	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
-	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
+	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings, testFailureRetry)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -219,7 +225,7 @@ func (h *harness) follow(source githubmodel.Source) subscriptionstore.Subscripti
 		sourceadapter.GitHubAuthorization{Access: access}, time.Now().Add(7*24*time.Hour)); err != nil {
 		h.t.Fatal(err)
 	}
-	h.mailbox.Route(subscriptionstore.ProviderKey(id), testSession)
+	h.mailbox.Route(id, testSession)
 	return h.subscription(id)
 }
 

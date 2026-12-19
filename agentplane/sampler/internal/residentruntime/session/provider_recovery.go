@@ -299,23 +299,54 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	evidence := &sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}
 	attribution := providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}
-	sample := func(body []byte) (*sampleResult, error) {
-		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
-		defer stop()
-		hooks.ExtraHeaders = extraHeaders
-		if n := r.settings.ProviderBatchEvents; n != nil {
-			hooks.BatchEvents = int(*n)
-		}
-		if n := r.settings.ProviderReadBufferBytes; n != nil {
-			hooks.ReadBufferBytes = int(*n)
-		}
-		return sampler.Sample(providerCtx, client, connection, body, providerio.IdleClockPausedSink(evidence, hooks), attribution, compact, hooks)
-	}
 
 	shape := continuationShape(model)
 	if compact {
 		shape = nil
 	}
+	batchEvents := int(r.settings.GetProviderBatchEvents())
+	// On a WebSocket route the call goes on the Session's socket, which holds the continuation.
+	var openSocket func() (*responses.Socket, bool)
+	if !compact && model.GetResponses().GetTransport() == samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET {
+		handshake, err := newSocketHandshake(model, connection, attribution, extraHeaders)
+		if err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		socketClient, err := r.providerClients.SocketClient(model.GetConnection())
+		if err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		// A socket buffers what one evidence batch takes.
+		messageBuffer, _ := protocol.ProviderHooks{BatchEvents: batchEvents}.BatchLimits()
+		openSocket = func() (*responses.Socket, bool) {
+			dialCtx, cancel := context.WithTimeout(ctx, r.settings.ProviderResponseHeaderTimeout(model))
+			defer cancel()
+			return r.providerSocket(dialCtx, session.ID, socketClient, handshake, messageBuffer)
+		}
+	}
+	var socket *responses.Socket
+	socketOpened := false
+	if openSocket != nil {
+		if socket, socketOpened = openSocket(); socket == nil && shape != nil {
+			samplermetrics.ProviderContinuation(ctx, session.Model, samplermetrics.ContinuationNoSocket)
+			shape = nil
+		}
+	}
+	sample := func(body []byte) (*sampleResult, error) {
+		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
+		defer stop()
+		hooks.ExtraHeaders = extraHeaders
+		hooks.BatchEvents = batchEvents
+		if n := r.settings.ProviderReadBufferBytes; n != nil {
+			hooks.ReadBufferBytes = int(*n)
+		}
+		sink := providerio.IdleClockPausedSink(evidence, hooks)
+		if socket != nil {
+			return responsesAdapter{model}.sampleSocket(providerCtx, socket, body, sink, hooks)
+		}
+		return sampler.Sample(providerCtx, client, connection, body, sink, attribution, compact, hooks)
+	}
+
 	full, stored := wire, false
 	var continued *continuation.Request
 	if shape != nil {
@@ -349,13 +380,25 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 			result, err = sample(full)
 		}
 	}
+	if socket != nil && !socketOpened && errors.Is(err, responses.ErrSocketLost) {
+		// The provider closed the socket while it sat idle between calls. A new socket holds no response, so the
+		// request goes in full, over HTTP when the new handshake fails.
+		outcome = samplermetrics.ContinuationLost
+		socket, _ = openSocket()
+		result, err = sample(full)
+	}
 	if shape != nil {
 		samplermetrics.ProviderContinuation(ctx, session.Model, outcome)
 	}
 	if err != nil {
+		if socket != nil {
+			// The socket's latest response may be one this call interrupted.
+			r.continuation = nil
+		}
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	if shape != nil {
+	// A response over HTTP on a WebSocket route cannot be continued.
+	if shape != nil && (openSocket == nil || socket != nil) {
 		r.continuation = nil
 		if stored {
 			if r.continuation, err = continuation.New(shape, session.Model, wire, result.Records, result.ResponseID); err != nil {

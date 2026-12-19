@@ -8,6 +8,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import {
+  movedLeaf,
   certify,
   certifyMove,
   previewAfterRefusal,
@@ -15,6 +16,10 @@ import {
   stageMove,
   strictRefusal,
 } from "./check_move.mjs";
+
+const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
+const prototypeLeaf = { target: "prototype.mjs", importOrder: [], imports: { "entry.mjs": ["prototype.mjs"] } };
+const fieldsLeaf = { target: "fields.mjs", importOrder: [], imports: { "entry.mjs": ["fields.mjs"] } };
 
 function windowFlags(out) {
   const file = out + "-window.json";
@@ -65,7 +70,7 @@ const cases = [
 ];
 
 function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
-  const { entry, operation, out } = stageMove(source, units, "early.mjs");
+  const { entry, operation, out } = stageMove(source, units, earlyLeaf);
   const dir = path.dirname(entry);
   const reordered = path.join(dir, "reordered.mjs");
   const host = path.join(dir, "host.mjs");
@@ -147,7 +152,7 @@ test("a temporary inherited setter intercepts a callback despite absence before 
   assert.equal(vm.runInContext(source, context), 42);
   assert.equal("saveItem" in context, false);
 
-  const { entry, operation, out } = stageMove(source, [0], "prototype.mjs");
+  const { entry, operation, out } = stageMove(source, [0], prototypeLeaf);
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
   assert.equal(refused.guarantee, "all-outcomes");
   assert.equal(refused.reference.end, "stopped");
@@ -188,7 +193,7 @@ test("public-field installation must precede an observable record initializer", 
   const ordered = (key) => [...prefix(key), install, record].join("\n");
   const units = [0, 1, 2, 3, 4];
   const flags = ["--host-promise", "ecmascript"];
-  const legacy = stageMove(ordered("readCodes"), units, "fields.mjs");
+  const legacy = stageMove(ordered("readCodes"), units, fieldsLeaf);
   for (const [extra, reason] of [
     [[], "unsupported host reference globalThis"],
     [windowFlags(legacy.out), "an object is written to a property of host value window"],
@@ -200,7 +205,7 @@ test("public-field installation must precede an observable record initializer", 
   }
 
   const fresh = [...flags, "--reference-fresh-global", "__readCodes"];
-  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, "fields.mjs");
+  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, fieldsLeaf);
   const verdict = certify(entry, operation, out, fresh);
   assert.deepEqual(verdict.referenceFreshGlobals, ["__readCodes"]);
   assert.ok(readFileSync(path.join(out, "fields.mjs")).length);
@@ -208,7 +213,18 @@ test("public-field installation must precede an observable record initializer", 
 
   const dir = path.dirname(entry);
   const early = path.join(dir, "early.json");
-  writeFileSync(early, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units: [0, 1, 2, 4] }]));
+  writeFileSync(
+    early,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "fields.mjs",
+        units: [0, 1, 2, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["fields.mjs"] },
+      },
+    ])
+  );
   refuseStagedSchedule([...fresh, entry, early, path.join(dir, "early")]);
 
   await t.test("the original and certified split install a live callback in a fresh realm", () => {
@@ -390,7 +406,8 @@ function refuteEnumCrossing(entry, log, promises) {
 test("a single enum write changes the exported binding at an unanswered hook", () => {
   const { entry, operation } = stageMove(
     'hook("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
-    [1]
+    [1],
+    movedLeaf
   );
   refuteEnumCrossing(entry, operation, ["object-prototype-own-absent:item"]);
 });
@@ -477,7 +494,10 @@ function checkEnumCrossing(name, promises, observation, Kind) {
         promises.filter((p) => p !== key)
       )
     );
-    assert.deepEqual(refused.refusal.scheduleFailure.missingHostPromises, [key]);
+    const { obligationCode, pivotUnit, missingHostPromises } = refused.refusal.scheduleFailure;
+    assert.equal(obligationCode, "structural_initializer_may_throw_ahead");
+    assert.equal(pivotUnit, initializer);
+    assert.deepEqual(missingHostPromises, [key]);
   }
 }
 
@@ -596,7 +616,8 @@ test("a saved array iterator reads live values and stays exhausted", () => {
     const stillDone = cursor.next().done;
     if (first !== "a" || second !== "changed" || !done || !stillDone) throw 1;
     export { first, second, done, stillDone };`,
-    [0]
+    [0],
+    movedLeaf
   );
   const verdict = certify(entry, operation, out, [...windowFlags(out), "--host-promise", "ecmascript"]);
   assert.equal(verdict.reference.world, "deployment");
@@ -612,7 +633,8 @@ test("a materialized array iterator cannot silently skip a getter", () => {
     const cursor = Array.prototype[Symbol.iterator].call(items);
     Object.defineProperty(items, "0", { get() { throw new RangeError(); } });
     cursor.next();`,
-    [0]
+    [0],
+    movedLeaf
   );
   const refused = strictRefusal([...windowFlags(out), "--host-promise", "ecmascript", entry, operation, out]);
   assert.equal(refused.reference.reason, "Array iterator needs an own data element");
@@ -664,7 +686,18 @@ test("an inert function declaration preserves facts for a later own member read"
       "export { formats, identity };",
     ].join("\n")
   );
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "formats.mjs",
+        units: [0, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["formats.mjs"] },
+      },
+    ])
+  );
   certifyMove(entry, operations, out);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
@@ -736,8 +769,14 @@ test("dense spread: refute crossing the hook and certify an ordered producer and
   writeFileSync(
     recipe,
     JSON.stringify([
-      { source, target: "terms.mjs", units: [0, 1, 2, 3] },
-      { source, target: "prefixes.mjs", units: [4], importOrder: ["terms.mjs"] },
+      { source, target: "terms.mjs", units: [0, 1, 2, 3], importOrder: [], imports: { [source]: ["terms.mjs"] } },
+      {
+        source,
+        target: "prefixes.mjs",
+        units: [4],
+        importOrder: ["terms.mjs"],
+        imports: { [source]: ["terms.mjs", "prefixes.mjs"] },
+      },
     ])
   );
   certify(local, recipe, ordered);
@@ -750,7 +789,18 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   const operations = path.join(dir, "moves.json");
   const out = path.join(dir, "out");
   writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "early.mjs",
+        units: [0, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["early.mjs"] },
+      },
+    ])
+  );
   refuseStagedSchedule([entry, operations, out]);
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
@@ -769,7 +819,18 @@ test("advance two native spreads that finish before their flattened literal", ()
   const spread = "const combined = [...first, ...second];";
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "combined.mjs",
+        units: [0, 1, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["combined.mjs"] },
+      },
+    ])
+  );
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { combined: [...first, ...second] } };
   assert.deepEqual(observeModule(entry), expected);

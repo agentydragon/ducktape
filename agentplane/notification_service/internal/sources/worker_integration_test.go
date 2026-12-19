@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"os"
 	"reflect"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -26,6 +28,9 @@ var database *postgres.Database
 func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
 }
+
+// testFailureRetry is the production default: a fixed minute.
+var testFailureRetry = protosettings.Fixed(time.Minute)
 
 var testOwner = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 
@@ -41,7 +46,7 @@ func (p *fakeProvider) Process(ctx context.Context, claim subscriptionstore.Clai
 	if handle != nil {
 		return handle(ctx, claim, due)
 	}
-	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour)}
+	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour), Reason: subscriptionstore.DueLeaseDeferral}
 }
 
 func (p *fakeProvider) on(handle func(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error) {
@@ -72,7 +77,9 @@ func newHarness(t *testing.T) *harness {
 	actions := &fakeProvider{}
 	return &harness{
 		db: db, store: store, actions: actions,
-		worker: &sources.Worker{Store: store, Providers: map[string]sources.Provider{"actions": actions}},
+		worker: &sources.Worker{
+			Store: store, Providers: map[string]sources.Provider{"actions": actions}, FailureRetry: testFailureRetry,
+		},
 	}
 }
 
@@ -145,8 +152,8 @@ func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
 		retry   time.Duration
 	}{
 		{
-			"default retry", &sources.ProviderError{Kind: model.FailureUnavailable, Message: "Actions Service unavailable"},
-			model.FailureUnavailable, "Actions Service unavailable", sources.DefaultRetry,
+			"configured retry", &sources.ProviderError{Kind: model.FailureUnavailable, Message: "Actions Service unavailable"},
+			model.FailureUnavailable, "Actions Service unavailable", time.Minute,
 		},
 		{
 			"retry the Provider asks for", &sources.ProviderError{Kind: model.FailureRateLimited, Message: "rate limited", RetryAfter: 10 * time.Second},
@@ -176,11 +183,53 @@ func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
 	}
 }
 
+// The wait grows with how long the source has failed the same way, stops at the maximum, and starts over when the
+// failure changes kind.
+func TestARepeatedSourceFailureBacksOffUpToTheMaximum(t *testing.T) {
+	h := newHarness(t)
+	retry := protosettings.Backoff{Initial: 10 * time.Second, Max: 40 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt}
+	h.worker.FailureRetry = retry
+	// The wait after failing for f: f*(Multiplier-1), within [Initial, Max].
+	wait := func(f time.Duration) time.Duration { return min(max(f, retry.Initial), retry.Max) }
+	subscription := h.subscribe(t)
+	unavailable := &sources.ProviderError{Kind: model.FailureUnavailable, Message: "Actions Service unavailable"}
+	for _, step := range []struct {
+		name       string
+		failure    *sources.ProviderError
+		failingFor time.Duration
+		// sameKind says whether failingFor counts: a new kind starts its failure now.
+		sameKind bool
+	}{
+		{"first failure", unavailable, 0, false},
+		{"failing for 30s", unavailable, 30 * time.Second, true},
+		{"failing for 10m", unavailable, 10 * time.Minute, true},
+		{"a different kind starts over", &sources.ProviderError{Kind: model.FailureProcessingError, Message: "bad response"}, 10 * time.Minute, false},
+	} {
+		since := time.Now().Add(-step.failingFor)
+		if _, err := h.db.ExecContext(t.Context(),
+			`UPDATE subscription SET next_attempt = now(), error_since = CASE WHEN error_since IS NULL THEN NULL ELSE $2::timestamptz END WHERE id = $1`,
+			subscription.ID, since); err != nil {
+			t.Fatal(err)
+		}
+		h.actions.returns(step.failure)
+		before := time.Now()
+		if worked, err := h.worker.ProcessOne(t.Context()); err != nil || !worked {
+			t.Fatalf("%s: source step = %v, %v", step.name, worked, err)
+		}
+		after := time.Now()
+		earliest, latest := before.Add(retry.Initial), after.Add(retry.Initial)
+		if step.sameKind {
+			earliest, latest = before.Add(wait(before.Sub(since))), after.Add(wait(after.Sub(since)))
+		}
+		requireWithin(t, step.name, h.subscription(t, subscription.ID).RetryAt, earliest, latest)
+	}
+}
+
 func TestADeferredSourceShowsNoFailureAndWaitsForItsTime(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	until := time.Now().Add(2 * time.Hour).Truncate(time.Microsecond)
-	h.actions.returns(&sources.ProviderDeferred{Until: until})
+	h.actions.returns(&sources.ProviderDeferred{Until: until, Reason: subscriptionstore.DueLeaseDeferral})
 
 	worked, err := h.worker.ProcessOne(t.Context())
 	if err != nil || !worked {
@@ -266,11 +315,11 @@ func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTh
 	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
 }
 
-func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
+func TestExpiryDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	h := newHarness(t)
 	sub := h.subscribe(t)
 	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
-		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1", sub.ID); err != nil {
+		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1", sub.ID); err != nil {
 			t.Fatal(err)
 		}
 		return &sources.ProviderError{Kind: model.FailureUnavailable, Message: "source unavailable"}
@@ -281,6 +330,6 @@ func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	}
 	h.requireNoSourceDue(t)
 	if retries := logs.Records(t, "msg", "notification source retry"); len(retries) != 0 {
-		t.Fatalf("cancelled subscription announced a retry: %v", retries)
+		t.Fatalf("expired subscription announced a retry: %v", retries)
 	}
 }

@@ -15,6 +15,7 @@ go_library(
         "main.go",
         "ownership.go",
         "protect_journal.go",
+        "prune_code_mode_frames.go",
         "verify_journal.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd",

@@ -1,3 +1,10 @@
+imports:
+  - module: compose/util_map_includes
+  - module: nodes/Pair
+  - module: nodes/YAMLMap
+  - module: compose/resolve_props
+  - module: compose/util_contains_newline
+  - module: compose/util_flow_indent_check
 source_matches:
   - match: |
       var startColMsg = EXPR;

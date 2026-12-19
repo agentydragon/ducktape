@@ -8,3 +8,5 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [area, centroid, cross, hull, contains, length]
+chunk_imports:
+  main: [{ module: area }, { module: centroid }, { module: hull }, { module: contains }, { module: length }]

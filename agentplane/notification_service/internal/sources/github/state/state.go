@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/google/uuid"
 )
 
@@ -122,6 +123,10 @@ type RefreshLease struct {
 	// Highest committed receipt still pending before the API read, never a receipt
 	// that arrived while the request was running. Only polled entities inherit it.
 	pendingThrough int64
+	// What a repair read is measured against: whether any receipt was still unapplied when the read was claimed,
+	// and whether the row had never been read successfully.
+	receiptsQueued bool
+	firstRefresh   bool
 }
 
 func needsReceiptBoundary(key RefreshKey) bool {
@@ -154,6 +159,9 @@ type RefreshDeferredError struct {
 }
 
 func (e *RefreshDeferredError) Error() string { return "GitHub shared refresh deferred" }
+
+// BudgetDenial says the PR API budget, not another worker's lease, deferred the refresh.
+func (e *RefreshDeferredError) BudgetDenial() bool { return e.budgetInstallation != nil }
 
 // refreshRow is the state both kinds of shared row keep.
 type refreshRow struct {
@@ -257,12 +265,13 @@ type State struct {
 	db     *sql.DB
 	runner *transaction.Runner
 	// freshness is how long a validation or a subject refresh stays good.
-	freshness   time.Duration
-	publication publication.Adapter
+	freshness    time.Duration
+	mergeability protosettings.Backoff
+	publication  publication.Adapter
 }
 
-func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, publication publication.Adapter) *State {
-	return &State{db: db, runner: runner, freshness: freshness, publication: publication}
+func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability protosettings.Backoff, publication publication.Adapter) *State {
+	return &State{db: db, runner: runner, freshness: freshness, mergeability: mergeability, publication: publication}
 }
 
 // Freshness is the lifetime of a shared observation. Branch followers schedule
@@ -300,8 +309,16 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if err == nil && g.refreshFresh(key, row, now()) {
-		return nil, nil
+	if err == nil {
+		at := now()
+		if g.refreshFresh(key, row, at) {
+			return nil, nil
+		}
+		// A deferral changes nothing, so answer it without queueing for the GitHub lock. The locked path below
+		// still decides every claim.
+		if err := deferUnlocked(ctx, g.db, key, row, at); err != nil {
+			return nil, err
+		}
 	}
 
 	var acquired *RefreshLease
@@ -361,7 +378,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		acquired = &RefreshLease{
 			Key: key, held: held, Generation: row.generation, waits: row.waits,
-			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA,
+			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA, firstRefresh: !row.lastSuccessAt.Valid,
 		}
 		if _, ok := key.(AccessKey); ok {
 			acquired.InstallationGeneration = &row.installationGeneration
@@ -371,15 +388,62 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		// Receipt positions are allocated in commit order. A snapshot of the queue
 		// tail suffices because applied receipts cannot be applied again.
+		var tail int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&tail); err != nil {
+			return err
+		}
+		acquired.receiptsQueued = tail > 0
 		if needsReceiptBoundary(key) {
-			return tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&acquired.pendingThrough)
+			acquired.pendingThrough = tail
 		}
 		return nil
 	})
 	return acquired, err
 }
 
-func deferRefreshBackoff(ctx context.Context, tx transaction.Tx, key RefreshKey, row refreshRow) error {
+// deferUnlocked returns the *RefreshDeferredError the locked path of Acquire would return for row: a backoff that
+// has not passed, or another holder's live lease. It returns nil whenever the locked path must decide, including
+// when a commit or review parent check would end that path before the row is consulted.
+func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRow, at time.Time) error {
+	backoff := row.nextAttempt.Valid && row.nextAttempt.Time.After(at)
+	if !backoff && !row.claimUntil.Valid {
+		return nil
+	}
+	switch k := key.(type) {
+	case CommitRefreshKey:
+		_, headSHA, err := githubCommitParent(ctx, q, k)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && headSHA == "" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	case feedbackResource:
+		_, exists, err := githubReviewParent(ctx, q, k.parent())
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !exists {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if backoff {
+		return deferRefreshBackoff(ctx, q, key, row)
+	}
+	table, where, args := refreshWhere(key)
+	var until time.Time
+	err := q.QueryRowContext(ctx, fmt.Sprintf(`SELECT claim_until FROM %s WHERE %s AND claim_until > clock_timestamp()`,
+		table, where), args...).Scan(&until)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &RefreshDeferredError{Until: until.UTC()}
+}
+
+func deferRefreshBackoff(ctx context.Context, tx Querier, key RefreshKey, row refreshRow) error {
 	until := row.nextAttempt.Time
 	if row.claimUntil.Valid {
 		// A live lease takes precedence over backoff and is timed by the database clock.
@@ -455,10 +519,10 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 	return nil
 }
 
-// Fail records a failed refresh and releases the lease, and returns when the row may be refreshed again. An
-// access row stops being valid. It fails with *RefreshDeferredError, recording nothing, if the lease no longer
-// holds.
-func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry time.Duration) (time.Time, error) {
+// Fail records a failed refresh and releases the lease, and returns when the row may be refreshed again: retry's
+// delay for how long it has failed this way. An access row stops being valid. It fails with *RefreshDeferredError,
+// recording nothing, if the lease no longer holds.
+func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry protosettings.Backoff) (time.Time, error) {
 	var next time.Time
 	err := g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
@@ -473,7 +537,7 @@ func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceF
 		if row.errorKind.Valid && row.errorKind.String == string(kind) && row.errorSince.Valid {
 			since = row.errorSince.Time
 		}
-		next = at.Add(retry)
+		next = at.Add(retry.AfterWait(at.Sub(since)))
 		table, where, args := refreshWhere(lease.Key)
 		kindPlaceholder := len(args) + 1
 		set := fmt.Sprintf(`error_kind = $%d, error = $%d, error_since = $%d, error_observed_at = $%d, next_attempt = $%d`,

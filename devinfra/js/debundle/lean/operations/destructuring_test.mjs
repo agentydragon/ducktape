@@ -17,7 +17,12 @@ function split(source, units, flags = []) {
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   return { entry, ...run(entry, ops, flags) };
 }
 

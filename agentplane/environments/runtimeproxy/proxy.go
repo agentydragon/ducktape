@@ -12,12 +12,89 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type environmentRuntimeProxy struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
 	server *Server
+}
+
+type gatewayLifecycle struct {
+	environmentruntimepb.UnimplementedGatewayLifecycleServer
+	gateway *Gateway
+}
+
+func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
+		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
+	}
+	f := req.Fence
+	if f.GetEnvironmentUid() != req.EnvironmentUid || f.GetAssignmentGeneration() != req.AssignmentGeneration ||
+		f.GetIncarnationUid() != req.IncarnationUid || f.GetAcceptedBootId() != req.AcceptedBootId {
+		return nil, status.Error(codes.InvalidArgument, "Quiesce fence does not match route")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
+		return c.Quiesce(ctx, req.Request)
+	})
+}
+
+func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
+	if f.GetSuspensionGeneration() <= 0 || !f.GetIfIdleSince().IsValid() {
+		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
+		if _, err := c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince}); err != nil {
+			return nil, err
+		}
+		return &environmentruntimepb.GatewayLifecyclePrepareSuspendResponse{}, nil
+	})
+}
+
+func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
+	if f.GetSuspensionGeneration() <= 0 || f.IfIdleSince != nil {
+		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
+		if _, err := c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration}); err != nil {
+			return nil, err
+		}
+		return &environmentruntimepb.GatewayLifecycleResumeAdmissionResponse{}, nil
+	})
+}
+
+func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *environmentruntimepb.LifecycleFence, operation environmentruntimepb.LifecycleFence_Operation, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) (*T, error)) (*T, error) {
+	if f.GetOperation() != operation || f.EnvironmentUid == "" || f.IncarnationUid == "" || f.AcceptedBootId == "" || f.AssignmentGeneration == 0 {
+		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle assignment or wrong operation")
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.gateway.timeout)
+	defer cancel()
+	observer := p.gateway.observer
+	if err := observer.waitForDrain(ctx, f.EnvironmentUid, f.AssignmentGeneration); err != nil {
+		return nil, err
+	}
+	admit := func() (*runtimeConnection, error) {
+		if _, err := p.gateway.Authority.Check(ctx, f); err != nil {
+			return nil, err
+		}
+		return observer.admitLifecycle(f)
+	}
+	connection, err := admit()
+	if err != nil {
+		return nil, err
+	}
+	response, err := call(ctx, connection.runtime)
+	if err != nil {
+		return nil, err
+	}
+	// Never replay a command or accept a stale receipt after withdrawal or reconnect.
+	current, err := admit()
+	if err != nil {
+		return nil, err
+	}
+	if current != connection {
+		return nil, status.Error(codes.Aborted, "Runtime connection changed during lifecycle call")
+	}
+	return response, nil
 }
 
 // connection is this replica's authenticated Runtime connection for the environment the call names. Server.Methods
@@ -100,7 +177,7 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 	return connection.runtime.Quiesce(ctx, request)
 }
 
-func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
+func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*environmentruntimepb.PrepareSuspendResponse, error) {
 	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
@@ -108,7 +185,7 @@ func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *e
 	return connection.runtime.PrepareSuspend(ctx, request)
 }
 
-func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
+func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*environmentruntimepb.ResumeAdmissionResponse, error) {
 	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err

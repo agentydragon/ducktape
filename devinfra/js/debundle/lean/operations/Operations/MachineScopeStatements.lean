@@ -22,6 +22,11 @@ def ScopedStmt (s : Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree s.free e e' → ∀ {k l}, ReturnsFlow w k l →
     ∀ n, (Machine.run n (.stmt e s, k) : M w Ret) = Machine.run n (.stmt e' s, l)
 
+/-- Close a checked statement with an empty stack at its original machine budget. -/
+theorem ScopedStmt.exec (scope : ScopedStmt s) (agree : Agree s.free e e') (fuel : Nat) :
+    (Machine.execStmt fuel e s : M w Flow) = Machine.execStmt fuel e' s :=
+  M.bind_congr (scope agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ fuel) (fun _ => rfl)
+
 /-- For a recursive statement continuation it suffices to match all
 [Completion Records](https://tc39.es/ecma262/#sec-completion-record-specification-type)
 at the remaining step bounds, including nonlocal exits. -/

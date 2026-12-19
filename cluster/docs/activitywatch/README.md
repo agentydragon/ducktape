@@ -63,7 +63,7 @@ until the next run. Enabled on rugged, wyrm2, iguana, and atlas; a new desktop i
 in (tracked in `cluster/k8s/TODO.md`).
 
 Local startup waits for the bucket-list API to succeed. The
-`activitywatch-server-health.timer` user unit also checks it every minute. Two
+`activitywatch-server-health.timer` user unit also checks it every five minutes. Two
 HTTP 503 responses trigger a server restart once the database filesystem has free
 blocks and inodes. The health service logs deferred and attempted recovery in
 `journalctl --user -u activitywatch-server-health.service`.

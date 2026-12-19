@@ -1,22 +1,10 @@
 module
 
 import Operations.ScalarStartup
-import Operations.LegacyHolds
 import Operations.StartupTransfer
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
-
-private def exactFor {p q : Program} (pair : CheckedProbePair p q)
-    (checked : Checked [.ecmascript] p q true)
-    (full : checked.proof.strength = .allOutcomes) : FixedLayout.Exact [.ecmascript] p q where
-  pair := pair
-  exports := checked.exports
-  rows := by
-    have h := checked.proof.holds
-    rw [full] at h
-    intro w hw d n l r
-    exact (run_after_link n l).symm.trans ((h w hw d n).trans (run_after_link n r))
 
 private def checkResult {p d} (run : MachineStartup.Evidence [.ecmascript] p ScalarStartup.world d 128)
     (expected : List Nat) : IO Unit := do
@@ -41,14 +29,17 @@ private def fifo : IO Unit := do
   let src ← IO.ofExcept (ScalarStartup.source p graph.startupDisplay)
   let pair ← IO.ofExcept (checkProbePair p p)
   let ordered ← IO.ofExcept (checkLinkedMove [.ecmascript] pair)
-  have _both := ScalarStartup.transfer (FixedLayout.ordered pair ordered.placement) src rfl
-  let cells ← IO.ofExcept (EntryExports.resolve p.entry src.linked.linked)
+  let some ⟨family⟩ := MachineFamily.orderedFor? [.ecmascript] pair ordered.placement
+    | throw (IO.userError "missing all-bounds FIFO checkpoint")
+  let dst := MachineStartup.carry src (pair.after.forWorld ScalarStartup.world graph.startupDisplay)
+    (family.before ScalarStartup.world src.admitted graph.startupDisplay 128)
+  let cells ← IO.ofExcept (EntryExports.resolve p.entry dst.linked.linked)
   let some cell := cells.lookup "digits" | throw (IO.userError "missing digits")
-  unless src.evaluated.jobs.size == 2 && src.final.jobs.isEmpty do
+  unless dst.evaluated.jobs.size == 2 && dst.final.jobs.isEmpty do
     throw (IO.userError "expected exactly two jobs to drain")
-  let .fuel := Machine.drainJobs 128 1 src.evaluated | throw (IO.userError "one job budget completed two jobs")
-  let .ok (.num 0) _ := readCell cell src.evaluated | throw (IO.userError "ran a job before the drain")
-  let .ok (.num 12) _ := readCell cell src.final | throw (IO.userError "wrong FIFO order")
+  let .fuel := Machine.drainJobs 128 1 dst.evaluated | throw (IO.userError "one job budget completed two jobs")
+  let .ok (.num 0) _ := readCell cell dst.evaluated | throw (IO.userError "ran a job before the drain")
+  let .ok (.num 12) _ := readCell cell dst.final | throw (IO.userError "wrong FIFO order")
 
 public def main : IO Unit := do
   fifo
@@ -60,7 +51,7 @@ public def main : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
   let pairPath := "main/pair.mjs"
   let middle := "main/middle.mjs"
-  let batch := Operation.batch [⟨entry, pairPath, [0,2], .exact []⟩, ⟨entry, middle, [1], .exact []⟩]
+  let batch := Operation.batch [⟨entry, pairPath, [0,2], .declared []⟩, ⟨entry, middle, [1], .declared []⟩]
     [(entry, [pairPath, middle])]
   let final ← IO.ofExcept ((applyAll (·.apply · []) graph [batch]).mapError toString)
   let d := final.startupDisplay
@@ -73,10 +64,9 @@ public def main : IO Unit := do
     let .error "machine evaluation exhausted" := ScalarStartup.source prog d 1
       | throw (IO.userError "low budget counted as a normal startup")
   let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-  let .isTrue full := decEq checked.proof.strength .allOutcomes
-    | throw (IO.userError "missing all-outcomes evidence")
-  let c := exactFor pair checked full
-  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs src.admitted src.linked (pair.after.forWorld ScalarStartup.world d)
-    120 (some ⟨pair, checked.proof⟩))
-  have _both := ScalarStartup.transfer c src same
-  checkResult (← IO.ofExcept (ScalarStartup.source q d)) [0,2,1,3]
+  unless checked.proof.strength == .allOutcomes do throw (IO.userError "missing all-outcomes evidence")
+  let schedule : CheckedSchedule [.ecmascript] p q := ⟨pair, checked.proof⟩
+  let some ⟨family⟩ := schedule.checkedFor? | throw (IO.userError "missing all-bounds scalar checkpoint")
+  let dst := MachineStartup.carry src (pair.after.forWorld ScalarStartup.world d)
+    (family.before ScalarStartup.world src.admitted d 128)
+  checkResult dst [0,2,1,3]

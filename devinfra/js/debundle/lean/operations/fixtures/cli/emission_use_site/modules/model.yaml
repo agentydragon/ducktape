@@ -6,3 +6,4 @@ source_matches:
         }
       }
     bindings: [Greeting]
+imports: [{ module: decorate_helper }]

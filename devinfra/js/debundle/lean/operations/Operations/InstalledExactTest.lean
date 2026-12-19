@@ -1,6 +1,6 @@
 module
 
-import Operations.InstalledExact
+import Operations.InstalledReadback
 import Operations.LiteralView
 import Operations.StartupTransfer
 import NativeJs.Input
@@ -33,12 +33,12 @@ private theorem notOrdered (pair : CheckedProbePair p q) (ne : activeIds pair.be
   rw [(Res.ok.inj left).1, (Res.ok.inj right).1]
   exact sameUnit_ids same
 
-private def exercise (hidden retain : Bool) : IO Unit := do
+private def exercise (hidden : Bool) : IO Unit := do
   let s ← IO.ofExcept (graph hidden)
   let ms : List MoveOperation := [⟨"library.mjs", "left.mjs", [0,3], .declared ["library.mjs"]⟩,
     ⟨"library.mjs", "right.mjs", [1], .declared []⟩]
   let req := [("library.mjs", ["right.mjs","left.mjs"])]
-  match s.inspectBatch [] ms req .checked retain with
+  match s.inspectBatch [] ms req .checked with
   | .error why =>
     unless hidden && why.reason.contains "hidden" do throw (IO.userError why.reason)
   | .ok a =>
@@ -49,17 +49,12 @@ private def exercise (hidden retain : Bool) : IO Unit := do
       throw (IO.userError "expected a real change to the active order")
     have _ := notOrdered a.pair ne
     have receipt : InstalledExact [] s.before.modules s.installed a.candidate :=
-      InstalledExact.ofResult r a.publicExports
+      a.installedExact (fun w _ => r.checkpoint w)
     let src := a.pair.before.forWorld World.probe []
     let dst := a.pair.after.forWorld World.probe []
     have hw : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
     let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw src)
-    let some ⟨ready⟩ := StateMatch.probe a.pair.before.ready a.pair.after.ready |
-      throw (IO.userError "ready states differ")
-    let saved := InstalledExact.savedSchedule a.pair ready r []
-    let ⟨oldConsumer⟩ ← IO.ofExcept (checkStartupAt source saved
-      (InstalledExact.savedSchedule_strength a.pair ready r []))
-    have _ := oldConsumer.checkpoint
+    have _runs := receipt.run hw []
     have _ : StartupAt [] s.installed a.candidate [] World.probe referenceFuel := receipt.startup source
     let .ok () t := beforeJobs World.probe [] referenceFuel a.candidate | throw (IO.userError "target paused")
     let api ← IO.ofExcept (EntryExports.resolve "library.mjs" dst.linked)
@@ -68,6 +63,5 @@ private def exercise (hidden retain : Bool) : IO Unit := do
     IO.println s!"active IDs {activeIds a.pair.before} -> {activeIds a.pair.after}; library.result=5"
 
 public def main : IO Unit := do
-  for retain in [false,true] do
-    exercise false retain
-    exercise true retain
+  exercise false
+  exercise true

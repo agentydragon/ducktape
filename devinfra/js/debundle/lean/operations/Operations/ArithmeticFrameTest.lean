@@ -46,5 +46,19 @@ public def main : IO Unit := do
     if (ArithmeticPlacement.singleton? bad u).isSome then throw (IO.userError "unexpected reference trace")
     let .throw _ _ := runUnits 16 [u] bad | throw (IO.userError "expected evaluator throw")
     let .throw _ _ := Machine.runUnits 16 [u] bad | throw (IO.userError "expected machine throw")
+  -- Reassociation changes the evaluator threshold even when the complete
+  -- machine budgets agree. A machine budget alone cannot identify the
+  -- original statements in a proposed reorder.
+  let add := Expr.binary .add
+  let one := Expr.num 1
+  let post (e : Expr) : LinkedUnit := (u.id, .decl .const "posted" (.assign (.var "balance") e), u.env)
+  let balanced := post (add (add one one) (add one one))
+  let nested := post (add (add (add one one) one) one)
+  let some l := ArithmeticPlacement.singleton? s balanced | throw (IO.userError "balanced budget")
+  let some r := ArithmeticPlacement.singleton? s nested | throw (IO.userError "nested budget")
+  unless (MachinePrefix.compareBudgets? l.toPrefixBudget r.toPrefixBudget).isSome do
+    throw (IO.userError "reassociation changed the machine cost or store")
+  let .ok () _ := runUnits 5 [balanced] s | throw (IO.userError "balanced declaration did not finish")
+  let .fuel := runUnits 5 [nested] s | throw (IO.userError "nested declaration finished early")
   let unknown : LinkedUnit := (4,.expr .undef,u.env)
   if (ArithmeticPlacement.check? s [u,unknown] [u,unknown]).isSome then throw (IO.userError "unchecked tail")

@@ -139,10 +139,10 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionID := uuid.NewString()
-	if err := push.Send(&session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Announce{Announce: &sessionpb.Attached{SessionId: sessionID}}}); err != nil {
+	if err := push.Send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Announce{Announce: &sessionpb.Attached{SessionId: sessionID}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := push.Send(&session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Entry{Entry: journalEntry(1)}}); err != nil {
+	if err := push.Send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Entry{Entry: journalEntry(1)}}); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -254,9 +254,9 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		SessionId:         sessionID.String(),
 		ExecutionIdentity: &identitypb.Identity{Name: first.Identity.Name, Uid: string(first.Identity.UID)},
 	}
-	for _, frame := range []*session_ingresspb.PushFrame{
-		{Frame: &session_ingresspb.PushFrame_Announce{Announce: announce}},
-		{Frame: &session_ingresspb.PushFrame_Entry{Entry: journalEntry(1)}},
+	for _, frame := range []*session_ingresspb.PushRequest{
+		{Frame: &session_ingresspb.PushRequest_Announce{Announce: announce}},
+		{Frame: &session_ingresspb.PushRequest_Entry{Entry: journalEntry(1)}},
 	} {
 		if err := push.Send(frame); err != nil {
 			t.Fatal(err)

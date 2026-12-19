@@ -45,6 +45,7 @@ type AssignmentObserver struct {
 	config AssignmentObserverConfig
 
 	mu          sync.Mutex
+	changed     chan struct{}
 	assignments map[string]*environmentpb.RuntimeAssignment
 	live        map[string]*runtimeConnection
 	workers     map[string]assignmentWorker
@@ -165,7 +166,15 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 	var stopping []assignmentWorker
 	for uid, worker := range o.workers {
 		// An admission-only transition must not cancel a held session.
-		if next := assignments[uid]; sameRuntime(worker.assignment, next) {
+		next := assignments[uid]
+		// Accepting the observed boot must not tear down the controller's
+		// evidence stream or readiness will flap on every assignment refresh.
+		if live := o.live[uid]; live != nil && matchesEndpoint(next, live.destination) && next.AcceptedBootId == live.bootID {
+			worker.assignment = next
+			o.workers[uid] = worker
+			continue
+		}
+		if sameRuntime(worker.assignment, next) {
 			continue
 		}
 		worker.cancel()
@@ -173,6 +182,10 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 		stopping = append(stopping, worker)
 	}
 	o.assignments = assignments
+	if o.changed != nil {
+		close(o.changed)
+		o.changed = nil
+	}
 	o.expires = time.Now().Add(o.config.AssignmentTimeout)
 	o.mu.Unlock()
 
@@ -304,6 +317,25 @@ func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {
 func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	return o.admitLocked(uid, expected, held)
+}
+
+func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*runtimeConnection, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	c, err := o.admitLocked(req.EnvironmentUid, req.IncarnationUid, true)
+	if err != nil {
+		return nil, err
+	}
+	a := o.assignments[req.EnvironmentUid]
+	if a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING ||
+		a.Generation != req.AssignmentGeneration || a.AcceptedBootId != req.AcceptedBootId {
+		return nil, status.Error(codes.Aborted, "Runtime draining assignment changed")
+	}
+	return c, nil
+}
+
+func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*runtimeConnection, error) {
 	a := o.assignments[uid]
 	c := o.live[uid]
 	reason := ""
@@ -368,4 +400,70 @@ func (o *AssignmentObserver) Stats() (age time.Duration, connected int, rejected
 		age = time.Since(o.expires.Add(-o.config.AssignmentTimeout))
 	}
 	return age, len(o.live), maps.Clone(o.rejected)
+}
+
+// waitForDrain covers the gap between the committed status write and delivery
+// of its complete snapshot. Never wait for an older route to reappear.
+func (o *AssignmentObserver) waitForDrain(ctx context.Context, uid string, generation uint64) error {
+	for {
+		o.mu.Lock()
+		a := o.assignments[uid]
+		if a == nil || a.Generation >= generation || !time.Now().Before(o.expires) {
+			o.mu.Unlock()
+			return ctx.Err()
+		}
+		if o.changed == nil {
+			o.changed = make(chan struct{})
+		}
+		changed := o.changed
+		o.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// A controller can observe before admission. Its own authenticated binding
+// supplies the boot; the gateway cannot choose another endpoint or boot.
+func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.ObserveBoundRuntimeRequest) (*runtimeConnection, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	a := o.assignments[req.EnvironmentUid]
+	c := o.live[req.EnvironmentUid]
+	if !time.Now().Before(o.expires) || c == nil || !matchesEndpoint(a, c.destination) ||
+		a.Host != req.Host || a.ExpectedPeerUri != req.ExpectedPeerUri || a.IncarnationUid != req.IncarnationUid ||
+		a.EnvironmentUid != req.EnvironmentUid || req.BootId == "" || c.bootID != req.BootId {
+		return nil, status.Error(codes.Unavailable, "bound Runtime is not currently observed")
+	}
+	return c, nil
+}
+
+func (p *gatewayLifecycle) Observe(req *environmentruntimepb.ObserveBoundRuntimeRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	o := p.gateway.observer
+	c, err := o.boundRuntime(req)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	watch, err := c.runtime.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
+		SandboxUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid,
+	})
+	if err != nil {
+		return err
+	}
+	return streaming.ReceiveWithHeartbeat(ctx, p.gateway.timeout, status.Error(codes.Unavailable, "Runtime observation timed out"),
+		watch.Recv, nil, func(frame *environmentruntimepb.WatchStateResponse) error {
+			current, err := o.boundRuntime(req)
+			if err != nil {
+				return err
+			}
+			if current != c || frame.GetSandboxUid() != req.EnvironmentUid || frame.GetIncarnationUid() != req.IncarnationUid ||
+				frame.GetEnvironmentRuntimeBootId() != req.BootId || frame.GetFacts() == nil {
+				return status.Error(codes.Aborted, "Runtime observation changed")
+			}
+			return stream.Send(frame)
+		})
 }

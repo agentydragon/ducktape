@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // suspensionAdmission is guarded by Runtime.mu. A prepared checkpoint closes
@@ -24,7 +23,7 @@ func (s suspensionAdmission) prepared() bool { return s.idleSinceMicros != nil }
 // dispatch-fencing attempt before calling it, and may checkpoint RAM only after
 // this call succeeds. The gate is separate from lifecycle admissionOpen so a
 // same-incarnation WatchState adoption cannot reopen it before the checkpoint.
-func (r *Runtime) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
+func (r *Runtime) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*environmentruntimepb.PrepareSuspendResponse, error) {
 	if request == nil || request.Generation <= 0 || request.IfIdleSince == nil || request.IfIdleSince.CheckValid() != nil {
 		return nil, status.Error(codes.InvalidArgument, "positive generation and valid if_idle_since are required")
 	}
@@ -60,7 +59,7 @@ func (r *Runtime) PrepareSuspend(ctx context.Context, request *environmentruntim
 	if err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, nil
+	return &environmentruntimepb.PrepareSuspendResponse{}, nil
 }
 
 // A matching prepared attempt is already complete. Only a fresh generation
@@ -87,7 +86,7 @@ func (r *Runtime) checkPrepareSuspendLocked(incarnation string, generation, idle
 
 // ResumeAdmission is also the generation tombstone. A delayed PrepareSuspend
 // for a released attempt cannot close admission after the guest resumes.
-func (r *Runtime) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
+func (r *Runtime) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*environmentruntimepb.ResumeAdmissionResponse, error) {
 	if request == nil || request.Generation <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "positive generation is required")
 	}
@@ -109,5 +108,5 @@ func (r *Runtime) ResumeAdmission(ctx context.Context, request *environmentrunti
 	if err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, nil
+	return &environmentruntimepb.ResumeAdmissionResponse{}, nil
 }

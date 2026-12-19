@@ -6,3 +6,4 @@ unassigned_mode:
   relay: { kind: inline_in_entry }
   provider: { kind: inline_in_entry }
 import_order: { main: [], relay: [], provider: [owner] }
+chunk_imports: { main: [{ chunk: relay }], provider: [{ module: owner }], relay: [{ chunk: provider }] }

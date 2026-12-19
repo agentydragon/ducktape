@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certify, refuseAdvance, stageMove, strictRefusal } from "./check_move.mjs";
+import { movedLeaf, movedReadingEntry, certify, refuseAdvance, stageMove, strictRefusal } from "./check_move.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
 // stay in place while a neighbouring unit moves.
@@ -17,7 +17,7 @@ for (const [kind, statement, expected] of [
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
     const source = `const a = 2; const trace = []; ${statement} export { a, trace };`;
-    const { entry, operation, out } = stageMove(source, [0]);
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     const verdict = certify(entry, operation, out);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
     for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -85,7 +85,7 @@ for (const [name, body, expected] of [
 ]) {
   test("lexical switch: " + name, () => {
     const source = `const a = 2; let result = 0; ${body} if (result !== ${expected}) throw 0; export { result };`;
-    const { entry, operation, out } = stageMove(source, [0]);
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     certify(entry, operation, out);
     for (const file of [entry, path.join(out, "entry.mjs")]) {
       assert.deepEqual(observeModule(file), { output: "", exports: { result: expected } });
@@ -100,7 +100,7 @@ for (const [name, statement, error] of [
   ["a const cannot be reassigned", "switch (a) { case 2: const q = a; q++; }", "TypeError"],
 ]) {
   test("lexical switch throws: " + name, () => {
-    const { entry, operation, out } = stageMove(`const a = 2; const q = 3; ${statement} export { a };`, [0]);
+    const { entry, operation, out } = stageMove(`const a = 2; const q = 3; ${statement} export { a };`, [0], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
     assert.equal(verdict.reference.cause, "engine-error");
     assert.equal(verdict.reference.position, 2);
@@ -115,7 +115,7 @@ for (const [name, clauses] of [
   ["a nontrailing default", "default: let q = a; case 2: break;"],
 ]) {
   test("lexical switch stays unsupported: " + name, () => {
-    const { entry, operation, out } = stageMove(`const a = 2; switch (a) { ${clauses} } export { a };`, [0]);
+    const { entry, operation, out } = stageMove(`const a = 2; switch (a) { ${clauses} } export { a };`, [0], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped");
     assert.match(verdict.reference.reason, /opaque code/);
@@ -130,13 +130,17 @@ test("refuse to move a reader before a lexical switch writes its input", () => {
     const snapshot = [value];
     export { snapshot };
   `;
-  const entry = refuseAdvance(source, [2]);
+  const entry = refuseAdvance(source, [2], movedReadingEntry);
   assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
 });
 
 // The Node realm supplies TypeError and the ECMAScript promise resolves String.
 test("retained throw: strict startup refuses the throw, both Node modules throw TypeError", () => {
-  const { entry, operation, out } = stageMove("const a = 2; throw new TypeError(String(a)); export { a };", [0]);
+  const { entry, operation, out } = stageMove(
+    "const a = 2; throw new TypeError(String(a)); export { a };",
+    [0],
+    movedLeaf
+  );
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
   const args = [...flags, entry, operation];
   const strict = strictRefusal([...args, out + "-strict"]);
@@ -170,7 +174,7 @@ for (const [name, source] of [
     'function mark(x) { mark.last = x; return x; } switch (1) { case 1: mark("switch"); } const c = mark(2); export { c, mark };',
   ],
 ]) {
-  test("refuse " + name, () => refuseAdvance(source, [2]));
+  test("refuse " + name, () => refuseAdvance(source, [2], movedReadingEntry));
 }
 
 // Direct eval reads cells that static lowering cannot see, so moving `a`
@@ -186,7 +190,7 @@ for (const [name, source] of [
   ],
 ]) {
   test("refuse " + name, () => {
-    const { entry, operation, out } = stageMove(source, [0]);
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /direct `eval`/);
   });
@@ -199,7 +203,18 @@ test("refuse a graph module with a direct `eval` in a retained declaration", () 
   const out = path.join(tmp, "split");
   writeFileSync(entry, 'import { result } from "./provider.js"; export { result };');
   writeFileSync(path.join(tmp, "provider.js"), 'const peer = 7; const b = [eval("peer")]; export const result = b[0];');
-  writeFileSync(ops, JSON.stringify([{ source: "provider.js", target: "seed.mjs", units: [0] }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        source: "provider.js",
+        target: "seed.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "provider.js": ["seed.mjs"], "entry.js": ["provider.js"] },
+      },
+    ])
+  );
   const verdict = strictRefusal([entry, ops, out]);
   assert.match(verdict.reason, /provider\.js: [^\n]*direct `eval`/);
 });

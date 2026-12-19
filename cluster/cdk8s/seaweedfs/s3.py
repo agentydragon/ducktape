@@ -25,7 +25,13 @@ from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
-from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecAccess, BucketSpecClusterRef, BucketSpecReclaimPolicy
+from seaweed_bucket_crds.com.seaweedfs.seaweed import (
+    BucketSpecAccess,
+    BucketSpecClusterRef,
+    BucketSpecPlacement,
+    BucketSpecQuota,
+    BucketSpecReclaimPolicy,
+)
 from seaweed_resourcereferencegrant_crds.com.seaweedfs.seaweed import (
     ResourceReferenceGrant,
     ResourceReferenceGrantSpec,
@@ -93,13 +99,16 @@ def bucket(
     namespace: str,
     access: Sequence[BucketSpecAccess],
     adopt_existing: bool,
+    placement: BucketSpecPlacement | None = None,
+    quota: BucketSpecQuota | None = None,
     reclaim_policy: BucketSpecReclaimPolicy | None = BucketSpecReclaimPolicy.RETAIN,
     description: str | None = None,
 ) -> Bucket:
     """Bucket `name` of the Seaweed cluster, with `access` its whole access list.
     `adopt_existing` takes over a physical bucket that already exists instead of failing with
-    `BucketAlreadyExists`. Our policy: `Retain`; `reclaim_policy=None` leaves the CRD default,
-    also `Retain`."""
+    `BucketAlreadyExists`. `placement` pins where new writes go (disk type, replication), and
+    `quota` caps the bucket's size; `None` leaves the cluster defaults and no cap. Our policy:
+    `Retain`; `reclaim_policy=None` leaves the CRD default, also `Retain`."""
     return Bucket(
         scope,
         id,
@@ -107,6 +116,8 @@ def bucket(
         cluster_ref=BucketSpecClusterRef(name=CLUSTER_NAME, namespace=seaweedfs_namespace.NAME),
         access=access,
         adopt_existing=adopt_existing,
+        placement=placement,
+        quota=quota,
         reclaim_policy=reclaim_policy,
     )
 
@@ -207,6 +218,8 @@ class PrivateBucket(Construct):
         secret_name: str | None = None,
         key_fields: SecretKeyFields | None = AWS_ENV_KEY_FIELDS,
         additional_read_write_identities: Sequence[str] = (),
+        placement: BucketSpecPlacement | None = None,
+        quota: BucketSpecQuota | None = None,
     ) -> None:
         super().__init__(scope, id)
         secret = SecretRef(namespace=tenant, name=secret_name or f"{name}-s3-credentials")
@@ -217,6 +230,8 @@ class PrivateBucket(Construct):
             namespace=tenant,
             access=[BucketAccess.read_write(identity) for identity in (name, *additional_read_write_identities)],
             adopt_existing=adopt_existing,
+            placement=placement,
+            quota=quota,
             description=description,
         )
         self.identity = identity(self, "identity", name=name, namespace=tenant, description=description)

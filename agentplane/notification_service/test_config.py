@@ -78,6 +78,18 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
             ),
             id="repair at freshness",
         ),
+        pytest.param(
+            _settings(
+                github=config_pb2.GitHub(
+                    app=config_pb2.GitHubApp(
+                        app_id=1,
+                        pr_repair_interval=Duration(seconds=900),
+                        closed_pr_repair_interval=Duration(seconds=900),
+                    )
+                )
+            ),
+            id="closed repair at the open repair",
+        ),
     ],
 )
 def test_valid_settings(settings: config_pb2.Settings) -> None:
@@ -118,6 +130,19 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             ),
             "github_app.pr_repair_interval",
             id="repair before the default freshness",
+        ),
+        pytest.param(
+            _settings(
+                github=config_pb2.GitHub(
+                    app=config_pb2.GitHubApp(
+                        app_id=1,
+                        pr_repair_interval=Duration(seconds=1800),
+                        closed_pr_repair_interval=Duration(seconds=1200),
+                    )
+                )
+            ),
+            "github_app.closed_pr_repair_interval",
+            id="closed repair before the open repair",
         ),
         pytest.param(
             _settings(

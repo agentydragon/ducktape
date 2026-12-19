@@ -18,6 +18,7 @@ from cluster.cdk8s import (
     airlock,
     alloy_otlp_bearer,
     attendant,
+    attic_provider,
     budget_namespace,
     buildbuddy_executor,
     buildbuddy_kvm_worker,
@@ -210,7 +211,7 @@ from cluster.cdk8s.monitoring import (
     stack as monitoring_stack,
     tempo,
 )
-from cluster.cdk8s.nix_cache import attic as nix_cache_attic
+from cluster.cdk8s.nix_cache import attic as nix_cache_attic, attic_crossplane
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
 from cluster.cdk8s.ollama import app as ollama_app, tabby
 from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations, haku_openclaw_spike_backup
@@ -1892,7 +1893,7 @@ def generate_manifests(root: Path) -> None:
         nix_cache_attic.chart,
         siblings=["jwt-token.sops.yaml", "cache-keys.sops.yaml"],
         components=["./image-pins"],
-        config_map_generator=[nix_cache_attic.NEXT_CONFIG_MAP, nix_cache_attic.ROTATORS_CONFIG_MAP],
+        config_map_generator=[nix_cache_attic.SERVER_CONFIG_MAP, nix_cache_attic.ROTATORS_CONFIG_MAP],
     )
     nix_cache_kustomization = flux.flux_kustomization(
         flux_chart,
@@ -2095,6 +2096,20 @@ def generate_manifests(root: Path) -> None:
         depends_on=(crossplane_litellm_provider_kustomization, cert_manager_environment_kustomization),
         description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
     )
+    attic_provider_artifact = artifact(attic_provider.NAME, attic_provider.OUTPUT_DIR, attic_provider.PINS_DIR)
+    attic_provider_kustomization = crossplane.provider_kustomization(
+        flux_chart,
+        write_directory(root, attic_provider_artifact, attic_provider.chart, include_copied_components=True),
+        depends_on=(crossplane_litellm_provider_kustomization,),
+        description="Install the Attic provider after Crossplane and its registry credentials are ready.",
+    )
+    attic_crossplane_artifact = artifact(attic_crossplane.NAME, attic_crossplane.OUTPUT_DIR)
+    attic_crossplane.resources(
+        flux_chart,
+        write_directory(root, attic_crossplane_artifact, attic_crossplane.chart),
+        attic_provider_kustomization,
+        nix_cache_kustomization,
+    )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR
     )
@@ -2244,6 +2259,8 @@ def generate_manifests(root: Path) -> None:
             kyverno_artifact,
             litellm_keys_tf_artifact,
             litellm_crossplane_keys_artifact,
+            attic_provider_artifact,
+            attic_crossplane_artifact,
             buildbuddy_provider_artifact,
             crossplane_provider_agentplane_artifact,
             litellm_buildbuddy_crossplane_artifact,

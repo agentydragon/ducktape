@@ -2,6 +2,7 @@ module
 
 import Operations.MachineLiteralScript
 import Operations.ExchangeTransfer
+import Operations.PreviewReceipt
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -26,17 +27,23 @@ public def main : IO Unit := do
   let ready := pair.before.ready
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
-  let some ⟨comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
+  let some ⟨_comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
   for wrong in [none, some [], some [2], some [1, 2], some [2, 0]] do
     if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
       throw (IO.userError "accepted a missing or stale script")
   unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
-  let .script w k := route | throw (IO.userError "expected the existing script route")
+  let .conditional _ w k := route | throw (IO.userError "missing saved literal family")
   unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")
-  let ⟨lift⟩ ← IO.ofExcept (MachineFamily.checkedLift work none)
-  have _full := lift.lift (fun _ => True) comparison
+  let proofFor := fun (plan : ExchangePlan [] p q) =>
+    MoveProof.behavioral verdict.strength verdict.result.evidence plan
+  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script w k)⟩
+  if scriptOnly.checkedFor?.isSome then throw (IO.userError "script alone supplied preview evidence")
+  let saved : CheckedSchedule [] p q := ⟨pair, proofFor route⟩
+  let some ⟨checked⟩ := saved.checkedFor? | throw (IO.userError "lost the certified preview")
+  have _reported : Machine.Suspending.Equivalent verdict.strength (HostPromise.Worlds []) p q :=
+    checked.preview verdict.strength
   let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]
   let changedPair ← IO.ofExcept (checkProbePair p changedQ)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
@@ -82,8 +89,8 @@ public def main : IO Unit := do
     throw (IO.userError "schedule checker admitted the TDZ declaration")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
-  let .exchanged _ reverseVerdict _ (.script revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
-    | throw (IO.userError "expected the existing rightward script")
+  let .exchanged _ reverseVerdict _ (.conditional _ revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
+    | throw (IO.userError "missing saved rightward family")
   unless reverseVerdict.strength == .upToStop && revSteps.materialize == some [1, 2] do
     throw (IO.userError "changed the rightward schedule strength or script")
   if (MachineRoute.before? [] reversePair.before reversePair.after 0 (some (.script revWork revSteps))).isSome then

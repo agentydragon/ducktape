@@ -33,7 +33,7 @@ func TestBaselinePreservesDeployedHistory(t *testing.T) {
 func TestRetireHTTPBodyPreservesSamplerJournal(t *testing.T) {
 	ctx := t.Context()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	migratetest.UpTo(t, db, schema, 68)
+	migratetest.UpTo(t, db, schema, 70)
 	postgres.Exec(t, db, `WITH c AS (
 		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
 	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
@@ -51,11 +51,11 @@ func TestRetireHTTPBodyPreservesSamplerJournal(t *testing.T) {
 		t.Fatal("failed retirement lost a body")
 	}
 	postgres.Exec(t, db, `DELETE FROM sampler_http_body WHERE session_id='session'`)
-	migratetest.UpTo(t, db, schema, 69)
+	migratetest.UpTo(t, db, schema, 71)
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid=to_regclass('sampler_http_body')`) != 0 {
 		t.Fatal("empty detached table survived retirement")
 	}
-	if err := migratetest.Through(t, schema, 68).Up(ctx, db); err != nil {
+	if err := migratetest.Through(t, schema, 70).Up(ctx, db); err != nil {
 		t.Fatalf("capture-free rollback failed: %v", err)
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_event e

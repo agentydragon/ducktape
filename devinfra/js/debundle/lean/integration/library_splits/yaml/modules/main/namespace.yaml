@@ -1,3 +1,20 @@
+imports:
+  - module: nodes/identity
+  - module: visit
+  - module: nodes/Alias
+  - module: nodes/Scalar
+  - module: nodes/Pair
+  - module: nodes/YAMLMap
+  - module: nodes/YAMLSeq
+  - module: schema/Schema
+  - module: doc/Document
+  - module: errors
+  - module: compose/composer
+  - module: parse/namespace
+  - module: parse/lexer
+  - module: parse/line_counter
+  - module: parse/parser
+  - module: public_api
 # The helper and its first registration distinguish the public namespace from CST.
 source_matches:
   - match: |

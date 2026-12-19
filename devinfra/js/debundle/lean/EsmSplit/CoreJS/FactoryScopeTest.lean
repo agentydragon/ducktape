@@ -20,17 +20,27 @@ public def main : IO Unit := do
   let [(_, env)] := link.linked | throw (IO.userError "missing entry")
   let some receiver := env.vars.lookup "record" | throw (IO.userError "missing record")
   let some saved := env.vars.lookup "saved" | throw (IO.userError "missing destination")
-  let some ⟨factory, _⟩ := FactoryBinding.forReceiver? link.ready units 3 receiver
-    | throw (IO.userError "missed the factory with a hoisted closure")
-  let some watch := recordReceiver? link.ready (Thunk.mk fun _ => IncomingRegions.prepare? link.ready) units 3 true
-    | throw (IO.userError "missing receiver for the projected read")
-  unless watch.cell == receiver && watch.factory.isSome && watch.allowed 0 &&
-      !watch.allowed receiver.region && !watch.allowed saved.region && !watch.allowed factory.addr.region do
+  let incoming := Thunk.mk fun _ => IncomingRegions.prepare? link.ready
+  let [hoist, table, call, read] := units | throw (IO.userError "missing linked rows")
+  let moved := [hoist, table, read, call]
+  let crossings := crossingIds units moved
+  unless crossings.size == 2 && crossings.contains call.id && crossings.contains read.id do
+    throw (IO.userError "wrong crossed rows")
+  if !(receiverFacts link.ready incoming units (crossingIds units units)).isEmpty then
+    throw (IO.userError "prepared a receiver for an unchanged row")
+  let [direct, watch] := receiverFacts link.ready incoming units crossings | throw (IO.userError "missing receiver facts")
+  let some factory := watch.factory | throw (IO.userError "missing linked factory")
+  if direct.factory.isSome || direct.cell != receiver then throw (IO.userError "wrong direct access fact")
+  unless watch.cell == receiver && watch.allowed 0 && !watch.allowed receiver.region &&
+      !watch.allowed saved.region && !watch.allowed factory.addr.region do
     throw (IO.userError "receiver envelope lost an incoming capture or the factory")
-  if (FactoryBinding.forReceiver? link.ready units 2 receiver).isSome then
-    throw (IO.userError "included the pivot in its own prefix")
-  if (FactoryBinding.forReceiver? link.ready units 3 saved).isSome then
-    throw (IO.userError "treated the destination as a captured argument")
+  let [early] := receiverFacts link.ready incoming moved crossings
+    | throw (IO.userError "a later factory call justified the earlier read")
+  if early.factory.isSome then throw (IO.userError "watched factory before its use")
+  let readSaved : LinkedUnit := (read.id, .decl .const "pivot" (.get (.var "saved") (.str "x")), read.env)
+  let [other] := receiverFacts link.ready incoming [hoist, table, call, readSaved] crossings
+    | throw (IO.userError "mistook the call destination for a captured argument")
+  unless other.cell == saved && other.factory.isNone do throw (IO.userError "wrong receiver for the read")
   -- An alias puts the cell in a different region from the function object.
   let .ok () aliased := initVar env "saved" (.obj factory.addr) link.ready
     | throw (IO.userError "could not initialize the alias")

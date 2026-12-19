@@ -146,6 +146,14 @@ theorem machineAssignment {w : World} {s : State w} {inner : Env} {x : Name} {a 
     change finish (.name x) s = finish (.frozen x) s
     simp only [finish, map_eq_pure_bind, guarded, attempt, M.bind_apply, put bound live]
 
+/-- Replacing a captured const assignment with the frozen target also
+preserves short runs and the pending exception handlers. -/
+theorem Source.write (h : Source p) (w : World) (d : Display) (stack : List Machine.Frame) (fuel : Nat) :
+    let inner := { h.closed with this := Val.undef }
+    Machine.run fuel (.expr inner (.assign (.var h.x) (.num h.m)), stack) (h.after w d) =
+      Machine.run fuel (.expr inner (.assign (.frozen h.x) (.num h.m)), stack) (h.after w d) :=
+  machineAssignment (inner := { h.closed with this := Val.undef }) h.captures (h.initialized w d) h.m stack fuel
+
 open Machine in
 private theorem bodyResult {w : World} {s : State w} {inner : Env} {x : Name} {a : Addr} {v : Val}
     (bound : inner.vars.lookup x = some a) (live : s.cellAt a = some ⟨some v, false⟩)

@@ -26,7 +26,7 @@ type acknowledgementSink struct {
 
 func (acknowledgementSink) Send(*session_ingresspb.Acknowledgement) error { return nil }
 
-func (acknowledgementSink) Recv() (*session_ingresspb.PushFrame, error) { return nil, io.EOF }
+func (acknowledgementSink) Recv() (*session_ingresspb.PushRequest, error) { return nil, io.EOF }
 
 // A runner that never pauses keeps the ingress's frame queue non-empty, so only the batch limits bound a
 // transaction. Each commit is one transaction, so the distinct transaction IDs on the stored entries count them.
@@ -160,7 +160,7 @@ func TestRejectInvalidBatchBeforeCommit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			frames := &frameReader{queue: make(chan received, 2)}
-			frames.queue <- received{frame: &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Batch{
+			frames.queue <- received{frame: &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Batch{
 				Batch: &session_ingresspb.EventBatch{Entries: tc.entries},
 			}}}
 			frames.queue <- received{err: io.EOF}

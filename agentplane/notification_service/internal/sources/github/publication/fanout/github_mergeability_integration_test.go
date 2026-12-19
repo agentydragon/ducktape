@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -221,7 +222,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.state = githubstate.New(g.db, g.runner, testFreshness, publication.Adapter{})
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publication.Adapter{})
 	reconstructed, err := g.state.Subject(t.Context(), sub.Subject)
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +265,7 @@ func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *test
 	g.assertPullRequestRetry(t, sub, 5*time.Second, 1)
 
 	// Process restart preserves both the pending deadline and the tuple's next retry step.
-	g.state = githubstate.New(g.db, g.runner, testFreshness, publication.Adapter{})
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publication.Adapter{})
 	lease, err := g.state.Acquire(t.Context(), sub.Subject)
 	if lease != nil || err != nil {
 		t.Fatalf("refresh before pending deadline = %v, %v; want no lease", lease, err)
@@ -331,6 +332,55 @@ func TestUnknownRetryScheduleCapsAtSixtySecondsAndSettledResultsResetIt(t *testi
 	mergeable.Mergeability = githubmodel.Mergeable
 	mergeable.MergeCommit = testMergeCommit(mergeable.BaseSHA, mergeable.HeadSHA)
 	g.observePullRequest(t, sub, mergeable)
+	g.assertNoPullRequestRetry(t, sub, 0)
+}
+
+func TestBaseMovesDoNotRestartTheMergeabilityRechecks(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	unknown := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	}
+	// Each read sees a new base commit, as on a busy base branch; GitHub recomputes and answers UNKNOWN again.
+	for i, delay := range testMergeabilityDelays {
+		unknown.BaseSHA = strings.Repeat(string(rune('d'+i)), 40)
+		g.observePullRequest(t, sub, unknown)
+		g.assertPullRequestRetry(t, sub, delay, i+1)
+	}
+	unknown.BaseSHA = commitB
+	g.observePullRequest(t, sub, unknown)
+	g.assertNoPullRequestRetry(t, sub, len(testMergeabilityDelays))
+}
+
+func TestMergeabilityRechecksStopAtTheHeadCapUntilTheHeadChanges(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	observation := githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, State: githubmodel.PullRequestOpen}
+	// Alternating results restart the delays each time, but every recheck counts against the head.
+	for i := range testMergeability.MaxAttempts {
+		observation.BaseSHA = strings.Repeat(string(rune('d'+i)), 40)
+		observation.Mergeability = []githubmodel.MergeableState{githubmodel.MergeabilityUnknown, githubmodel.Conflicting}[i%2]
+		g.observePullRequest(t, sub, observation)
+		g.assertPullRequestRetry(t, sub, testMergeability.Initial, 1)
+	}
+	observation.BaseSHA = commitB
+	observation.Mergeability = githubmodel.MergeabilityUnknown
+	g.observePullRequest(t, sub, observation)
+	if retry := g.pullRequestRetryAt(t, sub); retry.Valid {
+		t.Errorf("recheck after %d rechecks of one head = %v, want none", testMergeability.MaxAttempts, retry.Time)
+	}
+
+	observation.HeadSHA = commitC
+	g.deliver(t, "pull_request", onPullRequest(7), withAction("synchronize"))
+	if err := g.tryCompletePullRequestRefresh(t, sub, observation); err != nil {
+		t.Fatal(err)
+	}
+	g.assertPullRequestRetry(t, sub, testMergeability.Initial, 1)
+
+	observation.Mergeability = githubmodel.Mergeable
+	observation.MergeCommit = testMergeCommit(observation.BaseSHA, observation.HeadSHA)
+	g.observePullRequest(t, sub, observation)
 	g.assertNoPullRequestRetry(t, sub, 0)
 }
 
@@ -752,7 +802,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("failed refresh lease = %v, %v", lease, err)
 	}
-	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", time.Hour)
+	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", protosettings.Fixed(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

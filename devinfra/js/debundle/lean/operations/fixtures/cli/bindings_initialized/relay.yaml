@@ -7,3 +7,4 @@ unassigned_mode:
 import_order:
   main: []
   leaf: [pair]
+chunk_imports: { leaf: [{ module: pair }], main: [{ chunk: leaf }] }

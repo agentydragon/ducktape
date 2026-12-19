@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -25,8 +26,9 @@ const (
 // config is the settings file (config.proto) plus the database URL, which a Secret supplies through
 // AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
 type config struct {
-	settings    *dispatcherconfig.Settings
-	databaseURL string
+	settings     *dispatcherconfig.Settings
+	databaseURL  string
+	environments *controlplane.Config
 }
 
 func loadConfig() (config, error) {
@@ -41,6 +43,16 @@ func loadConfig() (config, error) {
 	c := config{settings: settings, databaseURL: os.Getenv(dispatcherDatabaseURLEnv)}
 	if err := c.validate(); err != nil {
 		return config{}, err
+	}
+	if settings.GetEmbedEnvironments() {
+		env, err := controlplane.LoadConfig()
+		if err != nil {
+			return config{}, fmt.Errorf("embedded Environments: %w", err)
+		}
+		if err := env.ValidateEmbedded(settings.GetSandboxNamespace()); err != nil {
+			return config{}, err
+		}
+		c.environments = &env
 	}
 	return c, nil
 }

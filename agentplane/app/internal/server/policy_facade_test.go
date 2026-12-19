@@ -15,6 +15,8 @@ import (
 	egresspb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	rulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -49,7 +51,10 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	t.Helper()
 	ca := transporttesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
-	serverCredentials, err := (peertls.ServerTLSListener{Listen: ":0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile}).Credentials(peertls.PolicyControllerURI)
+	serverCredentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{
+		Tls:    &listenerconfig.TLS{CertFile: new(serverSVID.CertFile), KeyFile: new(serverSVID.KeyFile)},
+		Spiffe: &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
+	}, peertls.PolicyControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}

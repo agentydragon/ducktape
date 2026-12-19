@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackRequest
 public import Operations.CallbackStartup
 public import Operations.MachineCheckpoint
 import EsmSplit.CoreJS.MachineCall
@@ -196,9 +197,9 @@ theorem LateCopy.twice (copy : LateCopy r) (h : Delivery r w) (d : Display)
 /-- Run both installed programs to completion, with the first delivery
 inside registration and the second on its actual returned state. Only the
 renamed scalar changes spelling; the callback's name remains observable. -/
-theorem LateCopy.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+theorem LateCopy.fromLog {initial : GraphState} {request : CallbackRequest}
     {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial request.operations = .ok state)
     (copy : LateCopy r) (h : Delivery r w)
     (route : hostFallback (r.atHost w [] h.registered) h.handle c.fn) (n : Nat) :
     let d : Display := [(c.scalar, c.printed)]

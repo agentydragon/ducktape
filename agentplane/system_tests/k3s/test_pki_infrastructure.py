@@ -98,5 +98,30 @@ def test_warm_prepare_retries_admission_until_both_webhooks_are_ready(monkeypatc
     ]
 
 
+@pytest.mark.parametrize("recovers", [True, False])
+def test_bundle_apply_loses_webhook_after_probe(monkeypatch: pytest.MonkeyPatch, recovers: bool) -> None:
+    monkeypatch.setattr(pki_infrastructure, "READY_SECONDS", 10 if recovers else 0)
+    monkeypatch.setattr(pki_infrastructure, "wait_fixed", lambda _: wait_none())
+    attempts = 0
+
+    def kubectl(*args: str, **kwargs: object) -> str:
+        nonlocal attempts
+        if args[0] == "get":
+            return "trust-manager 0/1"
+        attempts += 1
+        if not recovers or attempts == 1:
+            raise RuntimeError('no endpoints available for service "trust-manager"')
+        return ""
+
+    bundles = [{"kind": "Bundle"}]
+    if recovers:
+        pki_infrastructure.apply_bundles(kubectl, bundles)
+        assert attempts == 2
+    else:
+        with pytest.raises(RuntimeError, match="no endpoints") as info:
+            pki_infrastructure.apply_bundles(kubectl, bundles)
+        assert "trust-manager 0/1" in info.value.__notes__
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

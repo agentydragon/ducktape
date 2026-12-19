@@ -37,7 +37,7 @@ def earlyState : Except String GraphState := do
   GraphState.init [] entry input
 
 def earlyMoves : List MoveOperation :=
-  [⟨"counter-entry.mjs", "producer.mjs", [1,2], .exact []⟩]
+  [⟨"counter-entry.mjs", "producer.mjs", [1,2], .declared ["counter-entry.mjs"]⟩]
 
 end EsmSplit.Approaches.Operations.MixedBatchFixture
 

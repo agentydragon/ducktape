@@ -12,7 +12,18 @@ function check(source, { refusal, error, global = true, compilation = global, fl
   const moves = path.join(root, "moves.json");
   const out = path.join(root, "out");
   writeFileSync(input, "const compile = Function;\n" + source);
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "compile.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "compile.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["compile.mjs"] },
+      },
+    ])
+  );
   const native = observeModule(input);
   assert.deepEqual(native, error ? { error, output: "" } : { exports: {}, output: "" });
   const flags = [...extra, "--host-promise", "ecmascript"];

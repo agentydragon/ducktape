@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineObject
+public import EsmSplit.CoreJS.Frame
 
 public section
 
@@ -53,15 +54,24 @@ def definitions? (env : Env) (a : Addr) (s : State World.probe) : (ps : List Pro
     | _ => none
   | _ => none
 
+/-- Successive definitions on a fresh receiver leave the original bindings
+and objects in place, even when a later definition replaces an earlier one. -/
+theorem Definitions.frame {base s t : State World.probe} (defs : Definitions env a s ps t)
+    (fresh : base.objAt a = none) (before : Extends base s) : Extends base t := by
+  induction defs with
+  | nil => exact before
+  | cons _ _ wrote _ ih => exact ih (before.afterCreateData fresh wrote)
+
 abbrev Publish (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr) (s : State World.probe) :=
   ∀ w d, (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a))
     (linkState w d s) = .ok () (linkState w d (s.assign dest (.obj a)))
 
 private def publish? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr) (s : State World.probe)
-    (bound : env.vars.lookup x = some dest) : Option (PLift (Publish kind env x dest a s)) :=
+    (bound : env.vars.lookup x = some dest) (b : Binding) (cell : s.cellAt dest = some b) :
+    Option (PLift (Publish kind env x dest a s)) :=
   if mutable : kind == .var then
-    match cell : s.cellAt dest with
-    | some ⟨some old,true⟩ => some ⟨by
+    match b with
+    | ⟨some old,true⟩ => some ⟨by
         intro w d
         rw [ite_eq_left mutable]
         have live : (linkState w d s).cellAt dest = some ⟨some old,true⟩ := cell
@@ -88,12 +98,14 @@ def build? (s : State World.probe) : (u : LinkedUnit) →
     Option ((next : State World.probe) × (a : Addr) × PLift (Built s u next a))
   | (id, .decl kind name (.obj (p :: ps)), env) => do
     let ⟨dest, bound⟩ ← (env.vars.lookup name).attach
-    guard (s.cellAt dest).isSome
+    let ⟨b, present⟩ ← (s.cellAt dest).attach
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a allocated =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
       let ⟨defined,⟨defs⟩⟩ ← definitions? env a allocated (p :: ps)
-      let ⟨published⟩ ← publish? kind env name dest a defined bound
+      have start := alloc_ok made
+      have kept := defs.frame start.1 start.2
+      let ⟨published⟩ ← publish? kind env name dest a defined bound b (kept.cells dest b present)
       return ⟨_, a, ⟨.record made own defs published⟩⟩
     | _ => none
   | _ => none

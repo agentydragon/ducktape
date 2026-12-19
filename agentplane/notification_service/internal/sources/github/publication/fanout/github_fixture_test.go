@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/google/uuid"
 )
 
@@ -34,9 +35,12 @@ const (
 )
 
 var (
-	commitA = strings.Repeat("a", 40)
-	commitB = strings.Repeat("b", 40)
-	commitC = strings.Repeat("c", 40)
+	testMergeability = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8}
+	// The delays testMergeability gives one UNKNOWN result.
+	testMergeabilityDelays = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
+	commitA                = strings.Repeat("a", 40)
+	commitB                = strings.Repeat("b", 40)
+	commitC                = strings.Repeat("c", 40)
 )
 
 // githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
@@ -72,7 +76,7 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 		Store: store, db: db, databaseURL: databaseURL, runner: runner,
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
-		state:       githubstate.New(db, runner, testFreshness, publication.Adapter{}),
+		state:       githubstate.New(db, runner, testFreshness, testMergeability, publication.Adapter{}),
 		coordinator: New(db, runner, store, mailbox, publication.Adapter{}),
 	}
 }
@@ -217,7 +221,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 		t.Fatal(err)
 	}
 	sessionID := g.sessionForLabel(label)
-	g.mailbox.Route(subscriptionstore.ProviderKey(id), sessionID)
+	g.mailbox.Route(id, sessionID)
 	return githubSubscription{ID: id, SessionID: sessionID, Source: source, Subject: subject}
 }
 
@@ -328,8 +332,8 @@ type githubStep struct {
 func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep {
 	t.Helper()
 	ctx := t.Context()
-	var version, generation int64
-	if err := g.db.QueryRowContext(ctx, `SELECT version, generation FROM subscription WHERE id = $1`, sub.ID).Scan(&version, &generation); err != nil {
+	var generation int64
+	if err := g.db.QueryRowContext(ctx, `SELECT generation FROM subscription WHERE id = $1`, sub.ID).Scan(&generation); err != nil {
 		t.Fatal(err)
 	}
 	base := g.validate(t, g.access())
@@ -347,7 +351,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 		t.Fatal(err)
 	}
 	return githubStep{Recording{
-		SubscriptionID: sub.ID, Version: version, Generation: generation, Filters: filters, Matched: matched,
+		SubscriptionID: sub.ID, Generation: generation, Filters: filters, Matched: matched,
 		More: len(matched) == DeliveryPageSize, Fence: base, Subject: sub.Subject,
 		SubjectGeneration: subject.Generation, RetryAt: subject.RetryAt,
 	}}

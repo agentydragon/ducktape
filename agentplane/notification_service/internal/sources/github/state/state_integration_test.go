@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 func TestRefreshOfASharedRowIsSingleFlight(t *testing.T) {
@@ -71,14 +73,14 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 		t.Fatalf("lease after the first expired = %v, %v", lease, err)
 	}
 	requireDeferred(t, g.state.CompleteAccess(t.Context(), *old, nil))
-	_, err = g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", time.Minute)
+	_, err = g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", protosettings.Fixed(time.Minute))
 	requireDeferred(t, err)
 	if status := g.status(t, subject); status.Access[0].Failure != nil || status.Access[0].CurrentlyValid {
 		t.Errorf("the replaced holder changed the grant: %+v", status.Access[0])
 	}
 
 	// A failure is shared: its backoff holds every worker off, and it is one episode for as long as its kind lasts.
-	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", 2*time.Minute)
+	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the backoff = %v, %v", lease, err)
 	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", 2*time.Minute); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", protosettings.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	again := g.status(t, subject).Access[0]
@@ -107,7 +109,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the second backoff = %v, %v", lease, err)
 	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", 2*time.Minute); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", protosettings.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if other := g.status(t, subject).Access[0]; other.Failure.Kind != model.FailureUnavailable || !other.Failure.Since.After(initial.Failure.Since) {
@@ -215,6 +217,64 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 	}
 }
 
+// A deferral, from a live lease or a backoff, never queues behind the GitHub lock.
+func TestDeferredRefreshesSkipTheGitHubLock(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	base := g.validate(t, g.access())
+	checks := CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
+	reviews := ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
+	prLease, err := g.state.Acquire(ctx, subject)
+	if err != nil || prLease == nil {
+		t.Fatalf("subject lease = %v, %v", prLease, err)
+	}
+	pr := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
+		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+	}
+	if err := g.state.CompleteSubject(ctx, *prLease, base, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, g.db, `UPDATE github_subject SET last_success_at = now() - $2::interval WHERE repository_id = $1`, g.repository, "11 minutes")
+
+	// Subject, CI and review rows are deferred by live leases; the access row by a backoff.
+	until := map[RefreshKey]time.Time{}
+	for _, key := range []RefreshKey{subject, checks, reviews} {
+		lease, err := g.state.Acquire(ctx, key)
+		if err != nil || lease == nil {
+			t.Fatalf("%T: lease = %v, %v", key, lease, err)
+		}
+		until[key] = lease.held.Until
+	}
+	var backoff time.Time
+	if err := g.db.QueryRowContext(ctx, `UPDATE github_repository_access SET valid_until = now() - interval '1 second',
+		next_attempt = now() + interval '1 minute' WHERE app_id = $1 RETURNING next_attempt`, g.app).Scan(&backoff); err != nil {
+		t.Fatal(err)
+	}
+	until[g.access()] = backoff
+
+	blocker, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock); err != nil {
+		t.Fatal(err)
+	}
+	hitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for key, want := range until {
+		lease, err := g.state.Acquire(hitCtx, key)
+		if lease != nil {
+			t.Fatalf("%T: got lease %+v while the GitHub lock is held, want it deferred", key, lease)
+		}
+		if deferred := requireDeferred(t, err); !deferred.Until.Equal(want.UTC()) {
+			t.Errorf("%T: deferred until %v, want %v", key, deferred.Until, want.UTC())
+		}
+	}
+}
+
 func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
 	g := newFixture(t)
 	ctx := t.Context()
@@ -227,7 +287,7 @@ func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
 	if deferred := requireDeferredAcquire(t, g, key); !deferred.Until.Equal(lease.held.Until) {
 		t.Fatalf("deferred until %v, want the live lease's end %v", deferred.Until, lease.held.Until)
 	}
-	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", time.Minute)
+	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", protosettings.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +434,7 @@ func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 	if err != nil || subjectLease == nil {
 		t.Fatalf("lease = %v, %v", subjectLease, err)
 	}
-	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", time.Minute)
+	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", protosettings.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +513,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
 	at := time.Now().UTC()
 	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
 	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
-	_, err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
+	err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
 	requireDeferred(t, err)
 	postgres.Exec(t, g.db, `UPDATE github_comment_refresh SET last_success_at = now() WHERE event='issue_comment'`)
 	g.invalidateInstallation(t)
@@ -461,7 +521,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
         AND last_success_at IS NOT NULL AND next_attempt <= now() AND claim IS NULL`); got != 1 {
 		t.Fatal("installation change must revoke the lease and schedule a read without losing the comment cursor")
 	}
-	_, err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
+	err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
 	requireDeferred(t, err)
 	if n := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event`); n != 0 {
 		t.Fatalf("stale refreshes stored %d comments", n)
@@ -481,7 +541,7 @@ func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
 	}
 	deferScope := func(held RefreshLease, installation int64) {
 		t.Helper()
-		if err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}); err != nil {
+		if _, err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}, testAPIRetry); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -508,6 +568,63 @@ func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
 	checkWait(next, g.installation, true)
 }
 
+var testAPIRetry = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt}
+
+func TestBudgetDenialsRetrySpreadOutGrowAndResetOnAdmission(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	slot := time.Now().Add(time.Second)
+	deny := func() time.Duration {
+		t.Helper()
+		held, err := g.state.Acquire(ctx, g.access())
+		if err != nil || held == nil {
+			t.Fatalf("acquire access = %v, %v", held, err)
+		}
+		deferred, err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{Until: slot, budgetInstallation: &g.installation}, testAPIRetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deferred.Until.Before(slot) {
+			t.Fatalf("retry at %v is before the budget's next slot %v", deferred.Until, slot)
+		}
+		return deferred.Until.Sub(slot)
+	}
+	within := func(name string, got, base time.Duration) {
+		t.Helper()
+		// The database clock adds a little to the recorded wait.
+		if low, high := time.Duration(float64(base)*(1-testAPIRetry.Jitter)), base+time.Second; got < low || got > high {
+			t.Fatalf("%s delay = %v, want within [%v, %v]", name, got, low, high)
+		}
+	}
+
+	// Refreshes turned away in the same instant spread out instead of all retrying at the next slot.
+	delays := map[time.Duration]bool{}
+	for range 20 {
+		delay := deny()
+		within("first denial", delay, testAPIRetry.Initial)
+		delays[delay] = true
+		postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = NULL")
+	}
+	if len(delays) < 15 {
+		t.Fatalf("20 first denials retried at only %d distinct times", len(delays))
+	}
+
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = now() - interval '20 seconds'")
+	within("after a 20s wait", deny(), 20*time.Second)
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = now() - interval '1 hour'")
+	within("after an hour's wait", deny(), testAPIRetry.Max)
+
+	held, err := g.state.Acquire(ctx, g.access())
+	if err != nil || held == nil {
+		t.Fatalf("acquire access = %v, %v", held, err)
+	}
+	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait == 0 {
+		t.Fatalf("admission wait = %v, %v", wait, err)
+	}
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET claim_until = now() - interval '1 second'")
+	within("first denial after admission", deny(), testAPIRetry.Initial)
+}
+
 func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
 	g := newFixture(t)
 	ctx := t.Context()
@@ -520,7 +637,7 @@ func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
 	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait != 0 {
 		t.Fatalf("wait after a newer success = %v, %v", wait, err)
 	}
-	if err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}); err != nil {
+	if _, err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}, testAPIRetry); err != nil {
 		t.Fatal(err)
 	}
 	if count := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository_access WHERE api_wait_since > last_success_at"); count != 1 {

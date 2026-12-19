@@ -1,6 +1,8 @@
 module
 
 import Operations.CallbackStartup
+import Operations.DisplayTransfer
+import Operations.MachineBeforeJobs
 import Operations.Reference
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
@@ -36,6 +38,19 @@ private def checked (source : String) : Except String GraphState := do
   let evidence ← DisplayMove.check state "selected" "commit"
   unless evidence.scalar.unit == 0 && evidence.printed == "changed" && evidence.key.spelling == "commit" do
     throw "unexpected display keys"
+  let .ordered saved := state.layout.proof | throw "expected an ordered move"
+  let some ⟨family⟩ := MachineFamily.orderedFor? state.promises ⟨evidence.link, ← state.layout.link⟩ saved
+    | throw "missing family for the displayed layout"
+  let .isTrue empty := decEq state.promises [] | throw "unexpected host promises"
+  have admitted : CoreJS.HostPromise.Worlds state.promises CoreJS.World.probe := by
+    rw [empty]; simp [CoreJS.HostPromise.Worlds]
+  have _runs := evidence.transfer family CoreJS.World.probe admitted 0
+  let d : CoreJS.Display := [(evidence.scalar, evidence.printed)]
+  let .ok () final := CoreJS.Machine.runProgram CoreJS.World.probe d 5 state.layout.installed
+    | throw "displayed startup did not finish at five ticks"
+  unless final.display.render evidence.scalar == evidence.printed &&
+      final.cellAt evidence.fnCell == some ⟨some (.obj evidence.fn), evidence.mutable⟩ do
+    throw "displayed startup lost the rename or the exported writer"
   let .error "renamed declaration does not own the export" := DisplayMove.check state "backup" "commit"
     | throw "accepted an equal-valued second cell"
   let rebound ← plan (source.replace "flag as selected" "spare as selected") "flag"

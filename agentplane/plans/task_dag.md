@@ -1265,6 +1265,12 @@ flowchart LR
     SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
+    SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
+    LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
+    LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
+    SAMPLER_CHAINING_LIVE_CHECKS[Operator run: live sanity checks of continued API calls]
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1296,23 +1302,48 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   by target, shard and failure signature, with attempt counts, affected invocations, failure
   fractions and retry cost. Check against a known fail-then-pass run and a permanent failure;
   distinguish cancellations and intentional repeated runs.
-- **`K3S_FIXTURE_LIFECYCLE` — bound stack setup and cleanup.** Reproduce the trust-manager
-  webhook with no ready endpoints and a namespace stuck terminating. Check readiness before
-  applying Bundles. On timeout capture remaining objects, finalizers and relevant controller
-  diagnostics without masking the original test failure. Cover recovery and permanent failure.
 - **`BROWSER_FIXTURE_COST` — account for thread browser timeouts.** Measure database, app
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — verify staging signals.** Deployment prerequisite:
-  Flux has synchronized the [Gateway dashboard](https://github.com/agentydragon/ducktape/pull/26478).
-  Verify the live queries against actual replica labels and compare freshness, reconnects,
-  connection counts and rejection reasons with Pod readiness. Distinguish an absent scrape,
-  a replica awaiting its first snapshot and zero traffic. Record expected idle behavior.
-- **`RUNTIME_GATEWAY_ALERTS` — actionable Gateway alerts.** Requires
-  `RUNTIME_GATEWAY_SIGNAL_CHECK`. Use observed baselines and the configured freshness deadline
-  to distinguish sustained routing loss from ordinary rolls. Test firing and recovery with
-  synthetic inputs, and link each alert to concrete diagnostic and recovery steps.
+- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — confirm ingestion.** Once Flux has synced the
+  [dashboard](https://github.com/agentydragon/ducktape/pull/26478), verify recent staging
+  samples for each ready Gateway replica. Distinguish absent series from idle traffic.
+  Close on confirmed signal delivery.
+
+### Session navigation and operator recovery
+
+- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** A backtrace over
+  5.3 million events exposed only summary and raw cursor pages in the
+  [direct CLI](../cli/internal/history/history.go). A 10,000-entry request returned
+  INVALID_ARGUMENT; a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
+  worked at that cursor. Surface supported limits and make forward progress across
+  variable-sized pages, with an explicit error for one oversized entry. Exercise compact
+  turn navigation on a long synthetic Session with tool output, removed ranges and
+  settlements. Find operator requests and replies without scanning every delta or
+  confusing automated inbox notices with user instructions. Preserve read authority.
+- **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
+  [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
+  the [Dispatcher](../session_dispatcher/dispatcher/attach.go) still needs the original
+  HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
+  how to mount the right store and which destinations are compatible. Cover two ready
+  hosts with different stores and no matching host. Keep native conversation IDs private.
+- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
+  destination B after BeginHandoff, both before and after sealed History transfer.
+  [The handoff](../session_dispatcher/internal/store/terminal.go) pins B for this generation;
+  [close and archive](../session_dispatcher/internal/store/admission.go) reject unfinished
+  transfers. Surface the pinned destination and phase after reload, allow safe same-target
+  retry, and define recovery for permanently deleted B before permitting any retarget.
+  Verify one History writer, unchanged retained events and no duplicate queued delivery.
+- **`RETAINED_VOLUME_UI` — inspect and release retained storage.** Extend the
+  [creation form's inventory](../app/frontend/sandboxes/list.tsx) with a discoverable
+  operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
+  and deletion state. Link dependent Sessions. An unattached volume can still be the
+  only copy of a detached Session's continuation. Resolve those references authoritatively
+  before exposing [DeleteVolume](../environments/internal/service/volumes.go), which
+  deletes the PVC. Require explicit confirmation and server-side protection against
+  attachment races, unresolved dependencies and replaced claims. Show pending deletion,
+  refresh and safe retry; verify denied access and preservation of unrelated volumes.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -1580,10 +1611,11 @@ no implementation or rollout is scheduled by this entry.
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
-Codex-style continuation as a route setting. HTTP `previous_response_id` for stored direct API
-routes is implemented; next, opt the direct OpenAI routes in on staging, then WebSocket through LLM
-ingress and LiteLLM for the subscription route. Langfuse
-shows each continued call's new items, grouped by Session (operator, 2026-12-18).
+Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
+on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
+on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
+the canary in a luna Session. Langfuse shows each continued call's new items,
+grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
@@ -1609,6 +1641,47 @@ compaction.
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
 thread.
+
+### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
+
+**Decision, unscheduled (operator, 2026-12-19).** Direct Anthropic Messages calls bypass LLM ingress
+and LiteLLM, so they leave no Langfuse generation. A Responses WebSocket turn's generation carries
+its Session but not its step or attempt: LiteLLM copies each turn's metadata from the handshake
+([plan](../sampler/plans/incremental_input.md#websocket-path)). Alternatives: route the
+Anthropic routes through LLM ingress and LiteLLM; add Sampler-side Langfuse export, possibly optional
+per route ([sketch](../sampler/plans/anthropic.md#optional-langfuse-export)); or both. No
+recommendation yet. Question for review: which calls must reach Langfuse, with which attribution?
+
+**Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
+the gaps.
+
+### `LITELLM_WS_FRAME_METADATA` — upstream per-frame metadata for LiteLLM WebSocket turns
+
+**Unscheduled, maybe later (operator, 2026-12-19).** LiteLLM logs each Responses WebSocket turn with a
+copy of the connection's logging object (`litellm_core_utils/litellm_logging.py` `copy_for_new_call`),
+so a `response.create` frame's `metadata` never reaches the turn's exported attributes and a WebSocket
+generation carries its Session but not its step or attempt
+([plan](../sampler/plans/incremental_input.md#websocket-path)). Propose upstream, as a LiteLLM issue or
+PR, that a frame's `metadata` merges into its turn's logging metadata; then the Sampler sends the step
+and attempt in each frame. The upstream post leaves the project, so it waits for the operator's go.
+
+**Exit.** A LiteLLM release we run merges frame metadata into turn logging and a luna generation in
+Langfuse names its step and attempt, or upstream declined and the reason is recorded under
+`SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
+
+### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
+
+**Tests written, operator run pending (operator request 2026-12-19).** The manual
+`//agentplane/sampler:test_live_provider.live` (`stored` case: an OpenAI API route, `OPENAI_API_MODEL` or
+`openai/oai-responses/gpt-6-luna`, with `store` and `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`) and
+`:test_live_anthropic_provider.live` (`test_live_anthropic_thread_sends_only_new_messages`:
+`message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
+effort change. They check that every sampling request after the first continues the response before
+it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
+effort control goes among a continued request's new messages. The ChatGPT WebSocket route is out of
+scope: the luna canary checks it on staging.
+
+**Exit.** Both manual targets pass against the real APIs.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
@@ -2691,6 +2764,8 @@ flowchart TD
     HTTP_BODY_MIGRATION -->|clean scans and stopped workers| HTTP_BODY_LEGACY_RETIREMENT[Retire the handoff and detached tables]
     HTTP_BODY_MIGRATION -->|save evidence before pruning| HTTP_BODY_JOB_CLEANUP[Remove completed cleanup Jobs and Pods]
     HTTP_BODY_MIGRATION -->|after the last rewrite| HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
+    HTTP_BODY_MIGRATION -->|shared Job name free| CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
+    CODE_MODE_FRAME_PRUNE -->|after the last rewrite| HTTP_BODY_VACUUM
     HTTP_BODY_MIGRATION -->|resolve inline differences| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|verified coverage and exclusions| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
@@ -2699,7 +2774,6 @@ flowchart TD
     LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
     SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
-    JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
@@ -2779,13 +2853,6 @@ content once. Report unique bytes pinned by old items, frozen requests and compl
 Identify which references retry, model changes, inspection and recovery need and when each can
 expire. Measure optional diagnostics and the exported journal tail separately.
 
-### `JOURNAL_TOOL_CATALOG_DEDUP` — compare shared tool catalogs with packed events
-
-**Unscheduled.** Compare [draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
-with current packing on the same `javascript/send` events. Count `enabled_tools`, reference and
-index bytes and WAL in both stores. Recommend whether to pursue sharing after verifying
-byte-exact replay across catalog changes, caller isolation and independent Session deletion.
-
 ### `HISTORY_BODY_SHARING` — measure repeated bodies in History
 
 **Ready, read-only.** Follow a [tool output](storage_representations.md#measured-targets)
@@ -2837,12 +2904,25 @@ reuse before considering a wider prune. This task does not re-enable backups.
 
 ### `HTTP_BODY_MIGRATION` — verify both stores and prune residual HTTP bodies
 
-**In progress.** At 2026-12-19 00:52 UTC the staging `http-body-prune` Job logs showed
-the Sampler dry run active. History runs next. The two retries accounted for all 1,441
-busy bodies. Review both stores using the [scan checklist](storage_representations.md#complete-the-historical-http-body-migration).
+**In progress.** At 2026-12-19 11:44 UTC, staging `http-body-prune` logs and the
+[Sampler inventory](storage_representations.md#complete-the-historical-http-body-migration)
+accounted for 160 of 163 Sessions with clean dry runs. Finish `sampler-40` through
+`sampler-42` and the History dry run, which starts alongside `sampler-42`.
 Resolve every failure, pending HTTP fragment and unexplained skip. If bodies remain, prune only
 the affected HTTP copies and verify those ranges again. Close when both scans reconcile
 and the Job and Pod have stopped. Preserve journal entries and digests.
+
+### `CODE_MODE_FRAME_PRUNE` — empty stored Code Mode host frames in both stores
+
+**Ready after rollout.** The operator turned Code Mode frame journaling off on 2026-12-19 and
+asked to rewrite the stored frames out of the Sampler journal and History; reconsidering them is
+[frozen](task_freezer.md#code_mode_frame_evidence--reconsider-keeping-code-mode-host-frames).
+Start once a `central-sampler` image with `journal_code_mode_frames` runs on staging and
+`HTTP_BODY_MIGRATION` has freed the shared Job name. Follow
+[the procedure](../journalmaintenance/README.md#empty-stored-code-mode-host-frames): both dry
+runs, then the Sampler apply and the History apply. Payloads cannot be restored; entries,
+cursors and digests stay. Close when both apply scans finish without failed Sessions, a second
+dry run of each finds no frames, and the Job and Pod have stopped.
 
 ### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
@@ -2865,7 +2945,7 @@ Keep the [journal guard](../journalmaintenance/README.md), monitor role, Secret 
 
 ### `HTTP_BODY_VACUUM` — check PostgreSQL space reuse after pruning
 
-**After the last HTTP rewrite.** Check [vacuum progress and physical space](storage_representations.md#check-space-after-http-pruning)
+**After the last HTTP and Code Mode frame rewrites.** Check [vacuum progress and physical space](storage_representations.md#check-space-after-http-pruning)
 in both databases. Use targeted ordinary vacuum only where autovacuum has left work.
 Report dead tuple estimates, observed reuse, relation sizes and disk headroom separately.
 Keep vacuum traffic out of the steady-state WAL and export measurements.
@@ -3758,9 +3838,8 @@ The selected policy is to retain the inbox and subscriptions through Environment
 continue collecting authorized entries while delivery is unavailable. The operator asked on
 2026-11-21 to revisit stranded notifications when a required Environment is permanently gone.
 Review how Dispatcher handles notices without a runnable placement, and whether the operator can
-retire or reconcile provider subscriptions when an owner is absent. The old Notification Service
-inbox retry path was removed in the
-[mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover).
+retire or reconcile provider subscriptions when an owner is absent. The Dispatcher owns mailbox
+delivery ([mailbox contract](../session_dispatcher/dispatcher/README.md)).
 Preserve unread entries and History. Environment-free central Sessions must keep receiving
 notifications with zero attachments. Coordinate the decision with
 `SESSION_LIFETIME_IMPLEMENTATION` and `CENTRAL_SESSION_NOTIFICATIONS`.

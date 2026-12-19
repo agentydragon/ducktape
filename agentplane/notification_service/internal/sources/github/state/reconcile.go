@@ -2,9 +2,13 @@ package state
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 )
 
@@ -19,6 +23,10 @@ type SubjectState struct {
 	LastSuccessAt *time.Time
 	// RetryAt is an explicit pending follow-up, such as mergeability settling or a failed refresh.
 	RetryAt *time.Time
+	// RetryAfterFailure says RetryAt retries a failed refresh rather than waiting for mergeability.
+	RetryAfterFailure bool
+	// Closed is true when the subject is a pull request last seen merged or closed.
+	Closed bool
 }
 
 // Subject reads the refresh state of the subject.
@@ -33,7 +41,22 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	}
 	if row.nextAttempt.Valid {
 		state.RetryAt = utc(row.nextAttempt.Time)
+		state.RetryAfterFailure = row.errorMessage.Valid
 	}
+	if key.Kind != "pull_request" {
+		return state, nil
+	}
+	number, err := strconv.ParseInt(key.Key, 10, 64)
+	if err != nil {
+		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
+	}
+	var prState githubmodel.PullRequestState
+	err = g.db.QueryRowContext(ctx, `SELECT state FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
+		key.RepositoryID, number).Scan(&prState)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SubjectState{}, err
+	}
+	state.Closed = err == nil && prState != githubmodel.PullRequestOpen
 	return state, nil
 }
 

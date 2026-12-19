@@ -2,6 +2,14 @@
 
 Audit findings deferred for later.
 
+## GitLab Toolbox backup scratch space
+
+- [ ] The Toolbox backup stages each archive in a node-local `emptyDir` (`toolbox-tmp`) on the node's
+      HDD system disk, which also holds `/var/lib/containerd`. On 2026-12-19 it saturated
+      `ovh-ns102453`'s `sda` for hours and stalled container creation there. Consider scheduling the
+      backup on a node whose `emptyDir` storage is SSD, or giving `toolbox-tmp` an SSD-backed volume.
+      Size it from the archive without the registry (`--skip registry` in `cluster/cdk8s/gitlab/app.py`).
+
 ## LiteLLM Crossplane provider pin
 
 - [ ] Replace the pinned `agentydragon/provider-litellm` commit and
@@ -138,16 +146,6 @@ Explicit `securityContext` on Deployments is defense-in-depth. Low urgency.
 Missing securityContext: ollama, grocy-sf, grocy-vallejo, proxmox-proxy,
 tana-mcp, props, atuin.
 
-## Attic cache retention
-
-- [ ] 2026-11-08: Set `default-retention-period` in `nix-cache/server-local.toml` (or per
-      cache via `attic cache configure --retention-period`). Unset means paths never expire;
-      the 30-day `[garbage-collection] interval` only reclaims unreferenced chunks. Since
-      #15012, same-repo PRs also upload, including multi-GB image results (VM and
-      Firecracker disks, kernels), onto the 100 GiB `attic-local-storage` volume. Paths
-      `devel` still uses get re-pushed and refreshed. Alternatively send PR uploads to a
-      short-retention `ducktape:pr` cache that CI also substitutes from.
-
 ## SeaweedFS operator keeps `Bucket` placement rules after delete
 
 Upstream operator bug: deleting a `Bucket` with `spec.placement` leaves its
@@ -258,6 +256,42 @@ After it lands and we upgrade the volume servers:
       it an estimate: counters are logical, and page cache and vacuum skew the split.
 - [ ] Remove the interim note above and the "not disk I/O" caveat on the S3 bucket panels
       where the new panels replace them.
+
+## Attic: database pool timeouts
+
+From about 07:00 UTC on 2026-12-19 the `attic-next` log shows `Failed to acquire connection
+from pool: Connection pool timed out` and 500 responses after 30 s (10 lines in the 07:00
+hour, 78 at 08:00, 18 in the first 25 minutes of 09:00; none from 03:09 to 07:00). The pool
+is not configurable: Attic's `[database]` section has only `url` and `heartbeat`, and the
+server calls `Database::connect(&url)` with the defaults (10 connections, 30 s acquire
+timeout). Postgres allows 100 connections and 11 were in use.
+
+Hypothesis, from `server/src/api/v1/upload_path.rs` and not observed: a chunked upload
+finishes in one transaction, so a few large NARs (up to 89k chunks) finishing together can
+hold all 10 connections. A calm-period sample (1 Hz `pg_stat_activity`, 09:30) showed 10
+mostly idle connections, at most 2 active and no transaction older than 2 s; it did not
+catch a burst.
+
+- [ ] Catch a burst: sample `pg_stat_activity` during a CI-heavy window, line it up with
+      the error timestamps, and confirm what holds the connections.
+- [ ] If it stays annoying, scale out. The server is stateless now that chunks live in S3.
+      Attic has `--mode` values `api-server`, `garbage-collector`, `db-migrations`,
+      `garbage-collector-once` and `check-config` besides `monolithic`: run N `api-server`
+      replicas (each adds 10 connections, so 3 would use 30 of 100), one
+      `garbage-collector`, and migrations as a Job. Today `attic-next` is one `monolithic`
+      replica with the `Recreate` strategy, and the rotator and bootstrap Job exec into
+      `deploy/attic-next`.
+- [ ] Or look at another cache. Candidates that turned up in a 2026-12-19 search, not
+      evaluated: Cachix (hosted, with a self-host option), Cloudsmith, JFrog Artifactory
+      and Attic forks. What to keep: redirects to presigned URLs, chunk dedup (Attic holds
+      1.3 TB of NARs in 44 GB), per-cache tokens and signing keys, and the push concurrency
+      CI generates.
+- [ ] Upstream: our image is the newest published one (`latest`, digest `18574aba…`, code
+      unchanged since at least 2025-09-24), but `main` is 48 commits ahead (to 2026-07-06)
+      with no image. They include the SeaORM 2.0 migration, graceful shutdown on SIGTERM
+      and S3 adaptive retry. Read the SeaORM change for pool behavior before assuming it
+      helps. nixpkgs has a build from `main` (`attic-0-unstable-2026-07-06`). A newer server
+      may migrate `attic_s3` irreversibly.
 
 ## Slim down `authentik-jwt-rotation` image
 

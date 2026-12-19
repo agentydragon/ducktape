@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
 import {
+  movedLeaf,
   previewAfterRefusal,
   previewMove,
   refuseMove,
@@ -44,7 +45,13 @@ test("move a factory call and a getter, preserving order, receiver, and object i
 });
 
 function operation(units) {
-  return { source: "entry.mjs", target: "worker.mjs", units };
+  return {
+    source: "entry.mjs",
+    target: "worker.mjs",
+    units,
+    importOrder: [],
+    imports: { "entry.mjs": ["worker.mjs"] },
+  };
 }
 
 test("refuse to evaluate the getter before the factory and publish no files", () => {
@@ -57,23 +64,27 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  const { entry, emitted } = previewMove(source, [0, 1], { level: "all-outcomes", stop: "factory" });
+  const { entry, emitted } = previewMove(source, [0, 1], movedLeaf, { level: "all-outcomes", stop: "factory" });
   const host = path.join(path.dirname(entry), "factory.mjs");
   writeFileSync(host, "globalThis.factory = callback => { try { callback(); } catch (error) { return error.name; } };");
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "", exports: { result: "TypeError" } });
   assert.deepEqual(observeModule(emitted, host), original);
-  assert.match(refuseMove(source, [0]).reason, /assignment to imported binding n/);
+  assert.match(refuseMove(source, [0], movedLeaf).reason, /assignment to imported binding n/);
 });
 
 test("refuse opaque initializers requiring the original module context", () => {
   assert.match(
-    refuseMove("const value = factory(import.meta.url); export const result = value;", [0]).reason,
+    refuseMove("const value = factory(import.meta.url); export const result = value;", [0], movedLeaf).reason,
     /unit 0 uses import\(\) or import\.meta and must stay/
   );
 });
 
 test("refuse direct eval in a factory argument before checking the move", () => {
-  const { entry, operation, out } = stageMove('const value = factory(eval("x")); export const result = value;', [0]);
+  const { entry, operation, out } = stageMove(
+    'const value = factory(eval("x")); export const result = value;',
+    [0],
+    movedLeaf
+  );
   assert.match(strictRefusal([entry, operation, out]).reason, /direct `eval`/);
 });

@@ -29,6 +29,8 @@ invoke code, enqueue a job or inspect an earlier suspended activation. -/
 structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
+  resolved : ∃ kind x e, u.stmt = .decl kind x e ∧ kind ≠ .var ∧
+    u.env.vars.lookup x = some cell ∧ e.literalValue? = some value
   primitive : ∀ a, value ≠ .obj a
   budget : ∀ (w : World) n (s : State w),
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s =
@@ -52,7 +54,7 @@ def writeWith? : (u : LinkedUnit) → (lookup : Name → Option Addr) →
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let some v := e.literalValue?.attach | none
     let some dest := (lookup x).attach | none
-    return ⟨dest.val, v.val, literalPrimitive v.property, fun _ n s =>
+    return ⟨dest.val, v.val, ⟨kind, x, e, rfl, lex, (exactLookup x).symm.trans dest.property, v.property⟩, literalPrimitive v.property, fun _ n s =>
       SharedPrefix.literalWrite (s := s) (id := id) lex
         ((exactLookup x).symm.trans dest.property) v.property n⟩
   | _, _, _ => none
@@ -643,25 +645,34 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
     return ⟨fun _ n => commute x y different pre tail n⟩
   else none
 
-/-- Replay the same adjacent exchanges whether we observe the whole
-machine function or its result at one state and bound. After the last
-swap, check the actual target's captures and scope compatibility. -/
+/-- Fold precisely the supplied positions. The caller chooses what to keep
+from each crossing. All callers compare the final captures and scopes. -/
+def foldScript? {R : List LinkedUnit → List LinkedUnit → Prop}
+    {S : List LinkedUnit → List LinkedUnit → Prop}
+    (done : ∀ {us vs}, Ordered us vs → R us vs)
+    (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
+      Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
+    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (R us vs)) :=
+  go us script
+where
+  go (current : List LinkedUnit) : List Nat → Option (PLift (R current vs))
+    | [] => do
+      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
+      return ⟨done ordered⟩
+    | index :: rest => do
+      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
+      let ⟨swap⟩ ← step pre a b tail
+      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
+      return ⟨cut ▸ next swap more⟩
+
 private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
     (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (observe us = observe vs)) :=
-  go us script
-where
-  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
-    | [] => do
-      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
-      return ⟨project ordered.runs⟩
-    | index :: rest => do
-      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
-      let ⟨swap⟩ ← step pre a b tail
-      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
-      return ⟨(congrArg observe cut).trans (swap.trans more)⟩
+  foldScript? (R := fun a b => observe a = observe b) (S := fun a b => observe a = observe b)
+    (fun h => project h.runs) Eq.trans step us vs script
 
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/
@@ -792,16 +803,42 @@ def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State
       have impossible : Res.violated promise = Res.ok () mid := reached.symm.trans hit
       cases impossible)
 
-/-- Universal literal exchange script, checked against final captures and
-suffix scopes. Conditional reads use `checkSchedule?` instead. -/
+/-- Compare the pair at every state reached by this intermediate prefix, at
+the original fuel. The caller can restrict initial states to checked links. -/
+abbrev PairAt (starts : (w : World) → State w → Prop) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  ∀ w n (initial : State w), starts w initial → ∀ mid,
+    Machine.runUnits (n+2) pre initial = .ok () mid →
+    Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid
+
+/-- Each script position has one local obligation. The terminal check still
+compares the resulting rows with the actual target, including captures. -/
+def checkStepsFor? {starts : (w : World) → State w → Prop}
+    (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
+    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
+    Option (PLift (∀ w n (s : State w), starts w s →
+      Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
+  let observe := fun (units : List LinkedUnit) (w : World) (n : Nat) (s : {s // starts w s}) =>
+    Machine.runUnits (n+2) units s.val
+  let ⟨same⟩ ← replay observe (fun h => by
+      funext w n s
+      exact congrFun (h w n) s.val)
+    (fun pre a b tail => do
+      let ⟨pair⟩ ← step pre a b
+      return ⟨by
+        funext w n s
+        apply afterPrefix
+        intro mid ran
+        change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
+        rw [append, append, M.bind_apply, M.bind_apply, pair w n s.val s.property mid ran]⟩)
+    us vs (← plan)
+  return ⟨fun w n s hs => congrFun (congrFun (congrFun same w) n) ⟨s,hs⟩⟩
+
+/-- The standalone static checker needs no facts about the prefix. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
-  let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
-    (Machine.runUnits (n+2) units : M w Unit)
-  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
-    (fun pre a b tail => do
-      let ⟨step⟩ ← literalStep? pre a b tail
-      return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
-  return ⟨fun w n => congrFun (congrFun same w) n⟩
+  let ⟨same⟩ ← checkStepsFor? (starts := fun _ _ => True) (fun _ a b => do
+    let ⟨swap⟩ ← literalStep? [] a b []
+    return ⟨fun w n _ _ mid _ => congrFun (swap w n) mid⟩) us vs plan
+  return ⟨fun w n => funext fun s => same w n s trivial⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange

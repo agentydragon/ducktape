@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.Eval
-public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.MachineArgumentFrame
+import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import EsmSplit.CoreJS.MachineExpression
 
 @[expose] public section
 
@@ -59,35 +59,61 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
         · exact inert_unknown _
     · exact inert_unknown _
 
-/-- Successful construction with the actual intrinsic only reads the input,
-iterator and adder descriptors and allocates a fresh Set. A failed guard can
-still stop the constructor. -/
-theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr} {s t : State w}
-    (stable : (HostPromise.unreplacedCollection .set).Satisfied w)
-    (inputs : ∀ m vs mid, evalArgs m env args s = .ok vs mid → Extends s mid)
-    (run : evalExpr n env (.new (.prim (.globalRef "Set") []) args) s = .ok v t) : Extends s t := by
-  match n with
-  | 0 | 1 | 2 => cases run
-  | n + 3 =>
-    change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
-      fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
-    change w.StableRead (.binding "Set") (.identity "%Set%") at stable
-    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
-    obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
-    have before := inputs _ _ _ arguments
-    have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :
-        Extends s t := by
-      obtain ⟨a, final, allocates, returns⟩ := bind_ok (m := alloc o) (f := fun a => pure (Val.obj a)) made
-      cases returns
-      exact before.trans (alloc_ok allocates).2
-    cases vs with
-    | nil => exact allocated (collectionObject .set) made
+/-- At every machine budget the intrinsic Set constructor preserves the
+existing heap, cells, output, region and host state, including on a guard
+refusal. The argument values have already been evaluated. -/
+theorem Machine.constructSet_keeps (fuel : Nat) (args : List Val) {base s : State w}
+    (hb : Extends base s) :
+    (Machine.construct fuel (.host "%Set%") (.host "%Set%") args s).Keeps base := by
+  have allocated (o : Obj) {mid : State w} (h : Extends base mid) :
+      ((Val.obj <$> alloc o : M w Val) mid).Keeps base :=
+    keeps_bind (alloc_keeps o h) (fun _ _ _ ext => ext)
+  cases fuel with
+  | zero => trivial
+  | succ n =>
+    cases args with
+    | nil => exact allocated (collectionObject .set) hb
     | cons input rest =>
-      change constructPrimitiveSet input mid = _ at made
-      obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
-        (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
-      rw [(inert_setEntries input).ok read] at allocates
-      exact allocated _ allocates
+      change (constructPrimitiveSet input s).Keeps base
+      exact keeps_bind ((inert_setEntries input).keeps hb) (fun entries _ _ ext =>
+        allocated { collectionObject .set with kind := .set (entries.map SetKey.prim) } ext)
+
+/-- Run the argument expressions under the real intrinsic constructor frame.
+The constructor starts in the state left by the operands. An operand raise
+unwinds the frame without constructing; suspension retains the frame. -/
+theorem Machine.setArgs_keeps {base : State w} (args : Machine.KeepsArgs base env es)
+    (k : List Machine.Frame) (values : ∀ v, Machine.KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, Machine.KeepsConfig base (.raise err, k)) :
+    Machine.KeepsConfig base (.args env es, .newArgs (.host "%Set%") :: k) := by
+  apply args
+  · intro vs n t ht
+    cases n with
+    | zero => trivial
+    | succ n =>
+      rw [Machine.run_newArgs]
+      exact Machine.keeps_resumeValue n k (Machine.constructSet_keeps n vs ht) values raised
+  · intro err n t ht
+    cases n with
+    | zero => trivial
+    | succ n => exact raised err n t ht
+
+/-- Consume the real ambient lookup and the newCallee transition before
+entering the argument list. Budgets below this boundary cannot construct. -/
+theorem Machine.globalSet_keeps {base : State w}
+    (stable : w.StableRead (.binding "Set") (.identity "%Set%")) (args : Machine.KeepsArgs base env es) :
+    Machine.KeepsOperand base env (.new (.prim (.globalRef "Set") []) es) := by
+  intro k values raised n s ext
+  match n with
+  | 0 | 1 | 2 | 3 => trivial
+  | m+4 =>
+    have read := Machine.resumeValue (m := readObservedRef (.binding "Set"))
+      (congrFun (stable.readObservedRef_eq_pure (by decide)) s) (.newCallee env es :: k) m
+    change (((Machine.Next.over (.newCallee env es :: k) <$> Machine.guarded
+      (do Machine.give (.val (← readObservedRef (.binding "Set"))))) >>= Machine.run m) s).Keeps base
+    rw [read]
+    cases m with
+    | zero => trivial
+    | succ j => exact Machine.setArgs_keeps args k values raised j s ext
 
 end CoreJS
 

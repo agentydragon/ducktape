@@ -26,7 +26,7 @@ spec:
     topologyKey: kubernetes.io/hostname
   bootstrap:
     initdb:
-      database: attic
+      database: attic_s3
       owner: attic
   instances: 2
   monitoring:
@@ -286,30 +286,61 @@ spec:
   schedule: 30 * * * *
   successfulJobsHistoryLimit: 3
 ---
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
 metadata:
-  name: attic-local-database
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
   namespace: nix-cache
 spec:
-  cluster:
-    name: attic-db
-  databaseReclaimPolicy: retain
-  name: attic_local
-  owner: attic
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: attic
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: attic
+  placement:
+    diskType: ssd
+    replication: "001"
+  quota:
+    size: 100Gi
+  reclaimPolicy: Retain
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
 metadata:
-  name: attic-local-storage
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
   namespace: nix-cache
 spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 100Gi
-  storageClassName: piraeus-hdd-2
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: attic
+  namespace: nix-cache
+spec:
+  identityRef:
+    name: attic
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: attic-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -341,7 +372,7 @@ spec:
             - name: RUST_LOG
               value: error,attic_server::gc=info
             - name: ATTIC_SERVER_DATABASE_URL
-              value: postgresql://attic-db-rw.nix-cache.svc.cluster.local:5432/attic_local
+              value: postgresql://attic-db-rw.nix-cache.svc.cluster.local:5432/attic_s3
             - name: PGUSER
               valueFrom:
                 secretKeyRef:
@@ -357,6 +388,16 @@ spec:
                 secretKeyRef:
                   key: jwt-token
                   name: attic-jwt-token
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_ACCESS_KEY_ID
+                  name: attic-s3-credentials
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_SECRET_ACCESS_KEY
+                  name: attic-s3-credentials
           image: ghcr.io/zhaofengli/attic@sha256:18574aba70fc89d2b695273fbe2e7b2f8ad7e8e786b4cc535124fbe14bada1d0
           livenessProbe:
             httpGet:
@@ -399,10 +440,7 @@ spec:
               readOnly: true
             - mountPath: /tmp
               name: tmp
-            - mountPath: /data
-              name: storage
       nodeSelector:
-        storage.allegedly.works/tier: hdd
         topology.kubernetes.io/zone: hil-ovh
       securityContext:
         fsGroup: 1000
@@ -413,13 +451,10 @@ spec:
           operator: Exists
       volumes:
         - configMap:
-            name: attic-local-config
+            name: attic-config
           name: config
         - emptyDir: {}
           name: tmp
-        - name: storage
-          persistentVolumeClaim:
-            claimName: attic-local-storage
 ---
 apiVersion: v1
 kind: Service
@@ -446,6 +481,9 @@ metadata:
 spec:
   backoffLimit: 20
   template:
+    metadata:
+      annotations:
+        nix-cache.allegedly.works/bootstrap-database: attic_s3
     spec:
       automountServiceAccountToken: true
       containers:
@@ -457,6 +495,7 @@ spec:
             - --cache=gaffer
             - --public-cache=public
             - --keypair-dir=/secrets/cache-keys
+            - --upstream-cache-key-name=cache.nixos.org-1
           env:
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt

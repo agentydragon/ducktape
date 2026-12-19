@@ -37,6 +37,7 @@ private def gate {ps input initial existing mode}
     (operations mode run.steps.toList) plan.names.state
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
+      (fun _ => GraphRealization.check input initial plan.names.state tree)
     let ⟨delivered⟩ ← NamedSlices.deliver [route] proof
     have _installed := delivered.staged.installed
     return ()
@@ -106,7 +107,7 @@ private def splitGate (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((executePreferred initial [] false [chunk] steps).mapError (·.refusal.reason))
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
     let verify := fun claims => gate initialized claims attempts run (SelectorCoverage.noneRefused run) plan
     IO.ofExcept (← stage root "split" plan.names.state fun tree => do

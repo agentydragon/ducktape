@@ -70,7 +70,7 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 			CROSS JOIN LATERAL (SELECT EXISTS (
 				SELECT 1 FROM direct d WHERE (d."RepositoryID", d."Kind", d."Key") =
 					(s.github_repository_id, s.github_subject_kind, s.github_subject_key)) AS named) link
-			WHERE s.github_app_id = $1 AND NOT s.cancelled AND s.expires_at > now()
+			WHERE s.github_app_id = $1 AND s.expires_at > now()
 				AND ($3 OR link.named
 				OR EXISTS (
 					SELECT 1 FROM revisions h
@@ -92,7 +92,7 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 					OR (c.named AND cardinality(s.github_ci_events) > 0)
 				ELSE c.id IS NOT NULL END AS candidate
 			FROM subscription s LEFT JOIN candidates c ON c.id = s.id
-			WHERE s.github_app_id = $1 AND NOT s.cancelled AND s.expires_at > now()
+			WHERE s.github_app_id = $1 AND s.expires_at > now()
 				AND ($4 <> 'targeted' OR c.id IS NOT NULL)
 			ORDER BY s.id FOR UPDATE OF s
 		), woken AS (
@@ -104,6 +104,10 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 		), updated AS (
 			UPDATE subscription s SET generation = s.generation + woken.wake::int,
 				next_attempt = CASE WHEN s.error IS NOT NULL THEN s.next_attempt ELSE least(s.next_attempt, $5) END,
+				due_reason = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
+					THEN 'wake' ELSE s.due_reason END,
+				due_reason_at = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
+					THEN $5 ELSE s.due_reason_at END,
 				github_shadow_candidate = CASE WHEN $4 IN ('shadow', 'targeted')
 					THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
 			FROM woken WHERE s.id = woken.id AND (woken.wake

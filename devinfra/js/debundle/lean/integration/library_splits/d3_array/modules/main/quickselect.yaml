@@ -1,3 +1,4 @@
+imports: [{ module: sort }]
 members:
   - selector: { export: quickselect }
 source_matches:

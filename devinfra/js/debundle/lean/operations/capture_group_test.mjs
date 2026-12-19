@@ -2,8 +2,18 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { certifyMove, previewAfterRefusal, previewMove, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
+import {
+  movedLeaf,
+  certifyMove,
+  previewAfterRefusal,
+  previewMove,
+  refuseMove,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+
+const readersLeaf = { target: "readers.mjs", importOrder: [], imports: { "entry.mjs": ["readers.mjs"] } };
 
 // A moved function may capture a binding declared after it. The checker
 // rotates the capturer past the captured declaration's initializer, which
@@ -40,7 +50,7 @@ for (const [label, input, units] of [
   ],
 ]) {
   test(`move ${label}`, () => {
-    const { entry, operation, out } = stageMove(input, units);
+    const { entry, operation, out } = stageMove(input, units, movedLeaf);
     const verdict = previewAfterRefusal([entry, operation, out], globalWrite);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
@@ -50,7 +60,11 @@ for (const [label, input, units] of [
 const gathered = 'var first = () => second(); var middle = [1]; var second = () => "v";';
 
 test("move a capturer that stays in order, gathered past an unrequested var", () => {
-  const { entry, operation, out } = stageMove(`${gathered} export const result = [first(), middle];`, [0, 2]);
+  const { entry, operation, out } = stageMove(
+    `${gathered} export const result = [first(), middle];`,
+    [0, 2],
+    movedLeaf
+  );
   certifyMove(entry, operation, out);
   assert.ok(existsSync(path.join(out, "moved.mjs")));
   const original = observeModule(entry);
@@ -59,7 +73,11 @@ test("move a capturer that stays in order, gathered past an unrequested var", ()
 });
 
 test("certify the gathered var pair with a local reader of the retained array", () => {
-  const { entry, operation, out } = stageMove(`${gathered} export const result = [first(), middle[0]];`, [0, 2]);
+  const { entry, operation, out } = stageMove(
+    `${gathered} export const result = [first(), middle[0]];`,
+    [0, 2],
+    movedLeaf
+  );
   certifyMove(entry, operation, out);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { result: ["v", 1] } });
@@ -84,7 +102,7 @@ for (const [label, input, units, reason] of [
   ],
 ]) {
   test(`refuse ${label}`, () => {
-    assert.match(refuseMove(input, units).reason, reason);
+    assert.match(refuseMove(input, units, movedLeaf).reason, reason);
   });
 }
 
@@ -103,7 +121,12 @@ for (const [label, observer, pivot, observation] of [
   ],
 ]) {
   test(`move the initializer captured by ${label} across an independent effect`, () => {
-    const { entry, emitted } = previewMove(`${observer} ${effect} ${pivot} ${observation}`, [0, 2], globalWrite);
+    const { entry, emitted } = previewMove(
+      `${observer} ${effect} ${pivot} ${observation}`,
+      [0, 2],
+      movedLeaf,
+      globalWrite
+    );
     const original = observeModule(entry);
     assert.match(original.output, /17/);
     assert.deepEqual(observeModule(emitted), original);
@@ -120,7 +143,7 @@ for (const [label, effects] of [
     const observer = "class Reader { make() { return table; } }";
     const pivot = "const table = { value: 17 };";
     const input = [observer, ...effects, pivot, "export { Reader, table };"].join("\n");
-    const verdict = refuseMove(input, [0, effects.length + 1]);
+    const verdict = refuseMove(input, [0, effects.length + 1], movedLeaf);
     assert.match(verdict.reason, /moved region|TDZ/);
   });
 }
@@ -138,7 +161,7 @@ function dependentObservers(interaction) {
 }
 
 test("keep two deferred observers in order while advancing their captured initializer", () => {
-  const { entry, operation, out } = stageMove(dependentObservers('trace += "begin";'), [0, 1, 2, 5]);
+  const { entry, operation, out } = stageMove(dependentObservers('trace += "begin";'), [0, 1, 2, 5], movedLeaf);
   certifyMove(entry, operation, out);
   assert.ok(existsSync(path.join(out, "moved.mjs")));
   const observed = observeModule(entry);
@@ -152,7 +175,7 @@ for (const [label, interaction] of [
   ["an escape through a property", "globalThis.reader = wrap;"],
 ]) {
   test(`refuse to advance the initializer across ${label}`, () => {
-    const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 5]);
+    const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 5], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
     if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
@@ -191,7 +214,7 @@ for (const [label, interaction] of [
         : interaction;
     const input = readFileSync(mixedCaptureEntry, "utf8").replace('trace += " middle";', middle);
     const [{ units }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
-    const { entry, operation, out } = stageMove(input, units);
+    const { entry, operation, out } = stageMove(input, units, movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
     if (interaction === "retained(4);") await assert.rejects(import(entry), { name: "TypeError", trace: "begin" });
@@ -204,7 +227,7 @@ function stageReaders(between) {
     const sample = () => value;
     const value = 7;
     export { read, sample };`;
-  return stageMove(source, between ? [2, 3] : [1, 2], "readers.mjs");
+  return stageMove(source, between ? [2, 3] : [1, 2], readersLeaf);
 }
 
 test("a deferred reader allows checked exchanges even when the group rotation only proves endings", () => {
@@ -240,7 +263,8 @@ test("the deferred reader returns the moved function, not a same-valued twin", a
      const helper = () => 7;
      const twin = () => 7;
      export { read, helper, twin };`,
-    [0, 3]
+    [0, 3],
+    movedLeaf
   );
   certifyMove(entry, operation, out);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -259,7 +283,8 @@ test("an alias can force the deferred lexical read before initialization", async
      alias();
      const helper = () => 7;
      export { read, helper };`,
-    [0, 3]
+    [0, 3],
+    movedLeaf
   );
   await assert.rejects(import(entry), ReferenceError);
   const verdict = strictRefusal([entry, operation, out]);
@@ -271,7 +296,8 @@ test("the append cannot cross an initializer that writes the same cell", async (
     `export let trace = "start";
      trace += " first";
      export const read = (trace += " second", () => trace);`,
-    [0, 2]
+    [0, 2],
+    movedLeaf
   );
   assert.equal((await import(entry)).read(), "start first second");
   const verdict = strictRefusal([entry, operation, out]);
@@ -281,7 +307,8 @@ test("the append cannot cross an initializer that writes the same cell", async (
 test("a numeric binding does not justify projecting a string append", () => {
   const { entry, operation, out } = stageMove(
     'export let trace = 1; trace += " end"; export const helper = () => 7;',
-    [2]
+    [2],
+    movedLeaf
   );
   assert.deepEqual(observeModule(entry).exports, { trace: "1 end" });
   const verdict = strictRefusal([entry, operation, out]);
@@ -292,7 +319,8 @@ test("a numeric binding does not justify projecting a string append", () => {
 test("a lexical string initializer after the append cannot discharge its TDZ", async () => {
   const { entry, operation, out } = stageMove(
     'trace += " end"; export const helper = () => 7; export let trace = "start";',
-    [1]
+    [1],
+    movedLeaf
   );
   await assert.rejects(import(entry), ReferenceError);
   const verdict = strictRefusal([entry, operation, out]);

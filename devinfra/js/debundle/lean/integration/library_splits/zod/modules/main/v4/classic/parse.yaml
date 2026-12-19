@@ -1,3 +1,6 @@
+imports:
+  - module: v4/classic/errors
+  - module: v4/core/parse
 source_matches:
   - match: |
       register(external, {

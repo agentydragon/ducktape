@@ -19,7 +19,6 @@ const (
 	apiWaitMetric                  = "agentplane_notifications_github_pr_api_wait_seconds"
 	apiRequestsMetric              = "agentplane_notifications_github_pr_api_requests_total"
 	apiRateLimitsMetric            = "agentplane_notifications_github_pr_api_rate_limits_total"
-	commentRepairsMetric           = "notification.github.comment.repaired"
 	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
 	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
 	reconciliationDurationMetric   = "notification.github.subscription.reconciliation.duration"
@@ -33,14 +32,13 @@ var prRefreshResources = [...]string{
 // reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
 // Only bounded categories are attributes. Repository, installation and subscription IDs stay out of dimensions.
 type reconciliationMetrics struct {
-	apiWait        metric.Float64Histogram
-	apiRequests    metric.Int64Counter
-	apiRateLimits  metric.Int64Counter
-	commentRepairs metric.Int64Counter
-	attempts       metric.Int64Counter
-	completed      metric.Int64Counter
-	duration       metric.Float64Histogram
-	startDelay     metric.Float64Histogram
+	apiWait       metric.Float64Histogram
+	apiRequests   metric.Int64Counter
+	apiRateLimits metric.Int64Counter
+	attempts      metric.Int64Counter
+	completed     metric.Int64Counter
+	duration      metric.Float64Histogram
+	startDelay    metric.Float64Histogram
 }
 
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
@@ -86,13 +84,6 @@ func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error
 		reconciliationStartDelayMetric,
 		metric.WithDescription("Elapsed time between a due GitHub subscription's scheduled attempt and worker processing start."),
 		metric.WithUnit("s"),
-	); err != nil {
-		return nil, err
-	}
-	if metrics.commentRepairs, err = meter.Int64Counter(
-		commentRepairsMetric,
-		metric.WithDescription("PR comment versions first observed by a successful REST refresh."),
-		metric.WithUnit("{comment}"),
 	); err != nil {
 		return nil, err
 	}
@@ -150,12 +141,6 @@ func (m *reconciliationMetrics) finish(ctx context.Context, started time.Time, o
 	}
 	m.completed.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 	m.duration.Record(ctx, time.Since(started).Seconds())
-}
-
-func (m *reconciliationMetrics) comments(ctx context.Context, event string, count int64) {
-	if m != nil {
-		m.commentRepairs.Add(ctx, count, metric.WithAttributes(attribute.String("event", event)))
-	}
 }
 
 func reconciliationOutcome(ctx context.Context, err error) string {

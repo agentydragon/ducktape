@@ -58,3 +58,53 @@ import_order:
     - ranges/simplify
     - ranges/subset
     - index
+chunk_imports:
+  main:
+    - module: commonjs
+    - module: internal/constants
+    - module: internal/debug
+    - module: internal/re
+    - module: internal/parse-options
+    - module: internal/identifiers
+    - module: classes/semver
+    - module: functions/parse
+    - module: functions/valid
+    - module: functions/clean
+    - module: functions/inc
+    - module: functions/diff
+    - module: functions/major
+    - module: functions/minor
+    - module: functions/patch
+    - module: functions/prerelease
+    - module: functions/compare
+    - module: functions/rcompare
+    - module: functions/compare-loose
+    - module: functions/compare-build
+    - module: functions/sort
+    - module: functions/rsort
+    - module: functions/gt
+    - module: functions/lt
+    - module: functions/eq
+    - module: functions/neq
+    - module: functions/gte
+    - module: functions/lte
+    - module: functions/cmp
+    - module: functions/coerce
+    - module: functions/truncate
+    - module: internal/lrucache
+    - module: internal/trim-comparator-whitespace
+    - module: classes/comparator
+    - module: classes/range
+    - module: functions/satisfies
+    - module: ranges/to-comparators
+    - module: ranges/max-satisfying
+    - module: ranges/min-satisfying
+    - module: ranges/min-version
+    - module: ranges/valid
+    - module: ranges/outside
+    - module: ranges/gtr
+    - module: ranges/ltr
+    - module: ranges/intersects
+    - module: ranges/simplify
+    - module: ranges/subset
+    - module: index

@@ -1,3 +1,4 @@
+imports: [{ module: nodes/toJS }, { module: nodes/identity }, { module: doc/applyReviver }]
 source_matches:
   - match: |
       var NodeBase = class {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certify, previewAfterRefusal, refuseFirstOperation, stageMove } from "./check_move.mjs";
+import { movedLeaf, certify, previewAfterRefusal, refuseFirstOperation, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
@@ -32,7 +32,7 @@ test("move scale and its computed consumer into separate modules", () => {
 });
 
 function checkResult(source, units, result) {
-  const { entry, operation, out } = stageMove(source, units);
+  const { entry, operation, out } = stageMove(source, units, movedLeaf);
   certify(entry, operation, out);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { result } });
@@ -159,7 +159,7 @@ test("move a literal that cannot throw ahead of an initializer that coerces a ho
 
 test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";
-  const { entry, operation, out } = stageMove(source, [1]);
+  const { entry, operation, out } = stageMove(source, [1], movedLeaf);
   assert.match(refuseFirstOperation([entry, operation, out]).reason, /cannot exchange units 0 and 1/);
   assert.equal(observeModule(entry).error, "ReferenceError");
   const repaired = out + ".mjs";

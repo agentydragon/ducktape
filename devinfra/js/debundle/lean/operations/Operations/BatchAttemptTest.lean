@@ -1,6 +1,6 @@
 module
 
-import Operations.BatchSelection
+import Operations.Graph
 import EsmSplit.CoreJS.SyntaxMatch
 import NativeJs.Input
 
@@ -19,9 +19,8 @@ public def main : IO Unit := do
   -- Changing only the two requests changes which unbound read can throw first.
   for reversed in [false, true] do
     let names := if reversed then ["b.mjs", "a.mjs"] else ["a.mjs", "b.mjs"]
-    -- The last declaration replaces the empty one, even on a motion refusal.
-    let imports := [(entry, []), (entry, names)]
-    match h : state.inspectBatch [] moves imports .checked false with
+    let imports := [(entry, names)]
+    match h : state.inspectBatch [] moves imports .checked with
     | .error why => throw (IO.userError why.reason)
     | .ok attempt =>
       have ⟨_installed, _placed, _same⟩ := GraphState.inspectBatch_checked h
@@ -40,10 +39,7 @@ public def main : IO Unit := do
       let old := state.apply (.batch moves imports) []
       match reversed, full : attempt.resume.get, old with
       | false, .ok .allOutcomes, .ok next =>
-        have _winner := BatchSelection.plain_full h full
-        -- The selector keeps the first success even if the two payloads are identical.
-        let .ok (false, _) := BatchSelection.tagged old (fun _ => some old) (fun a _ => a)
-          | throw (IO.userError "expected the plain branch")
+        have _installed := GraphState.applyBatch_inspected h full
         unless next.layout.strength == .allOutcomes &&
             (SyntaxMatch.programEq attempt.candidate next.layout.installed).isSome do
           throw (IO.userError "accepted a different installation")
@@ -51,7 +47,14 @@ public def main : IO Unit := do
         unless why.scheduleFailure.isSome && why.reason == refused.reason do
           throw (IO.userError s!"unexpected refusal: {why.reason}")
       | _, _, _ => throw (IO.userError "wrong motion verdict")
-  let .error why := state.inspectBatch [] moves [(entry, ["a.mjs", "b.mjs"]), (entry, [])] .checked false
+  let .error duplicate := state.inspectBatch [] moves [(entry, ["a.mjs", "b.mjs"]), (entry, [])] .checked
+    | throw (IO.userError "accepted two rows for the entry")
+  unless duplicate.reason == "entry.mjs: duplicate imports row" do throw (IO.userError duplicate.reason)
+  let .error absent := state.inspectBatch [] moves [] .checked
+    | throw (IO.userError "accepted an omitted entry row")
+  unless absent.implicated == some [1] && absent.reason == "move 1: entry.mjs: missing declared imports" do
+    throw (IO.userError absent.reason)
+  let .error why := state.inspectBatch [] moves [(entry, [])] .checked
     | throw (IO.userError "repaired an explicit empty request list")
   unless why.reason == "entry.mjs: imports: missing a.mjs (read by units [2])" do
     throw (IO.userError why.reason)

@@ -2029,6 +2029,8 @@ spec:
       max_slot_wal_keep_size: 512MB
       pg_stat_statements.max: "5000"
       pg_stat_statements.track: top
+      shared_buffers: 1024MB
+      track_io_timing: "on"
       wal_compression: lz4
   primaryUpdateMethod: switchover
   probes:
@@ -2038,7 +2040,7 @@ spec:
   resources:
     requests:
       cpu: 2000m
-      memory: 1536Mi
+      memory: 2560Mi
   storage:
     resizeInUseVolumes: true
     size: 256Gi
@@ -4221,6 +4223,8 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    websockets:
+      max_connections: 50
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -6031,7 +6035,9 @@ data:
           "auto_compact_tokens": 244800,
           "api": "responses",
           "responses": {
-            "api_dialect": "RESPONSES_DIALECT_LITE"
+            "api_dialect": "RESPONSES_DIALECT_LITE",
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
@@ -6239,8 +6245,6 @@ data:
       "provider_attempt_budget": 10,
       "provider_response_header_timeout": "120s",
       "provider_idle_timeout": "600s",
-      "provider_retry_initial_backoff": "1s",
-      "provider_retry_max_backoff": "30s",
       "provider_retry_window": "600s",
       "rpc_timeout": "30s",
       "effect_journal_timeout": "30s",
@@ -6291,7 +6295,8 @@ data:
         "spiffe": {
           "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
         }
-      }
+      },
+      "journal_code_mode_frames": false
     }
 immutable: false
 ---
@@ -9068,7 +9073,7 @@ data:
     Choose another `dbname` from the same rule to switch services. History uses `sandbox_service` and
     Sessions uses `session_dispatcher`. The replica can lag or be unavailable during failover.
     PostgreSQL limits the reader to reviewed service tables. Results can include private conversations,
-    tool output and captured HTTP bodies across Identities. Prefer aggregates for storage diagnostics.
+    tool output and provider events across Identities. Prefer aggregates for storage diagnostics.
 
     ## Diagnose a refusal
 
@@ -11850,6 +11855,7 @@ data:
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
       database_max_connections: 4
+    lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -12380,6 +12386,25 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: runtime-gateway-client-environments
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: environments
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: runtime-gateway-client-central-sampler
   namespace: agentplane-staging
 spec:
@@ -12443,6 +12468,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: environments
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -15299,7 +15332,7 @@ data:
         api_version: "2022-11-28"
         freshness: 600s
         pr_repair_interval: 600s
-        pr_api_requests_per_hour: 3600
+        pr_api_requests_per_hour: 4500
         pr_api_request_burst: 32
         max_body_bytes: 1048576
         webhook_concurrency: 8

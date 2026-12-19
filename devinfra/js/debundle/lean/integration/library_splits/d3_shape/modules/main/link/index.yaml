@@ -1,3 +1,9 @@
+imports:
+  - module: d3_path/path
+  - module: constant
+  - module: point
+  - module: pointradial
+  - module: array
 members:
   - selector: { export: linkHorizontal }
   - selector: { export: linkVertical }

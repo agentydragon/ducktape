@@ -12,6 +12,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
@@ -27,19 +28,24 @@ func (policy ProviderAttemptPolicy) validate() error {
 }
 
 // providerRetryPolicy is the transient provider retry policy. Transient retries continue until
-// window has elapsed since the step's first transient failure; zero disables them.
+// window has elapsed since the step's first transient failure, and while backoff allows another
+// attempt; a zero window disables them.
 type providerRetryPolicy struct {
-	initialBackoff, maxBackoff, window time.Duration
+	backoff protosettings.Backoff
+	window  time.Duration
 }
 
-// delay doubles the initial backoff for each failed attempt, honoring the provider's hint, up to
-// the cap.
+// delay is the backoff after the given failed attempt (counting from 1), raised to the provider's
+// hint and capped at the backoff's maximum.
 func (p providerRetryPolicy) delay(attempt int, hint time.Duration) time.Duration {
-	delay := p.initialBackoff
-	for i := 1; i < attempt && delay < p.maxBackoff; i++ {
-		delay += min(delay, p.maxBackoff-delay)
-	}
-	return min(max(delay, hint), p.maxBackoff)
+	delay, _ := p.backoff.Attempt(attempt - 1)
+	return min(max(delay, hint), p.backoff.Max)
+}
+
+// allows reports whether a transient failure of the given attempt may be retried.
+func (p providerRetryPolicy) allows(attempt int) bool {
+	_, ok := p.backoff.Attempt(attempt - 1)
+	return ok
 }
 
 // providerRetryDue holds when a transient attempt's successor may start now. Callers that act on
@@ -555,7 +561,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 				return err
 			}
 			abandoned["capacity_retry_until"] = deadline.UTC()
-			if now.Before(deadline) && attemptNo < math.MaxInt16 {
+			if now.Before(deadline) && attemptNo < math.MaxInt16 && s.providerRetry.allows(attemptNo) {
 				budget = max(budget, attemptNo+1)
 			} else {
 				budget = attemptNo

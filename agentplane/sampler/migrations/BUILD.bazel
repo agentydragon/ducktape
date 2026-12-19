@@ -30,7 +30,9 @@ go_library(
         "schema/0065_provider_recipe_routes.sql",
         "schema/0066_require_recipe_routes.sql",
         "schema/0068_process_snapshot_index.sql",
-        "schema/0069_retire_http_body.sql",
+        "schema/0069_integrity_constraints.sql",
+        "schema/0070_validate_integrity_constraints.sql",
+        "schema/0071_retire_http_body.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

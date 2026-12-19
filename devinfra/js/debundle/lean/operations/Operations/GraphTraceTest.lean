@@ -60,11 +60,24 @@ def test : IO Unit := do
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
   let units := unitsOf link.linked
+  for fuel in [0, 1] do
+    let short := machineTrace fuel 0 units link.ready
+    let .stopped 0 _ row .fuel := short
+      | throw (IO.userError s!"expected exhaustion in the first declaration at fuel {fuel}")
+    let report ← IO.ofExcept (graph.reportTrace units short)
+    let some failure := report.failed | throw (IO.userError "missing source row on exhaustion")
+    unless report.completed.isEmpty && row.id == 0 && failure.id == GraphUnitId.ofNat row.id &&
+        failure.node == completedNode do
+      throw (IO.userError "exhaustion was attributed to the wrong declaration")
+    if (graph.reportTrace units.reverse short).isOk then
+      throw (IO.userError "reported exhaustion against a different schedule")
   let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
   | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")
-  | .stopped count _ failed _ =>
+  | .stopped count _ failed (.threw (.error .reference message)) =>
+    unless message == "missing is not defined" do
+      throw (IO.userError s!"unexpected reference error: {message}")
     unless report.count == count && report.count == 1 do
       throw (IO.userError "trace did not retain the completed unit count")
     unless report.completed.size == 1 do
@@ -79,9 +92,12 @@ def test : IO Unit := do
         failure.module == "trace.mjs" && failure.ordinal == FileUnitOrdinal.ofNat 1 &&
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
+  | .stopped .. => throw (IO.userError "expected the second declaration to throw a reference error")
   -- Extract the completed prefix even though the reference execution stops.
-  let moves : List MoveOperation := [{ source := graph.entry, target := "start.mjs", units := [0] }]
-  match result : graph.apply (.batch moves [] .preserve) [] with
+  let moves : List MoveOperation := [{ source := graph.entry, target := "start.mjs", units := [0], importOrder := .declared [] }]
+  let .error omitted := graph.apply (.batch moves [] .preserve) [] | throw (IO.userError "accepted omitted source row")
+  unless omitted.reason == "trace.mjs: missing declared imports" do throw (IO.userError omitted.reason)
+  match result : graph.apply (.batch moves [(graph.entry, ["start.mjs"])] .preserve) [] with
   | .error why => throw (IO.userError why.reason)
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
@@ -616,8 +632,8 @@ private def terminalExportTest : IO Unit := do
   let graph ← parseGraph
     "function identity(fn) { return fn; } export function callback() { return 7; } export const result = identity(callback);"
   let original ← IO.ofExcept graph.originalLink
-  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1] }] [] .preserve,
-    .batch [{ source := graph.entry, target := "call.mjs", units := [2] }] [] .preserve]
+  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1], importOrder := .declared [] }] [(graph.entry, ["functions.mjs"])] .preserve,
+    .batch [{ source := graph.entry, target := "call.mjs", units := [2], importOrder := .declared ["functions.mjs"] }] [(graph.entry, ["functions.mjs", "call.mjs"])] .preserve]
   match accepted : applyAll (·.apply · []) graph ops,
       resolved : EntryExports.resolve graph.installed.entry original.link.linked with
   | .error why, _ => throw (IO.userError (toString why))
@@ -716,7 +732,9 @@ private def keepGoingTest : IO Unit := do
   for unit in [0, 1] do
     let move : MoveOperation := ⟨graph.entry, "kept.mjs", [unit], .exact []⟩
     let stale := { move with target := "stale.mjs" }
-    let ops := [Operation.batch [move, stale] [], .move move, .move stale]
+    let batch := Operation.batch [{ move with importOrder := .declared [] },
+      { stale with importOrder := .declared [] }] [(graph.entry, [move.target, stale.target])]
+    let ops := [batch, .move move, .move stale]
     match run : applyKeepGoing step (graph, #[]) ops with
     | ((next, levels), refused) =>
       have _replay := applyKeepGoing_replay run

@@ -155,7 +155,7 @@ async def _wait_for_executor_dispatch_after(
     deployed: CentralStack, session_id: str, cursor: int, process_id: str, call_id: str = "read-live-process"
 ) -> str:
     """Follow the model cell into its delegated write_stdin and blocking process read."""
-    model_cell_sent = False
+    model_cell_dispatched = False
     delegated_read = False
     async with (
         asyncio.timeout(30),
@@ -166,12 +166,12 @@ async def _wait_for_executor_dispatch_after(
             if not event.HasField("boundary_record"):
                 continue
             boundary = event.boundary_record
-            if boundary.boundary not in {"javascript", "tool", "executor"} or boundary.fragment_count != 1:
+            if boundary.boundary not in {"cell", "tool", "executor"} or boundary.fragment_count != 1:
                 continue
             payload = json.loads(boundary.payload)
-            if boundary.boundary == "javascript" and boundary.direction == "send":
-                model_cell_sent |= f'"tool_call_id":"{call_id}"' in json.dumps(payload, separators=(",", ":"))
-            elif boundary.boundary == "tool" and boundary.direction == "dispatch" and model_cell_sent:
+            if boundary.boundary == "cell" and boundary.direction == "dispatch":
+                model_cell_dispatched |= payload.get("call", {}).get("call_id") == call_id
+            elif boundary.boundary == "tool" and boundary.direction == "dispatch" and model_cell_dispatched:
                 delegated_read |= payload.get("tool_name", {}).get("name") == "write_stdin" and bool(
                     payload.get("cell_id")
                 )

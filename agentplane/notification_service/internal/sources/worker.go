@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 // stepBudget leaves ten seconds of the subscription lease for fenced writes and release.
@@ -24,6 +25,8 @@ const (
 type Worker struct {
 	Store     *subscriptionstore.Store
 	Providers map[string]Provider
+	// FailureRetry spaces the retries of a source that keeps failing the same way.
+	FailureRetry protosettings.Backoff
 }
 
 // Run processes due source subscriptions until ctx ends. Store failures are retried; a provider failure outside
@@ -137,7 +140,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 	var failure *ProviderError
 	switch {
 	case errors.As(processErr, &deferred):
-		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until)
+		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until, deferred.Reason)
 	case errors.As(processErr, &failure):
 		return true, w.recordFailure(ctx, *claim, *due, failure)
 	default:
@@ -146,9 +149,9 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 }
 
 func (w *Worker) recordFailure(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, failure *ProviderError) error {
-	retry := failure.RetryAfter
-	if retry == 0 {
-		retry = DefaultRetry
+	retry := w.FailureRetry
+	if failure.RetryAfter > 0 {
+		retry = protosettings.Fixed(failure.RetryAfter)
 	}
 	return w.Store.SourceFailed(ctx, claim, due.Subscription, failure.Kind, failure.Message, retry)
 }

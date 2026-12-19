@@ -185,6 +185,105 @@ theorem agrees {x : ScheduleIndex} (ok : x.check = true) (effect : Nat → Effec
   rw [validate_iff]
   exact ⟨accepted, fun h => Bool.and_eq_true_iff.mpr ⟨ok, h.scanned⟩⟩
 
+/-- Ranks are one-based positions in the checked target. The inverse table
+identifies the unique source slot supplying a nonzero frontier maximum. -/
+structure Blocker where
+  priorSlot : Nat
+  priorKey : Nat
+  currentKey : Nat
+  hit : Hit
+  deriving Repr, BEq
+
+inductive Failure where
+  | other (message : String)
+  | conflict (message : String) (blocker : Blocker)
+  deriving Repr, BEq
+
+def Failure.erase : Failure → String
+  | .other msg | .conflict msg _ => msg
+
+def scanChecked (x : ScheduleIndex) (_ : x.check = true) (fx : Nat → Effect) (msg : String) :
+    Except Failure (PLift (scan fx x.rank {} x.source = true)) :=
+  match h : scanHit fx x.rank {} x.source with
+  | none => .ok ⟨(scanHit_erase ..).symm.trans (by rw [h]; rfl)⟩
+  | some hit =>
+    let prior := slot x.inverse (hit.priorRank - 1)
+    .error (.conflict msg ⟨prior, slot x.sourceKeys prior, slot x.sourceKeys hit.slot, hit⟩)
+
+/-- Erasing the report is the former Boolean branch, including its original
+success proof. This statement does not execute an extra scan. -/
+theorem scanChecked_erase (x : ScheduleIndex) (keys : x.check = true) (fx : Nat → Effect) (msg : String) :
+    (scanChecked x keys fx msg).mapError Failure.erase =
+      (if ok : scan fx x.rank {} x.source then .ok ⟨ok⟩ else .error msg) := by
+  have erase := scanHit_erase fx x.rank {} x.source
+  unfold scanChecked
+  split
+  · rename_i h
+    have ok : scan fx x.rank {} x.source = true := by simpa only [h, Option.isNone_none] using erase.symm
+    simp [ok, Except.mapError]
+  · rename_i hit h
+    have bad : scan fx x.rank {} x.source = false := by simpa only [h, Option.isNone_some] using erase.symm
+    simp [bad, Except.mapError, Failure.erase]
+
+/-- Coordinates are in this checked view. Keys identify original occurrences
+even when the view was filtered. -/
+structure Blocker.Valid (x : ScheduleIndex) (fx : Nat → Effect) (b : Blocker) : Prop where
+  earlier : b.priorSlot < b.hit.slot
+  inside : b.hit.slot < x.sourceKeys.size
+  priorRank : x.rank b.priorSlot = b.hit.priorRank
+  currentRank : x.rank b.hit.slot = b.hit.rank
+  inverted : b.hit.rank < b.hit.priorRank
+  priorKey : slot x.sourceKeys b.priorSlot = b.priorKey
+  currentKey : slot x.sourceKeys b.hit.slot = b.currentKey
+  distinctKeys : b.priorKey ≠ b.currentKey
+  reason : b.hit.hazard.matches (fx b.priorSlot) (fx b.hit.slot)
+
+theorem scanChecked_sound {x : ScheduleIndex} {keys : x.check = true} {fx msg why b}
+    (failed : scanChecked x keys fx msg = .error (.conflict why b)) : b.Valid x fx := by
+  unfold scanChecked at failed
+  split at failed
+  · contradiction
+  · rename_i hit got
+    cases failed
+    obtain ⟨inside,ran,le,j,lt,prior,cause⟩ :=
+      scanHit_origin fx x.rank x.sourceKeys.size (fun _ => Nat.zero_lt_succ _) got
+    have cj := (coverage keys).forward j (Nat.lt_trans lt inside)
+    have ci := (coverage keys).forward hit.slot inside
+    have decoded : slot x.inverse (hit.priorRank - 1) = j := by
+      rw [← prior]; simpa [rank] using cj.2.1
+    have ne : slot x.forward j ≠ slot x.forward hit.slot := by
+      intro eq
+      exact Nat.ne_of_lt lt (cj.2.1.symm.trans ((congrArg (slot x.inverse) eq).trans ci.2.1))
+    have ranks : x.rank j ≠ x.rank hit.slot := by simpa [rank] using ne
+    have hj : j < x.sourceKeys.toList.length := by simpa using Nat.lt_trans lt inside
+    have hi : hit.slot < x.sourceKeys.toList.length := by simpa using inside
+    have diff := List.pairwise_iff_getElem.mp (coverage keys).distinct j hit.slot hj hi lt
+    change Blocker.Valid x fx ⟨slot x.inverse (hit.priorRank - 1), _, _, hit⟩
+    constructor <;> dsimp only
+    · rwa [decoded]
+    · exact inside
+    · rwa [decoded]
+    · exact ran.symm
+    · omega
+    · rw [decoded, lookup hj, lookup hi]; exact diff
+    · rwa [decoded]
+
+/-- A string-valued preparation or continuation can only report `.other`.
+This inversion lemma follows an existing execution; it adds no checks. -/
+theorem Failure.afterOther {a : Except String α} {k : α → Except Failure β}
+    (h : (a.mapError Failure.other >>= k) = .error (.conflict msg b)) :
+    ∃ v, a = .ok v ∧ k v = .error (.conflict msg b) := by
+  cases a with
+  | error e => change (Except.error (Failure.other e) : Except Failure β) = .error (.conflict msg b) at h; cases h
+  | ok v => exact ⟨v,rfl,h⟩
+
+theorem Failure.atBind {a : Except Failure α} {k : α → Except Failure β}
+    (h : (a >>= k) = .error (.conflict msg b)) :
+    a = .error (.conflict msg b) ∨ ∃ v, a = .ok v ∧ k v = .error (.conflict msg b) := by
+  cases a with
+  | error e => cases h; exact .inl rfl
+  | ok v => exact .inr ⟨v,rfl,h⟩
+
 end ScheduleIndex
 end ScheduleFrontier
 

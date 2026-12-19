@@ -27,6 +27,8 @@ go_test(
     embed = [":admission"],
     deps = [
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/identity/auth/listener",
         "//agentplane/identity/operator",
         "//agentplane/identity/operator/testissuer",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",

@@ -15,7 +15,18 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
   const out = path.join(root, "out");
   writeFileSync(path.join(root, "provider.mjs"), `export const re = ${pattern};`);
   writeFileSync(input, 'import { re } from "./provider.mjs";\n' + body);
-  writeFileSync(moves, JSON.stringify([{ source: "provider.mjs", target: "matcher.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      {
+        source: "provider.mjs",
+        target: "matcher.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "provider.mjs": ["matcher.mjs"], "entry.mjs": ["provider.mjs"] },
+      },
+    ])
+  );
   const original = observeModule(input);
   assert.deepEqual(original, error ? { error, output: "" } : { exports: expected, output: "" });
   const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, moves, out], {

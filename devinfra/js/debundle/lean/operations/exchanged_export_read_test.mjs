@@ -73,7 +73,18 @@ test("the checker refuses a TDZ near-miss in strict mode without publishing outp
     entry,
     "export let live = 0; function readMoved() { live = moved; } readMoved(); export const moved = 7;\n"
   );
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [3] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [3],
+        importOrder: [],
+        imports: { "entry.mjs": ["moved.mjs"] },
+      },
+    ])
+  );
   const verdict = check(entry, operations, out, 1);
   assert.equal(verdict.refusal.primaryCause, "direct");
   assert.ok(verdict.refusal.scheduleFailure, JSON.stringify(verdict));
@@ -145,15 +156,17 @@ const graphReadbackTraceSource =
   "export const functionName = tag.name; export const answer = left + right; " +
   "export const decoy = left + right; export const tagged = tag`x`;";
 
-const graphReadbackTraceMove = {
+const rightChild = {
   source: "entry.mjs",
   target: "right.mjs",
   units: [1],
   importOrder: [],
 };
-const graphReadbackTraceStaleMove = { ...graphReadbackTraceMove, target: "stale.mjs" };
+const staleChild = { ...rightChild, target: "stale.mjs" };
+const graphReadbackTraceMove = { ...rightChild, imports: { "entry.mjs": ["right.mjs"] } };
+const graphReadbackTraceStaleMove = { ...staleChild, imports: { "entry.mjs": ["right.mjs", "stale.mjs"] } };
 const graphReadbackTraceOperations = [
-  { op: "batch", moves: [graphReadbackTraceMove, graphReadbackTraceStaleMove] },
+  { op: "batch", moves: [rightChild, staleChild], imports: { "entry.mjs": ["right.mjs", "stale.mjs"] } },
   graphReadbackTraceMove,
   graphReadbackTraceStaleMove,
   { op: "rename", module: "entry.mjs", binding: "tag", to: "renamedTag" },
@@ -328,15 +341,17 @@ for (const completion of ["return", "throw"]) {
   });
 }
 
+const aliasMove = { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] };
 const callMove = { ...graphReadbackTraceMove, units: [0, 1, 3] };
 for (const [layout, prefix, operand, move] of [
   [
     "ordered",
     "function tag(strings) { return 7; } const unused = 0;",
     "tag`x`",
-    { source: "entry.mjs", target: "tag.mjs", units: [0, 1], importOrder: [] },
+    { source: "entry.mjs", target: "tag.mjs", units: [0, 1], importOrder: [], imports: { "entry.mjs": ["tag.mjs"] } },
   ],
-  ["alias", "", "7", { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] }],
+  ["alias", "", "7", aliasMove],
+  ["live-alias", "", "7", aliasMove],
   ["exchange", "const left = 5; const right = 2;", "left + right", graphReadbackTraceMove],
   [
     "call",
@@ -352,6 +367,8 @@ for (const [layout, prefix, operand, move] of [
       const operations = path.join(root, "operations.json");
       const out = path.join(root, "out");
       const expected = reject ? 38 : 49;
+      const alias = layout === "alias" || layout === "live-alias";
+      const seedKind = layout === "live-alias" ? "var" : "const";
       writeFileSync(
         entry,
         `
@@ -368,11 +385,11 @@ for (const [layout, prefix, operand, move] of [
       }
       async function other() { return ${expected + 1}; }
       export const result = start();
-      ${layout === "alias" ? "export var seed = 40; export const spare = 5; export const late = seed;" : "export const late = 40;"}
+      ${alias ? `export ${seedKind} seed = 40; export const spare = 5; export const late = seed;` : "export const late = 40;"}
       export const twin = ${expected};
       export const decoy = other();`
       );
-      const owner = layout === "alias" ? move.target : "entry.mjs";
+      const owner = alias ? move.target : "entry.mjs";
       writeFileSync(
         operations,
         JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
@@ -400,7 +417,7 @@ for (const [layout, prefix, operand, move] of [
       assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
-        if (layout === "alias") {
+        if (alias) {
           assert.equal(api.late, 40);
           assert.equal(api.spare, 5);
         }

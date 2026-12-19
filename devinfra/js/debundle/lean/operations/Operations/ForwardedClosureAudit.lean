@@ -26,11 +26,23 @@ private theorem dispatch {s id env f x cb} (c : Call s id env f x cb)
       c.reply w d, show ¬k+3 < 3 by omega, ↓reduceIte]
     rfl
 
-private theorem Row.run {s u t cost} (row : Row s u t cost) (w : World) (d : Display) (n : Nat) :
+private def cost : Stmt → Nat
+  | .decl _ _ (.call ..) => 6
+  | _ => 2
+
+private theorem cost_lexical {env x e} (r : SharedPrefix.ResolvedWrite env x e) :
+    cost (.decl .const x e) = 2 := by
+  cases r.source with
+  | alias => rfl
+  | literal _ hit => cases e <;> first | rfl | cases hit
+
+private theorem Row.run {s u t} (row : Row s u t) (w : World) (d : Display) (n : Nat) :
     unitStep n u (linkState w d s) =
-      if n < cost then .fuel else .ok .normal (linkState w d t) := by
+      if n < cost u.stmt then .fuel else .ok .normal (linkState w d t) := by
   cases row with
-  | lexical r value => exact LexicalExchange.postWrite r (by decide) value w d n
+  | lexical r value =>
+    rw [show cost _ = 2 from cost_lexical r]
+    exact LexicalExchange.postWrite r (by decide) value w d n
   | @forward id env f x cb c =>
     have made : makeFunc env cb cb.display {linkState w d s with region := id+1} =
         .ok c.arg (linkState w d c.made) := makeFunc_from_probe c.alloc w d
@@ -46,21 +58,42 @@ private theorem Row.run {s u t cost} (row : Row s u t cost) (w : World) (d : Dis
           made, Bool.false_eq_true, ↓reduceIte, List.append_nil, pure_bind, args,
           dispatch c w d, initVar, c.target] <;> rfl
 
-theorem Pair.run {s us t depth} (pair : Pair s us t depth) (w : World) (d : Display) (n : Nat) :
+def pairCost (us : List LinkedUnit) : Nat :=
+  match us.map LinkedUnit.stmt with
+  | [a,b] => max (cost a) (cost b)
+  | _ => 0
+
+theorem Pair.run {s us t} (pair : Pair s us t) (w : World) (d : Display) (n : Nat) :
     runUnits n us (linkState w d s) =
-      if n < depth then .fuel else .ok () (linkState w d t) := by
+      if n < pairCost us then .fuel else .ok () (linkState w d t) := by
   cases pair with
-  | @mk a b mid last k l first second =>
+  | @mk a b mid last first second =>
+    change _ = if n < max (cost a.stmt) (cost b.stmt) then _ else _
     rw [runUnits_cons_apply, first.run]
-    by_cases low : n < k
-    · rw [ite_eq_left low, ite_eq_left (show n < max k l by omega)]
+    by_cases low : n < cost a.stmt
+    · rw [ite_eq_left low, ite_eq_left (show n < max (cost a.stmt) (cost b.stmt) by omega)]
     · rw [ite_eq_right low]
       change runUnits n [b] (linkState w d mid) = _
       rw [runUnits_cons_apply, second.run]
-      by_cases short : n < l
-      · rw [ite_eq_left short, ite_eq_left (show n < max k l by omega)]
-      · rw [ite_eq_right short, ite_eq_right (show ¬n < max k l by omega)]
+      by_cases short : n < cost b.stmt
+      · rw [ite_eq_left short, ite_eq_left (show n < max (cost a.stmt) (cost b.stmt) by omega)]
+      · rw [ite_eq_right short, ite_eq_right (show ¬n < max (cost a.stmt) (cost b.stmt) by omega)]
         rfl
+
+/-- The legacy bound follows from the already verified swap of statements;
+the machine checker never computes it. -/
+theorem Pair.exchange {s us vs t} (left : Pair s us t) (right : Pair s vs t)
+    (swapped : SameUnits us.reverse vs) (w : World) (d : Display) (n : Nat) :
+    runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
+  have stmts {xs ys : List LinkedUnit} (h : SameUnits xs ys) : xs.map LinkedUnit.stmt = ys.map LinkedUnit.stmt := by
+    induction h with
+    | nil => rfl
+    | cons same _ ih => simp only [List.map_cons, same.2.1, ih]
+  rw [left.run, right.run]
+  have shape := stmts swapped
+  cases left
+  simp only [pairCost, ← shape, List.map_reverse, List.map_cons, List.map_nil,
+    List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, Nat.max_comm]
 
 end EsmSplit.Approaches.Operations.ForwardedClosure
 

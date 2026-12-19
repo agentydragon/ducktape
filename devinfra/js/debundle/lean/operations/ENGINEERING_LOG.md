@@ -5,6 +5,54 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-18: Retry selection
+
+**Test-only progress.** [CommonEntry](Operations/CommonEntry.lean) and
+[InstalledExact](Operations/InstalledExact.lean) provide a test validator
+and an adapter for installed programs. The [six staged layouts](Operations/PreferredStageTest.lean)
+now [pass with the selection proof](https://app.buildbuddy.io/invocation/8d45c8b1-5b07-4a8d-9eb8-3697d697f4f7).
+Each resumes the plain legacy check once. The callback reuses the
+inspected links. Its receipt identifies the selected installation and
+display. Both sides exhaust fuel at 0 and 1 and start normally at 128.
+Two stale trees and three unsafe schedules leave no output. The two
+`01423` probes only inspect: the selector accepts the constant layout
+and refuses the capture exchange at units 3 and 4.
+
+**Private comparisons.** These runs used an earlier common checker.
+On the legacy path, [seven libraries](https://app.buildbuddy.io/invocation/188e7ef6-91d3-40f6-a5fd-8316ed235b57)
+took the plain batch. [YAML and Zod](https://app.buildbuddy.io/invocation/47c2cd3f-d172-45e4-ade3-32ceeefc5d42)
+suppressed the equal-order retry after refusal and succeeded on the
+source-order proposal. Both attempts of raw operation 3 failed. The
+legacy diagnostics named `[0,1]` then `[2,3]`; the common checker
+reported `conflicting schedule` for both.
+
+The [offer tree](https://app.buildbuddy.io/invocation/496eb34f-5e52-4541-94d9-bd100ac643e0)
+lets each validator decide when to retry within a batch. In the
+[ten synthetic cases](https://app.buildbuddy.io/invocation/c7626a5f-516f-4eb1-b466-709bcc9d7cef),
+both accepted all ten at `allOutcomes`. They agreed on one plain winner
+and two retained winners. In the other seven the legacy check stopped
+at plain and the common checker retried and chose retained.
+In the [Object.defineProperty control](https://app.buildbuddy.io/invocation/89ae69b5-cc61-478a-aa88-65649e5cc28a)
+the stopped states differ outside the [promised worlds](ALGORITHM.md#independent-retries).
+
+Record every reached attempt, including losers, as refusal, `endings`,
+`upToStop` or `allOutcomes`. With `new WeakMap([])` and `{id: 7}`,
+both chose retained at `allOutcomes`. The [legacy check](https://github.com/agentydragon/ducktape/blob/7d7e5659d22c1f9d12e7a9f4e481ff00ba4d4620/devinfra/js/debundle/lean/operations/Operations/RetainedSelectionTest.lean)
+accepted plain at `upToStop`; the common checker refused it with
+`conflicting schedule`. Preserve or account for that weaker acceptance
+for non-strict callers. It cannot authorize strict publication.
+These comparisons establish neither state equality nor a speedup.
+
+To reproduce the private runs, apply each runner artifact to its fork pin:
+
+- [`library-reached.patch`](https://app.buildbuddy.io/invocation/ab5e3bf9-c063-4a42-afb4-996472381b08)
+  on [`5b8fde53`](https://github.com/agentydragon-agent/ducktape/commit/5b8fde537c498078a3545e52f09d23a35a47ebed)
+  gives tree `6ece09b63b436ce4c691a0392802c254d80ec1b3`.
+- [`offer-tree-common.patch`](https://app.buildbuddy.io/invocation/0961f235-5403-413d-b7f9-a69732388866)
+  on [`98fe780a`](https://github.com/agentydragon-agent/ducktape/commit/98fe780a8f17a38eb0eb5f9c8a4d75cfe765be0f)
+  gives tree `d59965aad4d58e8105b980231414904a59702066`.
+  The standalone test uses ordered placement instead of the common checker.
+
 ## 2026-12-18: six selected layouts pass the common checker after readback
 
 In a private test overlay, [three focused tests passed](https://app.buildbuddy.io/invocation/b4dfddcc-a086-428e-b0de-935d56cb3a7b):

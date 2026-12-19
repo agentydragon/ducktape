@@ -1,3 +1,5 @@
+imports:
+  - module: v4/locales/km
 source_matches:
   - match: |
       var kmErrorMap = AST_CONTAINS_STRING("លេខប័ណ្ណឥណទាន");

@@ -1,3 +1,0 @@
-members:
-  - selector: { binding: { name: root, kind: variable_declarator } }
-  - selector: { binding: { name: marker, kind: variable_declarator } }

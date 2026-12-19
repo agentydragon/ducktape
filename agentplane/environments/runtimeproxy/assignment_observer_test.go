@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -80,6 +81,31 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	if live == nil || live.direct == nil {
 		t.Fatalf("authenticated assignment: %v", err)
 	}
+	gateway := NewGatewayProxy(observer)
+	client := environmentruntimepb.NewGatewayLifecycleClient(serveServer(t, server, gateway.RegisterGateway))
+	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SandboxControllerURI), 5*time.Second)
+	defer cancel()
+	pin := &environmentruntimepb.ObserveBoundRuntimeRequest{
+		EnvironmentUid: uid, IncarnationUid: assignment.IncarnationUid, ExpectedPeerUri: assignment.ExpectedPeerUri,
+		Host: host, BootId: "old-boot",
+	}
+	stale, err := client.Observe(ctx, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stale.Recv(); err == nil {
+		t.Fatal("gateway substituted its own boot for a stale binding")
+	}
+	pin.BootId = assignment.AcceptedBootId
+	stream, err := client.Observe(ctx, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := stream.Recv()
+	if err != nil || frame.GetEnvironmentRuntimeBootId() != pin.BootId || frame.GetFacts() == nil {
+		t.Fatalf("gateway observation: %v, %v", frame, err)
+	}
+	cancel()
 	// The gateway retains the last complete inventory on an interrupted refresh.
 	if err := observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); err != io.EOF {
 		t.Fatal(err)

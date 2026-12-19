@@ -147,10 +147,22 @@ The Reloader annotation belongs on the DaemonSet metadata, not its Pod template.
    Apply only the intended Cilium provisioner update; do not apply unrelated
    Talos changes pulled in through bootstrap dependencies. Check Helm's resulting
    diff before applying if its release values have drifted from the repository.
+   A `-target` plan for `cilium_bootstrap` (or `gateway_api_crds`) also plans every
+   `talos_machine_configuration_apply.kimsufi` node, so it cannot be applied alone. Run
+   the provisioner commands by hand instead: the `kubectl apply --server-side
+--force-conflicts` of the Gateway API CRDs, then `helm upgrade --install` with the
+   repository values. State stays stale; a later apply repeats both harmlessly.
 2. Confirm `kube-system/cilium-config` has `enable-service-topology: "true"`.
    Recreate one Cilium agent at a time on connected, Ready nodes; wait for its
    replacement Ready and confirm the node remains Ready before continuing.
    Never restart all agents at once to work around unavailable roaming nodes.
+   `helm upgrade` resets the `cilium` and `cilium-envoy` DaemonSets to `RollingUpdate`
+   and starts rolling two agents at once; setting `OnDelete` beforehand does not
+   survive it. Patch `updateStrategy` to `OnDelete` immediately after the upgrade,
+   recreate each node's agent and Envoy pods, and finish by restoring `RollingUpdate`
+   with `maxUnavailable: 2`, `maxSurge: 0`. Pods created before the patch can sit on an
+   older template revision: compare their `controller-revision-hash` with the newest
+   ControllerRevision and recreate stragglers.
 3. Check each replacement's startup log and
    `/tmp/cilium/config-map/enable-service-topology`. This startup flag is not
    exposed by `cilium-dbg config get`. Verify same-zone selection and fallback
@@ -189,7 +201,7 @@ nodes remain unverified until they reconnect.
 
 Cilium's per-endpoint policy audit mode does not survive an agent restart. A
 host policy selected during an agent restart may therefore be enforced before
-its audit is complete. See the [Cilium host firewall guide](https://docs.cilium.io/en/v1.19/security/host-firewall/)
+its audit is complete. See the [Cilium host firewall guide](https://docs.cilium.io/en/v1.20/security/host-firewall/)
 for policy auditing and emergency recovery. Do not reintroduce Talos ingress
 rules without resolving the own-node Gateway failure documented in
 <lessons_learned/2026_09_25_own_node_gateway_ct_invalid.md>.

@@ -66,7 +66,18 @@ test("strict arguments retain ordinary properties but do not map to parameters",
     export const result = read()[4];
   `
   );
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "capture.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "capture.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["capture.mjs"] },
+      },
+    ])
+  );
   const expected = { exports: { result: 9 }, output: "" };
   assert.deepEqual(observeModule(entry), expected);
   for (const freeze of [false, true]) {

@@ -13,7 +13,7 @@ import (
 func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.follow(pullRequestSource(7))
-	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}, FailureRetry: testFailureRetry}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("bootstrap = %v, %v; want one processed source job", worked, err)
 	}
@@ -55,7 +55,7 @@ func TestFailedGitHubReadReportsOneRetry(t *testing.T) {
 	h := newHarness(t)
 	sub := h.follow(pullRequestSource(7))
 	h.provider.appID++ // The binding belongs to a different App now.
-	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}, FailureRetry: testFailureRetry}
 	logs := testlog.Capture(t)
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("source step = %v, %v", worked, err)
@@ -74,5 +74,5 @@ func TestFailedGitHubReadReportsOneRetry(t *testing.T) {
 	requireEqual(t, retry["subscription"], sub.ID.String())
 	requireEqual(t, retry["kind"], string(saved.Failure.Kind))
 	requireEqual(t, retry["cause"], saved.Failure.Message)
-	requireEqual(t, retry["retry_seconds"], sources.DefaultRetry.Seconds())
+	requireEqual(t, retry["retry_seconds"], time.Minute.Seconds())
 }

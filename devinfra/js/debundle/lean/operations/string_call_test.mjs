@@ -13,7 +13,18 @@ function run(text, status, extraFlags = nodeErrors) {
   const log = path.join(root, "moves.json");
   const out = path.join(root, "out");
   writeFileSync(entry, text);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "value.mjs", units: [0] }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "value.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["value.mjs"] },
+      },
+    ])
+  );
   const flags = ["--host-promise", "ecmascript"];
   const child = spawnSync(process.env.OPERATIONS, [...flags, ...extraFlags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);

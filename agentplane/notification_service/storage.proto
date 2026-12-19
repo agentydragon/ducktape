@@ -5,11 +5,10 @@ package agentplane.notification_service.storage;
 option go_package = "github.com/agentydragon/ducktape/agentplane/notification_service/storagepb";
 
 // SubscriptionCreation is the immutable typed configuration a subscription was created with.
-// Its discriminator and idempotency key live in relational columns.
+// Its discriminator lives in a relational column.
 message SubscriptionCreation {
-  reserved 1;
-  reserved "destination_ref";
-  string session_id = 2;
+  reserved 1, 2;
+  reserved "destination_ref", "session_id";
   int64 lifetime_days = 3;
 
   oneof source {

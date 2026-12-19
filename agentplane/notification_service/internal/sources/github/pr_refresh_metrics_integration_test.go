@@ -16,10 +16,8 @@ func TestPRRefreshMetricsCountDistinctSelectedActiveResources(t *testing.T) {
 	h.follow(pullRequestSource(7))
 	h.follow(pullRequestSource(7))
 	h.follow(pullRequestSource(8, model.EventFilter{Event: model.EventPullRequest}))
-	cancelled := h.follow(pullRequestSource(9))
 	expired := h.follow(pullRequestSource(10))
 
-	postgres.Exec(t, h.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	postgres.Exec(t, h.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID)
 	postgres.Exec(t, h.db, `
 		UPDATE github_repository_access SET

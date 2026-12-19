@@ -1,7 +1,6 @@
 module
 
 public import Operations.MachineExchange
-public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.OrderedRows
 
 @[expose] public section
@@ -40,17 +39,6 @@ theorem machine (fuel : Nat) (pre tail : List LinkedUnit)
   intro t hit
   obtain ⟨x, y, safe⟩ := frames t hit
   exact x.commute y safe fuel
-
-/-- The evaluator has a different fuel metric. Instantiate its own
-independence certificate at the reached cut. -/
-theorem evaluator (fuel : Nat) (pre tail : List LinkedUnit) (P : State w → Prop)
-    (kept : ∀ t, runUnits fuel pre s = .ok () t → P t)
-    (pair : IndepSwap.Indep P fuel a b) :
-    runUnits fuel (pre ++ a :: b :: tail) s = runUnits fuel (pre ++ b :: a :: tail) s := by
-  apply exchange (runUnits fuel)
-    (OrderedRows.append _ (execStmt fuel) (fun _ _ => rfl) rfl) pre tail
-  intro t hit
-  exact pair.swap [] t (kept t hit)
 
 section
 

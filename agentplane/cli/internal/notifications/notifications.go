@@ -469,8 +469,7 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			response, err := svc.GetSubscription(ctx, ref)
+			response, err := svc.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
@@ -494,12 +493,11 @@ default 7). A version that changed in between exits 4: read the subscription and
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			current, err := svc.GetSubscription(ctx, ref)
+			current, err := svc.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: ref, Version: current.GetVersion(), LifetimeDays: lifetime.value}
+			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}, Version: current.GetVersion(), LifetimeDays: lifetime.value}
 			response, err := svc.RenewSubscription(ctx, update)
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -524,8 +522,7 @@ the inbox.`,
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			response, err := svc.CancelSubscription(ctx, ref)
+			response, err := svc.CancelSubscription(ctx, &dispatcherpb.CancelSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}

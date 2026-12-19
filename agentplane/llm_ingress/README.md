@@ -155,6 +155,17 @@ DNS lookup or connection failure; the `url.Error` wrapper is unwrapped so its UR
 query are not logged. The caller's request query, body, and headers are omitted. A request canceled
 while waiting for a forwarding slot exits without writing a gateway error.
 
+### Responses WebSockets
+
+With `websockets` set, a delegating central sampler may open OpenAI's Responses WebSocket mode
+(`GET /v1/responses` with `Upgrade: websocket`). The handshake is admitted and attributed like any
+delegated call, so LiteLLM keeps its Identity and Session for every turn on the socket. A handshake
+naming a step or attempt is refused (400): one socket carries many provider calls. After the switch
+the ingress copies frames unchanged both ways and `log_llm_requests` does not log them.
+`websockets.max_connections` bounds open sockets apart from the 100 HTTP forwarding slots; a
+handshake that waits 5 s for a socket slot gets 502. Every other caller's `Upgrade` is removed, so
+its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
+
 Each environment projects its Claude routes through the explicit runner budget map
 into `LlmIngressProps.models` (Codex budgets are catalog entries, above), then `settings.py`'s configuration schema. `models.py` owns the lightweight
 `ModelConfig` API contract shared by ingress, runner, and config generation.
@@ -164,7 +175,7 @@ These are configured harness overrides, not a catalog of every known model capac
 
 The Go ingress tests exercise verified mTLS, live credential revocation, delegated Identity and
 Session attribution, caller denial, mixed-credential refusal, proxy errors, streaming, cancellation,
-and native gRPC authentication. A smoke test starts the Bazel-built binary with static YAML and the
+the WebSocket relay, and native gRPC authentication. A smoke test starts the Bazel-built binary with static YAML and the
 explicit provider Secret, envtest credential records and real client certificates, and asserts that
 its HTTP and gRPC calls issue no TokenReviews.
 

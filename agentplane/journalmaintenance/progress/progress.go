@@ -33,15 +33,15 @@ type Scan struct {
 	savedBytes       int64
 }
 
-// StartJournal measures preview work in Sessions and apply work in reviewed
-// entries plus one unit per Session. Preview bytes are unprotected candidates.
-func StartJournal(ctx context.Context, apply bool, total uint64) *Scan {
+// Start reports one service's journal scan. Preview work is measured in Sessions and apply work
+// in the command's own units plus one per Session. Preview bytes are unwritten candidates.
+func Start(ctx context.Context, service string, apply bool, total uint64) *Scan {
 	attr := "candidate_encoded_bytes"
 	if apply {
 		attr = "removed_encoded_bytes"
 	}
 	p := &Scan{
-		logger:   slog.With("service", "central-sampler", "apply", apply),
+		logger:   slog.With("service", service, "apply", apply),
 		byteAttr: attr, started: time.Now(), total: total,
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
@@ -111,5 +111,5 @@ func (p *Scan) log(ctx context.Context, ended bool) {
 		attrs = append(attrs, slog.Float64("estimated_remaining_seconds", math.Ceil(remaining)))
 	}
 	p.mu.Unlock()
-	p.logger.LogAttrs(ctx, slog.LevelInfo, "sampler journal progress", attrs...)
+	p.logger.LogAttrs(ctx, slog.LevelInfo, "journal maintenance progress", attrs...)
 }

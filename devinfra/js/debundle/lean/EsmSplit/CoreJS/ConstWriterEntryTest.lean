@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ConstWriterEntryAudit
+import EsmSplit.CoreJS.ConstWriterEntry
 
 open CoreJS CoreJS.LinkedBehavior
 

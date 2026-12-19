@@ -88,7 +88,13 @@ test("one successful startup misses a write moved ahead of callback registration
 });
 
 test("reentry before let initialization throws through the same retained reader", async () => {
-  const move = { source: "tdz.mjs", target: "reader.mjs", units: [1, 2, 3], importOrder: ["host.mjs"] };
+  const move = {
+    source: "tdz.mjs",
+    target: "reader.mjs",
+    units: [1, 2, 3],
+    importOrder: ["host.mjs"],
+    imports: { "tdz.mjs": ["host.mjs", "reader.mjs"] },
+  };
   const { out, verdict } = transform("tdz", "tdz.mjs", [move], 0);
   assert.equal(verdict.guarantee, "all-outcomes");
   const refused = transform("early", "tdz.mjs", [{ ...move, units: [1, 3], importOrder: [] }], 1);

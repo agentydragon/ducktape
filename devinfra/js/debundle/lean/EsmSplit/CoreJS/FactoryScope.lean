@@ -120,18 +120,16 @@ theorem FactoryBinding.transfer (factory : FactoryBinding) {s t : State W}
   exact ⟨by simpa only [State.cellAt, cellRow] using bound, o,
     by simpa only [State.objAt, heapRow] using atObj, ordinary, code⟩
 
-/-- Pick a linked factory used with an argument that captures the watched
-record. The subsequent prefix proof checks every intervening unit. -/
-def FactoryBinding.forReceiver? (ready : State World.probe) (units : List LinkedUnit)
-    (pivot : Nat) (receiver : Addr) :
-    Option ((f : FactoryBinding) ×' PLift (f.Holds ready)) :=
-  (units.takeWhile (·.id != pivot)).findSome? fun u => do
-    let .decl _ _ (.call (.var name) args) := u.stmt | none
-    guard (allocOnlyAll args && (freeExprs args).any (fun x => u.env.vars.lookup x == some receiver))
-    let cell ← u.env.vars.lookup name
-    let ⟨factory, ⟨_, atLink⟩⟩ ← FactoryBinding.atCell? ready cell
-    guard (factory.cell.region != 0 && factory.addr.region != 0)
-    return ⟨factory, ⟨atLink⟩⟩
+/-- The linked closure called by this row, and the cells captured by its
+arguments. Their values still have to survive to the actual call. -/
+def FactoryBinding.callSite? (ready : State World.probe) (u : LinkedUnit) :
+    Option (List Addr × ((f : FactoryBinding) ×' PLift (f.Holds ready))) := do
+  let .decl _ _ (.call (.var name) args) := u.stmt | none
+  guard (allocOnlyAll args)
+  let cell ← u.env.vars.lookup name
+  let ⟨factory, ⟨_, atLink⟩⟩ ← FactoryBinding.atCell? ready cell
+  guard (factory.cell.region != 0 && factory.addr.region != 0)
+  return ((freeExprs args).filterMap (u.env.vars.lookup ·), ⟨factory, ⟨atLink⟩⟩)
 
 namespace PrefixProjection
 

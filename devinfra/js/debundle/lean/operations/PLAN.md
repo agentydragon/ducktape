@@ -1,320 +1,275 @@
 # Operations CLI plan
 
+<a id="one-machine-and-one-schedule"></a>
+
 ## Current priorities
 
-**Prove the checker correct for one fixed, authored split.** Start with a
-static graph, handwritten YAML and renaming off. Keep owners and imports
-fixed. [Placement search](../../SPEC.md#placement-planning-is-out-of-scope)
-and [host features](#deferred-work) remain outside scope.
+**Restarting from `devel`?** The [December 19 handoff](plans/restart.md)
+lists the unmerged proof branches, exact commits, integration order and
+controls to rerun. Check it before redoing an exchange or deleting a proof.
 
-[ALGORITHM.md](ALGORITHM.md) owns the design. The [verification roadmap](VERIFICATION_ROADMAP.md)
-maps today's checks to their callers. Use this graph to decide which results
-can be accepted. Each arrow requires the preceding stage's evidence. At a
-join, both results must apply to the same contract and inputs.
+**1. One authored layout, one suspending machine.** The [contract](../SPEC.md#acceptance)
+retires recursive depth. Translate all consumers and delete the evaluator,
+order guesses, retries and duplicate proofs. The CLI still has the gaps below.
+
+**2. Prove the [held reader's observations](#after-startup-a-stateful-caller).**
+The live counter links each write and catch to the next check. Derive the
+values and identities that those checks still test at runtime.
+
+Freeze whole statements, owners, names, exports and every importer's
+ordered requests, including `[]`. The author resolves conflicts. Preserve
+spelling and statement boundaries. No search, fallback or second mode.
 
 ```mermaid
-flowchart LR
-  C[C: Contract] --> R[R: Representation and layout]
-  C --> E[E: Effects and frames]
-  R --> V[V: Schedule validation]
-  E --> V
-  V --> S[S: Linked startup]
-  V --> A[A: Actual readback]
-  S --> M[M: Differential migration]
+flowchart TD
+  C[C: Machine contract] --> R[R: One authored graph]
+  C --> V[V: Shared machine laws]
+  V --> O[O: Ordered links]
+  V --> E[E: Exchanges and weaker observations]
+  V --> S[S: Startup and trace]
+  R --> A[A: Shared staged artifact]
+  R --> M[M: Use one checker in production and fixtures]
+  O --> M
+  E --> M
+  S --> M
   A --> M
-  M --> D[D: Delete old routes]
+  M --> D[D: Verify deletions]
+  S --> H[Held reader on reinstalled output]
+  A --> H
+  H --> L[L: Witness initial read]
+  L --> W[W: Link normal write to read]
+  W --> T[T: Link both writes to throws]
+  T --> B[B: Read from each caught state]
+  B --> P[Publish caller guarantee]
+  D --> P
 ```
 
-Proof discovery can start now in parallel. For example, prove composition
-assuming local exchanges while others establish their premises. R and E
-can close independently after C, and S and A after V. Use ongoing fixes,
-the [feature ladder](FEATURE_LADDER.md) and [known cases](debug/KNOWN_CASES.md)
-as evidence for these gates. Keep the [75 passing targets](ENGINEERING_LOG.md#2026-12-17-strict-splits-and-the-isolated-writer)
-as a baseline. They establish no new proof.
-
-The scalar examples below are test-only. A partial stage has evidence
-for specific inputs or callers. It cannot unblock migration on its own.
+The gates below apply to the same source, installed output, host premises
+and display. [ALGORITHM.md](ALGORITHM.md) states the obligations;
+[the verification roadmap](VERIFICATION_ROADMAP.md) indexes existing evidence.
 
 <a id="stage-c"></a>
 
-**C · Semantic contract · Semantics owner · Partial.** The
-[linked contract](Operations/FixedLayoutContract.lean) derives evaluator
-`all-outcomes`. Normal machine startup needs separate evidence.
-`SameExports` compares the selected entry's live export cells.
-`PreservesPublicExports` covers resolved names and cells of each original
-module. Neither check proves startup from another entry.
-See the [ordered instance](Operations/OrderedAliasTest.lean) and
-[live alias and snapshot](corpus_exports_test.mjs).
-The strict caller still needs to supply the [contract premises](ALGORITHM.md#contract)
-for the captured input and staged files.
+**C · Contract decided.** Compare the installed original with the
+reinstalled output in every admitted world at every common display
+and original machine budget, including zero and one. Require identical
+results before jobs and through FIFO drain, live entry exports and
+each original module's public cells. Separately transfer a witnessed
+normal startup. No recursive fuel comparison remains a goal.
+
+**Strict files.** Ordered and reordered layouts must both carry the
+[all-budget machine proof](Operations/StartupTransfer.lean) through
+[reinstallation](Operations/GraphTrace.lean). A bounded startup check
+alone can still serve an AST-only client.
+The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
+two obligations on different linked schedules: agreement at every budget and
+normal startup at reference fuel. Publication still requires checking the staged files.
+The [private-throw fixture](Operations/PrivateThrowPivotTest.lean) now checks
+the suspending machine's abrupt observations. Removing the CLI dependency
+on recursive literal evaluation still needs the projected-swap checker to
+stop requesting evaluator runs, including depth-padded record and string reads.
+
+For an admitted `Object.defineProperty` capture moved across two scalar
+declarations, the [property test](Operations/PropertyReadTest.lean) now checks
+both authored rotations and obtains the installed machine family. The remaining
+[projection retry](Operations/StableRead.lean) cannot yet be deleted: swapping
+`const item = /tag/; const aux = new RegExp("x");` has exact evaluator evidence
+but no machine family. Generalize the constructor write to lexical initialization
+at its actual cell (the current native rule requires a writable var), and compare
+the full reached states and machine budgets. A native var crossing a numeric
+constant already has machine budget evidence but still needs original-row admission.
+Keep both cases as controls for deletion.
+
+The [linked step](Operations/LinkedExchange.lean) now checks array
+allocations, redundant private resets and protected constant calls in
+the same traversal as literal and alias writes. The [exchange fixtures](Operations/MachineExchangeTest.lean)
+require the installed machine family after suspension.
+
+The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
+machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
+can prove exhaustion separately for each full schedule. For a leading
+block, loop initializer or `for…of` binding it checks scope entry in
+the statement's region at the linked probe state. Success exhausts the
+tick before the body, initializer or source expression runs.
+
+The [caught allocation control](Operations/CaughtAllocationTest.lean) compares the
+installed schedules in the probe world at an empty display. Exhaustion at 28
+ticks and equal pre-drain states at 29 cover every budget by machine monotonicity.
+The rethrow leaves different heaps. Production still consumes recursive schedule
+equality in [the exchange callback](../EsmSplit/CoreJS/ExactProjectedSwap.lean).
+Migrate that callback and its schedule consumers before removing the recursive
+completion and projection proofs. The probe does not cover every admitted world.
 
 <a id="stage-r"></a>
 
-**R · Checked representation and fixed layout · Frontend owner · Partial.**
-[ScalarAuthored](Operations/ScalarAuthored.lean) checks one captured inventory,
-its owners and effective requests. Generalize the link from frozen intent
-to both graphs, accounting for each source unit, retained declaration and
-generated edge across entries and cycles. [Selector coverage](Operations/SelectorCoverage.lean)
-alone leaves cell identity open. Check the [packed export](corpus_bindings_test.mjs)
-and reject a [redirected capture](Operations/GraphTraceTest.lean).
+**R · One authored graph · Open.** Require complete ordered rows for
+entries and modules across parsing, resolution, planning and readback.
+Reject omitted, duplicate or unknown rows and uncovered imports. Check
+explicit empty lists, side-effect edges and interleaved owners. Replace
+`split_intervals` and inferred helper splits with authored owners and
+their exact requests. Missing is different from `[]` even for a raw move.
+[Resolved](Operations/Resolved.lean) still derives omitted selector rows
+during conversion. Raw logs already require declared requests for moves,
+batches and phases. [Graph](Operations/Graph.lean) checks a declared batch
+against final ownership, builds each touched file once and reports failure
+directly. There is no serial planning fallback. `--keep-going` does not
+retry a refused batch as individual moves.
 
-<a id="stage-e"></a>
+**Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
+entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):
 
-**E · Effects and frames · Local proof owner · Partial.**
-[GuardedSeedPair](Operations/GuardedSeedPair.lean) exchanges copies given
-both guards at one cut. [LinkedSeedCopies](Operations/LinkedSeedCopies.lean)
-establishes them just after a particular producer in the probe world.
-Prove the classifier sound and preserve the untouched state and peer guards
-at reachable prefixes. Cover calls, throws and pending jobs. Block exchanges
-with missing evidence. Test the [counter update](corpus_captures_test.mjs)
-on each side of its snapshot. A read set alone misses the write.
+| File             | Source ordinals and contents                                          | Requests in order           |
+| ---------------- | --------------------------------------------------------------------- | --------------------------- |
+| `setup.mjs`      | 0–21, 24–34: early initialization                                     | `[]`                        |
+| `whitespace.mjs` | 22–23: `isNewLine`, `nextLineBreak`                                   | `[]`                        |
+| `location.mjs`   | 35–38: `Position`, offset assignment, `SourceLocation`, `getLineInfo` | setup, whitespace           |
+| `entry.mjs`      | 39–446 including the original public exports                          | setup, whitespace, location |
+
+The [strict run](https://app.buildbuddy.io/invocation/06d4a457-4073-4d0e-932c-c72636aca017)
+published all four files. Node checked export names, constructor identities
+and source locations. The [Acorn test](../integration/library_splits/AcornMachine.lean)
+reconstructs the ordered proof for the same four files Node imports.
+Despite the shift of units 22 and 23, the reinstalled program matches the
+source through the drain at every display and fuel in every admitted
+ECMAScript world. This includes matching stops. The check runs outside
+the CLI verdict.
+
+**Why setup comes first.** Leaving setup in the entry with requests
+`[whitespace, location]` runs unit 35 before 29. This [three-file preview](https://app.buildbuddy.io/invocation/865f6fe1-c951-400f-878e-75ca2e4f4178)
+matched the tested Node observations. The [strict check](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
+refused operation 1, move 2: it could not exchange units 31 and 35.
+The same diagnostic flags a possible throw by 36 ahead of 6. No throw was
+observed and no files were published. A [different observation](ALGORITHM.md#acorn-checkpoint)
+refutes exact machine equality for this order. The four-file spec puts
+29 before 35 explicitly. The checker never needs to guess that edit.
+
+**Stable reads.** After a refusal on the original rows, the
+[linked checker](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) can still
+retry on projected schedules. It now collects [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
+once per linked order, restores unmatched substitutions on both sides
+and checks one projected pair. It no longer tries a direct receiver and
+then a factory receiver. To retire projection, prove the reached receiver,
+own descriptor and prefix effects on **both** sides of each crossing.
+The [record proof](Operations/ReachedRecord.lean) preserves earlier bindings
+through property writes. Keep the [wrong-address control](Operations/RecordRotationTest.lean)
+and the [machine budget controls](plans/stable_member_reads.md#risks).
+A host-call stop supplies no normal startup witness.
 
 <a id="stage-v"></a>
-
-**V · Schedule validator · Composition owner · Partial.**
-[ScalarSchedule.check](Operations/ScalarSchedule.lean) checks occurrence
-slots on both links and scans conflicts. Its witness composes independent
-literal writes for both runners. Other rows are barriers, including the
-guarded copies in E. Extending the scan requires R's alignment and E's
-guards at every cut the new exchanges reach.
-Check the [arithmetic layouts](corpus_arithmetic_test.mjs) that
-preserve the snapshot or change it from 10 to 15.
-
 <a id="stage-s"></a>
-
-**S · Linked startup · Machine proof owner · Partial.**
-[ScalarJoined.verify](Operations/ScalarJoined.lean) combines V's checkpoint
-equality with an admitted normal source run. The reinstalled program
-reaches the same pre-drain and post-drain states at the same world,
-display and fuel bound. The authored receipt below uses this check.
-Exercise [startup guards](certified_startup_test.mjs).
-
-The [queued startup test](Operations/ScalarJoinedQueueTest.lean) exercises
-FIFO drain after a physical reorder of the scalar prefix. The suffix that
-enqueues both reactions stays in place and remains opaque to the schedule
-checker. This covers one staged split and adds no rule for async motion.
-
 <a id="stage-a"></a>
+<a id="stage-o"></a>
 
-**A · Actual readback · Publication owner · Partial.**
-The [standalone test](Operations/ScalarTreeTest.lean) checks V and S
-before promoting a hardcoded split. The [generic authored test](Operations/ScalarAuthoredTest.lean)
-stages the resolved batch and checks reinstallation against the accepted
-layout. The [authored receipt](Operations/ScalarAuthoredReceipt.lean)
-joins V, S and A for one test fixture. It binds the supplied reference
-bytes, resolved log and staged readback to a bounded normal run with
-live `result` equal to 14. It still requires strict legacy graph acceptance.
-Run `scalar_authored_receipt_test` and `scalar_authored_receipt_axioms_test`
-for the [contract and limits](ALGORITHM.md#publication). A stays open for
-general authored layouts. This test neither authenticates the input's
-history nor changes the [CLI publication gates](#publication-gates).
+**V · Shared machine laws.** Use the actual checked links and ready
+states. Share full-row alignment, live lookup and checkpoint proofs
+across these consumers:
 
-The [prepared readback test](Operations/PreparedReadbackTest.lean) binds
-the reread files to one inspected candidate without assuming `applyAll`
-succeeded. Require this equality on the selected attempt in the strict caller.
-Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
-a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
+- **O · Ordered.** Use the [ordered family](Operations/MachineBeforeJobs.lean)
+  on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
+  and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine
+  checkpoints. Replace `OrderedLinks.equalRuns` in [layout proofs](Operations/LegacyHolds.lean).
+  Preserve first-tick refusals.
+- <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
+  with one validation of the fixed rows. Share reached-state laws for
+  reads, writes, captures and abrupt exits. Translate weak-only controls,
+  including [WeakMap](Operations/ExplicitBatchOrderTest.lean), to machine
+  observations. A [preview receipt](Operations/PreviewReceipt.lean) now
+  reports `previewMachineGuarantee` for the physically checked pair at
+  the strength proved. A bare script supplies no such receipt. Preserve
+  weaker throw and stop claims without treating them as strict startup.
+- **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)
+  and [observations](Operations/TraceObservation.lean) now share the production
+  trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to
+  both checkpoints. Keep testing that instrumentation erases through
+  suspension, FIFO enqueue, callback errors and throws with pending jobs.
+  For a refused adjacent exchange, keep the checker's original reason and unit
+  IDs. The optional inventory walks the remaining requested indices without
+  checking those pairs again. See the [CLI contract](README.md) for the
+  distinction between refused and untested crossings.
+
+**A · Shared artifacts.** [ScalarTree](Operations/ScalarTree.lean) and
+[production](Operations/Main.lean) now share [graph output](Operations/GraphOutput.lean)
+and `certifyOutput`. Production passes one verified decode through
+[`SelectorRealization.stage`](Operations/SelectorRealization.lean) and
+`GraphRealization.checkSites`. The fixture still calls
+[`GraphRealization.check`](Operations/GraphRealization.lean) in its own
+callback. Exercise the production path through writer accounting,
+selector and deployment checks and reinstallation in both.
 
 <a id="stage-m"></a>
 
-**M · Differential migration · Integration owner · Blocked on S and A.**
-The [private preparation step](ALGORITHM.md#one-layout-attempt) links
-one candidate before the existing motion check. In separate test overlays,
-the old selector chose [six staged layouts](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback)
-that passed the common checker after readback, and 11 library attempts
-plus two raw attempts agreed on direct verdicts and accepted strengths.
-Neither comparison replaces the strict caller.
-
-Bind both proofs to the same published graph. Run old and new routes on
-identical inputs and assumptions for every attempt, including refusals
-and retries. Check which attempt wins. Compare verdicts, refusal reasons,
-owners, emitted files, native observations and cost across the [controls and
-libraries](#test-inputs). Require a reviewed report explaining every delta
-before switching callers. A wrong acceptance blocks migration immediately.
-
-The three arithmetic and three call layouts remain **six M blockers**.
-The [single-scan design](ALGORITHM.md#choosing-one-scan) recovered three
-lost scalar controls in separate focused tests. Integrate one validator
-and replay both sets, the changing-snapshot controls and a layout needing
-both inert projection and guarded exchanges. Recheck S and A on the same
-candidate. Keep M open through differential and cost review.
+**M · Switch consumers.** The CLI, action and regressions must exercise
+the same validator and realization path. Replace the recursive results
+in graph, batch, registration, cut and saved schedule proofs. Keep
+independent native controls. Block publication on any missing evidence.
 
 <a id="stage-d"></a>
 
-**D · Delete superseded routes · Checker maintainer · Blocked on M.**
-The scalar tests still rely on `applyAll` for placement, installation
-and export preservation. Trace each [legacy proof](PROOF_INVENTORY.md)
-to all its callers, including startup and publication. Remove each old
-route and fallback only after all callers consume the replacement
-theorem. Require a reference audit and [passing checks](VERIFICATION_ROADMAP.md#recheck-after-a-change)
-including axiom audits and rejection without output after deletion.
+**D · Delete and verify.** Remove the recursive runner, depth results,
+their imports and audits, duplicate proof projections, selection retries
+and fallback scripts. The [runtime guard](Operations/RuntimeGuardTest.lean)
+already handles absent runners and rejects calls into `Eval` from CLI
+`main`. Audit proof, build and executable paths outside that check,
+including tests and diagnostics.
+Require [positive and negative controls](VERIFICATION_ROADMAP.md#what-to-investigate-first)
+on the same revision. A helper unused by production does not close a gap.
 
-**Proof feedback (outside the graph).** On a counterexample or failed proof,
-record the first broken premise and a reproducer in the [log](ENGINEERING_LOG.md).
-Reopen the affected stage with its owner, mark dependent evidence stale
-and [update the design](VERIFICATION_ROADMAP.md#recheck-after-a-change)
-in the same PR. Revalidate in dependency order.
+<a id="research-client-interaction-equivalence"></a>
+
+## After startup: a stateful caller
+
+**Held reader · One checked client.** The [live counter](Operations/LiveThrowFixture.lean)
+uses the [published family](ALGORITHM.md#after-drain) on the reinstalled
+program to transfer witnessed normal startup through the drain.
+[MachineClient.installed](Operations/MachineClient.lean) equates
+the whole exercise on both links, including its final state on success.
+It also applies to a chosen prefix, but equality alone permits two stops.
+
+The [Lean runner](Operations/GraphRealizationTest.lean) requires both
+executions to succeed. The [Node test](corpus_exports_test.mjs) repeats
+the checks on source and emitted files. The held reader keeps its identity
+and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
+Both throwing calls must throw 7. The [single-alias control](Operations/OrderedPublicationTest.lean)
+separately checks thrown object identity.
+
+**L → W → T → B · Linked states.** Given one successful source exercise,
+`sharedSteps` identifies the same export lookup and drained state on both
+links. It traces one retained reader through the initial check, the check
+after `write(2)` returns 2 and the checks after both throws of 7. The check
+after writing 5 supplies the starting state for the write of 9.
+
+**Next proof.** Extract the reader's identity and return values, the alias
+addresses and live values, and the stale snapshot from these successful
+checks. They remain guards inside the exercise.
 
 ### Exit criteria
 
-Apply these library checks at [M](#stage-m) and again after [D](#stage-d).
-Use **one integrated revision** for the following evidence. Record its commit,
-test targets, run links and assumptions in the [engineering log](ENGINEERING_LOG.md)
-or the linked library report.
-
-- [ ] All targeted safe controls publish with [strict certification](#publication-gates).
-      The requested files contain the implementations and public observations
-      match in Node. The checker rejects every unsafe control for the
-      relevant reason and leaves no output tree.
-- [ ] Rerun the nine [complete workloads](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
-      including colord. Show a genuine split loaded through each entry,
-      matching public behavior and [recovery against the intended layout](#next-evidence-for-the-browser-free-milestone).
-      Report conditional runs separately.
-- [ ] Resolve every unexplained in-scope discrepancy. Document remaining
-      unsupported safe requests, assumptions and [deferred work](#deferred-work)
-      separately. An unexplained mismatch blocks completion even if the suite passes.
-
-## Browser-free milestone
-
-Node runs the comparisons. Keep library code independent of browser and
-Node APIs. The [contract](../SPEC.md) separates three obligations.
-
-- [Selector realization](Operations/SelectorRealization.lean) connects the
-  requested owners and spellings to the staged declarations. An export that
-  only forwards to another file cannot establish implementation ownership.
-- [Synchronous equivalence](../EsmSplit/CoreJS/LinkedBehavior.lean) at
-  `all-outcomes` compares evaluator results at every bound in each admitted
-  world under a common display. Both runs could still stop.
-- [Certified startup](Operations/GraphTrace.lean) also requires a matching
-  normal run in a particular admitted world at a particular bound, including
-  the job drain. Calls after import test behavior beyond that witness.
-
-### Adversarial checks for plain libraries
-
-The [declaration controls](corpus_declarations_test.mjs) move two initializers
-together. A snapshot taken before a `var` initializer must stay `undefined`.
-A hoisted function reading a `let` after initialization must return 7.
-Moving only the `var` initializer changes the snapshot. Moving only the
-function call would read the `let` before initialization.
-
-Use fresh instances for stateful comparisons. Vary which module
-owns a writer, which binding a closure captures and which initializer runs
-first. In the [live alias control](debug/plain_trust/README.md), two exports
-start at zero. Writing through one setter exposes a misrouted read that
-would pass a comparison at startup.
-
-The [default export controls](corpus_exports_test.mjs) move a counter and
-its writer together. After one call, `export default current` still reads
-zero and `export { current as default }` reads one. Moving only the counter
-would turn a successful write into an assignment to an import. Moving the
-initializer before an [early snapshot](fixtures/cli/exports_defaults/early.mjs)
-would change `undefined` to zero. Both unsafe layouts must refuse.
-
-### Next evidence for the browser-free milestone
-
-Use the [packed declaration control](corpus_bindings_test.mjs) for [R](#stage-r).
-Keep the [isolated writer](debug/KNOWN_CASES.md) and
-[top-level `try` layouts](FEATURE_LADDER.md#safe-layouts-still-to-certify)
-as separate migration cases. A safe refusal is a coverage gap.
-
-For the full bundles, distinguish behavior from ownership:
-
-- **Realm assumptions.** Keep the [harness flags](../integration/library_splits/library_split_test.mjs)
-  with each result. In addition to stable ECMAScript intrinsics,
-  [SemVer](../integration/library_splits/entry_graph.mjs) assumes native
-  `Object.freeze` and `typeof process === "undefined"`.
-  [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#verification)
-  requires the ECMAScript global promise, native freeze, a Node error realm,
-  string compilation, no `navigator` and fresh Zod globals. With only the
-  ECMAScript promise its reference startup stopped at `Error.captureStackTrace`.
-- **Prior measurements.** The [Zod audit](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
-  mapped 1,068 units to 95 distribution files and identified two bundler helpers.
-  The [colord split](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
-  groups 31 bindings by hand. Those groups do not establish source file boundaries.
-  There is no common recovery percentage across these measurements.
-- **Recovery.** For each pin, report requested versus realized implementations
-  and whole source files against the contributing files in this bundle.
-  Separate unrequested code, catchall units, generated glue, forwarding exports
-  and refused claims. Count a source file only when its surviving implementation
-  is in the intended owner. Keep measurements separate from consumer assertions.
-
-### Reducing the cost of the next split
-
-At [D](#stage-d), check that shared [export lookup](Operations/GraphTrace.lean)
-keeps uniqueness and startup premises and shared [parsing](../EsmSplit/ModuleFiles.lean)
-still checks import writes and bytes on a fresh read.
-
-Compare revisions with the same bundle, YAML and premises for each
-accepted or refused case. Compare wall time and peak memory with the
-[measured baseline](../integration/library_splits/PLAIN_COST.md).
-Profile before changing the checker. Preserve the first refusal, emitted
-files and proof strength. Distinguish a selector miss, an impossible order,
-missing evidence, unsupported execution, exhausted resources and a readback
-failure. A refusal alone does not show that the reshuffle changes behavior.
+Require the machine-only path through readback, negative controls,
+proof audits and matching authorized observations at every step above.
+Publishing a caller guarantee also waits for **M**. Keep strict rejection
+without output.
+A startup receipt alone certifies no later call. Defer callbacks retained
+by the host, queue interleavings, reentry and arbitrary clients.
 
 ## Test inputs
 
-Run the focused examples from the repository root, then run the
-[whole-bundle commands](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+Use focused regressions from the repository root:
 
 ```sh
 p=//devinfra/js/debundle/lean/operations
+bbr test "$p":operations_runtime_guard_test "$p":ordered_alias_test \
+  "$p":{live_throw_fixture,machine_client}_axioms_test
 bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
   "$p":{division_pair,certified_startup,materialize_publication}_test
 ```
 
-Record the assumptions for each run. The [shared library harness](../integration/library_splits/library_split_test.mjs)
-and [replay helper](../integration/library_splits/operations_ladder/replay.mjs)
-normally enable renaming. Zod, [colord](../integration/library_splits/colord/colord_test.mjs)
-and [D3 Polygon](../integration/library_splits/d3_polygon/polygon_test.mjs) turn it off.
-Keep these existing workloads unchanged. Distinguish stable
-intrinsic promises from a [standalone realm](README.md#standalone-ecmascript-deployment)
-with writable globals.
-
-## Small specs
-
-Use [standalone synthetic sources](../../AGENTS.md#testing). A package
-failure needs its own independent example. Keep the original library
-workload intact. Compare [language behavior](../model/README.md#test262-execution)
-against native execution when a failure might come from the model.
-
-### CLI corpus migration
-
-Keep the source, JS file list and handwritten specs in
-`fixtures/cli/<group>_<case>/`. Use [runSpec](cli_fixture.mjs) in
-`corpus_<group>_test.mjs`. Check emitted declarations where placement matters
-and compare public observations against the source. For partial results,
-account for every retained and refused request. For a refusal check the
-broad category and absence of output. Keep unit numbers, proof constructors
-and exact diagnostics out of these tests. Put proof invariants in Lean.
-
-## Checking an authored move
-
-For `A; B; C`, suppose the YAML assigns A and C to one module and B to
-another. Keep that assignment. If loading the modules changes execution
-order, prove the exchange or refuse. For example, three independent
-literal initializers may commute. Three writes that must remain in
-source order cannot run in that order in two synchronous module bodies.
-Report the conflict so the author can revise the spec.
-
-The [batch planner](Operations/Graph.lean) infers binding and effect edges
-from selected units. The CLI spelling `phases` requires exact current order.
-[Import derivation](Operations/Resolved.lean) prefers that order but keeps a
-checked exchange when [interleaved owners](selector_resolution_test.mjs)
-cannot preserve it. The [continuation test](batch_move_test.mjs) keeps
-`import.meta.url` at its original module and routes both static importers
-through the final effect. A continuation still needs a reachable static
-importer with a request list the planner can extend.
-
 ## Publication gates
 
-[Certified startup](README.md#certified-startup) requires `all-outcomes` and
-a normal [reference run](Operations/Reference.lean) in an admitted world.
-[Startup transfer](Operations/StartupTransfer.lean) carries that execution
-to the linked candidate. [Main](Operations/Main.lean) checks the staged
-decode and template installation. [Strict readback](Operations/GraphTrace.lean)
-connects the startup witness to the reinstalled program under the accepted
-display. The parser and the model remain part of the [trust boundary](debug/plain_trust/README.md).
+Require the [machine contract](../SPEC.md#acceptance) for every strict
+layout. Carry witnessed startup and the all-bound family to the exact
+program reinstalled from the staged files. Check the authored rows,
+live bindings and deployment before promotion. The parser and model
+remain part of the [trust boundary](debug/plain_trust/README.md).
 
 Keep the [CLI](certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py)
 checks for rejection without output. A stopped run, a partial placement,
@@ -322,194 +277,33 @@ a [recording](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-public
 or a `--placement-only` preview cannot establish that the requested split
 passed these gates.
 
-## Algorithm and proof architecture
+## Deferred work
 
+Later interactions need evidence for every callback, queued job and
+host reply. Reentry during startup requires a relation at the interrupted
+prefix. Neither replaying one trace nor equality after drain gives that
+result. See the [earlier interaction discussion](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md#research-client-interaction-equivalence)
+for the stronger question.
+
+<a id="small-specs"></a>
+<a id="cli-corpus-migration"></a>
+<a id="deployment-level-evidence"></a>
+<a id="follow-up-work"></a>
+<a id="next-evidence-for-the-browser-free-milestone"></a>
+<a id="lodash-publication-gates"></a>
 <a id="checking-a-changed-order"></a>
 <a id="what-the-top-level-theorem-should-say"></a>
 <a id="which-bounds-matter"></a>
-<a id="one-machine-and-one-schedule"></a>
-
-Use the [stage gates](#current-priorities) for current work. The earlier
-[exchange arguments](https://github.com/agentydragon/ducktape/blob/afe810567a3cca581fe8d9ad31c82e32fd3432b1/devinfra/js/debundle/lean/operations/PLAN.md#checking-a-changed-order),
-[theorem proposals](https://github.com/agentydragon/ducktape/blob/afe810567a3cca581fe8d9ad31c82e32fd3432b1/devinfra/js/debundle/lean/operations/PLAN.md#what-the-top-level-theorem-should-say),
-[bounds](https://github.com/agentydragon/ducktape/blob/afe810567a3cca581fe8d9ad31c82e32fd3432b1/devinfra/js/debundle/lean/operations/PLAN.md#which-bounds-matter)
-and [machine migration notes](https://github.com/agentydragon/ducktape/blob/afe810567a3cca581fe8d9ad31c82e32fd3432b1/devinfra/js/debundle/lean/operations/PLAN.md#one-machine-and-one-schedule)
-document the reasoning behind earlier checks.
-
-## Closing the acceptance gaps
-
-Use the [acceptance audit](../../docs/acceptance_gaps.md) to find prior
-counterexamples and their IDs. Verify the current strict path for each
-applicable case. Close a discrepancy with a failing example, a nearby
-valid control and the fixing revision. Check the requested bindings and
-the emitted files independently of the verdict. [Guard checks](certified_startup_test.mjs)
-include temporary writes and writable neighbors.
-
-### Package regressions
-
-Rerun the [complete inputs](#test-inputs) after a model change. Keep the
-public behavior check in the library workload. Isolate a missing operation
-in a [small spec](#small-specs). For example, keep Zod's `parse` and
-`safeParse` results separate from the observations used to admit its
-startup world. Preserve the ordering of registration calls. A getter
-can defer a read, while a factory taking the constructor as an argument
-needs it immediately.
-
-## Deferred work
-
-Keep browser and Node APIs, debug hooks, reflection, dispatch by name,
-`eval`, dynamic loading and arbitrary client interaction outside the plain
-library milestone. Node serves as the test harness. Report any workload
-that needs extra host premises separately. Two known examples show why these
-limits matter.
-
-- [Dispatch by name](examples/name_dispatch/). Moving `invoice`
-  keeps the initial status at 200. Renaming it to `handleInvoice` makes
-  `dispatch("invoice")` return 404 even during startup. The CLI reports
-  the rename. A guarantee for the original spelling would need to preserve
-  the observed name or rule out that rename. Proving more calls under a
-  [shared spelling](../SPEC.md#acceptance) would still miss this.
-- [Fresh imports](examples/fresh_imports/). A test runner imports
-  `entry.mjs?test=a` and `entry.mjs?test=b` in Node. Appending in order
-  A, B, A returns lengths `[1, 1, 2]` before the split and `[1, 2, 3]`
-  after it. Both entries now import the same state module. Supporting
-  this isolation scheme requires preserving [module instances](../docs/import_guarantees.md#deployment-realization)
-  across loads or restricting the allowed entry URLs.
-
-### Lodash publication gates
-
-The [full Lodash workload](../integration/library_splits/lodash/README.md)
-inspects native function source. The [earlier conditional result](../../docs/acceptance_gaps.md#lodash-startup)
-also used a finite clock trace. Keep preview recovery separate. For strict
-publication, justify the source text for the actual live receiver and
-realm, including any staged edits. Justify any clock assumptions and
-call order or prove the result for every permitted trace. A proxy can
-change the observations. Require the unchanged full split to pass the
-[publication gates](#publication-gates) and compare the public entry.
-
-## Research: client-interaction equivalence
-
-Start from the installed programs and the common state after certified
-startup and its job drain. Try to reuse exact equality before introducing
-a more general relation between heaps. Each step is a separate research
-question. Stop at the last proved claim if the next one needs substantial
-new machinery.
-
-1. **One export read.** [Strict readback](Operations/GraphTrace.lean)
-   already transports an observation before the job drain given a checked
-   link on each side and an unambiguous source namespace. For a later
-   read, use the common post-drain state and the same live address.
-2. **One call.** [Transfer a successful modeled call](VERIFICATION_ROADMAP.md#what-can-be-removed)
-   by lookup and state equality at the certified world and bound. To
-   advertise a call result, identify the function, receiver, arguments and
-   budget and obtain the source execution. Account for throws separately.
-3. **Repeated calls.** Use the successor state for a second call, such as
-   a read after a write. Generalize to finite sequences only once each
-   step reestablishes the premises for the next.
-4. **Interaction.** Add queued work, retained callbacks and reentry one
-   at a time. A callback during initialization needs evidence from the
-   interrupted prefix. The final startup state alone cannot supply it.
-
-Before extending a guarantee, state its assumptions, connect the proof
-to installed output and test a nearby observable difference. Rerun the
-affected library splits and record the cost and any loss of coverage.
-Decide separately whether to offer that guarantee.
-
-### Long-term question: arbitrary clients
-
-[D1 in the design review](../plans/design_review.md#d-proof) asks for the
-following stronger result.
-
-For every admissible environment, match the interaction trace in both directions. At each request, match the operation, receiver, arguments and observable identities. For **every** permitted reply, relate the continuations, including exceptions, callbacks and reentry. Match normal completion and uncaught throws, including their observable values, effects and live public bindings. Cover finite prefixes of ongoing interactions without assuming termination.
-
-A model gap or unanswered request on any reachable branch blocks this claim. Matching stops, equal fuel exhaustion and a single successful replay cannot discharge it. For example, change a return to a throw only when a host query answers false. The checker must refuse even if the recording always answers true.
-
-Carry the result through [graph checking](Operations/Graph.lean) and the
-[linked schedule](Operations/Schedule.lean) for batches and accepted subsets.
-Use the final accepted spelling map on both sides, as required by
-[SPEC](../SPEC.md#acceptance). Individual moves also use the graph route
-([#24453](https://github.com/agentydragon/ducktape/pull/24453)).
-
-### Reflection under a shared presentation (proposal)
-
-Apply the [renamed spellings decision](../SPEC.md#acceptance). Keep binding
-identities, callable origins and logical call sites stable across moves.
-[Preserves](../EsmSplit/CoreJS/ThrowEquivalent.lean) uses one
-[Display](../EsmSplit/CoreJS/ObjectModel.lean) for both runs. Prove the
-same relation for **every admissible presentation shared by both runs**.
-It supplies binding-derived names and error spellings, exact callable text
-by proven origin, and locations and labels for logical frames. The host
-policy renders the actual frame sequence, including truncation.
-
-TODO: Revisit `registry[Editor.name] = Editor` if an input depends on the
-original spelling, for example through a lookup by a fixed string. A rename
-can change that key under the [shared presentation contract](../SPEC.md#acceptance).
-Defer special handling until we have a concrete example from a minified bundle.
-
-For example, rename the outer `x` to `count`:
-
-```js
-const x = 7;
-function read() {
-  return x + ((x) => x)(0); // x
-}
-if (String(read).includes("return x")) throw 1;
-```
-
-The original throws. The respelled input and emitted code should both
-take the other branch. Check that only the captured reference changes
-inside `read`; the shadow and comment stay intact.
-
-Derive allowed edits from resolved bindings and input spans. Reparse the
-emitted files and verify spellings, exact UTF-16 slices and frame locations
-against the accepted edits and layout. Reject arbitrary replacement text
-or lookup tables. Source maps alone cannot prove origin. Instantiating the
-theorem with this verified output presentation would relate the emitted
-JavaScript to the input under that same presentation and host policy.
-Matching the original observations requires realizing the original
-presentation or proving the differences cannot affect behavior.
-
-[SharedPresentation](Operations/SharedPresentation.lean) proves a test-only
-case for one ordinary function declaration in a fully decoded, ordered graph.
-It derives the final text from the accepted edits and checks the identifier
-and exact slice in the reread file. Both installations use the final display.
-For reflection after machine startup, the saved placement must certify
-the machine checkpoint at the requested fuel. A separate
-[recursive comparison](Operations/RecursiveSharedPresentation.lean) allows
-a helper to inspect source during startup in any world at any fuel.
-Either path uses one completed or throwing source run with no pending jobs
-to witness both reads on the live export. The [Node control](shared_presentation_test.mjs)
-checks a shadowed parameter, a branch on source text and a thrown TypeError.
-The stack label is a Node observation only.
-
-The dispatcher handles a returned call one helper below a const initializer.
-Extend this to more call sites, getters and multiple origins. Only the live intrinsic
-and a receiver of proven origin justify a source lookup. Keep native,
-opaque and host callables under their own contracts. Branches and key
-lookups must use the actual strings. The [opt-in reporter](README.md#diagnostic-frames-after-a-split)
-only translates selected frames. Extend the [stack tests](stack_presentation_test.mjs)
-to check key collisions, a branch on the line number and an added or missing
-frame that relabeling cannot repair.
-
-## Deployment-level evidence
-
-For later deployment work, connect the checked graph to the [public client contract](../docs/import_guarantees.md). Pin served bytes, entry URLs, resolution and loader assumptions. Exercise a lazy factory at startup, first request and repeat request. Check the order of effects, result identity, caching and shared errors across [cycles](../docs/import_cycles.md).
 
 <a id="status-2026-12-06"></a>
 
-**Worker URLs.** Keep the worker URL check and its readers together until a move preserves which URL they observe. A promise about a particular caller’s argument would hide the change. Keep Excalidraw’s first `utils` and `Scene` loader calls in their chunk.
-
-## Follow-up work
-
-Choose follow-ups from the [current priorities](#current-priorities).
-For large graphs, profile accepted and refused requests before caching
-more results. Related design notes cover [function facts](plans/proven_function_facts.md),
-[initializer rules](plans/setup_time_initializers.md),
-[binding identities](plans/binding_identities.md),
-[schedule cost](plans/schedule_check_scaling.md) and
-[selector performance](plans/lean_pipeline_performance_2026_12_06.md).
-
 ## Historical plans
+
+See the [archived worker URL decision](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md#status-2026-12-06).
+
+The [previous plan](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md)
+records the earlier corpus, library assumptions, Lodash and deployment
+questions. They are context for older reports.
 
 The numbered work assignments and dated checklists below refer to earlier
 revisions. Use the [engineering log](ENGINEERING_LOG.md) to interpret them

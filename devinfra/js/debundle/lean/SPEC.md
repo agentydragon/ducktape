@@ -1,6 +1,11 @@
 # Operations CLI: acceptance contract
 
-What `//devinfra/js/debundle/lean:operations` guarantees for an accepted run. Behavior and formats: [operations README](operations/README.md). Open work: [operations PLAN](operations/PLAN.md).
+Required contract for `//devinfra/js/debundle/lean:operations`. The
+[current CLI](operations/README.md) still uses recursive proofs, infers
+omitted selector requests and can retry on projected schedules.
+The [removal plan](operations/PLAN.md#current-priorities)
+tracks these gaps. The recursive evaluator and its depth contract are
+retired. Migrate every consumer to the same suspending machine.
 
 ## Target
 
@@ -11,20 +16,28 @@ The deployment also defines which public entry URLs clients may use, how their i
 ### The author chooses the placement
 
 [Placement planning is out of scope](../SPEC.md#placement-planning-is-out-of-scope).
-Resolve the YAML first, then check that exact assignment. A proof failure
-cannot change a selector match, move a declaration to a different owner,
-split an explicitly requested group or relax an authored import list.
-The default run either certifies and publishes the requested split or
-refuses without publishing. An explicitly requested partial run must
-account for excluded and refused requests separately.
+Resolve selectors once. Freeze one layout of whole top-level statements,
+including each owner, binding, public name and [ordered request row](../SPEC.md#declared-module-imports).
+Require every relevant row, including entry and empty lists (`[]`).
+Reject omission, invalid coverage or changed order. Neither a failed
+plan nor weak evidence authorizes inference, reordering, serial fallback
+or retaining requests for another attempt. Refuse the split without
+publication if any required fact is missing.
 
 ### What success must mean
 
-Target for both the Operations CLI and the Bazel action: exit zero and publish the checked output only when the input and reread output are observationally equivalent throughout the stated execution contract. The verdict must identify the entries, observations, checkpoints and host premises it covers. A synchronous module-initialization certificate does not cover later calls, jobs or lazy loads. For JavaScript, the evidence is the CoreJS theorem **and** conformance tests of the parser, lowering, evaluator and host behavior against native execution; the theorem alone is about CoreJS.
+The CLI and Bazel action must enforce the same [acceptance checks](#acceptance)
+on the actual files. Report the entry, host premises, display, strength
+and startup witness. For JavaScript, test parsing, lowering, machine and
+host behavior against native execution. The proof itself covers CoreJS.
 
-A prefix ending at an unmodeled operation is useful as a diagnostic, but is **insufficient for success**. Even `all-outcomes` can relate two identical `unknown` results. An exhausted bound or a declined host request supplies no evidence about what follows. For a contract that promises normal startup in one deployment, establish a normal source ending in that modeled deployment and use preservation to prove the same ending and state for the published candidate. For a claim over a class of worlds or client calls, discharge the obligation over that class; one successful replay does not suffice. A modeled JavaScript exception can be a specified observable outcome; it cannot witness a promise of normal startup.
-
-**Default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
+**Default publication gate.** Require machine `all-outcomes` and a normal
+source checkpoint followed by a successful FIFO drain at the final display
+and chosen budget in an admitted world. Transfer both states to the
+reinstalled output at those same parameters. Matching stops, throws,
+exhaustion or a successful prefix cannot witness normal startup. A timeout
+or missing evidence blocks publication. Later calls and loads need their
+own evidence.
 
 `--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](operations/README.md#certified-startup)
 
@@ -49,22 +62,53 @@ Owner decision (2026-12-04): nothing in the splitter, the operations CLI, the se
 
 ## Acceptance
 
-Each accepted operation is checked against the **original** program, never against an earlier operation's output. Its layout must establish:
+Compare the original installed program `P` with the reinstalled candidate
+`Q`, never just the preceding move. Check that every executable unit occurs
+once at its specified owner. Check the actual links, entry exports and
+the resolved public name and live cell pairs of every original module.
+Preserve lookup for unique names. Check each host assumption after
+filtering for writes: every world admitted by the advertised promises
+must satisfy the effective premises used in the proof.
 
-- every executable source unit occurs exactly once, at the owner the operations assign;
-- linking the entry exposes the same public names, resolving to the corresponding live cells;
-- `Preserves` ([`ThrowEquivalent.lean`](EsmSplit/CoreJS/ThrowEquivalent.lean)) in every modeled world that satisfies the selected [host profile](operations/README.md#host-promises): the same normal outcomes, with the full final state including output, host effects and pending jobs, and the same uncaught exceptions, with the same thrown value, output, host effects and host-reachable heap at that point. A throw or engine-error stop with pending jobs is not observed, because the view does not include the heap those jobs hold. An uncaught `Val.error` diagnostic, such as the one for calling a non-function, stops the run because its text is model-specific. An allocated error object follows the ordinary throw rule, including the [modeled Node conversion failures](model/README.md#error-identities). `Preserves` composes across chained operations.
-- The verdict's `guarantee` states what else the check established (`Strength`). `all-outcomes`: equal runs at every bound, in every outcome and state. `up-to-stop`: also `StopEquivalent`. `endings`: `Preserves` alone.
+**Machine `all-outcomes`.** For every such world `w`, every common display
+`d` and every original budget `n` (including zero and one), require both:
 
-**Runs that stop.** A run may reach an unmodeled operation (`unknown`), end with an uncaught engine error, or exhaust its evaluation budget. Exhaustion at one bound does not establish divergence. `Preserves` alone compares normal and throwing outcomes. If neither exists, it cannot distinguish a stop from exhaustion at every bound. `StopEquivalent` additionally matches stops with the same output, host effects and heap reachable from handed objects. It does not require identical diagnostics or stop positions. Behavior after a stop has no modeled guarantee. See the [guarantee audit](debug/guarantee_audit/README.md). The verdict's `reference` reports where one concrete world's run of the original stops and why, and each accepted move's `coverage` says whether its units run before that stop ([reference run](operations/README.md#reference-run)).
+```text
+beforeJobs w d n P = beforeJobs w d n Q
+Machine.runProgram w d n P = Machine.runProgram w d n Q
+```
 
-**Renamed spellings (presentation)** (owner decision). A binding carries an identity; its spelling is presentation. A rename changes only the presentation, never the checked CoreJS program. JavaScript exposes a spelling in the `name` of a function or class named after the binding (SetFunctionName), in engine error text and in source text. CoreJS reads the first two from the presentation, and `Preserves` holds under every presentation. So a renamed output is guaranteed to behave as the **input would if it were written with the new spellings**: a renamed function's `name` changes in the output exactly as it would in that respelled input. It is not guaranteed to behave as the input as originally spelled when the program depends on those names, e.g. `registry[cls.name] = cls`. Renames are accepted on this contract; they are not refused because a name might be read. Source text (`Function.prototype.toString`) and stack traces are not modeled: reaching `toString` stops the run. [Renaming bindings](operations/README.md#renaming-bindings)
+Equality covers the whole result, including state where present. Keep
+effects, identities, pending jobs, throws, stops, promise violations and
+fuel exhaustion distinct. [Transfer](operations/Operations/MachineCheckpoint.lean)
+binds the equal pre-drain results to the same `Machine.drainJobs n n`.
+Only normal returns drain. Final equality alone can lose the checkpoint.
+Neither an offset nor the reference budget alone proves these equations.
+
+**Weaker observations.** For the same worlds and displays use
+[the machine relations](EsmSplit/CoreJS/SuspendingEquivalence.lean).
+`endings` compares reachable normal states in full and observed user
+throws at sufficient budgets. `up-to-stop` additionally compares model
+stops and uncaught engine errors. Preserve observable effects and the
+heap reachable through exposed objects and queued jobs. Equal diagnostic
+text or equal exhaustion at every small budget is not required.
+No observation extends beyond a stop. Prove the requested strength
+on the fixed pair. Weaker evidence is for explicit preview only and
+never rescues a strict refusal.
+
+**Renamed spellings (presentation)** (owner decision). A binding carries an identity; its spelling is presentation. A rename changes only the presentation, never the checked CoreJS program. JavaScript exposes a spelling in the `name` of a function or class named after the binding (SetFunctionName), in engine error text and in source text. CoreJS reads the first two from the presentation. Compare the machine runs under every common presentation. So a renamed output is guaranteed to behave as the **input would if it were written with the new spellings**: a renamed function's `name` changes in the output exactly as it would in that respelled input. It is not guaranteed to behave as the input as originally spelled when the program depends on those names, e.g. `registry[cls.name] = cls`. Renames are accepted on this contract; they are not refused because a name might be read. Source text (`Function.prototype.toString`) and stack traces are not modeled: reaching `toString` stops the run. [Renaming bindings](operations/README.md#renaming-bindings)
 
 **Stand-in premise, reading (i)** (owner decision, 2026-12-05). A world that stands for a browser runs each [stand-in](operations/README.md#untouched-modules-as-opaque-stand-ins) as its JavaScript, so it calls back the lowered functions the stand-in is handed, and those callbacks run in CoreJS. A guarantee covers a real run only up to the first stop such a faithful world reaches, including stops inside callbacks. A world that reproduces a stand-in's visible behavior without calling back does not count toward coverage.
 
-A refused operation changes nothing. With `--keep-going` the result equals the strict run of the log without the refused operations ([Keep going past refusals](operations/README.md#keep-going-past-refusals)). A refusal says that this checker could not prove the layout. It does not say the layout is wrong.
+A refusal leaves the destination unchanged. It says the checker lacks
+evidence, not that the layout is wrong.
 
-**Publication boundary.** After printing, the CLI reparses the complete staged output tree and checks that it lowers to the constructed CoreJS graph before it renames the tree into place. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
+**Publication boundary.** Reparse the complete staged tree before promotion.
+Validate paths, placement, exact request order and written imports against
+the frozen intent. Check pre-lowering obligations, decode and reinstall
+templates. Tie the evidence to this very output and entry, including
+any deployment requirements. Production and fixtures must use the same
+checked path. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
 
 For the supported split of a nullary writer that assigns a numeric literal to an immutable binding,
 the checker also compares the physical output with the planned program **before** common lowering.

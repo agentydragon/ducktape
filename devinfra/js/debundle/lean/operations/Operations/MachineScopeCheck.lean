@@ -398,8 +398,7 @@ def supported (stmt : Stmt) : Bool := (checkStmt stmt).isSome
 theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt = true) (n : Nat) :
     (Machine.execStmt (n+2) e stmt : M w Flow) = Machine.execStmt (n+2) e' stmt := by
   obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp (show (checkStmt stmt).isSome = true from ok)
-  unfold Machine.execStmt
-  exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+2)) (fun _ => rfl)
+  exact proof.exec agree (n+2)
 
 end EsmSplit.Approaches.Operations.MachineScope
 

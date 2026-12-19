@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
+// Only a rate limit names its own wait; every other failure leaves it to the configured source_failure_retry.
 func TestARefreshFailureIsRecordedUnderItsKindAndRetryDelay(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -22,14 +22,14 @@ func TestARefreshFailureIsRecordedUnderItsKindAndRetryDelay(t *testing.T) {
 	}{
 		{"rate limit", &client.RateLimitedError{StatusCode: 403, RetrySeconds: 120}, model.FailureRateLimited, 120 * time.Second},
 		{"secondary rate limit", fmt.Errorf("reading: %w", &client.RateLimitedError{StatusCode: 429, RetrySeconds: 7}), model.FailureRateLimited, 7 * time.Second},
-		{"access", &client.AccessError{StatusCode: 403}, model.FailureAccessDenied, sources.DefaultRetry},
-		{"uninstalled", &client.NotInstalledError{}, model.FailureAccessDenied, sources.DefaultRetry},
-		{"suspended", &client.SuspendedError{}, model.FailureAccessDenied, sources.DefaultRetry},
-		{"source changed", &client.SourceChangedError{Reason: "identity changed"}, model.FailureSourceChanged, sources.DefaultRetry},
-		{"server error", &client.StatusError{StatusCode: 502}, model.FailureUnavailable, sources.DefaultRetry},
-		{"unexpected status", &client.StatusError{StatusCode: 302}, model.FailureProcessingError, sources.DefaultRetry},
-		{"transport", &client.TransportError{Err: errors.New("dial tcp")}, model.FailureUnavailable, sources.DefaultRetry},
-		{"invalid response", &client.InvalidResponseError{Reason: "no id"}, model.FailureProcessingError, sources.DefaultRetry},
+		{"access", &client.AccessError{StatusCode: 403}, model.FailureAccessDenied, 0},
+		{"uninstalled", &client.NotInstalledError{}, model.FailureAccessDenied, 0},
+		{"suspended", &client.SuspendedError{}, model.FailureAccessDenied, 0},
+		{"source changed", &client.SourceChangedError{Reason: "identity changed"}, model.FailureSourceChanged, 0},
+		{"server error", &client.StatusError{StatusCode: 502}, model.FailureUnavailable, 0},
+		{"unexpected status", &client.StatusError{StatusCode: 302}, model.FailureProcessingError, 0},
+		{"transport", &client.TransportError{Err: errors.New("dial tcp")}, model.FailureUnavailable, 0},
+		{"invalid response", &client.InvalidResponseError{Reason: "no id"}, model.FailureProcessingError, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			failure, ok := classify(tc.err)

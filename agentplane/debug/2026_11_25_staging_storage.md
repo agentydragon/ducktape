@@ -1,5 +1,47 @@
 # Where Agentplane staging uses storage
 
+On December 19, 2026 the staging databases held **181 GiB** on each PostgreSQL instance, whose volume had 182 GiB used. **Code-mode exec frames are the largest single item, ~69 GiB (38%)**: nearly all of it is the `enabled_tools` catalog repeated in every frame of both journals. History's Thread projection tables take 31.9 GiB (18%), 19.2 GiB of it indexes. Full Responses objects take ~19 GiB (11%). No raw HTTP bodies are stored.
+
+## Inside PostgreSQL, December 19
+
+Measured 10:55–11:40 UTC on the read replica. History (`sandbox_service`) is 99.9 GiB (55%), `central_sampler` 75.6 GiB (42%), `notifications` 4.2 GiB, all others 1.4 GiB. Figures are allocated GiB on **one** instance. Journal rows are attributed by decoding a block sample ([method](#repeating-the-census)); the rest are relation sizes.
+
+| Component                                  |   GiB | Share | What it is                                                                                                                                                                            |
+| ------------------------------------------ | ----: | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code-mode exec frames                      | ~69.1 |   38% | `javascript/send` `operation/request` boundaries: History 33.5, Sampler 35.6. See below.                                                                                              |
+| History Thread projections                 |  31.9 |   18% | `thread_native_link` 10.3, `thread_evidence` 9.3, `thread_payload_chunk` 4.7, `thread_entity` 4.4, `thread_payload_manifest` 3.2. Indexes are 19.2 GiB of it.                         |
+| Full Responses objects                     | ~19.4 |   11% | `response.completed` event plus result boundary in each journal (History 5.1, Sampler 7.9) and `sampler_intent.result_json` (6.3 for sampling, 0.1 for compaction).                   |
+| Other journal entries                      | ~12.7 |    7% | Non-boundary observations 7.0; executor, tool and cell boundaries 2.9; other provider evidence 2.2 (Chat Completions, Anthropic, HTTP heads, wire digests); other code-mode 0.6.      |
+| History block heap and indexes             |   7.7 |    4% | `session_event_block` rows outside TOAST, which hold the `cursors` and `sizes` arrays (6.2 GiB heap), and 1.5 GiB of indexes.                                                         |
+| Responses streaming events                 |  ~7.1 |    4% | Deltas and item added/done events: History 3.7, Sampler 3.4.                                                                                                                          |
+| Other intent data                          |  ~6.6 |    4% | Executor, tool and cell request/result JSON (~3.2 GiB) and the heap rows of 3.2M intents.                                                                                             |
+| Responses `created` / `in_progress` events |  ~6.5 |    4% | Echo instructions and tools without output: History 2.4, Sampler 4.1.                                                                                                                 |
+| History loose `session_event`              |   5.7 |    3% | ~0.4 GiB live payload in 565,749 rows; most of the 4.9 GiB TOAST is space freed by packing, reusable but not returned to the filesystem.                                              |
+| Other Sampler tables                       |  ~4.5 |    2% | `sampler_content` 2.2, `sampler_context` 0.8, `sampler_request_recipe` 0.8, then tables under 0.2 each.                                                                               |
+| Notifications                              |   4.2 |    2% | `github_delivery` 3.6.                                                                                                                                                                |
+| Everything else                            |  ~2.8 |    2% | Egress decisions 0.7, Sampler block heap and indexes 1.0, empty `session_http_body` 0.3 ([#25748](https://github.com/agentydragon/ducktape/pull/25748)), Actions 0.3, Dispatcher 0.2. |
+
+The remaining ~2.8 GiB is journal compression shared between categories, which leave-one-out costs do not assign.
+
+**Journal composition.** Each cell is the compressed bytes the category costs: the drop when the sampled blocks are recompressed without it. GiB applies that share to the table's TOAST (History 54.2, Sampler 57.1 GiB). Raw is the share of decoded bytes.
+
+| Entry category                      | History GiB (share) | Sampler GiB (share) | Raw share, History / Sampler |
+| ----------------------------------- | ------------------: | ------------------: | ---------------------------: |
+| Code-mode exec frames               |        33.5 (61.8%) |        35.6 (62.4%) |                62.5% / 66.3% |
+| Full Responses objects              |          5.1 (9.5%) |         7.9 (13.8%) |                12.7% / 13.0% |
+| Non-boundary observations           |          4.9 (9.1%) |          2.1 (3.7%) |                  9.1% / 5.1% |
+| Responses streaming events          |          3.7 (6.9%) |          3.4 (6.0%) |                  6.6% / 6.2% |
+| Responses `created` / `in_progress` |          2.4 (4.5%) |          4.1 (7.1%) |                  4.2% / 4.5% |
+| Executor, tool and cell boundaries  |          1.4 (2.6%) |          1.5 (2.6%) |                  2.1% / 2.3% |
+| Other provider evidence             |          1.2 (2.1%) |          1.0 (1.7%) |                  1.9% / 1.6% |
+| Other code-mode frames              |          0.3 (0.5%) |          0.3 (0.6%) |                  0.9% / 0.9% |
+
+**Code-mode exec frames.** Each is a [code host execute request](../sampler/internal/codemode/wire.go). Its `request.request.enabled_tools` was 99.9% of the frame bytes, about 0.83 MiB per frame. The 242 sampled History frames carried 26 distinct catalogs; the 485 Sampler frames carried 19. Block compression barely shares them: replacing each catalog with a 64-character digest in the sampled blocks cut 61.7% (History) and 62.3% (Sampler) of compressed bytes, almost exactly the cost of the whole frames. That is ~69 GiB before storing each distinct catalog once. This is [option 1](#options-evaluated-in-the-original-census); History's part alone is now 33.4 GiB against the November estimate of ~2.4 GiB.
+
+**Full Responses objects.** A completed Responses call stores its terminal object in the `response.completed` event, the `sampling` result boundary and `sampler_intent.result_json`, and History repeats both journal copies. The intent copies are 6.3 GiB stored from ~19 GiB of JSON text. In the journals the two copies compress against each other: dropping only the event saved 1.4% (History) and 5.2% (Sampler), so the table counts both together. `provider_wire` entries carry digests only, and both detached HTTP body tables are empty.
+
+## The November 25 census
+
 The largest measured store on November 25 was the **166.55 GiB PostgreSQL backup bucket**. Its logical size rose **82.44 GiB (+98%) in 24 hours**. The backup directory inventory attributes **125.30 GiB to archived WAL (75%)** and **41.32 GiB to eight base backups (25%)**. In the live database, History events, sampler journal blocks and raw GitHub receipts together occupy **17.62 GiB, 74% of all database files**. The clearest duplication is inside History: 114 sampled JavaScript sends carried only a handful of distinct tool catalogs. Sharing that field projects to **~2.4 GiB** on one database instance. For raw webhooks, bounded blocks project to **~2.5 GiB**, with an additional **~0.14 GiB** available from grouping fields by column.
 
 ## What changed after the census (November 25, 23:00 PST)
@@ -29,7 +71,7 @@ The 16 bound claims comprise seven 10 GiB state/workspace pairs and two 48 GiB d
 
 The two database filesystems and eight reporting sandbox filesystems used **61.59 GiB** combined. The backup bucket alone was **2.7×** that size. The backup policy takes daily base backups and archives continuous WAL, both gzip-compressed, with a seven-day recovery window. One day's net bucket change includes arrivals and expiry; it does not measure WAL generation. The bucket and PVC figures exclude backend replication, node images, ephemeral storage and shared monitoring. GiB means 2³⁰ bytes.
 
-## Inside PostgreSQL
+## Inside PostgreSQL, November 25
 
 The subsequent read replica census found **23.86 GiB** across all databases and **0.70 GiB** of local WAL. These approximately reconcile to its 24.54 GiB filesystem reading taken a few minutes earlier. History (`sandbox_service`) is 12.49 GiB (52.3%); `central_sampler` 6.02 GiB (25.2%); `notifications` 4.98 GiB (20.9%); all others together 0.38 GiB (1.6%), mostly egress decisions. Figures below are allocated GiB on **one** instance. TOAST includes its index; main indexes exclude it. Small differences are auxiliary forks and rounding.
 
@@ -46,7 +88,7 @@ The subsequent read replica census found **23.86 GiB** across all databases and 
 
 ## Options evaluated in the original census
 
-**1. History: store the enabled tool catalog once per distinct value.** Of 29,018 ordinary kind-31 records in a follow-up count, 23,639 were larger than the [128 KiB decoded block limit](../history_service/internal/storage/blocks.go). They held **3.37 GiB, 96% of all ordinary boundary payload bytes**. Turning on the existing small-event packer more widely cannot reclaim those bytes. Nor is the new workload mostly repeated whole records: two sampled sets of standalone boundaries had no byte-identical bodies within either set.
+**1. History: store the enabled tool catalog once per distinct value.** By December 19 the repeated catalogs occupied ~69 GiB across both journals ([above](#inside-postgresql-december-19)). Of 29,018 ordinary kind-31 records in a follow-up count, 23,639 were larger than the [128 KiB decoded block limit](../history_service/internal/storage/blocks.go). They held **3.37 GiB, 96% of all ordinary boundary payload bytes**. Turning on the existing small-event packer more widely cannot reclaim those bytes. Nor is the new workload mostly repeated whole records: two sampled sets of standalone boundaries had no byte-identical bodies within either set.
 
 In the two samples (179 and 118 records), **74% and 72% of stored bytes were JavaScript frames sent to the code host**. Provider events received and sampling results accounted for most of the rest. In the [code host execute request](../sampler/internal/codemode/wire.go), the nested field is `request.request.enabled_tools`. All 66 JavaScript sends in one sample had this field but only **six distinct canonical JSON values**; the other 48 sends had only **four**. Keeping a gzipped catalog once, a 32-byte reference per use and gzipped remaining frames cost **0.87 vs 15.94 MiB** and **0.58 vs 11.59 MiB** for the stored send records. Even against per-frame gzip, sharing saved **90–91%**. This models the JSON bodies; it excludes the outer protobuf envelope, table/index costs and exact-byte reconstruction metadata.
 
@@ -90,3 +132,5 @@ Read PVC capacity with `kubectl get pvc -n agentplane-staging`. For mounted file
 On a read replica, use a read-only connection with a statement timeout. Count each database once with `pg_database_size`. Inside each service database rank `pg_stat_user_tables` by `pg_total_relation_size(relid)`; heap, indexes and TOAST are components of that total. On the same replica compare the sum across databases and `pg_ls_waldir()` with filesystem used bytes. For representation estimates, sum `pg_column_size` of the stored column before extracting fields; do not add those sums to relation sizes. Aggregate probes need no transcript, webhook body or session identifier in their output.
 
 The encoding probes ran on the replica in memory and returned totals only. For seeds 25 and 26, use PostgreSQL SYSTEM page samples of 0.5% for ordinary boundaries (kind 31, ≤2 MiB, limit 240), 0.05% for sampler blocks (limit 240) and 0.06% for receipts (<1 MiB stored, limit 650). Compare the sum of stored column bytes with the sum of candidate encodings for those same rows. Page sampling can cluster related events; the two estimates are sensitivity checks, not confidence intervals. Repeat across days before sizing a rollout.
+
+For the December 19 journal attribution, pipe `encode(payload,'hex')` from a SYSTEM page sample on the replica (seed 11: 0.1% of History blocks, 6,604 blocks; 0.2% of Sampler blocks, 4,852 blocks) into Python inside the `postgres` container. The CNPG `system` image ships `python3` with `zstandard`. Decode each APB block, then classify each `EventEntry` by observation, `BoundaryRecord` boundary and direction, and the trailing `type` of Responses evidence: canonical JSON sorts keys, so `type` comes last. Recompress each block at zstd level 3 without one category at a time; recompressed totals came within 1.1% of stored bytes. Intent figures are `pg_column_size` sums by `effect_kind` over a 1% sample (seed 7). Print totals only.

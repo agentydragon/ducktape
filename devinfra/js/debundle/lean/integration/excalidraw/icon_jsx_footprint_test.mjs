@@ -40,9 +40,10 @@ writeFileSync(
       op: "phases",
       source: "icons.mjs",
       phases: [
-        { target: "setup.mjs", units: [1, 2] },
-        { target: "elements.mjs", units: [3, 4, 5, 6, 7, 8, 9] },
+        { target: "setup.mjs", units: [1, 2], importOrder: ["runtime.mjs"] },
+        { target: "elements.mjs", units: [3, 4, 5, 6, 7, 8, 9], importOrder: ["setup.mjs", "runtime.mjs"] },
       ],
+      imports: { "icons.mjs": ["runtime.mjs", "elements.mjs"], "runtime.mjs": [] },
     },
   ])
 );

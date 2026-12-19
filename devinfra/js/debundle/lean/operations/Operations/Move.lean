@@ -102,62 +102,6 @@ def MoveOperation.importPriority (operation : MoveOperation) (program : Program)
   if name == operation.target then operation.importOrder.order
   else ((program.find name).map fun prior => prior.imports.map (·.source)).getD []
 
-/-- Retrying is only worthwhile below equal runs. Keep the whole checked result,
-including its layout and diagnostics, and prefer the original plan on ties. -/
-def preferRequests {ε α : Type} (strength : α → Strength) (bothFailed : ε → ε → ε) (first : Except ε α)
-    (retry : Unit → Option (Except ε α)) : Except ε α :=
-  match first with
-  | .ok a =>
-    if strength a = .allOutcomes then first
-    else match retry () with
-      | some (.ok b) =>
-        if (strength a).meet (strength b) ≠ strength b then .ok b else first
-      | _ => first
-  | .error plain =>
-    match retry () with
-    | some (.ok b) => .ok b
-    | some (.error retained) => .error (bothFailed plain retained)
-    | none => first
-
-/-- Keeping the branch label does not change the chosen payload or either diagnostic. -/
-theorem preferRequests_erase {ε α : Type} (rank : α → Strength) (combine : ε → ε → ε)
-    (first : Except ε α) (retry : Unit → Option (Except ε α)) :
-    (preferRequests (rank ∘ Prod.snd) combine (first.map (false, ·))
-      (fun u => (retry u).map (·.map (true, ·)))).map Prod.snd = preferRequests rank combine first retry := by
-  cases first with
-  | error e =>
-    cases h : retry () with
-    | none => simp [preferRequests, h, Except.map]
-    | some r => cases r <;> simp [preferRequests, h, Except.map]
-  | ok a =>
-    by_cases full : rank a = .allOutcomes
-    · simp [preferRequests, full, Except.map]
-    · cases h : retry () with
-      | none => simp [preferRequests, full, h, Except.map]
-      | some r =>
-        cases r with
-        | error => simp [preferRequests, full, h, Except.map]
-        | ok b =>
-          by_cases tie : (rank a).meet (rank b) = rank b <;>
-            simp [preferRequests, full, h, tie, Except.map]
-
-theorem preferRequests_error_none {ε α : Type} (rank : α → Strength) (combine : ε → ε → ε) (why : ε) :
-    preferRequests rank combine (.error why) (fun _ => none) = .error why := by simp [preferRequests]
-
-/-- This equation has no premise about the deferred retry. -/
-theorem preferRequests_full {ε α : Type} {rank : α → Strength} {combine : ε → ε → ε}
-    {x : α} {retry} (full : rank x = .allOutcomes) :
-    preferRequests rank combine (.ok x) retry = .ok x := by
-  simp [preferRequests, full]
-
-theorem preferRequests_checked {ε α : Type} {strength : α → Strength} {first : Except ε α}
-    {retry : Unit → Option (Except ε α)} {chosen : α} {bothFailed : ε → ε → ε}
-    (ok : preferRequests strength bothFailed first retry = .ok chosen) :
-    first = .ok chosen ∨ retry () = some (.ok chosen) := by
-  unfold preferRequests at ok
-  repeat' first | contradiction | split at ok
-  all_goals first | exact .inl ok | cases ok; exact .inr (by assumption)
-
 /-- Only the parsed syntax and deployment location determine these tests.
 The owner and lowered statement are still read from the current layout. -/
 structure SelectionSyntax where
@@ -188,23 +132,17 @@ def SelectionRows.prepare (nodes : Array ESTree.TopLevel) (origin : ModuleInput.
     intro i
     simp [rows, Array.getElem?_map, Option.map_map, Function.comp_def] <;> rfl⟩
 
-/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
-    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
-    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
-  let some source := program.find operation.source
-    | throw s!"the operation source `{operation.source}` does not name a current module"
-  unless (program.find operation.target).isNone do
-    throw s!"the operation target `{operation.target}` must be a new module"
+/-- Check statements by their original file ordinals. The caller supplies the
+owner lookup for this point in the sequence of moves. -/
+def MoveOperation.checkUnits (operation : MoveOperation) (lookup : Nat → Except String CoreJS.Stmt)
+    (origin : ModuleInput.Location) (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
+    (prepared : Option (SelectionRows sourceNodes origin absent)) : Except String Unit := do
   unless operation.units.Nodup do
     throw "the operation selects a unit more than once"
   unless !operation.units.isEmpty do
     throw "the operation must select at least one unit"
   for unit in operation.units do
-    let some stmt := source.body.lookup unit |
-      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
-      | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
-      | none => throw s!"unknown source unit {unit}"
+    let stmt ← lookup unit
     let row := match prepared with
       | some rows => rows.atUnit unit
       | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin absent)
@@ -216,6 +154,21 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       else primitiveConst stmt
     unless movable do
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
+
+/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
+    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
+    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
+  let some source := program.find operation.source
+    | throw s!"the operation source `{operation.source}` does not name a current module"
+  unless (program.find operation.target).isNone do
+    throw s!"the operation target `{operation.target}` must be a new module"
+  operation.checkUnits (fun unit => do
+    let some stmt := source.body.lookup unit |
+      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
+      | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
+      | none => throw s!"unknown source unit {unit}"
+    return stmt) origin sourceNodes absent prepared
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do

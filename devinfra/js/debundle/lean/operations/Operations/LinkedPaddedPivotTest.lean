@@ -1,6 +1,7 @@
 module
 
 import Operations.ExchangeTransfer
+import Operations.PivotObservation
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -26,18 +27,17 @@ private def check (mixed : Bool) : IO Unit := do
     let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
     let bad ← IO.ofExcept (checkProbePair (program [seed,redirected,pivot]) (program [seed,pivot,redirected]))
     if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized token")
-  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "padded window was refused by the linked checker")
-  unless baseline.strength == result.strength do throw (IO.userError "changed the padded verdict")
-  let .script work steps := plan | throw (IO.userError "expected a saved padded script")
-  let steps := steps.materialize
+  let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
+  checkPivotExport machine "token" 7
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "padded fixture no longer needs weak placement")
   unless raw.reason == first.get.reason do throw (IO.userError "lost the first padded refusal")
   if mixed then
     if (SeedReadPivot.check? work (some [3,2,1]) (Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready)).isSome then
       throw (IO.userError "three-step script accepted a two-read window")
-  unless result.strength == .upToStop && (plan.checkedFor? pair).isNone &&
+  unless result.strength == .upToStop && (plan.checkedFor? pair).isSome &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then

@@ -1,7 +1,6 @@
 module
 
 import Operations.Schedule
-import Operations.SeedReadPivotAudit
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -15,15 +14,16 @@ public def main : IO Unit := do
   let p := program [seed,read,pivot]
   let q := program [seed,pivot,read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict failure (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict failure (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
-  let steps := steps.materialize
+  have _all := machine.run
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless verdict.strength == .upToStop && steps == some [1] && failure.isSome do
     throw (IO.userError "changed the exact refusal or published strength")
   let check := SeedReadPivot.check? work
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
   let some ⟨cert⟩ := check steps index | throw (IO.userError "missing checked seed/read pivot")
-  have _recursive := cert.holds []
   have _machine := cert.rows.machine World.probe trivial [] 2
   if (check none index).isSome || (check (some [0]) index).isSome then
     throw (IO.userError "accepted a stale or missing script")

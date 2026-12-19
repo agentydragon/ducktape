@@ -125,7 +125,7 @@ class Notifications(Construct):
                     api_version="2022-11-28",
                     freshness=Duration(seconds=600),
                     pr_repair_interval=Duration(seconds=600),
-                    pr_api_requests_per_hour=3600,
+                    pr_api_requests_per_hour=4500,
                     pr_api_request_burst=32,
                     max_body_bytes=1024 * 1024,
                     webhook_concurrency=8,

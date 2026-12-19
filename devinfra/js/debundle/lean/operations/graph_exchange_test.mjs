@@ -3,7 +3,14 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certify, refuseStagedSchedule, stageMove, strictRefusal } from "./check_move.mjs";
+import {
+  movedLeaf,
+  movedReadingEntry,
+  certify,
+  refuseStagedSchedule,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/graph_exchange");
 
@@ -16,7 +23,7 @@ for (const [first, second] of [
   [scalar, array],
 ]) {
   test(`exchange independent initializers: ${second} before ${first}`, () => {
-    const { entry, operation, out } = stageMove([first, second, result].join("\n"), [1]);
+    const { entry, operation, out } = stageMove([first, second, result].join("\n"), [1], movedLeaf);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { total: 6 }, output: "" });
     certify(entry, operation, out);
@@ -26,11 +33,11 @@ for (const [first, second] of [
 
 test("advancing an array that reads the scalar would hit its temporal dead zone", () => {
   const dependent = "const values = [scale, 4];";
-  const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1]);
+  const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1], movedReadingEntry);
   assert.deepEqual(observeModule(entry), { exports: { total: 9 }, output: "" });
   const verdict = strictRefusal([entry, operation, out]);
   assert.notEqual(verdict.guarantee, "all-outcomes");
-  const reordered = stageMove([dependent, scalar, result].join("\n"), [1]);
+  const reordered = stageMove([dependent, scalar, result].join("\n"), [1], movedLeaf);
   assert.deepEqual(observeModule(reordered.entry), { output: "", error: "ReferenceError" });
 });
 
@@ -40,12 +47,12 @@ const sum = "export const total = values[0] * scale + values[1] * offset;";
 test("a certified scalar swap cannot carry a dependent array past its supplier", () => {
   const dependent = "const values = [scale, 4];";
   const source = [scalar, offset, dependent, sum].join("\n");
-  const first = stageMove(source, [1]);
+  const first = stageMove(source, [1], movedLeaf);
   certify(first.entry, first.operation, first.out);
   assert.deepEqual(observeModule(path.join(first.out, "entry.mjs")), { exports: { total: 29 }, output: "" });
 
   // Moving offset and values together also requires values to cross scale.
-  const { entry, operation, out } = stageMove(source, [1, 2]);
+  const { entry, operation, out } = stageMove(source, [1, 2], movedReadingEntry);
   const verdict = strictRefusal([entry, operation, out]);
   assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   writeFileSync(entry, [offset, dependent, scalar, sum].join("\n"));
@@ -57,7 +64,7 @@ for (const [direction, declarations, units, moved] of [
   ["behind", [array, scalar, offset], [1, 2], { scale: 3, offset: 5 }],
 ]) {
   test(`exchange a literal array ${direction} two independent scalars`, () => {
-    const { entry, operation, out } = stageMove([...declarations, sum].join("\n"), units);
+    const { entry, operation, out } = stageMove([...declarations, sum].join("\n"), units, movedLeaf);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { total: 26 }, output: "" });
     const verdict = certify(entry, operation, out);
@@ -73,7 +80,7 @@ for (const [elements, total] of [
 ]) {
   test(`refuse to advance [${elements}] past its input and an independent scalar`, () => {
     const dependent = `const values = [${elements}];`;
-    const { entry, operation, out } = stageMove([scalar, offset, dependent, sum].join("\n"), [2]);
+    const { entry, operation, out } = stageMove([scalar, offset, dependent, sum].join("\n"), [2], movedReadingEntry);
     assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
     const verdict = strictRefusal([entry, operation, out]);
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
@@ -93,7 +100,23 @@ for (const [entry, trace, modules] of [
   test(`move right across two initializers using ${entry} as the input`, () => {
     const input = path.join(fixture, entry);
     const out = path.join(process.env.TEST_TMPDIR, entry);
-    const verdict = certify(input, path.join(fixture, "operations.json"), out);
+    let recipe = path.join(fixture, "operations.json");
+    if (entry === "values.mjs") {
+      recipe = path.join(process.env.TEST_TMPDIR, "values-only.json");
+      writeFileSync(
+        recipe,
+        JSON.stringify([
+          {
+            source: "values.mjs",
+            target: "right.mjs",
+            units: [3],
+            importOrder: [],
+            imports: { "values.mjs": ["trace.mjs", "right.mjs"] },
+          },
+        ])
+      );
+    }
+    const verdict = certify(input, recipe, out);
     assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(input);
     assert.deepEqual(original, { exports: { total: 59, trace }, output: "" });
@@ -109,7 +132,15 @@ test("refuse to move right ahead of the initializer it reads", () => {
   const recipe = path.join(dir, "operations.json");
   writeFileSync(
     recipe,
-    JSON.stringify([{ source: "values.mjs", target: "right.mjs", units: [3], importOrder: ["values.mjs"] }])
+    JSON.stringify([
+      {
+        source: "values.mjs",
+        target: "right.mjs",
+        units: [3],
+        importOrder: ["values.mjs"],
+        imports: { "values.mjs": ["trace.mjs", "right.mjs"], "consumer.mjs": ["startup.mjs", "values.mjs"] },
+      },
+    ])
   );
   const values = path.join(dir, "values.mjs");
   const entry = path.join(dir, "consumer.mjs");
@@ -135,7 +166,7 @@ for (const [first, second, moved] of [
   [scaledArray, offset, { scale: 3, offset: 5 }],
 ]) {
   test(`exchange after initializing scale: move ${second} before ${first}`, () => {
-    const { entry, operation, out } = stageMove([scalar, first, second, sum].join("\n"), [0, 2]);
+    const { entry, operation, out } = stageMove([scalar, first, second, sum].join("\n"), [0, 2], movedLeaf);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { total: 29 }, output: "" });
     const verdict = certify(entry, operation, out);
@@ -147,11 +178,19 @@ for (const [first, second, moved] of [
 
 test("exchange an array reading an imported numeric alias across an independent scalar", () => {
   const imported = 'import { factor as scale } from "./provider.mjs";';
-  const { entry, operation, out } = stageMove([imported, offset, scaledArray, sum].join("\n"), [2]);
+  const { entry, operation, out } = stageMove([imported, offset, scaledArray, sum].join("\n"), [2], movedLeaf);
   writeFileSync(path.join(path.dirname(entry), "provider.mjs"), "export const factor = 3;");
   writeFileSync(
     operation,
-    JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [2], importOrder: ["provider.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [2],
+        importOrder: ["provider.mjs"],
+        imports: { "entry.mjs": ["provider.mjs", "moved.mjs"] },
+      },
+    ])
   );
   const original = observeModule(entry);
   assert.deepEqual(original, { exports: { total: 29 }, output: "" });
@@ -164,7 +203,7 @@ for (const [prefix, supplier, values, total] of [
   [scalar, offset, "const values = [scale, offset];", 34],
 ]) {
   test(`refuse to advance ${values} across its supplier ${supplier}`, () => {
-    const { entry, operation, out } = stageMove([prefix, supplier, values, sum].join("\n"), [0, 2]);
+    const { entry, operation, out } = stageMove([prefix, supplier, values, sum].join("\n"), [0, 2], movedLeaf);
     assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
     const verdict = strictRefusal([entry, operation, out]);
     assert.notEqual(verdict.guarantee, "all-outcomes");

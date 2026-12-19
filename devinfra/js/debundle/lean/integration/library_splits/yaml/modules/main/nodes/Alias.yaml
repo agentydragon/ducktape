@@ -1,3 +1,9 @@
+imports:
+  - module: nodes/Node
+  - module: nodes/identity
+  - module: visit
+  - module: doc/anchors
+  - module: nodes/toJS
 source_matches:
   - match: |
       var Alias = class extends NodeBase {

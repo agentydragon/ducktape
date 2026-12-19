@@ -8,21 +8,23 @@ namespace EsmSplit.Approaches.Operations.Receipt
 
 open Lean (Json)
 
-/-- Omission and an explicit empty list have different meanings in a request. -/
-private def moveJson (move : MoveOperation) : Json :=
-  Json.mkObj <| [("source", .str move.source), ("target", .str move.target), ("units", Lean.toJson move.units)] ++
+private def targetFields (move : MoveOperation) : List (String × Json) :=
+  [("target", .str move.target), ("units", Lean.toJson move.units)] ++
     match move.importOrder with
     | .exact _ => []
     | .declared order => [("importOrder", Lean.toJson order)]
+
+private def moveJson (move : MoveOperation) : Json :=
+  Json.mkObj (("source", .str move.source) :: targetFields move)
 
 def requestJson : Operation → Json
   | .move move => moveJson move
   | .rename r => Json.mkObj [("op", .str "rename"), ("module", .str r.module),
       ("binding", .str r.binding), ("to", .str r.to)]
   -- Keep the exact-order request replayable with the original CLI spelling.
-  | .batch (first :: rest) [] .preserve => Json.mkObj [("op", .str "phases"), ("source", .str first.source),
-      ("phases", Lean.toJson ((first :: rest).map fun p =>
-        Json.mkObj [("target", .str p.target), ("units", Lean.toJson p.units)]))]
+  | .batch (first :: rest) imports .preserve => Json.mkObj [("op", .str "phases"), ("source", .str first.source),
+      ("imports", Json.mkObj (imports.map fun (name, order) => (name, Lean.toJson order))),
+      ("phases", Lean.toJson ((first :: rest).map fun p => Json.mkObj (targetFields p)))]
   | .batch moves imports _ => Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (moves.map moveJson)),
       ("imports", Json.mkObj (imports.map fun (name, order) => (name, Lean.toJson order)))]
 
@@ -36,7 +38,7 @@ def Check.toJson (c : Check) : Json :=
   Json.mkObj [("operation", Lean.toJson c.ids.head!), ("ids", Lean.toJson c.ids),
     ("request", requestJson c.request)]
 
-/-- Reserve one ID for each owner or import-only step before any retries.
+/-- Reserve one ID for each owner or import-only step before execution.
 The latter has a single chunk declaration and no target module. -/
 private def keys (step : Resolved.Step) : List (String × Option String) :=
   if step.moves.isEmpty then step.imports.map fun (source, _) => (source, none)
@@ -61,7 +63,7 @@ def finalMoves (steps : List Resolved.Step) : List Resolved.Move :=
   let moves := steps.flatMap (·.moves)
   moves.zipWith (fun m op => { m with operation := op }) (Resolved.Step.batch steps).moveOps
 
-/-- The rejected batch is indexed separately from any subsequent retries. -/
+/-- The rejected batch retains the original targets and request IDs. -/
 structure BatchAttempt where
   check : Check
   moves : List Resolved.Move
@@ -80,8 +82,6 @@ structure History where
   renames : List Resolved.Rename := []
   batchAttempt : Option BatchAttempt := none
   batchRefusal : Option LogRefusal := none
-  /-- Failed multi-owner attempts; only the retries decide their owners' status. -/
-  cycleSteps : List (List ChunkOwner × String) := []
 
 def History.accepted (h : History) : List Nat := h.checks.flatMap (·.ids)
 
@@ -96,11 +96,6 @@ def History.fields (h : History) (keepGoing : Bool) : List (String × Json) := I
     fields := fields ++ [("batchCheck", batch.check.toJson), ("batchMoves", inventory batch.moves)]
   if keepGoing then
     fields := fields ++ [("accepted", Lean.toJson h.accepted), ("refused", Lean.toJson h.refused)]
-    if !h.cycleSteps.isEmpty then
-      let cycles := h.cycleSteps.map fun (members, reason) => Json.mkObj [
-        ("owners", Lean.toJson (members.map fun (owner : ChunkOwner) => s!"{owner.chunk}::{owner.owner}")),
-        ("reason", .str reason)]
-      fields := fields ++ [("cycleStepRefusals", Lean.toJson cycles)]
   return fields
 
 end EsmSplit.Approaches.Operations.Receipt

@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // ValidationError identifies a setting and a static validation rule through Field and Rule. Its
@@ -74,9 +73,6 @@ func (s Settings) validate() error {
 			}
 		}
 	}
-	if err := s.validateContextCompatibilityGroups(); err != nil {
-		return err
-	}
 	if direct := s.GetInsecureLocaltestDirectExecutor(); direct != nil {
 		address, err := netip.ParseAddrPort(direct.GetTarget())
 		if err != nil || !address.Addr().IsLoopback() {
@@ -111,51 +107,6 @@ func validateBaseURL(baseURL string) error {
 		}
 	}
 	return nil
-}
-
-// validateContextCompatibilityGroups checks the deprecated context_compatibility_groups; config.proto checks
-// context_compatibility_route_groups. CLEANUP(added 2026-12-17): delete with context_compatibility_groups.
-func (s Settings) validateContextCompatibilityGroups() error {
-	const field = "context_compatibility_groups"
-	membership := make(map[string]string)
-	for group, list := range s.GetContextCompatibilityGroups() {
-		if group == "" || strings.TrimSpace(group) != group {
-			return invalidSetting(field, "group name must be nonblank and trimmed")
-		}
-		var shape string
-		for _, value := range list.GetValues() {
-			route, ok := value.GetKind().(*structpb.Value_StringValue)
-			if !ok {
-				return invalidSettingWithCause(field, "routes must be strings", fmt.Errorf("group %q lists a non-string route", group))
-			}
-			model, ok := s.GetModels()[route.StringValue]
-			if !ok {
-				return invalidSettingWithCause(field, "unknown route", fmt.Errorf("group %q references unknown route %q", group, route.StringValue))
-			}
-			if previous, exists := membership[route.StringValue]; exists {
-				return invalidSettingWithCause(field, "duplicate route", fmt.Errorf("route %q listed twice across groups %q and %q", route.StringValue, previous, group))
-			}
-			membership[route.StringValue] = group
-			api := model.GetApi()
-			if model.GetResponses() != nil {
-				api += "/" + string(Dialect(model))
-			}
-			if shape != "" && shape != api {
-				return invalidSettingWithCause(field, "members must share one API shape", fmt.Errorf("group %q mixes API shapes %s and %s", group, shape, api))
-			}
-			shape = api
-		}
-	}
-	return nil
-}
-
-// routeNames lists a validated group's routes.
-func routeNames(values []*structpb.Value) []string {
-	names := make([]string, len(values))
-	for index, value := range values {
-		names[index] = value.GetStringValue()
-	}
-	return names
 }
 
 // ActionsTLS is the runtime form of the actions block's certificate source.
@@ -262,12 +213,10 @@ func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
 	return protosettings.DurationOr(s.GetProviderProgressLeaseCoalescing(), 30*time.Second)
 }
 
-func (s Settings) ProviderRetryInitialBackoff() time.Duration {
-	return protosettings.DurationOr(s.GetProviderRetryInitialBackoff(), time.Second)
-}
-
-func (s Settings) ProviderRetryMaxBackoff() time.Duration {
-	return protosettings.DurationOr(s.GetProviderRetryMaxBackoff(), 30*time.Second)
+func (s Settings) ProviderRetry() protosettings.Backoff {
+	return protosettings.BackoffOr(s.GetProviderRetry(), protosettings.Backoff{
+		Initial: time.Second, Max: 30 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt,
+	})
 }
 
 func (s Settings) ProviderRetryWindow() time.Duration {

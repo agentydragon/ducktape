@@ -182,6 +182,8 @@ A failed read counts toward `error` even if cancellation or renewal prevents a r
 `notification source retry` to see which retries committed. Each warning identifies the subscription,
 provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
 a retry even when webhook receipt and publication succeeded.
+The delay comes from `source_failure_retry` (default a fixed 60s), growing with how long the source has failed
+with the same kind; a wait the source names itself, such as GitHub's rate-limit reset, replaces it.
 
 The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
 The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
@@ -193,6 +195,24 @@ The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges a
 `agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
 counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
 
+### Why work was due
+
+Every write of a subscription's `next_attempt` also writes `due_reason`, and `due_reason_at` with the same
+deadline. A deadline moved without them, such as by an older replica during a roll, reads as `unknown`.
+
+- `agentplane_notifications_github_passes_total` counts worker reads by `reason` and `outcome`. Reasons:
+  `follow`, `wake`, `catch_up`, `continuation`, `repair`, `budget_deferral`, `lease_deferral`,
+  `mergeability_recheck`, `branch_freshness`, `failure_retry`, `unknown`. Outcomes: `delivered`, `empty`,
+  `lapsed`, `deferred`, `failed`. Many `empty` passes for one reason is churn; start there.
+- `agentplane_notifications_github_delivery_latency_seconds` measures each webhook delivery from a `clock`
+  until its mailbox append, by event `family`, for pages that checkpointed. `received` starts at storage.
+  `provider_update` starts at the `updated_at` GitHub sent on the event's object, for events that carry one
+  within the day before receipt. A page retried after its checkpoint failed measures the retry's append.
+- `agentplane_notifications_subscriptions` counts unexpired subscriptions by `provider`, `subject_kind` and the
+  stored `pr_state` (`open`, `closed`, `merged`, `unknown` before the first read).
+  `agentplane_notifications_expired_subscriptions` counts expired rows still stored. Every replica samples the
+  same rows, so take the maximum across replicas.
+
 ## Mailbox retries
 
 When the Dispatcher refuses an event append, the worker records a processing error and schedules
@@ -202,13 +222,12 @@ Transport failures follow the separate unavailable path.
 
 - `agentplane_notifications_mailbox_retries_total` counts committed retry schedules by `provider`
   and `reason` (`session_closed`, `no_mailbox`, or `other`). Sum increases across replicas.
-- `agentplane_notifications_mailbox_retry_subscriptions` and `agentplane_notifications_mailbox_retry_sessions`
-  count active subscriptions and distinct destination Sessions by the last refusal reason. They include
-  subscriptions in backoff. A Session can appear under multiple reasons. Each replica samples the same
-  database once per export, so take the maximum across replicas for each reason.
+- `agentplane_notifications_mailbox_retry_subscriptions` counts active subscriptions by the last refusal
+  reason, including those in backoff. Each replica samples the same database once per export, so take
+  the maximum across replicas for each reason.
 
-A closed Session may have reopened since the last attempt. The gauges clear on successful processing,
-cancellation or expiry, and omit samples when the database read fails. The append RPC counter covers
+A closed Session may have reopened since the last attempt. The gauge clears on successful processing
+or expiry, and omits samples when the database read fails. The append RPC counter covers
 all attempts, including those whose subscription changed before the worker could record a retry.
 
 ## GitHub App setup
@@ -263,16 +282,38 @@ The [provider](internal/sources/github/provider.go) schedules the earliest of su
 selected resource repair, mergeability settling and explicit retries. Each successful read
 starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
 `github.app.pr_repair_interval`. The interval defaults to `github.app.freshness` and
-must be at least that long. See the [settings schema](config.proto)
+must be at least that long. A PR last read as merged or closed uses
+`github.app.closed_pr_repair_interval` instead, which defaults to the longer of 1 hour and
+`pr_repair_interval`. Its webhooks still apply at once, and a reopen webhook refreshes the PR and
+returns it to the open interval. See the [settings schema](config.proto)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
 A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
 per refresh, shared by followers of the same PR and installation. Each list has its own lease,
 diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
-overlap the previous success by one configured repair interval. The counter
-`notification.github.comment.repaired` counts comment versions first discovered by polling, grouped
-by `event` (`issue_comment` or `pull_request_review_comment`). A late webhook can still arrive, so this
-count alone cannot establish how many deliveries GitHub lost.
+overlap the previous success by one configured repair interval.
+
+**What repair finds.** `agentplane_notifications_github_repair_observations_total` counts the entities each
+committed repair read returned: the PR's lifecycle (`pull_request`), `check_run`, `status`,
+`pull_request_review`, `issue_comment` and `pull_request_review_comment`. Attributes are `resource`,
+`pr_state` (`open`, `closed` including merged, `unknown` before the PR's first read, `none` off a PR) and
+`outcome`:
+
+- `unchanged`: stored state already had it, whether a webhook or an earlier read recorded it.
+- `first_refresh`: the resource's first successful read, a baseline of what already existed.
+- `changed_not_seen_at_poll`: new to stored state while no receipt was queued, so no webhook for it had
+  arrived when the read was claimed. GitHub may still deliver it later.
+- `changed_receipts_pending`: new to stored state while receipts were still queued; one may carry it.
+
+`agentplane_notifications_github_repair_change_age_seconds` (by `resource`, `pr_state`) records how old each
+`changed_not_seen_at_poll` change was by GitHub's own timestamp: a check run's completion or start, a
+status's update, a review's submission, a comment version's update. PR lifecycle changes carry none.
+
+To tune `pr_repair_interval` and `closed_pr_repair_interval`, compare `changed_not_seen_at_poll` per
+`resource` and `pr_state` with webhook-delivered changes
+(`agentplane_notifications_github_receipt_storage_total{outcome="new"}`). Near zero means repair rarely
+finds anything a webhook missed and can run less often. Ages of a few seconds are mostly webhooks still in
+flight; ages near the interval are changes repair alone delivered.
 
 **Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
 starting a binary with migration 49. The first release records webhook versions and can deliver
@@ -284,7 +325,9 @@ Ordinary and periodic PR reconciliation share `github.app.pr_api_requests_per_ho
 `github.app.pr_api_request_burst` across replicas per installation. App-authenticated installation
 lookups have a separate App budget. Token mints and subsequent pages count against their scope.
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
-`Retry-After` suspend requests within that scope.
+`Retry-After` suspend requests within that scope. A refresh the budget turns away retries after the
+budget's next slot plus a jittered delay that grows with its wait so far (`github.app.pr_api_retry`),
+so denied refreshes don't all wake for the same slot.
 
 The following gauges use one database snapshot per scrape. They count each resource selected
 by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
@@ -312,6 +355,10 @@ resource's first budget deferral to its next admission in the same scope. The hi
 groups completed waits by `resource`. It includes time between worker attempts, even across
 replicas or restarts. It omits requests admitted immediately and waits still in progress.
 A token mint or the first page can end the wait. Further pages do not add samples.
+
+`agentplane_notifications_github_pr_api_budget_lag_seconds` is how far the App's furthest budget clock runs
+ahead of now: the seconds of requests already queued, 0 when idle. A lag that keeps growing means demand
+exceeds `pr_api_requests_per_hour`. Take the maximum across replicas.
 
 Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
 rollback. During a mixed roll only upgraded replicas record waits.
@@ -412,15 +459,10 @@ Redelivering a pending ID only confirms the duplicate. To roll back, first disab
 `github.app.async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
 
-### Dispatcher subscription cutover
+### Dispatcher watches
 
 Dispatcher owns subscriptions and checks eligibility at delivery. The GitHub and Action
 providers watch assignments and refresh them every ten seconds. The two-minute scheduling lease does not grant delivery authority.
-
-Deploy the Dispatcher-aware CLI and provider workers before removing rollout settings. Check
-running Environments and rollback images: older clients need the backend selector and older
-workers need the discovery and delivery flags. Never roll back to a legacy writer; cancelled
-watches cannot be restored by switching backends.
 
 Verify create, list, renew and cancel through the Sessions route. Use `--session` for another
 owned Session and the last version as `--after`. Verify the App shows the watch, acceptance

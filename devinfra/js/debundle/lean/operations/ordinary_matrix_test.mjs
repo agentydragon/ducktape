@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { seededRandom } from "../seeded_random.mjs";
-import { certify, stageMove, strictRefusal } from "./check_move.mjs";
+import { movedLeaf, certify, stageMove, strictRefusal } from "./check_move.mjs";
 
 // No ambient observations. Node loads independent files as a consumer, including
 // calls after startup that the CLI's synchronous certificate does not cover.
@@ -137,11 +137,19 @@ async function publish(example, control = false) {
   // by making its evaluation order the *input* of a second checked split.
   const source = control ? [...early.map((i) => lines[i]), ...lines.filter((_, i) => !early.includes(i))] : lines;
   const units = control ? early.map((_, i) => i) : move;
-  const { entry, operation, out } = stageMove(source.join("\n"), units);
+  const { entry, operation, out } = stageMove(source.join("\n"), units, movedLeaf);
   if (cycle && !control) {
     writeFileSync(
       operation,
-      JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units, importOrder: ["entry.mjs"] }])
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "moved.mjs",
+          units,
+          importOrder: ["entry.mjs"],
+          imports: { "entry.mjs": ["moved.mjs"] },
+        },
+      ])
     );
   }
   const verdict = certify(entry, operation, out, flags);
@@ -157,7 +165,7 @@ async function publish(example, control = false) {
 }
 
 function refuseEarly({ lines, early, cycle }) {
-  const { entry, operation, out } = stageMove(lines.join("\n"), early);
+  const { entry, operation, out } = stageMove(lines.join("\n"), early, movedLeaf);
   const verdict = strictRefusal([...flags, entry, operation, out]);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
@@ -173,7 +181,7 @@ function refuseEarly({ lines, early, cycle }) {
 }
 
 async function refuseThrow({ lines, move, reply, live }) {
-  const { entry, operation, out } = stageMove(lines.join("\n"), move);
+  const { entry, operation, out } = stageMove(lines.join("\n"), move, movedLeaf);
   const verdict = strictRefusal([...flags, entry, operation, out]);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "threw");
@@ -215,7 +223,7 @@ for (const kind of ["let", "var"]) {
 
     // Both safe splits move the writer with its cell. The reader stays in the entry.
     async function check(text, units, initialized) {
-      const { entry, operation, out } = stageMove(text, units);
+      const { entry, operation, out } = stageMove(text, units, movedLeaf);
       const verdict = certify(entry, operation, out, flags);
       assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -232,7 +240,7 @@ for (const kind of ["let", "var"]) {
     await check(source, [0, 1, 2, 3, 4], false);
     // Advancing only the initializer past the call suppresses the let TDZ
     // or prevents the var initializer from overwriting the early write.
-    const { entry, operation, out } = stageMove(source, [0, 1, 4]);
+    const { entry, operation, out } = stageMove(source, [0, 1, 4], movedLeaf);
     const refused = strictRefusal([...flags, entry, operation, out]);
     assert.ok(refused.refusal?.scheduleFailure, refused.reason);
     await check([...writer, cell, ...call, ...entryBody].join("\n"), [0, 1, 2], true);

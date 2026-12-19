@@ -50,14 +50,10 @@ public def main : IO Unit := do
   for target in [before.reverse, before, before.tail, [unit 20, unit 20, unit 10]] do
     unless scriptFor (before ++ tail) (target ++ tail) == scriptFor before target do
       throw (IO.userError "the common tail changed the insertion script")
-  -- Refuse (10,20). The next pair (10,30) is accepted only with 20
-  -- already ahead of it. Its swap then exposes (20,30) for refusal.
-  let replay := diagnoseWith (fun pre a b =>
-    pre.map LinkedUnit.id == [20] && a.id == 10 && b.id == 30) before
-  unless replay [0, 1, 0] == some (3, #[(10, 20), (20, 30)]) do
-    throw (IO.userError "wrong refusal order or prefix after a refused exchange")
-  unless replay [] == some (0, #[]) do
-    throw (IO.userError "empty script should have an empty inventory")
+  -- Positions refer to the order after the preceding requested swap.
+  let remaining := requestedPairs [20, 10, 30]
+  unless remaining [1, 0] == some #[(10, 30), (20, 30)] && remaining [] == some #[] do
+    throw (IO.userError "wrong untested crossing order")
   for script in [[2], [3], [0, 2]] do
-    unless (replay script).isNone do
+    unless (remaining script).isNone do
       throw (IO.userError "invalid pair produced a partial inventory")

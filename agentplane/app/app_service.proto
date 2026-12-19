@@ -16,11 +16,11 @@ import "google/protobuf/timestamp.proto";
 // call backend gRPC APIs directly rather than depending on this app facade.
 service AppService {
   // Browser-visible model and Sandbox preset configuration.
-  rpc ListModels(google.protobuf.Empty) returns (ListModelsResponse) {
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
     option (google.api.http) = {get: "/v1/models"};
   }
 
-  rpc ListSandboxPresets(google.protobuf.Empty) returns (ListSandboxPresetsResponse) {
+  rpc ListSandboxPresets(ListSandboxPresetsRequest) returns (ListSandboxPresetsResponse) {
     option (google.api.http) = {get: "/v1/presets"};
   }
 
@@ -30,7 +30,7 @@ service AppService {
   }
 
   // Last successful measurements, refreshed independently of browser requests.
-  rpc GetJournalStats(google.protobuf.Empty) returns (GetJournalStatsResponse) {
+  rpc GetJournalStats(GetJournalStatsRequest) returns (GetJournalStatsResponse) {
     option (google.api.http) = {get: "/v1/system/journal-stats"};
   }
 
@@ -46,7 +46,7 @@ service AppService {
 
   // App-owned Thread metadata; Session fields belong to History.
   // Get metadata for an app-owned Thread.
-  rpc GetThreadMetadata(ThreadMetadataTarget) returns (ThreadMetadata) {
+  rpc GetThreadMetadata(GetThreadMetadataRequest) returns (ThreadMetadata) {
     option (google.api.http) = {
       get: "/v1/threads/{thread_id}"
     };
@@ -58,24 +58,24 @@ service AppService {
   }
 
   // Per-operator attention for an exact Dispatcher receipt or History execution failure.
-  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (google.protobuf.Empty) {
+  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (AcknowledgeCommandNoticeResponse) {
     option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements" body: "*"};
   }
   // Returns only acknowledgements of the supplied command/revision pairs (1 to 100).
-  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
+  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (BatchGetCommandNoticeAcknowledgementsResponse) {
     option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements:batchGet" body: "*"};
   }
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
-  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
+  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse) {
     option (google.api.http) = {get: "/v1/threads/{thread_id}/notice-acknowledgements"};
   }
 
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
-  rpc ListDraftThreads(google.protobuf.Empty) returns (DraftThreads) {
+  rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse) {
     option (google.api.http) = {get: "/v1/draft-threads"};
   }
-  rpc ListThreadDrafts(ThreadMetadataTarget) returns (ThreadDrafts) {
+  rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse) {
     option (google.api.http) = {get: "/v1/threads/{thread_id}/drafts"};
   }
   rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse) {
@@ -112,6 +112,8 @@ service AppService {
 
 }
 
+message ListModelsRequest {}
+
 message ListModelsResponse {
   repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
@@ -123,12 +125,16 @@ message HarnessModelOffers {
   repeated string models = 2;
 }
 
+message ListSandboxPresetsRequest {}
+
 message ListSandboxPresetsResponse {
   // In the launch form's order.
   repeated agentplane.app.config.SandboxPreset presets = 1;
   // The ThreadPresets the presets name, by name.
   map<string, agentplane.app.config.ThreadPreset> thread_presets = 2;
 }
+
+message GetJournalStatsRequest {}
 
 message GetJournalStatsResponse {
   // Absent until a measurement succeeds.
@@ -176,7 +182,7 @@ message GetSandboxFormResponse {
   agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
 }
 
-message ThreadMetadataTarget {
+message GetThreadMetadataRequest {
   string thread_id = 1;
 }
 
@@ -198,6 +204,8 @@ message AcknowledgeCommandNoticeRequest {
   CommandNoticeRevision notice = 2;
 }
 
+message AcknowledgeCommandNoticeResponse {}
+
 message BatchGetCommandNoticeAcknowledgementsRequest {
   string thread_id = 1;
   repeated CommandNoticeRevision notices = 2;
@@ -212,7 +220,13 @@ message ListCommandNoticeAcknowledgementsRequest {
   bool execution_failures = 4;
 }
 
-message CommandNoticeAcknowledgements {
+message BatchGetCommandNoticeAcknowledgementsResponse {
+  repeated CommandNoticeAcknowledgement acknowledgements = 1;
+  // Never set: a batch get returns every match at once.
+  reserved 2;
+}
+
+message ListCommandNoticeAcknowledgementsResponse {
   repeated CommandNoticeAcknowledgement acknowledgements = 1;
   optional string next_page_token = 2;
 }
@@ -285,12 +299,18 @@ message ThreadDraft {
   google.protobuf.Timestamp updated_at = 3;
 }
 
-message DraftThreads {
+message ListDraftThreadsRequest {}
+
+message ListDraftThreadsResponse {
   repeated string thread_ids = 1;
   string account_key = 2;
 }
 
-message ThreadDrafts {
+message ListThreadDraftsRequest {
+  string thread_id = 1;
+}
+
+message ListThreadDraftsResponse {
   repeated ThreadDraft drafts = 1;
   // Stable browser storage namespace, scoped to the authenticated operator.
   string account_key = 2;

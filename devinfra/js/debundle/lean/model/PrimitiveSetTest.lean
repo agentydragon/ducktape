@@ -1,12 +1,35 @@
 module
 
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.SetConstructorFrame
 import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
 public section
 
 open CoreJS
+
+-- Recursive depth cannot be substituted for machine transitions in a
+-- PrefixProjection certificate, even for a single constant argument.
+example (env : Env) (s : State w) :
+    evalArgs 2 env [.str "x"] s = .ok [.str "x"] s ∧
+    Machine.run 2 (.args env [.str "x"], []) s = .fuel ∧
+    Machine.run 5 (.args env [.str "x"], []) s = .fuel ∧
+    Machine.run 6 (.args env [.str "x"], []) s = .ok (.vals [.str "x"]) s :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+-- Await suspends before either the later argument or the constructor runs.
+-- Both frames are needed to resume this exact expression.
+example (env : Env) (s : State w) (later : Expr) :
+    Machine.run 20 (.args env [.prim .awaitValue [.str "x"], later], [.newArgs (.host "%Set%")]) s =
+      .ok (.paused (.str "x") [.argHead env false [later], .newArgs (.host "%Set%")]) s := by rfl
+
+example (base : State w) (env : Env) (k : List Machine.Frame)
+    (values : ∀ v, Machine.KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, Machine.KeepsConfig base (.raise err, k)) :
+    Machine.KeepsConfig base (.args env [.str "x"], .newArgs (.host "%Set%") :: k) :=
+  Machine.setArgs_keeps (Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.string _) Machine.KeepsArgs.nil)
+    k values raised
 
 private def newSet (args : List Val) : M World.probe Val :=
   Machine.construct 30 (.host "%Set%") (.host "%Set%") args
@@ -182,6 +205,49 @@ def main : IO Unit := do
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
+  -- Keep the original prototype in the *actual* post-constructor heap,
+  -- for both allocation and refusal. The frame applies before any host
+  -- admission, once the constructor value has been identified.
+  let runFramed (s : State World.probe) (guardFails : Bool) : IO Unit := do
+    let proto := collectionProto .set
+    let some _ := s.objAt proto | throw (IO.userError "missing Set prototype")
+    let env : Env := ⟨[], .undef, none⟩
+    let es : List Expr := [.arr [.str "a"]]
+    let config : Machine.Config := (.args env es, [.newArgs (.host "%Set%")])
+    have arg : Machine.KeepsArgs s env es :=
+      Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.array
+        (Machine.KeepsArgs.cons rfl (Machine.KeepsOperand.string _) Machine.KeepsArgs.nil)) Machine.KeepsArgs.nil
+    have frame : (Machine.run 30 config s).Keeps s :=
+      Machine.setArgs_keeps arg [] (fun _ n _ h => by cases n <;> first | trivial | exact h)
+        (fun _ n _ h => by cases n <;> first | trivial | exact h) 30 s (Extends.refl s)
+    match ran : Machine.run 30 config s with
+    | .ok (.val (.obj fresh)) t =>
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
+      if guardFails then throw (IO.userError "accepted replaced adder")
+      let some (.set entries) := (t.objAt fresh).map Obj.kind
+        | throw (IO.userError "Set did not consume the allocated operand array")
+      unless entries == [.prim (.str "a")] && fresh != proto && t.objectCount == s.objectCount + 2 do
+        throw (IO.userError "expected the argument array and the Set")
+    | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") t =>
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
+      unless guardFails && t.objectCount == s.objectCount + 1 do
+        throw (IO.userError "adder refusal must retain the operand array")
+    | _ => throw (IO.userError "unexpected Set completion")
+  runFramed state false
+  let .ok _ changed := deleteProp (.obj (collectionProto .set)) (.str "add") state |
+    throw (IO.userError "failed to remove adder")
+  runFramed changed true
+  -- The first operand allocated an array before the second threw. The
+  -- later await and the constructor must both be skipped by the unwind.
+  let env : Env := ⟨[], .undef, none⟩
+  let operands := [Expr.arr [], .var "missing", .prim .awaitValue [.str "unreached"]]
+  match Machine.run 64 (.expr env (setExpr operands), []) state with
+  | .throw (.error .reference "missing is not defined") t =>
+    unless t.objectCount == state.objectCount + 1 do
+      throw (IO.userError "operand throw lost the first array or ran the constructor")
+  | _ => throw (IO.userError "expected the operand ReferenceError before await")
   -- Even the empty string acquires both methods after reading the adder.
   let methods : List (Addr × PropertyKey) :=
     [(collectionProto .set, .str "add"),

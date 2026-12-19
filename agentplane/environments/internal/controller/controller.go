@@ -57,7 +57,9 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
-	Kube KubernetesBackend
+	// CheckLeader reads the election lease directly. Standalone reconcilers without election use the context.
+	CheckLeader func(context.Context) error
+	Kube        KubernetesBackend
 	// Namespace holds the Sandboxes this controller owns.
 	Namespace string
 	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.
@@ -290,7 +292,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			// The Gateway must never receive an old incarnation's Quiesce for this Pod.
 			return w, &unready{reason: "Starting", message: "publishing the replacement incarnation before quiescing", retryAfter: time.Second}, nil
 		}
-		blocked, err = r.quiesce(ctx, sandbox, runtimeUID)
+		blocked, err = r.quiesce(ctx, sandbox, w, runtimeUID)
 		if err != nil || blocked == nil {
 			return w, blocked, err
 		}
@@ -381,7 +383,7 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 			return held, nil
 		}
 	}
-	return r.quiesce(ctx, sandbox, runtimeUID)
+	return r.quiesce(ctx, sandbox, w, runtimeUID)
 }
 
 // holdSuspend holds a suspend that has not begun quiescing while the incarnation's bootstrap or any
@@ -408,7 +410,7 @@ func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string)
 // A Runtime that reports `Quiesced` on its direct state stream is recorded without another call. Other
 // stage reports enqueue the Sandbox; the persisted deadline throttles calls while a stage is absent
 // or stalled.
-func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, runtimeUID string) (*unready, error) {
+func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, runtimeUID string) (*unready, error) {
 	snapshot := r.States.Snapshot(sandbox, runtimeUID)
 	facts := snapshot.Facts
 	if snapshot.fresh(r.Now()) && facts.Stage == QuiesceQuiesced {
@@ -421,16 +423,15 @@ func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, r
 			return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "waiting to retry Environment Runtime quiescence", retryAfter: remaining}, nil
 		}
 	}
-	sandbox.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: runtimeUID, AttemptedAt: metav1.NewTime(r.Now())}
 	// Publish the control-call phase with its durable attempt. A prior SuspendPending status has
 	// no stop stage, and the Gateway must be able to route this Quiesce before outer status update.
 	sandbox.Status.OperatingMode = sandboxOperatingMode(sandbox)
 	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = sandboxSuspension(sandbox)
 	sandbox.Status.StopStage = observedstate.StopStageQuiescing
-	if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
+	if err := r.recordQuiesce(ctx, sandbox, w, runtimeUID, snapshot); err != nil {
 		return nil, fmt.Errorf("recording quiesce attempt for %s: %w", sandbox.Name, err)
 	}
-	result, err := r.Quiescer.Quiesce(ctx, sandbox, nil)
+	result, err := r.sendQuiesce(ctx, sandbox, nil)
 	if err != nil {
 		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: err.Error(), retryAfter: quiesceDeadline}, nil
 	}

@@ -1,3 +1,4 @@
+imports: [{ module: rules }]
 source_matches:
   - match: |
       var escapeReplacements = { ANYTHING, "<": "&lt;", ANYTHING, ">": "&gt;", ANYTHING };

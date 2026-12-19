@@ -1,3 +1,11 @@
+imports:
+  - module: v4/core/registries
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/regexes
+  - module: v4/core/doc
+  - module: v4/core/schemas
+  - module: v4/core/memoizer
 private_helpers: true
 members:
   - selector: { export: INVALID }

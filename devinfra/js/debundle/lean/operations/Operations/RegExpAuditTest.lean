@@ -42,6 +42,10 @@ public def main : IO Unit := do
     | throw (IO.userError "missing RegExp link")
   let [ctor, lit, tail] := unitsOf linked | throw (IO.userError "missing RegExp rows")
   let ps := [HostPromise.ecmascript]
+  let .ok data := regexpConstructorData [.str "x"] | throw (IO.userError "invalid fixture")
+  let substitute : LinkedUnit := (ctor.id, .decl .var "aux" (.seq .undef (.seq .undef (.regexp data))), ctor.env)
+  if (StableRead.check ps s [ctor] [substitute] (some [])).isOk then
+    throw (IO.userError "empty script accepted a different constructor initializer")
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) ps)

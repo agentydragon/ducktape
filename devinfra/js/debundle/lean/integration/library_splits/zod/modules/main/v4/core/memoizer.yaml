@@ -1,3 +1,6 @@
+imports:
+  - module: v4/core/schemas
+  - module: v4/core/util
 source_matches:
   - match: |
       var $ZodCyclicError = EXPR, STATE = "~memo", NO_ISSUES = [];

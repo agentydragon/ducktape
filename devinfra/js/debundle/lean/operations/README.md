@@ -1,8 +1,10 @@
 # Operation-driven debundling approach
 
 Start with a JavaScript bundle and YAML describing which implementations
-belong together. The CLI resolves the selectors, plans moves and renames,
-infers imports and exports and checks whether it can publish the split.
+belong together. The [contract](../SPEC.md#acceptance) requires exact
+ordered requests, including `[]`, and one suspending machine. This guide
+describes the current CLI. Inferred selector requests, projected retries and recursive
+proofs below are [implementation gaps](PLAN.md#current-priorities).
 
 ## Recover minified SemVer
 
@@ -55,13 +57,19 @@ with import order [bundle:0, bundle:1, "runtime"]
 ```
 
 The caller supplies intent. The approach resolves the selected units against
-the current bundle, constructs the target module, infers its imports and
-exports, and checks whether the requested boundary preserves the modeled
+the current bundle, constructs the target module, derives binding names
+for the declared requests, and checks whether the requested boundary preserves the modeled
 behavior.
 
 ## Certified startup
 
 By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+
+For every strict file output, including a changed evaluation order, the
+checker requires machine agreement at every fuel bound. This includes the first tick on
+the full linked schedules, before dropping inert declarations. A layout
+can pass the reference run but fail this check. The AST-only invocation
+does not publish files and keeps the reference-bound startup check.
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
@@ -69,7 +77,7 @@ The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS 
 
 This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
-For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
+For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. File publication also requires an `all-outcomes` layout proof and machine agreement for every admitted world, display and budget.
 
 A stop during the job drain reports `reference.phase: "jobs"` and prevents publication.
 
@@ -82,14 +90,13 @@ the second unit points to `y = 2`. Other statements use their full span.
 Synthetic units have no range. The same lookup works for the units in
 `refusal.scheduleFailure` and the exchange inventory below.
 
-Pass `--report-exchanges` to replay the entire adjacent exchange script when the
-layout reached that check and earned a weaker guarantee. In
-`allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
-`refusals` lists unit ID pairs in the order the checker tried them. `units` gives
-those IDs' locations in the original and final schedules. Each step after the
-first refusal assumes the earlier requested exchanges, so a later refusal can
-change when one of those exchanges is repaired. The strict publication gate
-uses only a complete proof.
+Pass `--report-exchanges` to include the saved adjacent-exchange refusal when
+a layout earned a weaker guarantee. In `allOutcomesFailure.exchangeInventory`,
+`checked` counts script positions through the refused pair, including positions
+covered by grouped proofs. `refusals` names that pair. `untested` lists subsequent
+requested pairs in order, assuming each preceding swap took place. `units`
+locates both sets of IDs in the source and candidate. Reporting never runs the
+checker again. A final capture mismatch or invalid position has no refused pair.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
@@ -153,7 +160,11 @@ To use `--keep-going`, pin the complete list of
 one-based accepted positions in the registration JSON, for example
 `"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
 runs **all** requests and compares the actual positions before startup. The
-accepted operations must be one move followed by one rename. The CLI reports
+accepted operations must be a checked batch containing exactly one move,
+followed by one rename. Give the target its `importOrder` (including `[]`)
+and declare the source row in `imports`. The pin retains both rows for replay.
+A batch containing two moves still counts as one log position but cannot
+satisfy this policy. The CLI reports
 the refusals and exits 2 on successful partial publication; an ID mismatch
 or propagated throw exits 1 with no certificate or output directory.
 
@@ -559,14 +570,22 @@ moves, [startup phases](#startup-phases), [batches](#batches) and [renames](#ren
 moves source unit 0 into `elements.mjs`.
 
 ```json
-[{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
+[
+  {
+    "source": "entry.mjs",
+    "target": "elements.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["elements.mjs"] }
+  }
+]
 ```
 
 Operations [decodes the entire log](Operations/OperationLog.lean) before
 applying any step. Omitting `op` selects `move`. Unknown or misplaced fields
 reject the whole log, even with `--keep-going`. For example, a batch declares
-`imports` on the batch itself and `importOrder` on a child move. A phase
-takes only `target` and `units`.
+`imports` on the batch itself and `importOrder` on a child move. Each phase
+also needs `importOrder` alongside `target` and `units`.
 
 With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
@@ -584,9 +603,9 @@ prevents publication of the output directory.
 ### Startup phases
 
 Use `phases` when an initializer must run at its current point in startup.
-For example, unit 1 registers components and unit 2 reads a factory method
-that registration can replace. This request gives each its own module and
-leaves the remaining entry body as their consumer.
+In the [factory test](factory_order_test.mjs), a getter replaces a method
+before the wrapper calls it. The call requests the getter's module first
+for its effect and the factory module for the wrapper binding.
 
 ```json
 [
@@ -594,26 +613,22 @@ leaves the remaining entry body as their consumer.
     "op": "phases",
     "source": "entry.mjs",
     "phases": [
-      { "target": "registration.mjs", "units": [1] },
-      { "target": "context.mjs", "units": [2] }
-    ]
+      { "target": "factory.mjs", "units": [0, 1, 2, 3], "importOrder": [] },
+      { "target": "prepare.mjs", "units": [4], "importOrder": ["factory.mjs"] },
+      { "target": "call.mjs", "units": [5], "importOrder": ["prepare.mjs", "factory.mjs"] }
+    ],
+    "imports": { "entry.mjs": ["call.mjs", "factory.mjs", "prepare.mjs"] }
   }
 ]
 ```
 
-The CLI translates `phases` to one [batch](#batches) with an exact startup
+The CLI checks `phases` as one [batch](#batches) with an exact startup
 order requirement. Each child selects original file ordinals from the same
 current owner. Selections may include expression statements without a binding
-and need not be contiguous. The batch planner infers named imports from the
-final placement and makes each target import its predecessor, using a bare
-import when only its effects matter.
-
-The source module keeps its previous requests and imports the last phase
-before its remaining body. A non-entry original module can also have phases
-after its body. Each static importer requests the final continuation just
-before the original module, preserving the original named bindings. A
-continuation needs a reachable static importer and cannot silently extend
-a previously declared importer list.
+and need not be contiguous. Declare predecessor and continuation requests
+explicitly, including bare imports needed only for their effects. If a
+continuation changes the requests of a static importer, supply that importer's
+complete new list in `imports`.
 
 The checker compares the startup sequence of source unit IDs before and after
 the batch, including units in other modules. Even a legal exchange of two
@@ -628,7 +643,7 @@ receiver and argument order.
 
 ### Batches
 
-`{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
+`{"op": "batch", "moves": [<move>, …], "imports": {…}}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
 linked graph is checked once, after the last move.
@@ -641,14 +656,12 @@ world that satisfies the [host profile](#host-promises)'s stable intrinsics
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
-**Accepted sets.** Moves accepted one at a time are accepted as a batch with
-the same output: the batch's one check is the last check of the sequence. The
-converse fails. A batch may pass through a layout that would be refused on its
-own, e.g. a move that reads a binding left in the entry before the next move
-takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
-retained-requests layout for all its moves together, never per move, so it can
-refuse a sequence that needs it for some moves only. On the Excalidraw pilots
-(below) both ways accepted the same owners.
+**Accepted sets.** A batch checks the final layout. It may pass through a
+layout that would be refused on its own, for example when a later move
+takes a binding read by the first ([batch test](batch_move_test.mjs)).
+Moves and batches do not retry by retaining earlier requests. Explicitly
+list any request that must survive after its last named use moves
+([request order test](retained_requests_test.mjs)).
 
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the
@@ -660,15 +673,15 @@ failure, and a linked-pivot refusal can turn on units outside the named pair
 (`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
 a lead, neither minimal nor complete.
 
-**Finding the accepted owners.** With an authored spec and `--keep-going`, a refused
-batch is reported as `batchRefusal` and the owners are checked one at a time,
-as below. Dropping the implicated owners and checking the rest as a batch
+**Finding the accepted owners.** A refused authored batch stops without
+publication. Use `--sequential --keep-going` to check each step independently.
+Dropping the implicated owners and checking the rest as a batch
 again was measured and is not offered: on the 46-owner smoke subset it kept
 9 owners (35 units) where one owner at a time keeps 29 (120), because
 `implicated` blames the first failing pair, and on the 61-owner placement it
 did not finish in 900 s, one batch check per dropped owner.
 
-**Measured** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
+**Historical measurements before retry removal** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
 `1847b711-13e5-4b82-a1f7-26f7a2ce3735` batch first,
 `7b39a9a9-a123-466c-8037-ae39c1c2bcf4` `--sequential`):
 
@@ -874,7 +887,8 @@ ahead when Lean knows the value in both schedules
 to its own data property, and the last lookup must return a primitive literal.
 Each intermediate property must hold a fresh record literal with distinct
 static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. For a refused read with one receiver, the checker can
+depth in both schedules. After a refusal on the original rows, the checker
+prepares receiver facts at crossing reads in each order. It can
 keep a flat record's primitive fields across an effectful call. It checks
 that the binding and new record belong to the same region, then checks a
 closed set of regions that excludes them. Each executing unit must stay
@@ -887,7 +901,7 @@ through steps that preserve its binding and region. A subclass can use the
 base constructor's own data `prototype` to prove that heritage lookup runs
 without invoking code. The checker verifies that building the subclass only
 writes its own excluded region.
-For `new Set([o.k])`, the retry checks the own read after the global lookup
+For `new Set([o.k])`, the projection checks the own read after the global lookup
 and uses the resulting primitive to check whether construction can reach
 the record. Under `ecmascript`, the intrinsic constructor can also
 preserve prefix facts through its iterator and adder checks.
@@ -1587,16 +1601,11 @@ resolver before a move runs:
   `import_order` ([why](../docs/import_cycles.md#evaluation-order)). The schedule check decides
   whether that order preserves the source's behavior.
 
-For a batch with entirely inferred imports, source order is a preference.
-If the derived order fails or changes startup order, the [batch planner](#startup-phases)
-also proposes edges in source order. It keeps each owner's target and selected
-units intact. The checker accepts the proposal only if the whole batch passes
-and preserves the original startup order. Otherwise the original result stands.
-For example, owners of units `[0, 2]` and `[1]` can keep a proven exchange
-without splitting the first owner. With a mix of authored and inferred lists, the planner can still try
-source order for the entry's moved owners. It keeps the entry's original
-providers first and leaves every other module's list intact. An explicit
-`chunk_imports:` for the entry fixes its list as well.
+The selector checks the converted rows once. It no longer tries an
+alternate entry order or asks the graph planner to replace inferred rows.
+Specify each owner's complete `imports:` list (including `[]`) and each
+original module's `chunk_imports:` row. A different order can change
+which initializer runs first, even if it names the same modules.
 
 For example, suppose `root` installs a getter that reads `external`, and both
 registrations close over bindings initialized later in the catchall `body`.
@@ -1624,11 +1633,10 @@ own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal` and the steps are then checked one at a time as below. A
-refused step of several owners (an import cycle) is not an operation: it is
-listed under `cycleStepRefusals` (`owners`, `reason`), and its owners are
-retried one at a time, so each owner has one final status. An owner refused on
-retry carries the step's reason as `cycleStepRefusal`.
+`batchRefusal`, with its `batchCheck` and `batchMoves`. It produces no output.
+To continue past a refused singleton owner, request `--sequential --keep-going`
+up front. A refused import cycle ends the run: the joint refusal does not
+establish that each owner would fail individually.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
@@ -2389,7 +2397,7 @@ and the consumer prints the same output. A fact a bundle implies, such as
 
 A module's static imports, in order, are part of the layout. A move's
 `importOrder` declares its target's list; a request's `imports` object
-(`{"<module>": [...]}`, on a batch or a move) declares the lists of modules
+(`{"<module>": [...]}`, on a move, batch or phases request) declares the lists of modules
 that exist before it, replacing earlier declarations. A declared list:
 
 - orders the module's imports; an entry the module reads no binding from is a
@@ -2406,9 +2414,11 @@ The checker derives the binding names and checks that the resulting
 execution schedule preserves normal completion and uncaught exceptions, so a
 list can only choose among checked layouts.
 
-An omitted `importOrder` declares nothing: the target must have no
-dependencies when it is created, and later operations order its imports
-as before.
+Raw logs must declare `importOrder` for each target and an `imports` row
+for the entry and each pre-existing source in every move, batch or phases
+request. Use `[]` for a module with no requests. An absent row rejects the
+log before execution, even with `--keep-going`. An empty row is a declaration:
+if the module needs a binding, the checker reports the missing dependency.
 
 The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
 import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`

@@ -14,6 +14,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -182,9 +184,10 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 
 	ca := transporttesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
-	serverCredentials, err := (peertls.ServerTLSListener{
-		Listen: ":0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile,
-	}).Credentials(peertls.PolicyControllerURI)
+	serverCredentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{
+		Tls:    &listenerconfig.TLS{CertFile: new(serverSVID.CertFile), KeyFile: new(serverSVID.KeyFile)},
+		Spiffe: &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
+	}, peertls.PolicyControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}

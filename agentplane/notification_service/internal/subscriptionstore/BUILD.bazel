@@ -6,11 +6,13 @@ go_library(
     name = "subscriptionstore",
     srcs = [
         "claims.go",
+        "due_reason.go",
         "mailbox_metrics.go",
         "source_schedule.go",
         "status.go",
         "store.go",
         "subscriptions.go",
+        "watch_metrics.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore",
     deps = [
@@ -21,6 +23,7 @@ go_library(
         "//agentplane/notification_service/model",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
+        "//agentplane/protosettings",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@io_opentelemetry_go_otel//attribute",
@@ -34,6 +37,7 @@ go_test(
     srcs = [
         "claims_integration_test.go",
         "creation_contract_integration_test.go",
+        "due_reason_integration_test.go",
         "integration_testmain_test.go",
         "mailbox_metrics_integration_test.go",
         "subscriptions_integration_test.go",
@@ -54,6 +58,7 @@ go_test(
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/protosettings",
         "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",

@@ -1,3 +1,8 @@
+imports:
+  - module: nodes/addPairToJSMap
+  - module: nodes/identity
+  - module: doc/createNode
+  - module: stringify/stringifyPair
 source_matches:
   - match: |
       function createPair(key, value, ctx) {

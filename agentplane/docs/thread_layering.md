@@ -248,7 +248,7 @@ History Service has.
 
 The [Session Dispatcher](../session_dispatcher/dispatcher/README.md) owns the durable sender queue.
 For a hosted Session it wakes an eligible suspended Sandbox, waits for readiness and delivers
-through the [Environments Runtime proxy](../environments/runtimeproxy/SPEC.md). The App keeps Thread
+through the [Runtime Gateway](../environments/runtimegateway/SPEC.md). The App keeps Thread
 presentation state. The browser keeps unconfirmed submissions locally.
 
 ### Message sketches used below
@@ -293,7 +293,7 @@ sequenceDiagram
     participant F as Frontend
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Environments Runtime proxy
+    participant G as Runtime Gateway
     participant R as Runner and journal
     participant HS as History Service
     participant E as Electric
@@ -443,7 +443,7 @@ persisting it alone would skip history. Notifications are wakeups, never the aut
 sequenceDiagram
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Environments Runtime proxy
+    participant G as Runtime Gateway
     participant HS as History Service
     participant R1 as Old runner
     participant S as Runner state volume

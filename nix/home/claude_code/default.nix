@@ -247,6 +247,7 @@ in
       showTurnDuration = true; # "Cooked for Xm Ys" messages
       autoMemoryEnabled = true;
       autoCompactEnabled = true;
+      remoteControlAtStartup = true; # Auto-connect Remote Control in every interactive session
       autoMode = {
         environment = [
           "### Org-wide"

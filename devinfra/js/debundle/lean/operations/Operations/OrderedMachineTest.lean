@@ -3,6 +3,7 @@ module
 import Operations.MachineStartup
 import Operations.OrderedMachine
 import Operations.Reference
+import Operations.StagedLayout
 import Operations.SuspendExchange
 import Operations.GraphRealization
 import EsmSplit.CoreJS.ConstructedOutput
@@ -83,7 +84,8 @@ private def checkRun {ps p w d} (run : MachineStartup.Evidence ps p w d 256)
 
 private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
   let callPrefix := layout == "call"
-  let alias := layout == "alias"
+  let liveAlias := layout == "live-alias"
+  let alias := layout == "alias" || liveAlias
   let exchange := alias || callPrefix || layout == "exchange"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
@@ -135,6 +137,10 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
+          if layout == "exchange" || alias then
+            let .isTrue present := decEq staged.family.isSome true
+              | throw (IO.userError "exchange lost its all-budget machine family")
+            have _all := staged.exactRuns present staged.installed world src.admitted
           if twice then
             let .fuel := Machine.drainJobs 256 1 src.evaluated
               | throw (IO.userError "a single job should not finish both awaits")
@@ -171,15 +177,17 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | some m =>
               let run ← checkRun src m.name reject
               if alias then
-                -- The async call precedes the swap. The saved script needs the state
-                -- reached with this activation pending, even at the full startup budget.
-                let .behavioral _ _ (.script work saved) := next.layout.proof
-                  | throw (IO.userError "expected a saved exchange script")
-                let some plan := saved.materialize | throw (IO.userError "missing saved positions")
-                unless work.count == 4 && work.suffix.get.isOk do
-                  throw (IO.userError "expected the checked suffix after the displaced alias")
                 let us := OrderedMachine.active src.linked
                 let vs := OrderedMachine.active staged.target.linked
+                let .behavioral _ _ (.machine _) := next.layout.proof
+                  | throw (IO.userError "missing all-budget proof after the seed write")
+                let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+                let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+                unless work.count == 4 && work.suffix.get.isOk do
+                  throw (IO.userError "expected the checked suffix after the displaced alias")
+                let .error "unsupported source prefix" :=
+                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some [2])
+                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
                 let [start, seed, spare, late] := us.take 4
                   | throw (IO.userError "missing alias prefix")
                 unless vs.map (·.id) == ([start, seed, late, spare] ++ us.drop 4).map (·.id) do
@@ -188,9 +196,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   | throw (IO.userError "failed to reach the alias exchange")
                 unless SuspendExchange.waiting reached run.result run.promise reject do
                   throw (IO.userError "expected the exported activation before the alias exchange")
-                let .error "unsupported source prefix" :=
-                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
-                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
               have transfer := SuspendExchange.staged initialized log staged.strength decoded
                 src.linked staged.target.linked staged.beforeDrain
                 (List.mem_of_find?_eq_some h) run.resolved src.units run.saved (by rw [src.drained]; exact run.done)
@@ -215,15 +220,13 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   let some after := startEnv (OrderedMachine.active staged.target.linked)
                     | throw (IO.userError "missing the target activation")
                   if before == after then throw (IO.userError "unchanged activation scope")
-                  have orderedTransfer := OrderedMachine.stagedEvidence initialized log ordered decoded
-                    src.linked staged.target.linked (staged.ordered ordered)
-                  -- The saved scopes cover other bounds too. One tick needs
-                  -- a separate comparison of the first unfiltered rows.
+                  have _scopes := OrderedMachine.stagedEvidence initialized log ordered decoded
+                    src.linked staged.target.linked (staged.ordered ordered).1
+                  have _exports := (staged.exactLayout (staged.ordered ordered).2 installed).sameExports
                   have _sameRuns (n : Nat) :
-                      Machine.runProgram world next.startupDisplay (n+2) graph.installed =
-                      Machine.runProgram world next.startupDisplay (n+2) candidate := by
-                    rw [same]
-                    exact orderedTransfer.2.2.2.1.run src.linked staged.target.linked (n+2) (by omega)
+                      Machine.runProgram world next.startupDisplay n graph.installed =
+                      Machine.runProgram world next.startupDisplay n candidate :=
+                    staged.exactRuns (staged.ordered ordered).2 installed world src.admitted next.startupDisplay n
                   -- Run the reinstalled program independently of the transferred state.
                   let output ← IO.ofExcept (MachineStartup.produce [.ecmascript] candidate next.startupDisplay 256 observed)
                   discard <| checkRun output "entry.mjs" reject

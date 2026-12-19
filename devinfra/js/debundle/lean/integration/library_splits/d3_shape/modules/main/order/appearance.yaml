@@ -1,3 +1,4 @@
+imports: [{ module: order/none }]
 source_matches:
   - match: |
       function peak(series) {

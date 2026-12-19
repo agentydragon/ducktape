@@ -1556,13 +1556,6 @@ def discardArray : ExchangeRule := fun ready pre a b =>
   else (discardFirst ready pre b a).map fun ⟨same⟩ =>
     ⟨fun w d n => (same w d n).symm⟩
 
-/-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
-The result supplies no proof about the requested schedule. -/
-def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
-    Option (Nat × Array (Nat × Nat)) :=
-  ExchangeScript.diagnoseWith (fun pre a b =>
-    (checkExchangeWithAppend ready pre a b (fun _ => ()) (fun _ => some ())).isSome) before script
-
 /-- Each step and the full schedule use the same class of admitted worlds. -/
 abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=
   ∀ w, P w → ∀ display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)

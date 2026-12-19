@@ -1,3 +1,4 @@
+imports: [{ module: nodes/Collection }]
 source_matches:
   - match: 'var stringifyComment = str => str.replace(EXPR, "#");'
     bindings: [stringifyComment]

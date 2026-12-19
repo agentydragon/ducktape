@@ -91,6 +91,11 @@ fixture root and workload CA while preserving unrelated PKI resources and the re
 VM workspace claims, PVs, StorageClass and loop devices are removed before marking the baseline clean;
 guest shutdown checks and the selected boot/profile settings are preserved. k3s and the retained
 controllers remain running after successful teardown.
+
+The collector stays up through workload namespace deletion. Its namespace then drains
+concurrently with cluster resource cleanup. Both must finish before the baseline can be
+reused. A namespace timeout reports controller conditions, remaining common objects and
+their finalizers as notes on the original error.
 See the [persistence evidence](../k3s/debug/retained_baseline/k3s_persistence.md).
 
 Setup, each image import and teardown use the same OpenTelemetry tracer as the scenarios,
@@ -199,6 +204,9 @@ readiness. It uses the pinned K3s binary from Bazel runfiles, so no action downl
 
 Every stack explicitly uses mTLS for runner control and installs real cert-manager and trust-manager from pinned upstream manifests/charts and
 Bazel-pulled OCI layouts. Startup probes admission through both webhooks before applying the fixture.
+If trust-manager loses its endpoints after the probe, only the Bundle apply retries.
+A persistent admission failure reports controller and EndpointSlice state. Deployment
+readiness uses one kubectl wait with a shared wall-clock deadline.
 A self-signed bootstrap ClusterIssuer issues the test root CA. The production workload issuer issues
 the Sessions and Environments certificates, and the Environments controller creates each runner's
 Certificate. trust-manager distributes the root through a Bundle into the workload namespace;

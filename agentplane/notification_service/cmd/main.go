@@ -89,7 +89,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.databaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, wakeup.WorkChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
@@ -110,6 +110,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
 	}
 	defer retryMetrics.Unregister()
+	watchMetrics, err := subscriptions.RegisterWatchMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
+	if err != nil {
+		return fmt.Errorf("initialize subscription metrics: %w", err)
+	}
+	defer watchMetrics.Unregister()
 	app := c.githubApp
 	publisher := publication.Adapter{Mode: wakeMode(app)}
 	delivery := mailbox.Observations{Client: dispatcher}
@@ -119,6 +124,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
 	}
 	defer receiptMetrics.Unregister()
+	if err := githubFanout.RegisterPassMetrics(otel.Meter("agentplane/notification_service/github")); err != nil {
+		return fmt.Errorf("initialize GitHub pass metrics: %w", err)
+	}
 	options := rpc.Options{
 		Store:          subscriptions,
 		RequestTimeout: durations.RequestTimeout(s),
@@ -137,8 +145,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, durations.AppFreshness(app), publisher)
-		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app)
+		sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
+			durations.AppMergeabilityRecheck(app),
+			publisher)
+		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app, durations.SourceFailureRetry(s))
 		if err != nil {
 			return err
 		}
@@ -183,7 +193,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		defer unsubscribe()
 		signals[i] = changes
 	}
-	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
+	sourceWorker := &sources.Worker{
+		Store: subscriptions, Providers: providers, FailureRetry: durations.SourceFailureRetry(s),
+	}
 	receipts, unsubscribeReceipts, err := hub.Subscribe(wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return err

@@ -13,15 +13,16 @@ from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ClusterRole, ClusterRolePolicyRule, ServiceAccount, k8s
-from cnpg_cluster_crds.io.cnpg.postgresql import Cluster, ClusterSpecPostgresql
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecBootstrapInitdb, ClusterSpecPostgresql
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
 )
+from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecPlacement, BucketSpecQuota, BucketSpecQuotaSize
 
-from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, piraeus_storage, public_web_pki
+from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
@@ -33,9 +34,9 @@ from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.nix_cache import ci_token
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
+from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
-from cluster.cdk8s.volume_claim import volume_claim
 from cluster.cdk8s.vpa_policy import VPA_RESOURCE_POLICY_ANNOTATION, ContainerPolicy, resource_policy_annotation
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
@@ -60,9 +61,8 @@ _ROTATOR = "attic-jwt-rotator"
 _ROTATOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
-_NEXT_CONFIG_MAP = "attic-local-config"
-_CACHE_DATABASE = "attic_local"
-_NEXT_STORAGE = "attic-local-storage"
+_SERVER_CONFIG_MAP = "attic-config"
+_CACHE_DATABASE = "attic_s3"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
 ROTATOR_CONFIG = Config(
@@ -139,7 +139,7 @@ ROTATOR_CONFIG = Config(
     ],
 )
 
-NEXT_CONFIG_MAP = ConfigMapArgs(name=_NEXT_CONFIG_MAP, namespace=NAMESPACE, files=["server.toml=server-local.toml"])
+SERVER_CONFIG_MAP = ConfigMapArgs(name=_SERVER_CONFIG_MAP, namespace=NAMESPACE, files=["server.toml"])
 
 
 ROTATORS_CONFIG_MAP = ConfigMapArgs(
@@ -147,18 +147,18 @@ ROTATORS_CONFIG_MAP = ConfigMapArgs(
 )
 
 
-def _database(scope: Construct) -> Cluster:
-    return cluster.cluster(
+def _database(scope: Construct) -> None:
+    cluster.cluster(
         scope,
         "db",
         ref=DATABASE,
         image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
-        # Leave room for the old and replacement cache databases to coexist during migration.
+        # The cache metadata reached 7.4 GB (27k NARs, 1.8M chunks) on the local volume.
         size="24Gi",
         resize_in_use_volumes=True,
         instances=2,
-        initdb=cluster.same_owner_initdb("attic"),
+        initdb=ClusterSpecBootstrapInitdb(database=_CACHE_DATABASE, owner="attic"),
         # Cache metadata is rebuildable, so this cluster is not backed up.
         wal_archive=False,
         # Attic autocommits several statements per ~64 KiB chunk. With a commit per fsync on the HDD
@@ -186,23 +186,7 @@ def _service(scope: Construct) -> None:
     )
 
 
-def _local_server(scope: Construct, postgres: Cluster) -> None:
-    cluster.Database(
-        scope,
-        "local-database",
-        metadata=ApiObjectMetadata(name="attic-local-database", namespace=NAMESPACE),
-        cluster=postgres,
-        name=_CACHE_DATABASE,
-        owner="attic",
-    )
-    volume_claim(
-        scope,
-        "local-storage",
-        name=_NEXT_STORAGE,
-        namespace=NAMESPACE,
-        storage_class=piraeus_storage.HDD_REPLICATED,
-        size="100Gi",
-    )
+def _server(scope: Construct, *, storage: s3.PrivateBucket) -> None:
     k8s.KubeDeployment(
         scope,
         "candidate-deployment",
@@ -210,9 +194,9 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
             name=_NEXT,
             namespace=NAMESPACE,
             annotations={
-                # GC can inflate VPA's recommendation beyond every eligible HDD node's
-                # free reservation, leaving the single-replica cache unschedulable.
-                # Keep the existing memory reservation while VPA continues sizing CPU.
+                # GC can inflate VPA's recommendation beyond a node's free reservation,
+                # leaving the single-replica cache unschedulable. Keep the existing
+                # memory reservation while VPA continues sizing CPU.
                 VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
                     ContainerPolicy.cpu_and_memory_requests_only(
                         "attic", memory_floor="1280Mi", memory_ceiling="1280Mi"
@@ -228,8 +212,7 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                 metadata=k8s.ObjectMeta(labels=_NEXT_LABELS),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    # Auto-diskful needs the consumer to have the HDD pool locally.
-                    node_selector={**node_scheduling.HIL_OVH_NODE_SELECTOR, "storage.allegedly.works/tier": "hdd"},
+                    node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
                     security_context=k8s.PodSecurityContext(fs_group=1000, fs_group_change_policy="OnRootMismatch"),
                     containers=[
@@ -259,6 +242,8 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                                 SecretRef(namespace=NAMESPACE, name="attic-jwt-token")
                                 .key("jwt-token")
                                 .env_var("ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64"),
+                                storage.access_key.env_var("AWS_ACCESS_KEY_ID"),
+                                storage.secret_key.env_var("AWS_SECRET_ACCESS_KEY"),
                             ],
                             args=["-f", "/config/server.toml", "--mode", "monolithic"],
                             ports=[SERVICE.k8s_container_port()],
@@ -266,7 +251,6 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
                                 k8s.VolumeMount(name="tmp", mount_path="/tmp"),
-                                k8s.VolumeMount(name="storage", mount_path="/data"),
                             ],
                             liveness_probe=k8s.Probe(
                                 http_get=k8s.HttpGetAction(path="/", port=k8s.IntOrString.from_string("http")),
@@ -283,12 +267,8 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                         )
                     ],
                     volumes=[
-                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_NEXT_CONFIG_MAP)),
+                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_SERVER_CONFIG_MAP)),
                         k8s.Volume(name="tmp", empty_dir=k8s.EmptyDirVolumeSource()),
-                        k8s.Volume(
-                            name="storage",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_NEXT_STORAGE),
-                        ),
                     ],
                 ),
             ),
@@ -300,6 +280,15 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
         metadata=k8s.ObjectMeta(name=_NEXT, namespace=NAMESPACE),
         spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.k8s_service_port()], selector=_NEXT_LABELS),
     )
+    # TODO: This Job is not sequenced after the server it configures. Flux applies it together with the
+    #   Deployment, and under `Recreate` it can run while the old pod still serves, so it can succeed against
+    #   the old database and create nothing. That happened on 2026-12-19: the Job ran 04:06:20-04:06:24, the
+    #   new pod started at 04:06:54, and the new database had no caches until the Job was deleted by hand and
+    #   recreated. Any database swap or cold start can repeat it. Replace the one-shot Job with a declarative
+    #   reconciler of the caches that retries until the server is ready, such as a Crossplane/OpenTofu
+    #   `Workspace` over Attic's `/_api/v1/cache-config/<name>` (no Attic provider exists; searched
+    #   2026-12-19). The auth token is the open part: Attic accepts only a JWT signed by the server's secret.
+    #   Until then, order this Job after the Deployment's readiness.
     k8s.KubeJob(
         scope,
         "candidate-bootstrap",
@@ -311,6 +300,10 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
         spec=k8s.JobSpec(
             backoff_limit=20,
             template=k8s.PodTemplateSpec(
+                # The caches live in the server's database, so a new database needs this Job to run again.
+                # A Job's template is immutable, so changing this annotation makes Flux recreate the Job
+                # (`force: enabled`).
+                metadata=k8s.ObjectMeta(annotations={"nix-cache.allegedly.works/bootstrap-database": _CACHE_DATABASE}),
                 spec=k8s.PodSpec(
                     service_account_name=_ROTATOR,
                     automount_service_account_token=True,
@@ -333,6 +326,10 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                                 "--cache=gaffer",
                                 "--public-cache=public",
                                 "--keypair-dir=/secrets/cache-keys",
+                                # Clients skip pushing paths cache.nixos.org already serves. Changing this
+                                # list changes the immutable template, so Flux recreates the Job and it
+                                # updates the caches that already exist.
+                                "--upstream-cache-key-name=cache.nixos.org-1",
                             ],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
@@ -355,7 +352,7 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                             ),
                         ),
                     ],
-                )
+                ),
             ),
         ),
     )
@@ -519,11 +516,31 @@ def _rotation(scope: Construct) -> None:
     )
 
 
+def _cache_bucket(scope: Construct) -> s3.PrivateBucket:
+    """The SSD-tier bucket and key that hold Attic's chunks (agentydragon/ducktape#26402).
+
+    `replication` is `001`, the cluster default, written out so the bucket does not depend on that
+    default. `quota` is 100Gi: the cache held 47-82 GiB over the 14 days to 2026-12-19 (the 7-day
+    retention in `server.toml` bounds growth). Each volume has two copies on two of the three
+    SSD servers, so a full bucket can put 100 GiB on one server, and `ovh-ns104952`'s SSD pool had
+    150 GiB free then. A runaway cache stops at the quota instead of filling that pool."""
+    return s3.PrivateBucket(
+        scope,
+        "cache-bucket",
+        name=NAME,
+        tenant=NAMESPACE,
+        adopt_existing=False,
+        description="Attic NAR chunks on the SeaweedFS SSD tier.",
+        placement=BucketSpecPlacement(disk_type="ssd", replication="001"),
+        quota=BucketSpecQuota(size=BucketSpecQuotaSize.from_string("100Gi")),
+    )
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
-    postgres = _database(chart)
+    _database(chart)
     _service(chart)
     _rotation(chart)
-    _local_server(chart, postgres)
+    _server(chart, storage=_cache_bucket(chart))
     return chart

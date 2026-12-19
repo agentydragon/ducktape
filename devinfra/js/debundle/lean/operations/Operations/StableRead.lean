@@ -36,7 +36,8 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
         ((next.cellAt c).bind Binding.value).isSome) :
       Step ps ready (pre ++ [(i, .decl k x e, env), (j, .decl l y f, env')])
         (pre ++ [(j, .decl l y f, env'), (i, .decl k x e, env)])
-  | capture {a b} (first : MachineCapture.First ps ready a b) : Step ps ready [a,b] [b,a]
+  | capture {pre a b} (walk : MachineCapture.Walk ps [a,b] [b,a] ready pre) :
+      Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
 
 abbrev Trace (ps : List HostPromise) (ready : State World.probe) :=
   ExactProjectedSwap.ExchangeTrace (Step ps ready)
@@ -65,14 +66,10 @@ def lexical? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     else none
   | _, _ => none
 
-/-- Discharge this exchange on the original rows without synthesizing
-padded expressions. Only the initial pair has the checked link state. -/
-def capture? (ps : List HostPromise) : (ready : State World.probe) → (pre : List LinkedUnit) →
-    (a b : LinkedUnit) → Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a])))
-  | ready, [], a, b => do
-    let ⟨seen⟩ ← MachineCapture.first? ps ready false a b
-    return ⟨.capture seen⟩
-  | _, _ :: _, _, _ => none
+/-- Resolve a promised property at the store reached by the original rows. -/
+def capture? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a]))) :=
+  (MachineCapture.crossing? ps ready pre a b).map fun h => ⟨.capture h.down⟩
 
 /-- Retry the exact checker on proof-only projections. Preserve the original
 diagnostic on failure; no substituted unit reaches the emitter. -/
@@ -89,6 +86,9 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
   match replay a b plan with
   | .ok (_, ⟨trace⟩) => return .raw trace
   | .error reason =>
+    -- Invalid positions and final source/capture mismatches are not failed
+    -- crossings. In particular [] must compare the submitted rows as they are.
+    if reason.exchange.isNone then throw reason
     unless !ps.isEmpty && a.any (fun u => match u.stmt with
         | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true

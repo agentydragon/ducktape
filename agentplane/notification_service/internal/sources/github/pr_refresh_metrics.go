@@ -16,6 +16,7 @@ const (
 	prRefreshOutstandingMetric    = "agentplane_notifications_github_pr_refresh_outstanding"
 	prRefreshOldestSuccessMetric  = "agentplane_notifications_github_pr_refresh_oldest_success_seconds"
 	prRefreshWithoutSuccessMetric = "agentplane_notifications_github_pr_refresh_without_success"
+	prAPIBudgetLagMetric          = "agentplane_notifications_github_pr_api_budget_lag_seconds"
 )
 
 // RegisterPRRefreshMetrics samples the same shared rows on every replica.
@@ -42,7 +43,19 @@ func (p *Provider) RegisterPRRefreshMetrics(meter metric.Meter) (metric.Registra
 	if err != nil {
 		return nil, err
 	}
+	budgetLag, err := meter.Float64ObservableGauge(prAPIBudgetLagMetric,
+		metric.WithDescription("How far the App's PR API budget clock runs ahead of now: seconds of requests already queued, 0 when idle."),
+		metric.WithUnit("s"),
+	)
+	if err != nil {
+		return nil, err
+	}
 	return meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
+		if lag, err := p.state.PRAPIBudgetLag(ctx, p.appID); err != nil {
+			slog.WarnContext(ctx, "cannot sample GitHub PR API budget lag", "error", err)
+		} else {
+			observer.ObserveFloat64(budgetLag, lag.Seconds())
+		}
 		sample, err := p.state.PRRefreshHealth(ctx, p.appID, selectedPRResources)
 		if err != nil {
 			// A partial scrape would mix snapshots or preserve stale series. Omit this callback's observations instead.
@@ -58,11 +71,11 @@ func (p *Provider) RegisterPRRefreshMetrics(meter metric.Meter) (metric.Registra
 			}
 		}
 		return nil
-	}, outstanding, oldestSuccess, withoutSuccess)
+	}, outstanding, oldestSuccess, withoutSuccess, budgetLag)
 }
 
-func selectedPRResources(id uuid.UUID, encoded []byte, idempotencyKey string) (map[githubmodel.EventName]bool, error) {
-	creation, err := sourceadapter.DecodeStoredSubscriptionCreation(id, encoded, "github", idempotencyKey)
+func selectedPRResources(id uuid.UUID, encoded []byte) (map[githubmodel.EventName]bool, error) {
+	creation, err := sourceadapter.DecodeStoredSubscriptionCreation(id, encoded, "github")
 	if err != nil {
 		return nil, err
 	}

@@ -1,8 +1,8 @@
 {
   "pins": {
     "bbr": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-7a8a8f2fee95/bbr-0.1.0-py3-none-any.whl",
-      "sha256": "eoqPL+6V0p9vaQwEWNUimqkhQvTIruCh2wnCbpqzz3Y="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-32b4c88f25f8/bbr-0.1.0-py3-none-any.whl",
+      "sha256": "MrTIjyX4gO1gtHZlUso3c1zjsNVsbX0hPI6go9KJ/2I="
     },
     "bb": {
       "url": "https://github.com/buildbuddy-io/bazel/releases/download/5.0.512/bazel-5.0.512-linux-x86_64",
@@ -49,15 +49,15 @@
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-55d0c3662743/claude_hook",
-      "sha256": "VdDDZidDz8ASKBIzdmT0J0Nz77pbIjeel8IS04ATKtg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-5a1f9e1d8b41/claude_hook",
+      "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-ecbb888e6980/aiquota.zip",
-      "sha256": "37Hrox1aU8Cn4aAqjP6OkMUMRZlTeENNuMZto5gMJlw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-09f7b8ae849f/aiquota.zip",
+      "sha256": "9fIhlRGVJBJw3rQLnyBZXOh7VCQJ/JdcBNZrkqEaMyg="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-ecbb888e6980/aiquota-0.1.0-py3-none-any.whl",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-09f7b8ae849f/aiquota-0.1.0-py3-none-any.whl",
       "sha256": "XwQ+BEWsYRu3xiKJtxflNxWTuMfs6ipvzFnv9XUpS7Y="
     },
     "skill-cluster_health": {
@@ -201,12 +201,12 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-226e476da6be/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "3XlnM3j7E25VLIxOw80183HJIh63UonK1V+0waHDIjY="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-05884036c42b/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "BoYf8AaIhiD/9ZQ4dv7f3/TDYy4BeOJN7WYDCXwcM7I="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-226e476da6be/plaid-spend-desktop.zip",
-      "sha256": "wDVBe0rPdz8EKnN9L8DsVQ1VD41Yuw0bvp5sTV1rnJ0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-05884036c42b/plaid-spend-desktop.zip",
+      "sha256": "VpyfBQTcvFQ/fPjwR3E/G2/QpFaqk+2lhN94VOBDw8I="
     },
     "pr-visuals": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-17fc55e78c9b/pr_visuals-0.1.0-py3-none-any.whl",
@@ -221,8 +221,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-917fc6558bb5/agentplane-cli",
-      "sha256": "kX/GVYu1nXdZIZhIsuusmJxBW+Ms9UaZArodTCZlO5c="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-cfe76a04de57/agentplane-cli",
+      "sha256": "z+dqBN5XiOMfOcP6ssbz/Bcyn2CKHZHEQVevplI38g4="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",

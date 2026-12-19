@@ -173,6 +173,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     GPT6_3_ASTRA_RESPONSES,
+    GPT6_LUNA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     QWEN4_AUTO_COMPACT_TOKENS,
     TABBYAPI_QWEN_STOCK,
@@ -237,11 +238,17 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 
 # ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode. They cannot
 # continue a previous response over HTTP: CLIProxyAPI forces `store: false` and drops
-# `previous_response_id`. Direct OpenAI API routes use Responses Lite for remote compaction,
+# `previous_response_id`. Luna is the canary for continuing on a WebSocket, as Codex does.
+# Direct OpenAI API routes use Responses Lite for remote compaction,
 # while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
 # response and send only the items added since it. Other third-party routes use standard
 # Responses with JSON exec.
 _LITE_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE)
+_LITE_WEBSOCKET_RESPONSES = sampler_config.Responses(
+    api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
+    continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
+    transport=sampler_config.RESPONSES_TRANSPORT_WEBSOCKET,
+)
 _OPENAI_API_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
     store=True,
@@ -828,8 +835,6 @@ def environment() -> Environment:
             provider_read_buffer_bytes=512 * 1024,
             provider_response_header_timeout=duration_pb2.Duration(seconds=120),
             provider_idle_timeout=duration_pb2.Duration(seconds=600),
-            provider_retry_initial_backoff=duration_pb2.Duration(seconds=1),
-            provider_retry_max_backoff=duration_pb2.Duration(seconds=30),
             provider_retry_window=duration_pb2.Duration(seconds=600),
             provider_attempt_budget=10,
             history_export_page_entries=512,
@@ -874,6 +879,8 @@ def environment() -> Environment:
                         responses=(
                             _OPENAI_API_RESPONSES
                             if route.upstream.provider == Provider.OPENAI
+                            else _LITE_WEBSOCKET_RESPONSES
+                            if route == GPT6_LUNA_RESPONSES
                             else _LITE_RESPONSES
                             if route.upstream.provider == Provider.CHATGPT
                             else _STANDARD_RESPONSES
@@ -969,6 +976,9 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
+            # which had grown to ~69 GiB across the Sampler and History journals.
+            journal_code_mode_frames=False,
             rpc_timeout=duration_pb2.Duration(seconds=30),
             effect_journal_timeout=duration_pb2.Duration(seconds=30),
             lease=duration_pb2.Duration(seconds=60),
@@ -1195,7 +1205,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             wal_archive=False,
             profile=cluster.OVH_PIRAEUS_SSD,
             size="256Gi",
-            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
+            # The memory request covers shared_buffers on top of the 1.5 GiB the Pods needed
+            # before. At the 128 MiB default, 14-35% of the sampler's block reads missed the
+            # buffer pool (Dec 2026); its busiest table heaps, content and context, are ~1.1 GB.
+            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536 + 1024),
+            shared_buffers_mib=1024,
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",

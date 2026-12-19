@@ -9,6 +9,11 @@
       resuming [sparse volume consolidation](https://github.com/agentydragon/ducktape/issues/25207).
       Keep operational findings in the linked infrastructure issues.
 
+- [ ] Decide how long GitHub watches on merged or closed PRs stay live. On 2026-12-19, 80 of
+      staging's 85 live watches were on merged or closed PRs; the subscriber sets their expiry, so
+      they keep consuming PR API budget for days. Consider ending or shortening a watch once its PR
+      is merged or closed, and deleting expired `subscription` rows (760 then), which nothing removes.
+
 - [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
       Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
       Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
@@ -16,6 +21,30 @@
       107 were deleted by hand. Decide which owner deletes the PV when a Volume is deleted (and
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
+
+- [ ] Decide the request/response convention for resource-returning standard methods: the AIPs
+      (Get/Create/Update return the resource, Delete returns `google.protobuf.Empty`) or buf's per-RPC
+      `<Rpc>Response`. It decides whether buf lint's `RPC_RESPONSE_STANDARD_NAME` and
+      `RPC_REQUEST_RESPONSE_UNIQUE` can be enabled. A wrapper changes the wire, so adopting buf's form
+      needs new methods per RPC. Affected RPCs:
+
+      - `AppService.{GetThreadMetadata,RenameThread}` → `ThreadMetadata`
+      - `EnvironmentService.{GetEnvironment,GetEnvironmentByName}` → `EnvironmentDescriptor`;
+        `{CreateVolume,GetVolume}` → `Volume`; `{DeleteEnvironment,DeleteVolume}` → `Empty`
+      - `SessionDispatcher.{Create,Get,Renew,Cancel}Subscription` → `MailboxSubscription`;
+        `ReportProviderStatus` takes Notification's `Subscription`
+      - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
+        `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
+      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
+        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
+        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
+        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
+      - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
+      - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
+        `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
+        both embedded in the `ProtectPrefix` messages)
+      - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
+        `SessionDescription`
 
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
@@ -164,7 +193,7 @@
 - [ ] Revisit a [short-lived HTTP recorder](plans/task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
       if debugging needs the original bytes or SSE framing. Deferred.
 
-- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.112.1,
+- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.114.2,
       `proxy/litellm_pre_call_utils.py` `get_chain_id_from_headers`). The ingress sets `x-litellm-session-id` only for
       delegated sampler calls and removes every caller's copy; `attribution.strip_headers` removes the headers a
       deployment lists. Still open: (1) any header not listed. LiteLLM accepts any `x-<vendor>-session-id` whose value

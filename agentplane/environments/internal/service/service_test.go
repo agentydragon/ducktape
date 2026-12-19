@@ -34,7 +34,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -369,7 +368,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 
 func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
-	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
+	request := &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: target.GetUid()}
 	for _, test := range []struct {
 		name string
 		// holder is the UID of the Sandbox the registration is for, which acts as identity; empty registers nothing.
@@ -642,7 +641,7 @@ func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
 	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "test"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("launcher omitted broker origin: %v", err)
 	}
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.EnvironmentMutationRequest{EnvironmentUid: sandboxUID}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: sandboxUID}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("launcher suspended environment: %v", err)
 	}
 }
@@ -683,7 +682,7 @@ func TestManagementRejectsUnrepresentableDuration(t *testing.T) {
 
 func TestManagementTemplatesNeedManagerOrLauncherGrant(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
-	if _, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.NotificationsURI), &emptypb.Empty{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.NotificationsURI), &environmentpb.ListEnvironmentTemplatesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted service listed templates: %v", err)
 	}
 }
@@ -1334,7 +1333,7 @@ func TestCollectionSnapshotSurvivesDeletionDuringEligibilityRead(t *testing.T) {
 		return nil
 	}}
 	rpc := serveDiscoveryWithComponentReader(t, base.reading(reader), runtimeconfig.Catalog{}, nil)
-	stream, err := rpc.WatchEnvironments(serviceContext(t, peertls.ActionsURI), &emptypb.Empty{})
+	stream, err := rpc.WatchEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,6 +68,75 @@ def Equivalent : Strength → (World → Prop) → Program → Program → Prop
   | .upToStop, worlds, p, q => SameNormal worlds p q ∧ ∀ exit, SameExit worlds p q exit
   | .endings, worlds, p, q => SameNormal worlds p q ∧ ∀ v, SameExit worlds p q (.user v)
 
+/-- Normal and user-throw observations at one machine budget. A normal
+result carries the whole store; an abrupt observation includes the pending
+jobs and their retained heap. No condition is imposed on model stops. -/
+structure EndingsAt (a b : Res w Unit) : Prop where
+  normal : ∀ t, a = .ok () t ↔ b = .ok () t
+  user : ∀ v obs, Observes a (.user v) obs ↔ Observes b (.user v) obs
+
+theorem EndingsAt.refl (a : Res w Unit) : EndingsAt a a :=
+  ⟨fun _ => Iff.rfl, fun _ _ => Iff.rfl⟩
+
+theorem EndingsAt.thrown {v : Val} {a b : State w} (same : snapshot a v = snapshot b v) :
+    EndingsAt (.throw v a) (.throw v b) := by
+  exact ⟨by simp, fun _ _ => by simp only [Observes, same]⟩
+
+/-- A shared continuation (in particular the FIFO drain) sees the same
+normal state. Abrupt results skip it on both sides. -/
+theorem EndingsAt.bind {a b : Res w Unit} (h : EndingsAt a b) (next : Unit → M w Unit) :
+    EndingsAt (a.bindM next) (b.bindM next) := by
+  by_cases done : ∃ t, a = .ok () t
+  · obtain ⟨t, left⟩ := done
+    rw [left, (h.normal t).mp left]
+    exact .refl _
+  · have skip (r : Res w Unit) (no : ¬ ∃ t, r = .ok () t) : r.bindM next = r := by
+      cases r <;> first | rfl | exact (no ⟨_, rfl⟩).elim
+    rw [skip a done, skip b (fun ⟨t, hit⟩ => done ⟨t, (h.normal t).mpr hit⟩)]
+    exact h
+
+/-- Lift the two actual linked schedules at the caller's unchanged budget
+and display. The same fuel also bounds the continuation's job drain. -/
+theorem EndingsAt.of_units (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}
+    (rows : EndingsAt (runUnits n (unitsOf l.linked) l.ready) (runUnits n (unitsOf r.linked) r.ready)) :
+    EndingsAt (runProgram w d n p) (runProgram w d n q) := by
+  simp only [runProgram, M.bind_apply, l.equation, r.equation]
+  exact rows.bind _
+
+theorem Equivalent.of_endingsAt
+    (h : ∀ w, worlds w → ∀ d n, EndingsAt (runProgram w d n p) (runProgram w d n q)) :
+    Equivalent .endings worlds p q := by
+  constructor
+  · intro w hw d t
+    constructor
+    · rintro ⟨n, hit, nf⟩
+      exact ⟨n, ((h w hw d n).normal t).mp hit, nf⟩
+    · rintro ⟨n, hit, nf⟩
+      exact ⟨n, ((h w hw d n).normal t).mpr hit, nf⟩
+  · intro v w hw d obs
+    rw [reaches_iff_run, reaches_iff_run]
+    exact exists_congr fun n => (h w hw d n).user v obs
+
+/-- Two definite model stops rule out every normal result and every user
+throw, even if their effects differ. Stop observations are separate. -/
+theorem Equivalent.endings_of_unknown (both : ∀ w, worlds w → ∀ d,
+    (∃ why t, Ends w d p (.unknown why t)) ∧ (∃ why t, Ends w d q (.unknown why t))) :
+    Equivalent .endings worlds p q := by
+  constructor
+  · intro w hw d final
+    obtain ⟨⟨_, _, l⟩, ⟨_, _, r⟩⟩ := both w hw d
+    constructor
+    · intro e; cases e.unique l
+    · intro e; cases e.unique r
+  · intro v w hw d obs
+    obtain ⟨⟨_, _, l⟩, ⟨_, _, r⟩⟩ := both w hw d
+    rw [reaches_iff l, reaches_iff r]
+    simp [Observes]
+
+theorem Equivalent.withStop (normalThrow : Equivalent .endings worlds p q)
+    (stop : SameExit worlds p q .stop) : Equivalent .upToStop worlds p q :=
+  ⟨normalThrow.1, fun | .user v => normalThrow.2 v | .stop => stop⟩
+
 /-- Equality before draining suffices at the very same bound, even when
 one of the queued jobs stops or schedules further work. -/
 theorem run_eq_of_units (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}

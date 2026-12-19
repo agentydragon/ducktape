@@ -526,9 +526,6 @@ spec:
       # Seed main from Forgejo after reconciliation. A generated README would create
       # unrelated history and require replacing the protected default branch.
       resource "gitlab_project" "augur_evidence" {
-        # checkov:skip=CKV_GLB_1:Required MR approvals are Premium. This parked data repository has no MR workflow.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. The source contains public evidence.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the scraper's original commits.
         name                            = "augur-evidence"
         namespace_id                    = tonumber(gitlab_group.datasets.id)
         visibility_level                = "private"
@@ -541,9 +538,6 @@ spec:
 
       # Seed from Forgejo after reconciliation, before switching the weekly scraper.
       resource "gitlab_project" "thrive_scrape" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. The scraper pushes directly to protected main.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep account and order history private.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the scraper's original commits.
         name                            = "thrive-scrape"
         namespace_id                    = tonumber(gitlab_group.datasets.id)
         visibility_level                = "private"
@@ -615,9 +609,6 @@ spec:
       }
 
       resource "gitlab_project" "health_insurance" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. This private records repository has no MR workflow.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Insurance records are intentionally private.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium.
         name                            = "health-insurance"
         description                     = "Health insurance explanations of benefits, reimbursements, and checks."
         namespace_id                    = gitlab_user.agentydragon.namespace_id
@@ -661,9 +652,6 @@ spec:
       }
 
       resource "gitlab_project" "finance_agent" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. Agentplane and Haku push directly to protected main.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the finance repository private.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
         name                            = "finance-agent"
         namespace_id                    = gitlab_user.agentydragon.namespace_id
         visibility_level                = "private"
@@ -761,9 +749,6 @@ spec:
 
       # Seed both repositories from Forgejo before switching any consumers.
       resource "gitlab_project" "ledger_and_cpap" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. Both repositories accept direct writes.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the repositories private.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the original histories.
         for_each = {
           ledger    = gitlab_user.agentydragon.namespace_id
           cpap-data = tonumber(gitlab_group.datasets.id)
@@ -860,9 +845,6 @@ spec:
       # Seeded from Forgejo without an unrelated initial commit.
       # CI runs only on the project's own runner (cluster/cdk8s/haku_gitlab_ci).
       resource "gitlab_project" "haku_state" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. Haku's own merge requests auto-merge on a green pipeline.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the state repository private.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
         name                            = "haku-state"
         namespace_id                    = tonumber(gitlab_group.haku.id)
         visibility_level                = "private"
@@ -1146,9 +1128,6 @@ spec:
       # Container images built by Ducktape CI. Ducktape's source stays on GitHub; this project holds only
       # the registry. GitLab refuses to delete, rename or move a project whose registry holds tags.
       resource "gitlab_project" "ducktape_images" {
-        # checkov:skip=CKV_GLB_1:Required approvals are Premium. The repository stays empty.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. The repository stays empty.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. The repository stays empty.
         name                            = "ducktape"
         description                     = "Container images built by Ducktape CI. The source is on GitHub; this repository stays empty."
         namespace_id                    = gitlab_user.agentydragon.namespace_id

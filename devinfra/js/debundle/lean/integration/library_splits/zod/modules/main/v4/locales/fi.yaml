@@ -1,3 +1,6 @@
+imports:
+  - module: v4/locales/fa
+  - module: v4/core/util
 source_matches:
   - match: |
       var fiErrorMap = AST_CONTAINS_STRING("luottokortin numero");

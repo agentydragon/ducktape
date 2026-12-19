@@ -117,13 +117,24 @@ test("refuse to move n when the retained expression writes to it", () => {
   const { source, verdict } = refuse("computed_call", "write.mjs");
   const host = path.join(path.dirname(source), "host.mjs");
   assert.deepEqual(observeModule(source, host), { output: "read foo\ncall key\nread method\n", error: "TypeError" });
-  assert.equal(verdict.refusal.reason, "unit 1 would introduce an assignment to imported binding n");
+  assert.equal(verdict.refusal.reason, "move 1: unit 1 would introduce an assignment to imported binding n");
 });
 
 test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-"));
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "counter.mjs", units: [0] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "counter.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["counter.mjs"] },
+      },
+    ])
+  );
   for (const [param, status] of [
     ["", "rejected"],
     ["n", "accepted"],
@@ -159,7 +170,7 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
     if (status === "rejected") {
       const refused = strictRefusal([source, operations, out]);
       assert.equal(refused.refusal.operation, 1);
-      assert.equal(refused.refusal.reason, "unit 1 would introduce an assignment to imported binding n");
+      assert.equal(refused.refusal.reason, "move 1: unit 1 would introduce an assignment to imported binding n");
       assert.deepEqual(verdict.refusal, refused.refusal);
       assert.equal(verdict.certificateStartup, undefined);
       assert.deepEqual(original, { output: "", error: "TypeError" });
@@ -192,7 +203,7 @@ test("refuse a deferred write to a moved binding inside a retained try", () => {
   const { source, verdict } = refuse("retained_control", "write.mjs");
   const host = path.join(path.dirname(source), "host.mjs");
   assert.deepEqual(observeModule(source, host), { output: "register\n7\n", exports: { result: 7 } });
-  assert.equal(verdict.refusal.reason, "unit 1 would introduce an assignment to imported binding tag");
+  assert.equal(verdict.refusal.reason, "move 1: unit 1 would introduce an assignment to imported binding tag");
 });
 
 test("a retained class cannot use direct eval to find an extracted name", () => {

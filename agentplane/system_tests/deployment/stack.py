@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -302,6 +303,50 @@ def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> N
         raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
 
 
+def _delete_namespaces(k3s: K3s, names: list[str], *, optional: bool = False) -> None:
+    with tracer.start_as_current_span("system_test.stack.namespaces.delete", attributes={"k8s.namespace.names": names}):
+        try:
+            k3s.kubectl(
+                "delete",
+                "namespace",
+                *names,
+                f"--ignore-not-found={str(optional).lower()}",
+                "--wait=true",
+                "--timeout=60s",
+                timeout=65,
+            )
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            # The namespace controller reports remaining resource types and finalizers
+            # in status.conditions. Capture object names too, without dumping specs.
+            queries = [
+                (
+                    "get",
+                    "namespace",
+                    *names,
+                    "--ignore-not-found",
+                    "-o",
+                    "custom-columns=NAME:.metadata.name,FINALIZERS:.spec.finalizers,CONDITIONS:.status.conditions",
+                ),
+                *(
+                    (
+                        "get",
+                        "pods,pvc,deployments,replicasets,jobs,services,configmaps,certificates",
+                        "-n",
+                        name,
+                        "-o",
+                        "custom-columns=KIND:.kind,NAME:.metadata.name,FINALIZERS:.metadata.finalizers",
+                    )
+                    for name in names
+                ),
+            ]
+            for query in queries:
+                try:
+                    error.add_note(f"{query}: {k3s.kubectl(*query, timeout=3, check=False)}")
+                except Exception as diagnostic:
+                    error.add_note(f"namespace diagnostics failed: {diagnostic}")
+            raise
+
+
 def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Wait for fixture-owned resources to vanish, leaving only the infrastructure baseline."""
     namespaces = [doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Namespace"]
@@ -312,19 +357,24 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
         if item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces
     ]
-    # Submit both fixture-owned namespace deletions before waiting, so their controller
-    # reconciliation overlaps. Keep monitoring alive until the fixture services have stopped.
-    with tracer.start_as_current_span(
-        "system_test.stack.namespaces.delete", attributes={"k8s.namespace.names": namespaces}
-    ):
-        k3s.kubectl("delete", "namespace", *namespaces, "--wait=true", "--timeout=60s")
+    _delete_namespaces(k3s, namespaces)
+    # Keep the collector available until all workload Pods have stopped. Its
+    # Service and EndpointSlice can then drain alongside cluster resource cleanup.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monitoring = pool.submit(contextvars.copy_context().run, _delete_namespaces, k3s, ["monitoring"], optional=True)
+        _clean_cluster_resources(k3s, fixture, namespaces, owned_pvs)
+        monitoring.result()
+    remaining = k3s.kubectl("get", "namespace", *namespaces, "monitoring", "--ignore-not-found=true", "-o", "name")
+    if remaining:
+        raise RuntimeError(f"namespaces still exist after cleanup: {remaining}")
+
+
+def _clean_cluster_resources(
+    k3s: K3s, fixture: rendered_fixture.RenderedFixture, namespaces: list[str], owned_pvs: list[str]
+) -> None:
     for name in owned_pvs:
         with tracer.start_as_current_span("system_test.stack.volume.delete", attributes={"k8s.pv.name": name}):
             k3s.kubectl("delete", "pv", name, "--ignore-not-found=true", "--wait=true", "--timeout=60s")
-    with tracer.start_as_current_span(
-        "system_test.stack.namespace.delete", attributes={"k8s.namespace.name": "monitoring"}
-    ):
-        k3s.kubectl("delete", "namespace", "monitoring", "--ignore-not-found=true", "--wait=true", "--timeout=60s")
     certificates.cleanup_fixture_certificates(k3s.kubectl, fixture.objects, namespaces)
     cluster_objects = [
         doc for doc in fixture.objects if doc["kind"] != "Namespace" and not doc["metadata"].get("namespace")
@@ -345,9 +395,6 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
     k3s.kubectl("delete", "clusterrolebindings", "-l", dynamic_selector, "--ignore-not-found=true", "--wait=true")
     if k3s.kubectl("get", "clusterrolebindings", "-l", dynamic_selector, "-o", "name"):
         raise RuntimeError("policy-controller ClusterRoleBindings survived cleanup")
-    for namespace in [*namespaces, "monitoring"]:
-        if k3s.kubectl("get", "namespace", namespace, "--ignore-not-found=true", "-o", "name"):
-            raise RuntimeError(f"namespace {namespace} still exists after cleanup")
     remaining_pvs = json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
     if any(item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces for item in remaining_pvs):
         raise RuntimeError("fixture-owned PersistentVolume survived cleanup")
@@ -629,14 +676,18 @@ def running_stack(
                 policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
                 policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
                 templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
+                bundles = [d for d in fixture.objects if d["kind"] == "Bundle"]
                 rest = [
-                    d for d in fixture.objects if d["kind"] not in {"Namespace", "EnvironmentTemplate", *policy_kinds}
+                    d
+                    for d in fixture.objects
+                    if d["kind"] not in {"Namespace", "EnvironmentTemplate", "Bundle", *policy_kinds}
                 ]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
                         cleanup.enter_context(workspace_storage.provisioning(cluster))
                         setup.add_event("workspace provisioner ready")
+                    pki_infrastructure.apply_bundles(k3s.kubectl, bundles)
                     print("apply:", k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(rest)))
                     logger.info("applied %s objects", len(rest))
                     setup.add_event("manifests applied")
@@ -648,23 +699,26 @@ def running_stack(
                 guest_import.result()
                 if guest_images:
                     setup.add_event("images imported")
-                failed: list[str] = []
-                deployments = [d["metadata"]["name"] for d in rest if d["kind"] == "Deployment"]
-                deadline = time.monotonic() + DEPLOY_TIMEOUT_SECONDS
-                for name in deployments:
-                    remaining = max(5, int(deadline - time.monotonic()))
-                    with tracer.start_as_current_span(
-                        "system_test.deployment.ready", attributes={"deployment.name": name}
-                    ):
-                        out = k3s.kubectl(
-                            "wait", "--for=condition=Available", f"deployment/{name}", "-n", fixture.namespace,
-                            f"--timeout={remaining}s", check=False,
-                        )  # fmt: skip
-                        if "condition met" not in out:
-                            failed.append(name)
-                if failed:
-                    print(k3s.report(fixture.namespace))
-                    raise RuntimeError(f"Deployments not Available: {failed}")
+                deployments = [f"deployment/{d['metadata']['name']}" for d in rest if d["kind"] == "Deployment"]
+                with tracer.start_as_current_span("system_test.deployment.ready"):
+                    # One kubectl startup for the whole fixture, with a wall-clock
+                    # bound even if kubectl grants each resource its own timeout.
+                    try:
+                        k3s.kubectl(
+                            "wait",
+                            "--for=condition=Available",
+                            *deployments,
+                            "-n",
+                            fixture.namespace,
+                            f"--timeout={DEPLOY_TIMEOUT_SECONDS}s",
+                            timeout=DEPLOY_TIMEOUT_SECONDS + 5,
+                        )
+                    except (RuntimeError, subprocess.TimeoutExpired) as error:
+                        try:
+                            print(k3s.report(fixture.namespace))
+                        except Exception as diagnostic:
+                            error.add_note(f"deployment diagnostics failed: {diagnostic}")
+                        raise
                 setup.add_event("Deployments Available")
                 asyncio.run(_seed_policies(cluster, policies))
                 asyncio.run(_seed_templates(cluster, templates))

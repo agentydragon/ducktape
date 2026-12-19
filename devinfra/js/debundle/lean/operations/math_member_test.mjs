@@ -5,18 +5,26 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
+const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs": ["angle.mjs"] } };
+const cosineLeaf = { target: "cosine.mjs", importOrder: [], imports: { "entry.mjs": ["cosine.mjs"] } };
+const liveLeaf = { target: "live.mjs", importOrder: [], imports: { "entry.mjs": ["live.mjs"] } };
+const minLeaf = { target: "min.mjs", importOrder: [], imports: { "entry.mjs": ["min.mjs"] } };
+const otherLeaf = { target: "other.mjs", importOrder: [], imports: { "entry.mjs": ["other.mjs"] } };
+const savedLeaf = { target: "saved.mjs", importOrder: [], imports: { "entry.mjs": ["saved.mjs"] } };
+const workerLeaf = { target: "worker.mjs", importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } };
+
 const fixture = path.join(import.meta.dirname, "fixtures", "math_member");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
-function run(flags, unit, target, expectedExit, source = entry) {
-  return runOperations(["--placement-only", ...flags], unit, target, expectedExit, source);
+function run(flags, unit, layout, expectedExit, source = entry) {
+  return runOperations(["--placement-only", ...flags], unit, layout, expectedExit, source);
 }
 
-function runOperations(flags, unit, target, expectedExit, source) {
+function runOperations(flags, unit, layout, expectedExit, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-member-"));
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target, units: [unit] }]));
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units: [unit], ...layout }]));
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], {
     encoding: "utf8",
@@ -34,7 +42,7 @@ test("the fixture logs the prologue, then the Math reads", () => {
 
 for (const promise of ["ecmascript", "native-math-min"]) {
   test(`Math.min moves ahead of the prologue under ${promise}`, () => {
-    const { verdict, out } = run(["--host-promise", promise], 1, "min.mjs", 0);
+    const { verdict, out } = run(["--host-promise", promise], 1, minLeaf, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "min.mjs"]);
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
@@ -42,7 +50,7 @@ for (const promise of ["ecmascript", "native-math-min"]) {
 }
 
 test("Math.min stays without a premise on the global Math", () => {
-  const { verdict } = run([], 1, "min.mjs", 1);
+  const { verdict } = run([], 1, minLeaf, 1);
   assert.match(verdict.reason, /unit 1 may throw ahead of units it follows in the source/);
 });
 
@@ -52,7 +60,7 @@ for (const [unit, what] of [
   [4, "a key that is not a Math method (Math.tau)"],
 ]) {
   test(`${what} stays under ecmascript`, () => {
-    const { verdict } = run(standard, unit, "other.mjs", 1);
+    const { verdict } = run(standard, unit, otherLeaf, 1);
     assert.match(verdict.reason, new RegExp(`unit ${unit} may throw ahead of units it follows in the source`));
   });
 }
@@ -71,7 +79,7 @@ test("without a method promise, Math getters keep their observable order", () =>
     }`
   );
   assert.equal(observeModule(source, host).output, "max min ");
-  const { verdict, out } = run([], 1, "worker.mjs", 1, source);
+  const { verdict, out } = run([], 1, workerLeaf, 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -80,7 +88,7 @@ test("a shadowed Math binding cannot use evidence about the global Math", () => 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-math-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const Math = {get min() { console.log('get'); }}; var x = Math.min; export {x};");
-  const { verdict, out } = run(standard, 1, "worker.mjs", 1, source);
+  const { verdict, out } = run(standard, 1, workerLeaf, 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -89,7 +97,7 @@ test("ecmascript refuses to hoist a Math.min read across a write through an alia
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-alias-write-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const alias = Math; alias.min = () => 7; var saved = Math.min; export {saved};");
-  const { verdict, out } = run(standard, 2, "saved.mjs", 1, source);
+  const { verdict, out } = run(standard, 2, savedLeaf, 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -107,14 +115,14 @@ test("strict startup moves a stored Math.atan2 and calls it by identity", () => 
     if (quadrant !== -Math.PI || !negativeZero || angle(true, null) !== Math.PI / 2) throw 2;
     `
   );
-  const { verdict, out } = runOperations(standard, 0, "angle.mjs", 0, source);
+  const { verdict, out } = runOperations(standard, 0, angleLeaf, 0, source);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const before = observeModule(source);
   assert.deepEqual(before.exports, { quadrant: -Math.PI, negativeZero: true });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 
-  const missing = runOperations([], 0, "angle.mjs", 1, source);
+  const missing = runOperations([], 0, angleLeaf, 1, source);
   assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Math" });
   assert.equal(existsSync(missing.out), false);
 });
@@ -124,7 +132,7 @@ test("a NaN first argument cannot hide an effectful second conversion", () => {
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, `const angle = Math.atan2; angle(0 / 0, { valueOf() { throw new Error(); } });`);
   assert.deepEqual(observeModule(source), { output: "", error: "Error" });
-  const { verdict, out } = runOperations(standard, 0, "angle.mjs", 1, source);
+  const { verdict, out } = runOperations(standard, 0, angleLeaf, 1, source);
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /%Math.atan2%/);
   assert.equal(verdict.certificateStartup, undefined);
@@ -146,7 +154,7 @@ test("strict startup calls stored trigonometric functions and a square root", ()
     if (cosine === sine || x !== 3 || !negativeY || !Object.is(root(-0), -0)) throw 1;
     `
   );
-  const { verdict, out } = runOperations(standard, 0, "cosine.mjs", 0, source);
+  const { verdict, out } = runOperations(standard, 0, cosineLeaf, 0, source);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const before = observeModule(source);
   assert.deepEqual(before.exports, { x: 3, negativeY: true });
@@ -173,11 +181,11 @@ test("a computed Math write changes live reads but preserves the saved function"
   );
   const before = observeModule(source);
   assert.deepEqual(before.exports, { result: [3, 39, 7, 1] });
-  const { verdict, out } = runOperations(standard, 0, "saved.mjs", 0, source);
+  const { verdict, out } = runOperations(standard, 0, savedLeaf, 0, source);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 
-  const hoist = runOperations(standard, 5, "live.mjs", 1, source);
+  const hoist = runOperations(standard, 5, liveLeaf, 1, source);
   assert.equal(hoist.verdict.status, "rejected");
   assert.equal(existsSync(hoist.out), false);
 });

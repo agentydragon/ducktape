@@ -147,7 +147,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer actionClient.Close()
 	}
-	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient))
+	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient, settings.GetJournalCodeModeFrames()))
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
 	register := func(server *grpc.Server) {
@@ -164,7 +164,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("grpc_health_listener", err)
 	}
 	defer healthListener.Close()
-	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(settings.GetRpc(), settings.GetListenTls(), peertls.CentralSamplerURI)
+	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.CentralSamplerURI)
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
@@ -172,7 +172,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)
-	tlsListener, err := netlistener.Open(listener.ListenAddressOrLegacy(settings.GetRpc(), settings.GetListenTls()))
+	tlsListener, err := netlistener.Open(settings.GetRpc().GetListenAddress())
 	if err != nil {
 		tlsServer.Stop()
 		return atStartupStage("grpc_tls_listener", err)
@@ -264,6 +264,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "bulk-reclaim-journal" {
 		if err := runBulkReclaimJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler bulk journal scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
+		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler Code Mode frame scan stopped", "error", err)
 			os.Exit(1)
 		}
 		return

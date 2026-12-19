@@ -1,3 +1,4 @@
+imports: [{ module: parse/line_counter }, { module: parse/cst }, { module: parse/lexer }]
 source_matches:
   - match: |
       function includesToken(list, type) {

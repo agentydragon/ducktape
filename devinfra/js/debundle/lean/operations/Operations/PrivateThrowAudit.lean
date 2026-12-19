@@ -2,9 +2,7 @@ module
 
 public import Operations.PrivateThrow
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.EvalLiteralValue
-public import EsmSplit.CoreJS.CapturedRun
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.SuspendingEquivalence
 
 public section
 
@@ -39,7 +37,12 @@ private theorem Rows.atEntry {s : State World.probe} (rows : Rows s us vs) (w : 
 private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
     (t : State w) (i k : Nat) (reader : Env) :
     inRegion i (Machine.execStmt (k+4) reader (.throw arg)) t = .throw v {t with region := i+1} := by
-  cases arg <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+  have stop : Machine.execStmt (k+4) reader (.throw arg) {t with region := i+1} =
+      .throw v {t with region := i+1} := by
+    change ((Machine.run (k+3) (.expr reader arg, [.throwStmt]) >>= Machine.Ret.flow?) _) = _
+    rw [Machine.literalStep hit]
+    rfl
+  rw [inRegion_result, stop]
 
 /-- The same row certificate applies under pending jobs. No entry-world
 transport or empty-queue premise is involved in this machine result. -/
@@ -58,37 +61,67 @@ theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
     Paired (Machine.runUnits (k+4) us (linkState w d s)) (Machine.runUnits (k+4) vs (linkState w d s)) :=
   (h.atEntry w d).machineFrom k
 
-private theorem Rows.runs {s : State w} (h : Rows s us vs) (k : Nat) :
-    Paired (runUnits (k+2) us s) (runUnits (k+2) vs s) := by
+/-- Three ticks suffice to reach the throw frame or the declaration
+frame, but neither row can terminate before its fourth tick. Monotonicity
+covers the shorter budgets even if the target has different linked scopes. -/
+private theorem Rows.short {s : State w} (h : Rows s us vs) {n : Nat} (short : n ≤ 3) :
+    Machine.runUnits n us s = .fuel ∧ Machine.runUnits n vs s = .fuel := by
+  have lower (xs : List LinkedUnit) (hit : Machine.runUnits 3 xs s = .fuel) :
+      Machine.runUnits n xs s = .fuel :=
+    (Machine.Suspending.runUnits_le short xs s).elim id (·.trans hit)
   cases h with
   | @swap i j arg rhs name v x reader writer c vs thrown written bound _ frame target =>
-    rw [← runUnits_same (k+2) target.same]
-    have write : runUnit (k+2) writer j (.decl .const name rhs) s =
-        .ok .normal {s.assign c x with region := 0} := by
-      simp only [runUnit, inRegion_result, execStmt, evalExpr_literalValue written, pure_bind, initVar, bound]
+    apply And.intro <;> apply lower
+    · have step : Machine.execStmt 3 reader (.throw arg) {s with region := i+1} = .fuel := by
+        change ((Machine.run (1+1) (.expr reader arg, [.throwStmt]) >>= Machine.Ret.flow?) _) = _
+        rw [Machine.literalStep thrown]
+        rfl
+      simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
+    · rw [← target.runs w 1]
+      have write := SharedPrefix.literalWrite (s := s) (id := j) (kind := .const)
+        (by decide) bound written 1
+      simp only [Machine.runUnits, M.bind_apply, write]
       rfl
-    have stop (t : State w) : runUnit (k+2) reader i (.throw arg) t =
-        .throw v {t with region := i+1} := by
-      cases arg <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at thrown <;> subst thrown <;> rfl
-    simp only [runUnits, M.bind_apply, write, stop]
-    exact frame.paired
 
-theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
-    Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
-  apply pair.upToStop_of_above h.initial 2
-  intro w _ d k
-  obtain ⟨v, s, t, left, right, same⟩ := (h.rows.atEntry w d).runs k
-  dsimp only
-  rw [left, right]
-  have raw (u out host view) : (Res.throw v s : Res w Unit).ThrowsWith u out host view ↔
-      (Res.throw v t : Res w Unit).ThrowsWith u out host view := by
-    by_cases eq : u = v
-    · subst u
-      simp [Res.ThrowsWith, ← snapshot_empty, same]
-    · simp [Res.ThrowsWith, Ne.symm eq]
-  refine ⟨by simp, raw, fun out host view => ?_⟩
-  simp only [Res.stopsWith_iff, Res.UnknownWith, reduceCtorEq, false_and, exists_false, false_or]
-  exact exists_congr fun kind => exists_congr fun msg => raw (.error kind msg) out host view
+theorem Checked.endingsAt {pair : CheckedProbePair p q} (h : Checked pair)
+    (w : World) (d : Display) (n : Nat) :
+    Machine.Suspending.EndingsAt (Machine.runProgram w d n p) (Machine.runProgram w d n q) := by
+  apply Machine.Suspending.EndingsAt.of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
+  change Machine.Suspending.EndingsAt (Machine.runUnits n (unitsOf pair.before.linked) (linkState w d pair.before.ready))
+    (Machine.runUnits n (unitsOf pair.after.linked) (linkState w d pair.after.ready))
+  rw [← h.initial]
+  by_cases short : n ≤ 3
+  · obtain ⟨a, b⟩ := ((h.rows.atEntry w d).short short)
+    rw [a, b]
+    exact .refl _
+  · obtain ⟨k, rfl⟩ : ∃ k, n = k+4 := ⟨n-4, by omega⟩
+    obtain ⟨_, _, _, a, b, same⟩ := h.rows.machine w d k
+    rw [a, b]
+    exact .thrown same
+
+/-- The preview keeps entry export identity alongside both normal and
+user-throw observations in every admitted world. -/
+theorem Checked.endings {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
+    SameExports p q ∧ Machine.Suspending.Equivalent .endings (HostPromise.Worlds ps) p q :=
+  ⟨h.exports, Machine.Suspending.Equivalent.of_endingsAt fun w _ d n => h.endingsAt w d n⟩
+
+/-- Lift the framed exits through both checked links. Abrupt completion skips the
+checkpoint, so its pending jobs are observed in the state that actually threw. -/
+theorem Checked.exits {pair : CheckedProbePair p q} (h : Checked pair) (w : World) (d : Display) :
+    ∃ v s t, Machine.Suspending.Ends w d p (.throw v s) ∧
+      Machine.Suspending.Ends w d q (.throw v t) ∧ snapshot s v = snapshot t v := by
+  obtain ⟨v,s,t,left,right,same⟩ := h.rows.machine w d 0
+  refine ⟨v,s,t, ⟨4, ?_, by simp⟩, ⟨4, ?_, by simp⟩, same⟩
+  · simp only [Machine.runProgram, M.bind_apply, link_from_probe pair.before w d, left]
+  · simp only [Machine.runProgram, M.bind_apply, link_from_probe pair.after w d, ← h.initial, right]
+
+theorem Checked.equivalent {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
+    Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q := by
+  apply (h.endings ps).2.withStop
+  intro w _ d obs
+  obtain ⟨_,_,_,left,right,same⟩ := h.exits w d
+  rw [Machine.Suspending.reaches_iff left, Machine.Suspending.reaches_iff right]
+  simp only [Observes, same]
 
 end EsmSplit.Approaches.Operations.PrivateThrow
 end

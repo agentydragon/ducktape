@@ -77,7 +77,9 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact, d.received_at,
+			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
+				THEN `+providerUpdatedAt+` END
 		FROM github_delivery d
 		WHERE d.app_id = `+args.Add(access.AppID)+`
 			AND d.fact <> 'null'::jsonb
@@ -99,9 +101,13 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		var event string
 		var action sql.NullString
 		var fact []byte
+		var providerUpdated sql.NullTime
 		if err := rows.Scan(&delivery.Position, &delivery.Event.AppID, &delivery.Event.DeliveryID,
-			&delivery.Event.RepositoryID, &event, &action, &fact); err != nil {
+			&delivery.Event.RepositoryID, &event, &action, &fact, &delivery.ReceivedAt, &providerUpdated); err != nil {
 			return nil, err
+		}
+		if providerUpdated.Valid {
+			delivery.ProviderUpdatedAt = &providerUpdated.Time
 		}
 		delivery.Event.Event = model.EventName(event)
 		if action.Valid {

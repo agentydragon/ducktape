@@ -1,6 +1,6 @@
 module
 
-import Operations.RecordRotationAudit
+import Operations.RecordRotation
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -28,6 +28,19 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let some record := (unitsOf linked.linked).find? (fun u => u.stmt matches .decl _ _ (.obj _))
     | throw (IO.userError "missing record")
   let some ⟨mid,addr,⟨built⟩⟩ := ReachedRecord.build? linked.ready record | throw (IO.userError "record refused")
+  if record.stmt matches .decl .var .. then
+    let some dest := record.env.vars.lookup owner | throw (IO.userError "missing var destination")
+    let cells := linked.ready.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+    let frozen := {linked.ready with cells}
+    if (ReachedRecord.build? frozen record).isSome then
+      throw (IO.userError "property definitions authorized a frozen var write")
+    let .throw (.error .type _) failed := Machine.runUnits (count*6+6) [record] frozen
+      | throw (IO.userError "frozen destination did not throw at publication")
+    let some obj := failed.objAt addr | throw (IO.userError "publication failed before allocation")
+    unless obj.props.lookup (.str key) == some (.data v true true true) do
+      throw (IO.userError "publication failed before defining the field")
+    let some ⟨some .undef, false⟩ := failed.cellAt dest
+      | throw (IO.userError "failed publication changed the frozen binding")
   let some field := ReachedRecord.field? mid addr record.env owner key | throw (IO.userError "field refused")
   unless field.value == v do throw (IO.userError "wrong own value")
   let .ok () inherited := createData objectProto (.str "prototypeKey") (.num 11) mid
@@ -37,10 +50,8 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
     | throw (IO.userError "ordinary lookup missed the inherited key")
   unless observed == 11 && (ReachedRecord.field? inherited addr record.env owner "prototypeKey").isNone do
     throw (IO.userError "read an inherited value as own")
-  -- Both all-fuel certificates give the same post-state at their respective
-  -- thresholds (width + 3 levels, or 6 * width + 6 machine ticks).
+  -- Setup and return cost six ticks; each property adds six more.
   unless ReachedRecord.width record == count do throw (IO.userError "wrong record width")
-  have _ := built.eval World.probe []
   have _ := built.machine World.probe []
   let ticks := count*6+6
   let state := linkState World.probe [] linked.ready

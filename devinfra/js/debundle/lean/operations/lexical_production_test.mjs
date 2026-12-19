@@ -4,7 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-async function split(source, units, expected) {
+const copiesLeaf = { target: "copies.mjs", importOrder: [], imports: { "entry.mjs": ["copies.mjs"] } };
+
+async function split(source, units, layout, expected) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "lexical-"));
   const entry = path.join(root, "entry.mjs");
   const deployment = path.join(root, "deployment.json");
@@ -14,7 +16,13 @@ async function split(source, units, expected) {
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
   writeFileSync(
     moves,
-    JSON.stringify([{ source: "entry.mjs", target: "copies.mjs", units, importOrder: expected ? [] : ["entry.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        units,
+        ...layout,
+      },
+    ])
   );
   const run = spawnSync(process.env.OPERATIONS, ["--deployment", deployment, entry, moves, out], { encoding: "utf8" });
   assert.ifError(run.error);
@@ -39,12 +47,23 @@ async function split(source, units, expected) {
   assert.deepEqual({ ...emitted }, { ...original });
 }
 
-await split("const seed = 42; const left = seed; const right = seed; export { left, right };", [0, 2], true);
+await split(
+  "const seed = 42; const left = seed; const right = seed; export { left, right };",
+  [0, 2],
+  copiesLeaf,
+  true
+);
 // The source remains in place for each individual alias; two exchanges
 // need the earlier copy as a live input at their new prefixes.
 await split(
   "const seed = 7; let copy = seed; const left = copy; const marker = true; const right = copy; export { left, right, marker };",
   [0, 1, 4],
+  copiesLeaf,
   true
 );
-await split("const seed = 42; const left = seed; const right = left; export { left, right };", [0, 2], false);
+await split(
+  "const seed = 42; const left = seed; const right = left; export { left, right };",
+  [0, 2],
+  { target: "copies.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["copies.mjs"] } },
+  false
+);

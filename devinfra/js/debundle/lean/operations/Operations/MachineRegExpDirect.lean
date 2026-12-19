@@ -3,6 +3,7 @@ module
 public import Operations.MachineConstruction
 public import Operations.MachineExchange
 public import Operations.MachinePrefix
+public import Operations.MachineLiteralBudget
 public import Operations.MachineSegments
 import EsmSplit.CoreJS.HostAdmission
 
@@ -14,8 +15,7 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachineConstruction
 
 variable {w : World} {s t : State w} {a : Addr} {data : RegExpData}
 
-/-- Both forms return the allocated object to the pending declaration.
-The constructor first resolves its callee and evaluates one argument. -/
+/-- Resolve the constructor and evaluate one argument before allocation. -/
 private theorem constructed {text : JSString} (read : Native w)
     (valid : regexpConstructorData [.str text] = .ok data)
     (made : alloc (regexpObject data) s = .ok a t)
@@ -26,34 +26,6 @@ private theorem constructed {text : JSString} (read : Native w)
   rw [evaluateNew read (by decide) args (regexpConstruct valid n)]
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
-
-private theorem literal (made : alloc (regexpObject data) s = .ok a t)
-    (env : Env) (k : List Frame) (n : Nat) :
-    Machine.run (n+2) (.expr env (.regexp data), k) s =
-      Machine.run (n+1) (.ret (.val (.obj a)), k) t := by
-  change ((Next.over k <$> guarded (do give (.val (.obj (← alloc (regexpObject data)))))) >>=
-    Machine.run (n+1)) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
-  rfl
-
-/-- The last write needs a live mutable cell in the allocated state.
-At the immediately smaller budget it writes but cannot finish the return. -/
-private theorem boundary {env : Env} {x : Name} {e : Expr} {dest : Addr} {old : Val}
-    (bound : env.vars.lookup x = some dest) (live : t.cellAt dest = some ⟨some old, true⟩)
-    (v : Val) (cost n : Nat)
-    (step : ∀ k, Machine.run (n+cost) (.expr env e, k) s =
-      Machine.run (n+1) (.ret (.val v), k) t) :
-    Machine.execStmt (n+cost+1) env (.decl .var x e) s =
-      if n = 0 then .fuel else .ok .normal (t.assign dest v) := by
-  have write : writeVar env x v t = .ok () (t.assign dest v) := by
-    simp only [writeVar, bound, M.bind_apply, getState, live]
-    rfl
-  change (Machine.run (n+cost) (.expr env e, [.declStmt env .var x]) >>= Ret.flow?) s = _
-  rw [M.bind_apply, step, ← M.bind_apply]
-  change ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
-    Machine.run n >>= Ret.flow?) t = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
-  cases n <;> rfl
 
 /-- Save the actual host read and constructor result, not a padded expression. -/
 inductive Source (ps : List HostPromise) : Expr → RegExpData → Bool → Prop where
@@ -91,26 +63,7 @@ private def allocation? (ps : List HostPromise) (s : State World.probe) (id : Na
   | .ok a t =>
     match live : t.cellAt dest.val with
     | some ⟨some old, true⟩ =>
-      return ⟨⟨cost+2, {t.assign dest.val (.obj a) with region := 0}, by
-        intro fuel w hw d
-        have linked := wi_alloc (display := d) w (regexpObject data) {s with region := id+1}
-        rw [made, transportResult] at linked
-        have run (n : Nat) : CoreJS.inRegion id (Machine.execStmt (n+cost+1) env (.decl .var x e))
-            (linkState w d s) = if n = 0 then .fuel
-              else .ok .normal (linkState w d {t.assign dest.val (.obj a) with region := 0}) := by
-          have one := boundary (s := {linkState w d s with region := id+1})
-            (t := linkState w d t) (old := old) (e := e)
-            dest.property (by exact live) (.obj a) cost n (fun k => step hw linked k n)
-          simp only [CoreJS.inRegion, modifyState, M.bind_apply, one]
-          cases n <;> rfl
-        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-        by_cases low : fuel < cost+2
-        · rw [ite_eq_left low]
-          have small := run 0
-          rw [ite_eq_left rfl] at small
-          exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
-        · rw [ite_eq_right low, show fuel = fuel - (cost+1) + cost + 1 by omega, run,
-            ite_eq_right (by omega)]⟩, native, .put source dest.property made live⟩
+      return ⟨MachineLiteralBudget.allocated dest.property made live cost step, native, .put source dest.property made live⟩
     | _ => none
   | _ => none
 
@@ -132,7 +85,7 @@ def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State Worl
   | (id, .decl .var x (.regexp data), env) =>
     allocation? ps s id env x (.regexp data) data 2 (.literal data) (by
       intro w _ r t a made k n
-      exact literal made env k n)
+      exact MachineLiteralBudget.regexp made env k n)
   | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none

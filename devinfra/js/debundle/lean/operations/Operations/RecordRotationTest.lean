@@ -1,7 +1,7 @@
 module
 
 import Operations.JointPlacement
-import Operations.RecordRotationAudit
+import Operations.RecordRotation
 import Operations.StartupTransfer
 import Operations.Schedule
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -47,7 +47,10 @@ private def reachedReceiver : IO Unit := do
   let some duplicate := own other copy.env "copy" "label" | throw (IO.userError "missing copied field")
   unless original.value == duplicate.value && addr != other do throw (IO.userError "bad redirection control")
   let redirected := afterCopy.assign original.cell (.obj other)
-  if (ReachedRecord.field? redirected addr options.env "options" "label").isSome then
+  let read := Expr.get (.var "options") (.str "label")
+  unless (RecordRotation.value? [] afterCopy (some addr) options.env read).isSome do
+    throw (IO.userError "rotation missed the original receiver")
+  if (RecordRotation.value? [] redirected (some addr) options.env read).isSome then
     throw (IO.userError "field proof followed a different receiver")
   let .ok () endState := Machine.runUnits 64 [access] afterCopy | throw (IO.userError "getter allocation failed")
   let some cell := access.env.vars.lookup "access" | throw (IO.userError "missing accessor binding")
@@ -97,17 +100,21 @@ public def main : IO Unit := do
     let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
     let bounded := (checkBeforeJobs admitted l r 4 (some layout)).isOk
     let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
-    let .behavioral .allOutcomes _ (.script _ steps) := layout.proof
+    let .behavioral .allOutcomes _ (.conditional family _ steps) := layout.proof
       | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
+    have _all (n : Nat) := family.before w admitted [] n
     let steps := steps.materialize
-    unless steps == plan && !layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
+    unless steps == plan && layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
         low && !stripped && bounded && started do
       throw (IO.userError s!"record route: steps={steps}, raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}, low={low}, stripped={stripped}, bounded={bounded}, startup={started}")
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
-    have _ := saved.checked.before w admitted []
-    have _ := saved.extendRuns comparison.runs
+    have _prefix := comparison.machine w admitted []
+    have _drained (n : Nat) : Machine.runProgram w [] n p = Machine.runProgram w [] n q :=
+      MachineCheckpoint.transfer (saved.checked.before w admitted [] n)
+    let .ok () _ := Machine.runProgram w [] referenceFuel p | throw (IO.userError "source did not drain")
+    let .ok () _ := Machine.runProgram w [] referenceFuel q | throw (IO.userError "candidate did not drain")
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")

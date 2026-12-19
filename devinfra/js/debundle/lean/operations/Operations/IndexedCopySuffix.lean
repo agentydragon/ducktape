@@ -104,19 +104,6 @@ private theorem project {i : ScheduleIndex} {k : Nat → LinkedUnit} {f : List L
 
 variable {w : World} {s : State w}
 
-theorem evaluator {index byKey} (ok : ScheduleIndex.validate index (effects index byKey) = true)
-    (start : Ready index byKey src v s) (keep : Keep w) (n : Nat) :
-    runUnits n (index.sourceKeys.toList.map byKey) (s : State w) =
-      runUnits n (index.targetKeys.toList.map byKey) s := by
-  apply project (f := fun us => runUnits n us s) ok
-  apply ProjectedSchedule.eval n (cuts ok start keep _ ?_ ?_)
-  · intro u c t z g hit
-    rw [c.exactRow, GuardedSeed.evaluator c.binding g] at hit
-    exact post hit
-  · intro u u' a b t ga gb hs hd
-    rw [a.exactRow, b.exactRow]
-    exact GuardedSeedPair.evaluator ga gb hs hd a.id b.id n
-
 theorem machine {index byKey} (ok : ScheduleIndex.validate index (effects index byKey) = true)
     (start : Ready index byKey src v s) (keep : Keep w) (n : Nat) :
     Machine.runUnits n (index.sourceKeys.toList.map byKey) (s : State w) =

@@ -1,7 +1,8 @@
 module
 
-public import Operations.CommonValidator
-public import Operations.GraphTrace
+public import Operations.MachineSchedule
+public import Operations.PublicExports
+public import Operations.StartupCheckpoint
 
 public section
 
@@ -11,9 +12,8 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Semantic evidence for a particular installed baseline and candidate.
 The original modules are the public interface of the uninstalled graph.
-This record has no selection, placement, or emission history. -/
+The machine checkpoint covers every fuel and display in each admitted world. -/
 structure InstalledExact (ps : List HostPromise) (originals : List CoreJS.Module) (p q : Program) : Prop where
-  evaluator : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q
   machine : MachineFamily.CheckedFor (HostPromise.Worlds ps) p q
   publicExports : PreservesPublicExports originals p q
 
@@ -21,11 +21,11 @@ namespace InstalledExact
 
 variable {ps : List HostPromise} {originals : List CoreJS.Module} {p q : Program}
 
-/-- The exact layout already supplies entry export identity. All-original-module
-export preservation is a separate gate, even for a checker valid in every world. -/
-theorem ofResult (r : CommonValidator.Result p q) (publicNames : PreservesPublicExports originals p q) :
-    InstalledExact ps originals p q :=
-  ⟨(r.exactLayout ps).allOutcomes, ⟨(r.exactLayout ps).exports, fun w _ => r.checkpoint w⟩, publicNames⟩
+/-- The installed machine family also agrees after the FIFO drain at every
+admitted world, display and budget, whether or not startup returns normally. -/
+theorem run (c : InstalledExact ps originals p q) {w} (hw : HostPromise.Worlds ps w) (d n) :
+    Machine.runProgram w d n p = Machine.runProgram w d n q :=
+  MachineCheckpoint.transfer (c.machine.before w hw d n)
 
 /-- The existing graph startup receipt needs a completed source at the same
 display and fuel; machine equality alone also allows matching throws or fuel. -/
@@ -45,38 +45,6 @@ theorem observe (c : InstalledExact ps originals p q) {w d n}
   refine ⟨(c.machine.before w hw d n).symm.trans hit, published, found,
     (perm.map Prod.fst).nodup_iff.mp unique, ?_⟩
   rwa [← funext (EntryExports.lookup_eq_of_perm perm unique)]
-
-/-- Readback consumes an independently established graph and decode. Neither
-the prior graph nor a prepared batch can stand in for the resulting layout. -/
-theorem readback {s : GraphState} {actual : Except String Program}
-    (c : InstalledExact s.promises s.before.modules s.installed s.layout.installed)
-    (decoded : actual = .ok s.checked.program)
-    (installed : reinstall actual s.templates = .ok s.layout.installed)
-    {w n} (source : StartupCompletes s.promises s.installed s.startupDisplay w n) :
-    s.Readback false actual :=
-  s.readback decoded installed (fun _ => ⟨w, n, c.startup source⟩)
-
-/-- Compatibility with clients that still require a route. Retain the ready-state
-equality from alignment on the observed pair. The evaluator supplies the actual
-linked rows, and the unconditional checkpoint supplies the machine certificate.
-There is no swap script and no claim that active rows stayed in order. -/
-@[expose] def savedSchedule (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
-    (r : CommonValidator.Result p q) (ps : List HostPromise) : CheckedSchedule ps p q :=
-  let exact := r.exactLayout ps
-  let rows := LinkedRows.ofLinks pair.before pair.after
-  let cert : rows.Certificate ps .allOutcomes := by
-    refine ⟨ready, ps, fun _ hw => hw, .exactRuns ?_⟩
-    intro w hw d n
-    rw [← rows.left_eq, ← rows.right_eq]
-    have runs := exact.rows w hw d n (pair.before.forWorld w d) (pair.after.forWorld w d)
-    change runUnits n (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
-      runUnits n (unitsOf pair.after.linked) (linkState w d pair.after.ready) at runs
-    rwa [← ready] at runs
-  ⟨pair, .behavioral .allOutcomes (.linked cert) (.machine ⟨exact.exports, r.checkpoint⟩)⟩
-
-@[simp] theorem savedSchedule_strength (pair : CheckedProbePair p q)
-    (ready : pair.before.ready = pair.after.ready) (r : CommonValidator.Result p q) (ps) :
-    (savedSchedule pair ready r ps).proof.strength = .allOutcomes := rfl
 
 end InstalledExact
 end EsmSplit.Approaches.Operations

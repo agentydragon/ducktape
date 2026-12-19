@@ -27,7 +27,7 @@ theorem state_of_picked {run : Selection s existing false} {flag : Bool}
 evaluation of the retained plan and no comparison of installed syntax. -/
 theorem selected_plain {run : Selection s existing false} {attempt}
     (batch : operations false run.steps.toList = [.batch ms rows order])
-    (seen : s.inspectBatch existing ms rows order false = .ok attempt)
+    (seen : s.inspectBatch existing ms rows order = .ok attempt)
     (full : attempt.resume.get = .ok .allOutcomes) :
     BatchSelection.Picked s existing ms rows order (.ok (false,run.state)) ∧
       run.state.parts = attempt.parts ∧ run.state.layout.strength = .allOutcomes := by

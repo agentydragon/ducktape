@@ -52,7 +52,18 @@ function split(deployment, flags = [], sourceText = entry) {
   const config = path.join(root, "deployment.json");
   const out = path.join(root, "out");
   writeFileSync(source, sourceText);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "marker.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["marker.mjs"] },
+      },
+    ])
+  );
   if (deployment) writeFileSync(config, JSON.stringify(deployment));
   const profile = deployment ? ["--deployment", config] : [];
   const run = spawnSync(process.env.OPERATIONS, [...flags, ...profile, source, ops, out], {

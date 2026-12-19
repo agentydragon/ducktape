@@ -48,7 +48,7 @@ theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
     Reads {linkState w d s with region := id+1} env e m v := by
   cases f with
   | literal hit => exact Reads.literal hit
-  | host member direct => exact Reads.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct
+  | host member direct => exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct
   | @field root key addr _ f =>
     obtain ⟨mutable, live⟩ := f.binding
     obtain ⟨o,wr,en,cfg,found,plain,prop⟩ := f.descriptor

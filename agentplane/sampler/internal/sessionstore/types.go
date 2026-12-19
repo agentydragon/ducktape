@@ -185,6 +185,7 @@ func (c *Conversation) stageToolOutput(call protocol.ToolInvocation, firstOutput
 }
 
 // IntentKind is the kind of any recorded intent: a pending one or a nested effect inside it.
+// sampler_intent_effect_kind_check lists these values; a new kind needs a migration first.
 type IntentKind string
 
 const (

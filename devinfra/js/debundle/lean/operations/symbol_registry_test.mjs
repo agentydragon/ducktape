@@ -14,7 +14,15 @@ function run(flags, moves, expectedExit) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(
     operations,
-    JSON.stringify(moves.map(([unit, target]) => ({ source: "entry.mjs", target, units: [unit] })))
+    JSON.stringify(
+      moves.map(([unit, target, requests]) => ({
+        source: "entry.mjs",
+        target,
+        units: [unit],
+        importOrder: [],
+        imports: { "entry.mjs": requests },
+      }))
+    )
   );
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], {
@@ -36,11 +44,11 @@ for (const [name, moves] of [
   [
     "both registrations",
     [
-      [1, "element.mjs"],
-      [2, "portal.mjs"],
+      [1, "element.mjs", ["element.mjs"]],
+      [2, "portal.mjs", ["element.mjs", "portal.mjs"]],
     ],
   ],
-  ["the second registration alone", [[2, "portal.mjs"]]],
+  ["the second registration alone", [[2, "portal.mjs", ["portal.mjs"]]]],
 ]) {
   test(`${name} move ahead of the prologue only under ecmascript`, () => {
     // The global `Symbol` or its `for` may have been replaced by earlier code.
@@ -56,6 +64,6 @@ for (const [name, moves] of [
 }
 
 test("a key converted by user code does not move ahead", () => {
-  const { verdict } = run(["--host-promise", "ecmascript"], [[3, "converted.mjs"]], 1);
+  const { verdict } = run(["--host-promise", "ecmascript"], [[3, "converted.mjs", ["converted.mjs"]]], 1);
   assert.match(verdict.reason, /unit 3 may throw ahead of units it follows in the source/);
 });

@@ -66,7 +66,7 @@ requests outside a trusted internal network.
 [`cluster/cdk8s/agentplane_index/workers.py`](../../../cluster/cdk8s/agentplane_index/workers.py)
 renders the `agentplane-index` namespace: one CNPG cluster with a pgvector database per
 indexed repository, a minted read token, and a worker Deployment and Service each for
-ducktape (`devel` on GitHub) and haku-state (`main` on the in-cluster Forgejo, with Git
+ducktape (`devel` on GitHub) and haku-state (`main` on the in-cluster GitLab, with Git
 credentials from a Secret). The workers share a ConfigMap for the embedding endpoint
 (in-cluster Ollama), checkout path, and CA bundle, and clone into an `emptyDir`. The image tag
 there is a placeholder; set a published tag or restore the Flux image pin before revival.

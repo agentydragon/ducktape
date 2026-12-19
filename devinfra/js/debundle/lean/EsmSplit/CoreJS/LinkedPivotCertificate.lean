@@ -1282,39 +1282,20 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let projected
-        (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) :
-        Except StructuralRefusal (PreparedResult promises rows) := do
-      let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
-        PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
-          (keepOriginal := keepOriginal) (receiver := receiver)
-      let sourceProjection := project sourceUnits {} leftReceiver
-      let candidateProjection := project candidateUnits {} rightReceiver
-      let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
-      let ⟨beforeUnits, beforeBound, ⟨left⟩⟩ :=
-        if keepOriginal.isEmpty then sourceProjection else project sourceUnits keepOriginal leftReceiver
-      let ⟨afterUnits, afterBound, ⟨right⟩⟩ :=
-        if keepOriginal.isEmpty then candidateProjection else project candidateUnits keepOriginal rightReceiver
-      let ⟨stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
-      return finishProjected before after rows initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
-        (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
-        (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
-        stops middle
-    match projected none none with
-    | .ok result => return result
-    | .error reason =>
-      let some (.nonLocalAllocation pivot) := reason.reasonCode | throw reason
-      let receiver := fun units checkFactory =>
-        PrefixProjection.recordReceiver? before.ready incoming units pivot checkFactory
-      let left := receiver sourceUnits false
-      let right := receiver candidateUnits false
-      if left.isSome || right.isSome then
-        if let .ok result := projected left right then return result
-      let leftFactory := receiver sourceUnits true
-      let rightFactory := receiver candidateUnits true
-      if leftFactory.isSome || rightFactory.isSome then
-        if let .ok result := projected (leftFactory.or left) (rightFactory.or right) then return result
-      throw reason
+    let crossings := PrefixProjection.crossingIds sourceUnits candidateUnits
+    let receivers (units : List LinkedUnit) := PrefixProjection.receiverFacts before.ready incoming units crossings
+    let ⟨emitLeft, beforeBound, ⟨left⟩⟩ :=
+      PrefixProjection.prepareRows true promises recordPivots before.ready sourceUnits (receivers sourceUnits)
+    let ⟨emitRight, afterBound, ⟨right⟩⟩ :=
+      PrefixProjection.prepareRows true promises recordPivots before.ready candidateUnits (receivers candidateUnits)
+    let keep := unmatchedUnitIds (emitLeft {}) (emitRight {})
+    let beforeUnits := emitLeft keep
+    let afterUnits := emitRight keep
+    let ⟨stops, ⟨middle⟩⟩ ← checkRuns promises before.ready incoming beforeUnits afterUnits
+    return finishProjected before after rows initial sameExports beforeUnits afterUnits (max beforeBound afterBound)
+      (fun w hw display n hn => left keep w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
+      (fun w hw display n hn => right keep w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
+      stops middle
 
 /-- A top-level property store or deletion has an explicit receiver. Computed keys
 can overwrite any property for that receiver. -/

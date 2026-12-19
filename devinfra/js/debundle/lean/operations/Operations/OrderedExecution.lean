@@ -4,7 +4,7 @@ public import Operations.MachineCheckpoint
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.OrderedRows
@@ -43,11 +43,7 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
       Machine.execStmt (n + 8) env' (.decl .const x (.call (.var f) [])) :=
   OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
-/-- A primitive literal returns to the pending frames in one tick. -/
-theorem literalStep {e : Expr} {v : Val} (hit : e.literalValue? = some v)
-    (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run (n+1) (.expr env e, k) : M w Ret) = Machine.run n (.ret (.val v), k) := by
-  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+export CoreJS.Machine (literalStep)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
 theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
@@ -368,8 +364,7 @@ def firstTick? (u v : LinkedUnit) :
     subst p
     rcases step with eq | body
     · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
-    · unfold Machine.execStmt
-      exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
+    · exact body.exec agree 1)⟩
 
 /-- Test the full rows, including inert declarations before the first
 active statement. Identical actions need not be independently pure. -/
@@ -465,6 +460,96 @@ theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbe
     fuel start
   simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, CheckedLink.forWorld] using same
+
+private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss : List Stmt) :
+    WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
+  have cells (bs : List (CoreJS.Name × CoreJS.Binding)) : WorldIndependent w d (newCells bs) (newCells bs) := by
+    induction bs with
+    | nil => exact wi_pure _ _
+    | cons b _ ih =>
+      exact (wi_newCell w b.2).bind fun a => ih.bind fun frame => wi_pure _ ((b.1, a) :: frame)
+  have declared (bs : List (CoreJS.Name × CoreJS.Binding)) :
+      WorldIndependent w d (declare env bs) (declare env bs) := by
+    unfold declare
+    exact (cells bs).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }
+  have functions (inner : Env) (fs : List Func) : WorldIndependent w d
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f))
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f)) := by
+    induction fs with
+    | nil => exact wi_pure _ _
+    | cons f fs ih =>
+      exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
+  unfold enterBlock
+  exact (declared _).bind fun inner => (functions inner (funDecls ss)).bind fun _ => wi_pure w inner
+
+/-- The scope passed to `enterBlock` on the first step of `Machine.enter`.
+For-of enters the binding scope for its source, not an iteration body. -/
+def entryScope? : Stmt → Option (List Stmt)
+  | .block body | .loop body .. => some body
+  | .forOf kind pattern .. => some [.bind kind pattern .undef]
+  | _ => none
+
+/-- A successful scope entry leaves a continuation with no fuel to run it.
+Transport just that entry from the linked probe, in the statement's region. -/
+theorem scopeOne_from_probe (ready : State World.probe) (id : Nat) (stmt : Stmt) (env : Env)
+    {ss : List Stmt} (scope : entryScope? stmt = some ss)
+    {inner next} (entered : enterBlock env ss { ready with region := id + 1 } = .ok inner next)
+    (rest : List LinkedUnit) (w : World) (d : Display) :
+    Machine.runUnits 1 ((id, stmt, env) :: rest) (linkState w d ready) = .fuel := by
+  let start := { linkState w d ready with region := id + 1 }
+  have enter : enterBlock env ss start = .ok inner (linkState w d next) := by
+    change enterBlock env ss (linkState w d { ready with region := id + 1 }) = _
+    rw [blockEntry_from_probe w d env ss _, entered]
+    rfl
+  rw [Machine.runUnits, M.bind_apply, inRegion_result]
+  have stopped : Machine.execStmt 1 env stmt start = .fuel := by
+    cases stmt <;> simp [entryScope?] at scope
+    all_goals
+      subst ss
+      simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
+        Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
+        Functor.map, bind, pure, enter]
+      rfl
+  rw [stopped]
+
+/-- Check the full head at its own linked start. A failed scope entry
+cannot certify fuel exhaustion. -/
+def exhaustsOne? (rows : List LinkedUnit) (ready : State World.probe) :
+    Option (PLift (∀ w d, Machine.runUnits 1 rows (linkState w d ready) = .fuel)) :=
+  match rows with
+  | [] => none
+  | u :: rest =>
+    if pureHead : pureStart (u :: rest) then
+      some ⟨fun w d => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) (linkState w d ready)⟩
+    else match scope : entryScope? u.stmt with
+      | some body =>
+        match entered : enterBlock u.env body { ready with region := u.id + 1 } with
+        | .ok _ _ => some ⟨scopeOne_from_probe ready u.id u.stmt u.env scope entered rest⟩
+        | _ => none
+      | none => none
+
+/-- Preserve matching first actions (including a common pause); otherwise
+each full head must independently exhaust fuel at its own linked state. -/
+def linkedStart (pair : CheckedProbePair p q) : Bool :=
+  let us := unitsOf pair.before.linked
+  let vs := unitsOf pair.after.linked
+  sameStart us vs || ((exhaustsOne? us pair.before.ready).isSome &&
+    (exhaustsOne? vs pair.after.ready).isSome)
+
+theorem Evidence.beforeLinked {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
+    (fuel : Nat) (safe : fuel = 1 → linkedStart pair = true) :
+    ∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  by_cases one : fuel = 1
+  · subst fuel
+    rcases Bool.or_eq_true_iff.mp (safe rfl) with old | fresh
+    · exact ev.before pair 1 (fun _ => old)
+    · obtain ⟨l, r⟩ := Bool.and_eq_true_iff.mp fresh
+      obtain ⟨⟨left⟩, _⟩ := Option.isSome_iff_exists.mp l
+      obtain ⟨⟨right⟩, _⟩ := Option.isSome_iff_exists.mp r
+      intro w d
+      simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d]
+      exact (left w d).trans (right w d).symm
+  · exact ev.before pair fuel (fun h => (one h).elim)
 
 /-- The saved ordered proof compares checkpoints from two ticks on.
 On full rows with matching first actions it covers every budget. -/

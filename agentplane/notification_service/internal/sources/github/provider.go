@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 var _ sources.Provider = (*Provider)(nil)
@@ -36,21 +37,28 @@ type Provider struct {
 	appID            int64
 	metrics          *reconciliationMetrics
 	prRepairInterval time.Duration
-	prRequestSpacing time.Duration
-	prRequestBurst   int
+	// closedPRRepairInterval spaces the repairs of merged and closed PRs.
+	closedPRRepairInterval time.Duration
+	prRequestSpacing       time.Duration
+	prRequestBurst         int
+	apiRetry               protosettings.Backoff
+	failureRetry           protosettings.Backoff
 }
 
-func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHubApp) (*Provider, error) {
+func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHubApp, failureRetry protosettings.Backoff) (*Provider, error) {
 	metrics, err := newDefaultReconciliationMetrics()
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: int64(settings.GetAppId()),
-		metrics:          metrics,
-		prRepairInterval: durations.AppPRRepairInterval(settings),
-		prRequestSpacing: time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
-		prRequestBurst:   int(settings.GetPrApiRequestBurst()),
+		metrics:                metrics,
+		prRepairInterval:       durations.AppPRRepairInterval(settings),
+		closedPRRepairInterval: durations.AppClosedPRRepairInterval(settings),
+		prRequestSpacing:       time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
+		prRequestBurst:         int(settings.GetPrApiRequestBurst()),
+		apiRetry:               durations.AppPRAPIRetry(settings),
+		failureRetry:           failureRetry,
 	}, nil
 }
 
@@ -75,7 +83,12 @@ func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, d
 	err := p.reconcile(ctx, claim, due, source.Source, state.Access)
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {
-		return &sources.ProviderDeferred{Until: deferred.Until}
+		reason := deferralReason(deferred)
+		p.fanout.RecordPass(ctx, due.DueReason, fanout.PassDeferred)
+		return &sources.ProviderDeferred{Until: deferred.Until, Reason: reason}
+	}
+	if err != nil && !errors.Is(err, subscriptionstore.ErrClaimLost) {
+		p.fanout.RecordPass(ctx, due.DueReason, fanout.PassFailed)
 	}
 	return err
 }
@@ -85,8 +98,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if err != nil {
 		return err
 	}
-	prDelay := p.prRepairDelay(subject)
-	if prDelay > 0 {
+	if subject.Kind == "pull_request" {
 		ctx = context.WithValue(ctx, prRequestBudgetKey{}, true)
 	}
 	base, err := p.refreshAccess(ctx, binding)
@@ -103,12 +115,18 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if state.LastSuccessAt == nil {
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
-	retryAt := nextRepair(state.RetryAt, state.LastSuccessAt, prDelay)
+	// The subject refresh above has read the PR's state, so a reopen is seen before these deadlines are set.
+	prDelay := p.prRepairDelay(subject, state.Closed)
+	subjectRetry := deadline{at: state.RetryAt, reason: subscriptionstore.DueMergeabilityRecheck}
+	if state.RetryAfterFailure {
+		subjectRetry.reason = subscriptionstore.DueFailureRetry
+	}
+	retryAt := nextRepair(subjectRetry, state.LastSuccessAt, prDelay)
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
 		nextBranchRefresh := state.LastSuccessAt.Add(p.state.Freshness())
-		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
+		retryAt = retryAt.earlier(deadline{at: &nextBranchRefresh, reason: subscriptionstore.DueBranchFreshness})
 	}
 	observations := source.CommitObservationSelection()
 	for _, selection := range []struct {
@@ -124,27 +142,27 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		key := githubstate.CommitRefreshKey{
 			AppID: p.appID, InstallationID: base.Key.InstallationID, Subject: subject, Event: selection.event,
 		}
-		resourceRetry, err := p.refreshCommitResource(ctx, key, base)
+		resourceRetry, err := p.refreshCommitResource(ctx, key, base, prDelay)
 		if err != nil {
 			return err
 		}
-		retryAt = earlierRetryAt(retryAt, resourceRetry)
+		retryAt = retryAt.earlier(resourceRetry)
 	}
 
 	if reviewsSelected(source) {
-		reviewRetry, err := p.refreshReviews(ctx, subject, base)
+		reviewRetry, err := p.refreshReviews(ctx, subject, base, prDelay)
 		if err != nil {
 			return err
 		}
-		retryAt = earlierRetryAt(retryAt, reviewRetry)
+		retryAt = retryAt.earlier(reviewRetry)
 	}
 
 	for _, event := range source.CommentEvents() {
-		commentRetry, err := p.refreshComments(ctx, subject, base, event)
+		commentRetry, err := p.refreshComments(ctx, subject, base, event, prDelay)
 		if err != nil {
 			return err
 		}
-		retryAt = earlierRetryAt(retryAt, commentRetry)
+		retryAt = retryAt.earlier(commentRetry)
 	}
 
 	filters := source.Filters()
@@ -157,38 +175,54 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return err
 	}
 	return p.fanout.Record(ctx, claim, fanout.Recording{
-		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
+		SubscriptionID: due.ID, Generation: due.Generation,
 		Filters: filters, Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
-		Fence: base, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
+		Fence: base, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt.at, RetryReason: retryAt.reason,
+		DueReason: due.DueReason,
 	})
 }
 
 // Each selected PR resource contributes its own retry deadline to reconciliation.
-func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
+func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, repairDelay time.Duration, refresh func(context.Context, githubstate.RefreshLease) error) (deadline, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
 		err = refresh(p.budgetOperation(ctx, *lease), *lease)
 	}
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {
-		return &deferred.Until, nil
+		return deadline{at: &deferred.Until, reason: deferralReason(deferred)}, nil
 	}
 	if err != nil {
-		return nil, err
+		return deadline{}, err
 	}
 	status, err := p.state.ResourceStatus(ctx, key)
 	if err != nil || status == nil {
-		return nil, err
+		return deadline{}, err
 	}
 	if status.Failure != nil {
-		return status.RetryAt, nil
+		return deadline{at: status.RetryAt, reason: subscriptionstore.DueFailureRetry}, nil
 	}
-	return nextRepair(status.RetryAt, status.LastSuccessAt, p.prRepairDelay(subject)), nil
+	// Without a failure, a resource retry is an invalidation's re-read: repair work.
+	return nextRepair(deadline{at: status.RetryAt, reason: subscriptionstore.DueRepair}, status.LastSuccessAt, repairDelay), nil
 }
 
-func earlierRetryAt(a, b *time.Time) *time.Time {
-	if b == nil || (a != nil && !b.Before(*a)) {
-		return a
+// deadline is when a subscription is next due, and why.
+type deadline struct {
+	at     *time.Time
+	reason subscriptionstore.DueReason
+}
+
+// earlier keeps the receiver on a tie, so the first contributor names a shared deadline.
+func (d deadline) earlier(other deadline) deadline {
+	if other.at == nil || (d.at != nil && !other.at.Before(*d.at)) {
+		return d
 	}
-	return b
+	return other
+}
+
+func deferralReason(deferred *githubstate.RefreshDeferredError) subscriptionstore.DueReason {
+	if deferred.BudgetDenial() {
+		return subscriptionstore.DueBudgetDeferral
+	}
+	return subscriptionstore.DueLeaseDeferral
 }

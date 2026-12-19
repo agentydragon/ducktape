@@ -1,3 +1,9 @@
+imports:
+  - module: parse/namespace
+  - module: stringify/stringifyString
+  - module: errors
+  - module: compose/resolve_block_scalar
+  - module: compose/resolve_flow_scalar
 source_matches:
   - match: |
       defineExports(CST, { ANYTHING, createScalarToken: () => createScalarToken, ANYTHING,

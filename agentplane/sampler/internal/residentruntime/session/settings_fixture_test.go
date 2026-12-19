@@ -30,5 +30,6 @@ func fixtureSettings() samplersettings.Settings {
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
 		Executor:        &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")}},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(60 * time.Second),
+		JournalCodeModeFrames: proto.Bool(false),
 	}}
 }

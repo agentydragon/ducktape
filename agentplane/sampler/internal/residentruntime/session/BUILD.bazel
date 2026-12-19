@@ -14,6 +14,7 @@ go_library(
         "interrupt.go",
         "protocol_adapter.go",
         "provider_recovery.go",
+        "provider_socket.go",
         "setup.go",
         "tool_invocation.go",
         "turn.go",

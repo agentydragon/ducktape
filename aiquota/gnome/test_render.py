@@ -39,7 +39,14 @@ from python.runfiles import Runfiles
 from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, load_quota_view_fixture, meter_quota_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
-from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session, string_reply, wait_until
+from gnome.testing.session import (
+    GnomeMenuCapture,
+    GnomeSession,
+    gnome_session,
+    layout_debug_enabled,
+    string_reply,
+    wait_until,
+)
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
@@ -148,7 +155,9 @@ def session(
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(session, test_outputs, title="AI quota GNOME extension")
+    return GnomeMenuCapture(
+        session, test_outputs, title="AI quota GNOME extension", layout_debug=layout_debug_enabled()
+    )
 
 
 @pytest.fixture
@@ -563,6 +572,20 @@ def test_window_columns_align_across_providers(session: GnomeSession) -> None:
         assert len(positions) == 6
         for column in ("usage", "reset", "forecast"):
             assert max(row[column] for row in positions) - min(row[column] for row in positions) <= 1
+    finally:
+        session.close_menu()
+
+
+def test_meter_tracks_share_one_width(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    """Every window meter spans the same width, whatever its fill or heading text."""
+    _reload_fixture(session, "exhausted")
+    geometry = session.open_menu()
+    try:
+        capture_menu.capture(geometry, label="meter widths")
+        tracks = session.actor_tree().with_style_class("quota-bar-track")
+        widths = {track.width for track in tracks if track.visible}
+        assert len(tracks) >= 4
+        assert max(widths) - min(widths) <= 1, f"meter widths differ: {sorted(widths)}"
     finally:
         session.close_menu()
 

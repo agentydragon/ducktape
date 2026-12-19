@@ -1,6 +1,8 @@
 module
 
+import Operations.LiveThrowFixture
 import Operations.GraphRealization
+import Operations.StartupTransfer
 import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
@@ -283,7 +285,64 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
   let .error "reread output differs from the constructed CoreJS program" := check input initial final wrong |
     throw (IO.userError "expected an identity mismatch for the redirected reader")
 
+/-- Moving the whole lexical block before an inert declaration preserves normal
+startup. Entering that block allocates a local, so the full-head purity check
+alone cannot certify one tick. Successful scope entry supplies that bound. -/
+private def orderedFirstTick (root : System.FilePath) (name block : String) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry ("export var idle; " ++ block))
+  let target := "block.mjs"
+  let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .checked]
+  match start : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok final =>
+      let source ← IO.ofExcept final.originalLink
+      let links : LinkedBehavior.CheckedProbePair final.installed final.layout.installed :=
+        ⟨source.link, ← IO.ofExcept final.layout.link⟩
+      let layout : CheckedSchedule final.promises final.installed final.layout.installed :=
+        ⟨links, final.layout.proof⟩
+      let display := final.startupDisplay
+      let base := referenceWorld final.promises
+      let run := ReferenceRun.of links.before final.promises base display
+      let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
+      if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
+        throw (IO.userError "expected different first actions")
+      let decision := layout.prepareStartup normal exactLevel
+      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // decision.atReference = .ok hit } from
+        match decision.atReference with
+        | .ok hit => .ok ⟨hit, rfl⟩
+        | .error why => .error why)
+      let ⟨family⟩ ← IO.ofExcept (decision.publicationFamily (by rw [result]; rfl))
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
+      let realized := checked.down.strict start accepted
+      let output ← IO.ofExcept realized.output
+      let files := final.readback (placementOnly := false) checked.down.decoded realized.installed
+        (fun _ => ⟨_, _, startup.down⟩)
+      let published := files.publishStartup family
+      have _normalOnDisk := published.startup rfl output.val output.property.1
+      match final.layout.proof with
+      | .ordered _ =>
+        have onDisk := published.family output.val output.property.1
+        have _exports := onDisk.sameExports
+        have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
+            Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
+          MachineCheckpoint.transfer (onDisk.before w hw d n)
+        pure ()
+      | .behavioral .. => throw (IO.userError "expected an ordered placement")
+      let world := (ReferenceRun.select links.before final.promises base).1
+      for p in [final.installed, output.val] do
+        let .fuel := Machine.runProgram world display 1 p |
+          throw (IO.userError "expected both first ticks to exhaust fuel")
+        let .ok () state := Machine.runProgram world display referenceFuel p |
+          throw (IO.userError "reference startup did not complete")
+        unless state.jobs.isEmpty do throw (IO.userError "reference startup left pending jobs")
+
 private def suite (root : System.FilePath) : IO Unit := do
+  orderedFirstTick root "first-tick" "{ let local = 1; }"
+  orderedFirstTick root "two-let" "{ let a = 1; let b = 2; }"
+  orderedFirstTick root "mixed" "{ let a = 1; 0; }"
   test root
   retainedReader root
   nested root "nested" ""
@@ -292,5 +351,11 @@ private def suite (root : System.FilePath) : IO Unit := do
 
 end EsmSplit.Approaches.Operations.GraphRealization
 
-public def main : IO Unit :=
-  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite
+public def main (args : List String) : IO Unit := do
+  match args with
+  | [] => IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite
+  | ["live-throw", source, out, work] =>
+    let result ← EsmSplit.Approaches.Operations.LiveThrowFixture.stage source out work
+      EsmSplit.Approaches.Operations.LiveThrowFixture.observe
+    IO.ofExcept result
+  | _ => throw (IO.userError "expected no arguments or live-throw SOURCE OUT WORK")

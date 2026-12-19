@@ -15,7 +15,18 @@ const original = observeModule(path.join(fixture, "consumer.mjs"));
 function run(flags, unit, expectedExit) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "intrinsic-collection-"));
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [unit] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "early.mjs",
+        units: [unit],
+        importOrder: [],
+        imports: { "entry.mjs": ["early.mjs"] },
+      },
+    ])
+  );
   const out = path.join(dir, "out");
   const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], {
     encoding: "utf8",

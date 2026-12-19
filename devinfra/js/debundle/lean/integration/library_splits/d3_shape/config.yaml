@@ -60,3 +60,57 @@ import_order:
     - order/descending
     - order/insideout
     - order/reverse
+chunk_imports:
+  main:
+    - module: d3_path/path
+    - module: constant
+    - module: math
+    - module: arc
+    - module: curve/linear
+    - module: point
+    - module: line
+    - module: area
+    - module: descending
+    - module: identity
+    - module: pie
+    - module: curve/radial
+    - module: lineradial
+    - module: arearadial
+    - module: pointradial
+    - module: array
+    - module: link/index
+    - module: symbol/circle
+    - module: symbol/cross
+    - module: symbol/diamond
+    - module: symbol/star
+    - module: symbol/square
+    - module: symbol/triangle
+    - module: symbol/wye
+    - module: symbol
+    - module: noop
+    - module: curve/basis
+    - module: curve/basisclosed
+    - module: curve/basisopen
+    - module: curve/bundle
+    - module: curve/cardinal
+    - module: curve/cardinalclosed
+    - module: curve/cardinalopen
+    - module: curve/catmullrom
+    - module: curve/catmullromclosed
+    - module: curve/catmullromopen
+    - module: curve/linearclosed
+    - module: curve/monotone
+    - module: curve/natural
+    - module: curve/step
+    - module: offset/none
+    - module: order/none
+    - module: stack
+    - module: offset/expand
+    - module: offset/diverging
+    - module: offset/silhouette
+    - module: offset/wiggle
+    - module: order/appearance
+    - module: order/ascending
+    - module: order/descending
+    - module: order/insideout
+    - module: order/reverse

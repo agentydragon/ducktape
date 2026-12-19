@@ -901,12 +901,13 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         return ⟨.obj r.props, some (.fields known missing), r.same, by
             intro w n s t v hs run
             rw [r.same n s hs] at run
-            refine ⟨(basic.result n s t v hs run).1, ?_⟩
-            intro sh shapeEq
-            cases shapeEq
             have allocs := RecordOrigin.property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            obtain ⟨a, o, rfl, _, _, obj, proto, noView, ordinary, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            obtain ⟨a, o, rfl, _, _, frame, obj, proto, noView, ordinary, absent, fields⟩ :=
+              RecordOrigin.literalRecord_origin fs fresh.1 (fun f mem k st => allocOnly_extends (allocs f mem) (k+1) env st) run
+            refine ⟨frame, ?_⟩
+            intro sh shapeEq
+            cases shapeEq
             refine ⟨a, o, rfl, obj, proto, noView, ordinary, ?_, ?_⟩
             · intro k hk
               exact absent k (of_decide_eq_true (List.mem_filter.mp hk).2)
@@ -924,11 +925,28 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
       return ⟨e, none, fun _ _ _ => rfl, by
         intro w n s t v hs run
         rw [he] at run
-        refine ⟨intrinsicSet_extends (hs.setBinding stable) (fun m vs mid evaluated => ?_) run, by simp⟩
-        rw [cooked.same m s hs] at evaluated
-        have keeps := (allocOnly_keeps m).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
-        rw [evaluated] at keeps
-        exact keeps⟩
+        refine ⟨?_, by simp⟩
+        match n with
+        | 0 | 1 | 2 => cases run
+        | m + 3 =>
+          change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (m+2) env args >>=
+            fun vs => constructTarget (m+2) ctor ctor vs) s) = _ at run
+          have binding : w.StableRead (.binding "Set") (.identity "%Set%") := hs.setBinding stable
+          rw [binding.readObservedRef_eq_pure (by decide), pure_bind] at run
+          obtain ⟨vs, mid, evaluated, made⟩ := bind_ok run
+          rw [cooked.same (m+2) s hs] at evaluated
+          have before := (allocOnly_keeps (m+2)).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
+          rw [evaluated] at before
+          have kept := Machine.constructSet_keeps (m+2) vs (base := s) (s := mid) before
+          cases vs with
+          | nil =>
+            change (Val.obj <$> alloc (collectionObject .set) : M w Val) mid = .ok v t at made
+            change ((Val.obj <$> alloc (collectionObject .set) : M w Val) mid).Keeps s at kept
+            rwa [made] at kept
+          | cons input rest =>
+            change constructPrimitiveSet input mid = .ok v t at made
+            change (constructPrimitiveSet input mid).Keeps s at kept
+            rwa [made] at kept⟩
     else none
   | .arr es =>
     if p.nativeIteration then
@@ -1214,7 +1232,7 @@ private theorem LocalRecord.transfer (h : LocalRecord c fs s)
     by simpa only [State.objAt, same, heap] using obj, proto, noView, ordinary, own⟩
 
 private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : Addr} (fs : List (String × Expr)) (distinct : (fs.map Prod.fst).Nodup)
-    (allocs : allocOnlyProps (fs.map RecordOrigin.property) = true) (bound : env.vars.lookup name = some c)
+    (literals : ∀ f ∈ fs, f.2.literalValue?.isSome) (bound : env.vars.lookup name = some c)
     (region : id + 1 = c.region) (present : s.cellAt c = some b)
     (run : runUnit n env id (.decl kind name (.obj (fs.map RecordOrigin.property))) s = .ok f t) :
     LocalRecord c fs t := by
@@ -1227,11 +1245,11 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
     obtain ⟨_, assignedState, assign, done_⟩ := bind_ok rest
     cases done_
     obtain ⟨rfl, _⟩ := assigned bound kind assign
-    obtain ⟨a, o, rfl, place, _, obj, proto, noView, ordinary, _, fields⟩ :=
-      RecordOrigin.literalRecord_origin fs distinct (RecordOrigin.property_allocs allocs) eval
-    have base := (allocOnly_keeps n).1 env (.obj (fs.map RecordOrigin.property))
-      { s with region := id + 1 } _ allocs (Extends.refl _)
-    rw [eval] at base
+    obtain ⟨a, o, rfl, place, _, base, obj, proto, noView, ordinary, _, fields⟩ :=
+      RecordOrigin.literalRecord_origin fs distinct (fun field mem k st => by
+        obtain ⟨v, lit⟩ := Option.isSome_iff_exists.mp (literals field mem)
+        rw [evalExpr_literalValue lit]
+        exact Extends.refl st) eval
     refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, noView, ordinary, ?_⟩
     · change (evaluated.assign c (.obj a)).cellAt c = _
       simp [State.cellAt_assign_self, base.cells c b present]
@@ -1417,7 +1435,7 @@ private def watchStep (p : Facts) (allowed : Nat → Bool) (factory : Option Fac
                   contradiction) run
                 refine ⟨rows.1, ?_, (fun _ member => nomatch member),
                   h.2.2.transferExcept owner.2.2 rows.2⟩
-                refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (eq ▸ valid.2.2.1)
+                refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (List.all_eq_true.mp valid.2.1)
                   valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner.1) h.2.1 ?_
                 simpa [unitEq, eq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run⟩
         | _ => pure ()
@@ -1535,57 +1553,95 @@ private def restoreWatch (allowed : Nat → Bool) (factory : Option FactoryBindi
     else ⟨after, ⟨fun _ _ h => h⟩⟩
   | _ => ⟨after, ⟨fun _ _ h => h⟩⟩
 
-open LinkedBehavior in
-private def initialWatch (receiver : Option (RecordReceiver ready)) :
-    (allowed : Nat → Bool) × (factory : Option FactoryBinding) × (watch : Watch) ×
-      PLift (∀ w display, watch.Holds allowed factory (linkState w display ready)) :=
-  match receiver with
-  | none => ⟨fun _ => false, none, .off, ⟨fun _ _ => trivial⟩⟩
-  | some r => ⟨r.allowed, r.factory, .pending r.cell r.binding, ⟨by
-      intro w display
-      refine ⟨Access.linkState r.closed, r.bound, ?_⟩
-      cases chosen : r.factory with
-      | none => trivial
-      | some f =>
-        have known : f.Holds ready := by simpa only [chosen, FactoryAt] using r.factoryAtLink
-        exact known⟩⟩
+private structure GuardedRecord where
+  allowed : Nat → Bool
+  factory : Option FactoryBinding
+  watch : Watch
+
+private def GuardedRecord.Holds (g : GuardedRecord) (s : State w) :=
+  g.watch.Holds g.allowed g.factory s
+
+private def GuardedRecordsHold (gs : List GuardedRecord) (s : State w) :=
+  ∀ g ∈ gs, g.Holds s
+
+private def guardReceiver (r : RecordReceiver ready) : GuardedRecord :=
+  ⟨r.allowed, r.factory, .pending r.cell r.binding⟩
 
 open LinkedBehavior in
-private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding) (watch : Watch)
-    (bounded : Bool) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+private theorem guardReceiver_link (r : RecordReceiver ready) (w display) :
+    (guardReceiver r).Holds (linkState w display ready) := by
+  refine ⟨Access.linkState r.closed, r.bound, ?_⟩
+  change FactoryAt r.factory (linkState w display ready)
+
+  cases chosen : r.factory with
+  | none => trivial
+  | some f =>
+    have known : f.Holds ready := by simpa only [chosen, FactoryAt] using r.factoryAtLink
+    exact known
+
+open LinkedBehavior in
+/-- Advance each independent record fact on the same executed row. A failed
+frame drops its fact; it cannot change the row or start a new schedule. -/
+private def advanceGuards (p : Facts) (u : PreparedUnit) (after : Facts) (gs : List GuardedRecord) :
+    (next : List GuardedRecord) × (facts : Facts) × PLift (∀ {w} n (s t : State w) f,
+      GuardedRecordsHold gs s → Holds p s → runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t →
+      Holds after t → GuardedRecordsHold next t ∧ Holds facts t) :=
+  match gs with
+  | [] => ⟨[], after, ⟨by intro w n s t f _ _ _ h; exact ⟨by simp [GuardedRecordsHold], h⟩⟩⟩
+  | g :: rest =>
+    let step := watchStep p g.allowed g.factory g.watch u
+    let ⟨updated, ⟨restore⟩⟩ := restoreWatch g.allowed g.factory step.after p after
+    let ⟨tail, facts, ⟨later⟩⟩ := advanceGuards p u updated rest
+    let head : GuardedRecord := ⟨g.allowed, g.factory, step.after⟩
+    let live := !(step.after matches .off)
+    ⟨if live then head :: tail else tail, facts, ⟨by
+      intro w n s t f guards known run post
+      have h := step.post n s t f (guards g List.mem_cons_self) known run
+      obtain ⟨hs, done⟩ := later n s t f (fun x hx => guards x (List.mem_cons_of_mem _ hx)) known run
+        (restore _ h post)
+      refine ⟨?_, done⟩
+      split
+      · intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact h
+        · exact hs x hx
+      · exact hs⟩⟩
+
+open LinkedBehavior in
+private def normalize (guards : List GuardedRecord)
+    (bounded : Bool) (recordPivots : Std.HashSet Nat) (p : Facts)
     (units : List LinkedUnit) :
-    (result : List LinkedUnit) × (bound : Nat) ×
-      PLift (∀ {w} n (s : State w), watch.Holds allowed factory s → Holds p s → (if bounded then bound else 0) ≤ n →
-        runUnits n units s = runUnits n result s) :=
+    (result : Std.HashSet Nat → List LinkedUnit) × (bound : Nat) ×
+      PLift (∀ keepOriginal, ∀ {w} n (s : State w), GuardedRecordsHold guards s → Holds p s → (if bounded then bound else 0) ≤ n →
+        runUnits n units s = runUnits n (result keepOriginal) s) :=
   match units with
-  | [] => ⟨[], 0, ⟨fun _ _ _ _ _ => rfl⟩⟩
+  | [] => ⟨fun _ => [], 0, ⟨by intros; rfl⟩⟩
   | u :: rest =>
     let ⟨firstBound, inferred⟩ := projectionStep bounded p recordPivots u
-    -- Facts describe the original step, even when its replacement is disabled.
-    let a := if keepOriginal.contains u.id then
-      { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
-      else inferred
+    let emitted (keep : Std.HashSet Nat) := if keep.contains u.id then u.stmt else inferred.stmt
     let watched : LinkedUnit := (u.id, inferred.stmt, u.env)
-    let region := watchStep p allowed factory watch (PreparedUnit.ofUnit watched)
-    let ⟨next, ⟨restore⟩⟩ := restoreWatch allowed factory region.after p a.after
-    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed factory region.after bounded recordPivots keepOriginal next rest
-    ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,
+    let ⟨remaining, next, ⟨advance⟩⟩ := advanceGuards p (PreparedUnit.ofUnit watched) inferred.after guards
+    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize remaining bounded recordPivots next rest
+    ⟨fun keep => (u.id, emitted keep, u.env) :: tail keep, max firstBound tailBound,
       ⟨by
-        intro w n s guarded hs enough
+        intro keep w n s guarded hs enough
         have first : (if bounded then firstBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
         have later : (if bounded then tailBound else 0) ≤ n := by cases bounded <;> simp_all [Nat.max_le]
         obtain ⟨id, st, env⟩ := u
-        have eqv : runUnit (W := w) n env id st s = runUnit n env id a.stmt s := by
-          simp only [runUnit, inRegion, M.bind_apply, modifyState, a.same n _ (hs.region _) first]
+        have eqv : runUnit (W := w) n env id st s = runUnit n env id (emitted keep) s := by
+          dsimp only [emitted]
+          split
+          · rfl
+          · simp only [runUnit, inRegion, M.bind_apply, modifyState, inferred.same n _ (hs.region _) first]
         simp only [LinkedUnit.id, LinkedUnit.env, runUnits, M.bind_apply, ← eqv]
         cases h : runUnit n env id st s with
         | ok f t =>
           have watchedRun : runUnit n watched.env watched.id watched.stmt s = .ok f t := by
             simpa only [watched, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, runUnit, inRegion, M.bind_apply,
               modifyState, inferred.same n _ (hs.region _) first] using h
-          have protected_ := region.post n s t f guarded hs watchedRun
           obtain ⟨mid, exec, rfl⟩ := runUnit_ok h
-          exact ih n _ protected_ (restore _ protected_ ((a.post n _ _ f rfl (hs.region _) exec).region 0)) later
+          obtain ⟨guards', facts'⟩ := advance n s _ f guarded hs watchedRun ((inferred.post n _ _ f rfl (hs.region _) exec).region 0)
+          exact ih keep n _ guards' facts' later
         | _ => rfl⟩⟩
 
 
@@ -1749,14 +1805,16 @@ private theorem linkedRootFacts (hw : HostPromise.Worlds promises w) :
 
 /-- This proof concerns the actual linked units. It starts with the linked
 cell domains and checks the initial iterator descriptors when the host seals
-them. Every result, including abrupt completion, is preserved above the returned
-bound. Exact mode selects replacements that agree at every fuel. -/
-def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat := {})
-    (receiver : Option (RecordReceiver ready) := none) :
-    (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
+them. Prepare once; the emitter keeps original rows at the supplied IDs. For
+every mask, legacy runUnits results (including abrupt completion) agree above
+the returned depth bound. Exact mode selects replacements that agree at every
+legacy fuel. -/
+def prepareRows (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
+    (units : List LinkedUnit)
+    (receivers : List (RecordReceiver ready) := []) :
+    (result : Std.HashSet Nat → List LinkedUnit) × (bound : Nat) × PLift (∀ keep, ∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
       runUnits n units (LinkedBehavior.linkState w display ready) =
-        runUnits n result (LinkedBehavior.linkState w display ready)) :=
+        runUnits n (result keep) (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
   let p : Facts := {
     live := fun c => (ready.cellAt c).isSome
@@ -1765,9 +1823,13 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
     absentKeys := absentKeys promises ready
     unreplacedSet := HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)
   }
-  let ⟨allowed, factory, watch, ⟨initial⟩⟩ := initialWatch receiver
-  let ⟨result, bound, ⟨proof⟩⟩ := normalize allowed factory watch bounded recordPivots keepOriginal p units
-  ⟨result, bound, ⟨fun w hw display n enough => proof n _ (initial w display) ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
+  let guards := receivers.map guardReceiver
+  have initial (w display) : GuardedRecordsHold guards (LinkedBehavior.linkState w display ready) := by
+    intro g h
+    obtain ⟨r, _, rfl⟩ := List.mem_map.mp h
+    exact guardReceiver_link r w display
+  let ⟨result, bound, ⟨proof⟩⟩ := normalize guards bounded recordPivots p units
+  ⟨result, bound, ⟨fun keep w hw display n enough => proof keep n _ (initial w display) ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
     fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
       by_cases offered : HostPromise.nativeArrayIteration ∈ promises
@@ -1776,6 +1838,15 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
     obtain ⟨⟨known⟩, _⟩ := Option.isSome_iff_exists.mp enabled
     obtain ⟨⟨obj, source, objOrdinary, method⟩, ⟨iterator, prototype, iterOrdinary, next⟩⟩ := known
     exact ⟨⟨⟨obj, source, objOrdinary, method⟩, ⟨iterator, prototype, iterOrdinary, next⟩⟩, hw _ offered⟩⟩ enough⟩⟩
+
+/-- For a single schedule, emit every checked row replacement. -/
+def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
+    (units : List LinkedUnit) :
+    (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
+      runUnits n units (LinkedBehavior.linkState w display ready) =
+        runUnits n result (LinkedBehavior.linkState w display ready)) :=
+  let ⟨emit, bound, ⟨sound⟩⟩ := prepareRows bounded promises recordPivots ready units
+  ⟨emit {}, bound, ⟨sound {}⟩⟩
 
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (units : List LinkedUnit) :

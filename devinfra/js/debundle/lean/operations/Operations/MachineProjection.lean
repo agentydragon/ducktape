@@ -3,10 +3,9 @@ module
 public import Operations.MachineInitializer
 public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.MachineExpression
+public import EsmSplit.CoreJS.MachineStableIntrinsic
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
-public import EsmSplit.CoreJS.StableIntrinsicRecognition
 import EsmSplit.CoreJS.HostAdmission
 import EsmSplit.CoreJS.SuspendingFuel
 
@@ -24,9 +23,7 @@ expression's own transitions, preserving the state and the saved frames. -/
   Evaluates s env a cost v s
 
 theorem Reads.literal (hit : a.literalValue? = some v) : Reads s env a 1 v := by
-  intro k n
-  cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-    subst v <;> rfl
+  exact fun k n => congrFun (Machine.literalStep hit env k n) s
 
 /-- ToString on a String is identity. Entering the operand and resuming its
 frame still consume two transitions. -/
@@ -68,21 +65,6 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
     (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
     Reads s env (.binary op a b) (i + j + 3) v :=
   Evaluates.binary left right operation
-
-/-- A stable ambient binding supplies its host identity directly only
-when the realm does not represent that identity by a heap object. -/
-theorem Reads.stableBinding {binding identity : String}
-    (read : w.StableRead (.binding binding) (.identity identity))
-    (plain : modeledRealmAddr? (.host identity) = none) :
-    Reads s env (.prim (.globalRef binding) []) 3 (.host identity) :=
-  fun k n => resumeValue (m := readObservedRef (.binding binding))
-    (congrFun (read.readObservedRef_eq_pure plain) s) k n
-
-theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
-    Reads s env d.readExpr 7 d.property.value.val := by
-  obtain ⟨route, owner, value⟩ := direct
-  exact Reads.member (Reads.stableBinding hw.1 owner)
-    fun _ => congrFun (StableIntrinsic.member_ok hw route value) s
 
 theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
     Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
@@ -136,13 +118,10 @@ theorem Reads.declarationBudget {id dest} {kind : DeclKind} {name : Name}
     (live : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) (fuel : Nat) :
     CoreJS.inRegion id (Machine.execStmt fuel env (.decl kind name a)) s =
       if fuel < i + 3 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
-  have run := declBoundary bound live read
-  by_cases low : fuel < i + 3
-  · rw [ite_eq_left low]
-    have small := run 0
-    rw [ite_eq_left rfl] at small
-    exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
-  · rw [ite_eq_right low, show fuel = fuel - (i+2) + 1 + i + 1 by omega, run, ite_eq_right (by omega)]
+  apply Suspending.resultAtBoundary (k := i+2)
+    (fun le => Suspending.unitStep_le le id env (.decl kind name a) s)
+  · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using declBoundary bound live read 0
+  · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using declBoundary bound live read 1
 
 /-- Lexical initialization needs a linked cell. Assignment to a hoisted
 var reads that cell, so it must already contain a writable binding. -/
@@ -335,7 +314,7 @@ theorem Derivation.read {entries e cells cost} {ready : State u} (h : Derivation
     exact Reads.named (by
       simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans live]
       rfl)
-  | direct mem direct => exact Reads.intrinsic (hw _ mem) direct
+  | direct mem direct => exact Evaluates.intrinsic (hw _ mem) direct
   | binary _ _ ok left right =>
     exact Reads.binary (left fun a ha => same a (List.mem_append_left _ ha))
       (right fun a ha => same a (List.mem_append_right _ ha))
@@ -402,6 +381,10 @@ def intrinsic? (entries : List StableIntrinsic) (ready : State u) (env : Env) (e
 
 private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     Option (Projection s env e) := do
+  if let .callMethod .. := e then
+    let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? contract.entries e
+    let result := shape.result
+    return ⟨[], result.value, result.cost, fun t _ _ => result.read (contract.holds d mem) t env⟩
   if let some result := reachedLeaf contract.entries s env e then
     return ⟨result.cells, result.value, result.cost, fun _ same _ =>
       result.derivation.read contract.holds same⟩

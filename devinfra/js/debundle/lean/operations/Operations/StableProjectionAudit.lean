@@ -196,6 +196,21 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
     have miss : p.dest ∉ c.dest :: c.source.cells := by simp [Ne.symm apart, left]
     exact fun a mem => (linkState w d ready).cellAt_assign_other _ _ a fun h => miss (h ▸ mem)
 
+theorem walkRuns {ready pre us vs} (walk : MachineCapture.Walk ps us vs ready pre) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready (pre ++ us) (pre ++ vs) := by
+  intro w hw d n
+  induction walk with
+  | swap tail =>
+    obtain ⟨a,b,rfl,first,same⟩ := tail.rows
+    simp only [List.nil_append]
+    rw [← runUnits_same n same]
+    exact firstRuns first w hw d n
+  | @step s env x e kind i pre row _ ih =>
+    rcases StableRead.rowRun row hw i n with low | done
+    · simp only [List.cons_append, runUnits_cons_apply, low (linkState w d s) (fun _ _ => rfl)]
+    · simp only [List.cons_append, runUnits_cons_apply, done (linkState w d s) (fun _ _ => rfl)]
+      exact ih
+
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
   cases step with
@@ -206,7 +221,7 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
   | lexical a b left right safe prefixRun live =>
     exact fun w _ => LexicalExchange.runs (LexicalExchange.ofWrite a left)
       (LexicalExchange.ofWrite b right) safe prefixRun live w
-  | capture first => exact firstRuns first
+  | capture walk => exact walkRuns walk
 
 theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by

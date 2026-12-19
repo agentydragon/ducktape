@@ -90,7 +90,15 @@ export { state }
   );
   writeFileSync(
     path.join(input, "operations.json"),
-    JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "separate.mjs",
+        units: [2],
+        importOrder: [],
+        imports: { "entry.mjs": ["separate.mjs"] },
+      },
+    ])
   );
   const out = path.join(tmp, "native-printer-asi-out");
   const verdict = certify(entry, path.join(input, "operations.json"), out);
@@ -109,7 +117,15 @@ test("a snapshot cannot move before the conditional assignment it reads", async 
   writeFileSync(entry, "let value = 0; if (true) value = 1; export const snapshot = value;");
   writeFileSync(
     path.join(input, "operations.json"),
-    JSON.stringify([{ source: "entry.mjs", target: "snapshot.mjs", units: [2] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "snapshot.mjs",
+        units: [2],
+        importOrder: ["entry.mjs"],
+        imports: { "entry.mjs": ["snapshot.mjs"] },
+      },
+    ])
   );
   assert.equal((await import(pathToFileURL(entry))).snapshot, 1);
   const out = path.join(tmp, "conditional-snapshot-out");
@@ -149,7 +165,13 @@ export function read() { return current; }
   assert.deepEqual(original, ["undefined", "function", true]);
 
   const move = (order, out) => {
-    const request = { source: "entry.mjs", target: "setup.mjs", units: [1, 2], imports: { "entry.mjs": order } };
+    const request = {
+      source: "entry.mjs",
+      target: "setup.mjs",
+      units: [1, 2],
+      importOrder: [],
+      imports: { "entry.mjs": order },
+    };
     writeFileSync(path.join(input, "operations.json"), JSON.stringify([request]));
     return split(input, out, "entry.mjs", ["--lower-all"]);
   };
@@ -284,15 +306,27 @@ for (const [name, change, refusal] of [
   ["bare-move-object", ([first]) => first, /expected a JSON array of operations/],
   [
     "stale-owner",
-    (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],
-    /operation 4: source unit 1 belongs to `shared\/tick.mjs`/,
+    (requests) => [
+      ...requests,
+      {
+        source: "lib/api.mjs",
+        target: "stale.mjs",
+        units: [1],
+        importOrder: [],
+        imports: {
+          "lib/api.mjs": ["before.mjs", "lib/provider.mjs", "shared/advance.mjs"],
+          "consumer.mjs": ["before.mjs", "state.mjs", "lib/api.mjs"],
+        },
+      },
+    ],
+    /operation 4: move 1: source unit 1 belongs to `shared\/tick.mjs`/,
   ],
   [
     "introduced-cycle",
     // `advance` reads the hoisted `tick` declared after it, which stays behind.
     ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
     // The moved function's lazy read closes a cycle, but `lib/api.mjs` would have to export `tick`.
-    /operation 2: move would create an import cycle between shared\/advance\.mjs and lib\/api\.mjs; lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
+    /operation 2: lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
   ],
   [
     "writer-left-behind",
@@ -322,7 +356,10 @@ test("a single file keeps the relative logical entry name from its operation", a
      export function advance() { current = nextValue(current); }`
   );
   const [request] = JSON.parse(readFileSync(path.join(fixtures, "static_graph/operations.json")));
-  writeFileSync(path.join(input, "operations.json"), JSON.stringify([request]));
+  writeFileSync(
+    path.join(input, "operations.json"),
+    JSON.stringify([{ ...request, importOrder: [], imports: { "lib/provider.mjs": ["shared/next-value.mjs"] } }])
+  );
   const out = path.join(tmp, "emitted-singleton");
   const verdict = certify(path.join(input, "lib/provider.mjs"), path.join(input, "operations.json"), out);
   assert.deepEqual(verdict.modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);

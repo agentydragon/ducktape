@@ -5,3 +5,4 @@ members:
     selector: { binding: { name: makeFirst, kind: function_declaration } }
   - name: makeSecond
     selector: { binding: { name: makeSecond, kind: function_declaration } }
+imports: [{ module: keys }]

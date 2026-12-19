@@ -58,6 +58,11 @@ func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fence
 	return completeCommit(ctx, g, lease, fence, githubmodel.EventCheckRun, runs,
 		func(run githubmodel.CheckRun) (publication.Revision, int64) {
 			return publication.Revision{RepositoryID: run.RepositoryID, SHA: run.HeadSHA}, run.ID
+		}, func(run githubmodel.CheckRun) *time.Time {
+			if run.CompletedAt != nil {
+				return run.CompletedAt
+			}
+			return run.StartedAt
 		}, observeGitHubCheckRun)
 }
 
@@ -66,14 +71,15 @@ func (g *State) CompleteCommitStatuses(ctx context.Context, lease RefreshLease, 
 	return completeCommit(ctx, g, lease, fence, githubmodel.EventStatus, statuses,
 		func(status githubmodel.CommitStatus) (publication.Revision, int64) {
 			return publication.Revision{RepositoryID: status.RepositoryID, SHA: status.SHA}, 0
-		}, observeGitHubCommitStatus)
+		}, func(status githubmodel.CommitStatus) *time.Time { return status.UpdatedAt }, observeGitHubCommitStatus)
 }
 
 func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fence AccessFence, event githubmodel.EventName,
-	observations []T, revision func(T) (publication.Revision, int64),
+	observations []T, revision func(T) (publication.Revision, int64), changedAt func(T) *time.Time,
 	record func(context.Context, transaction.Tx, int64, int64, T, time.Time, int64) (bool, error),
 ) error {
-	return g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
+	var tally repairTally
+	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
 		commit, ok := lease.Key.(CommitRefreshKey)
 		if !ok || commit.Event != event {
 			return errors.New("commit refresh lease does not match its observation resource")
@@ -84,6 +90,10 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		// leased already checked the parent generation and SHA under the GitHub lock.
 		at := now()
 		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil || len(observations) == 0 {
+			return err
+		}
+		var err error
+		if tally, err = newRepairTally(ctx, tx, string(event), lease, commit.AppID, commit.InstallationID, commit.Subject); err != nil {
 			return err
 		}
 		var changed bool
@@ -97,6 +107,7 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 			if err != nil {
 				return err
 			}
+			tally.observe(appended, changedAt(observation), at)
 			if lease.pendingThrough > 0 && checkID != 0 {
 				ids = append(ids, checkID)
 			}
@@ -119,6 +130,10 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		}
 		return nil
 	})
+	if err == nil {
+		tally.record(ctx)
+	}
+	return err
 }
 
 func (f AccessFence) matches(appID, installationID int64, subject SubjectKey) bool {
@@ -135,7 +150,8 @@ func settleRefresh(ctx context.Context, tx transaction.Tx, key RefreshKey, at ti
 
 // CompleteReviews commits the current submitted and dismissed reviews under their independent refresh lease.
 func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence AccessFence, reviews []githubmodel.ReviewObservation) error {
-	return g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
+	var tally repairTally
+	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
 		review, ok := lease.Key.(ReviewRefreshKey)
 		if !ok {
 			return errors.New("reviews require a review refresh lease")
@@ -144,6 +160,11 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 			return errors.New("a review refresh requires its pull request repository access fence")
 		}
 		at := now()
+		var err error
+		if tally, err = newRepairTally(ctx, tx, string(githubmodel.EventPullRequestReview), lease,
+			review.AppID, review.InstallationID, review.Subject); err != nil {
+			return err
+		}
 		changed := false
 		for _, observation := range reviews {
 			result, err := observeGitHubPRReview(ctx, tx, review.AppID, review.InstallationID,
@@ -151,6 +172,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 			if err != nil {
 				return err
 			}
+			tally.observe(result.changed, observation.SubmittedAt, at)
 			changed = changed || result.changed
 		}
 		if lease.pendingThrough > 0 && len(reviews) > 0 {
@@ -176,6 +198,10 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 		}
 		return nil
 	})
+	if err == nil {
+		tally.record(ctx)
+	}
+	return err
 }
 
 func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app, installation int64, subject SubjectKey, event githubmodel.EventName, ids []int64) error {
@@ -209,8 +235,10 @@ func (o SubjectObservation) revision(subject SubjectKey) string {
 // CompleteSubject commits a subject read and its PR observation together under the subject lease.
 func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence AccessFence, observation SubjectObservation) error {
 	var branchChange *branchChange
+	var tally *repairTally
 	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
 		branchChange = nil
+		tally = nil
 		subject, ok := lease.Key.(SubjectKey)
 		if !ok {
 			return errors.New("subject observations require a subject refresh lease")
@@ -241,7 +269,11 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 			return err
 		}
 		if observation.PullRequest != nil {
-			if err := lease.observePullRequest(ctx, tx, subject, fence.Key, *observation.PullRequest, at, &changed); err != nil {
+			tally = &repairTally{
+				resource: string(githubmodel.EventPullRequest), prState: pullRequestStateLabel(observation.PullRequest.State),
+				first: lease.firstRefresh, queued: lease.receiptsQueued,
+			}
+			if err := lease.observePullRequest(ctx, tx, g.mergeability, subject, fence.Key, *observation.PullRequest, at, &changed, tally); err != nil {
 				return err
 			}
 		}
@@ -257,6 +289,9 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 		}
 		return g.publication.Publish(ctx, tx, fence.Key.AppID, changes)
 	})
+	if err == nil && tally != nil {
+		tally.record(ctx)
+	}
 	if err == nil && branchChange != nil {
 		countBranchObservation(ctx, branchChange.webhookSeen)
 		slog.InfoContext(ctx, "GitHub branch head observed", "repository", branchChange.repository,

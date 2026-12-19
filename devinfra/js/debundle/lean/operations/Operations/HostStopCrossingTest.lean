@@ -19,9 +19,11 @@ private def parseGraph (text source : String) (ps : List HostPromise) : IO Graph
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init ps source input)
 
-private def parseMove (text : String) (move : MoveOperation) (ps : List HostPromise) : IO (Program × Program) := do
-  let graph ← parseGraph text move.source ps
-  let moved ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
+private def parseMove (text : String) (request : Operation) (ps : List HostPromise) : IO (Program × Program) := do
+  let [source] := request.modules | throw (IO.userError "expected one source")
+  let [_] := request.targets | throw (IO.userError "expected one move")
+  let graph ← parseGraph text source ps
+  let moved ← IO.ofExcept ((graph.apply request []).mapError (·.reason))
   return (graph.installed, moved.layout.installed)
 
 private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
@@ -129,7 +131,7 @@ private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIterati
 public def main (args : List String) : IO Unit := do
   let kind :: entry :: log :: keys := args | throw (IO.userError "expected kind, entry and operations")
   let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile log))
-  let [.move move] ← IO.ofExcept (Operation.parseLog json) | throw (IO.userError "expected one move")
+  let [move] ← IO.ofExcept (Operation.parseLog json) | throw (IO.userError "expected one move")
   let programs := parseMove (← IO.FS.readFile entry) move
   match kind, keys with
   | "literal", [name] =>

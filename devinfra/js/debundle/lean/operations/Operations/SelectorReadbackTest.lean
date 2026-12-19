@@ -268,8 +268,8 @@ private def nested : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], .exact []⟩
-  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], .exact []⟩
+  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], .declared []⟩
+  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], .declared []⟩
   let split (ordinal : Nat) := do
     -- Keep both schedules in original order, regardless of which file runs first.
     let targets := [group.target, (takeOne ordinal).target]

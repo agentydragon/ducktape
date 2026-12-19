@@ -55,7 +55,11 @@ test("moved sites keep their template object identity, strings and member receiv
 });
 
 test("a graph input moves a unit beside its tagged templates", async () => {
-  const { out, modules } = split("consumer.mjs", operations.slice(2), ["--host-promise", "ecmascript"]);
+  const { out, modules } = split(
+    "consumer.mjs",
+    [{ ...operations[2], importOrder: [], imports: { "entry.mjs": ["bar.mjs"], "consumer.mjs": ["entry.mjs"] } }],
+    ["--host-promise", "ecmascript"]
+  );
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
   for (const root of [fixture, out]) {
     const consumer = await import(pathToFileURL(path.join(root, "consumer.mjs")));

@@ -1,3 +1,4 @@
+imports: [{ module: math }]
 source_matches:
   - match: "var starAreaFactor = EXPR, starRadiusRatio = Math.sin(shapePi / 10) / Math.sin(EXPR), DECLARATORS;"
     bindings: [starAreaFactor, starRadiusRatio]

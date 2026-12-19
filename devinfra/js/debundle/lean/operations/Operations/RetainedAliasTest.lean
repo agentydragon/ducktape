@@ -222,9 +222,9 @@ private def exercise (exchange : Bool) : IO Unit := do
   -- Leaving marker at the entry exchanges the first two initializers.
   let cell := if exchange then [1, 2] else [0, 1, 2]
   let batch : Operation := .batch [
-    ⟨entry, "cell.mjs", cell, .exact []⟩,
-    ⟨entry, "writer.mjs", [3], .exact ["cell.mjs"]⟩,
-    ⟨entry, "callback.mjs", [4], .exact ["writer.mjs"]⟩] []
+    ⟨entry, "cell.mjs", cell, .declared []⟩,
+    ⟨entry, "writer.mjs", [3], .declared ["cell.mjs"]⟩,
+    ⟨entry, "callback.mjs", [4], .declared ["writer.mjs"]⟩] [(entry, ["cell.mjs", "callback.mjs"])]
   let detach : Operation := .move ⟨"cell.mjs", "detached.mjs", [2], .exact ["cell.mjs"]⟩
   let rename : Operation := .rename ⟨"callback.mjs", "receive", "deliver"⟩
   let ops := [batch, detach, rename]

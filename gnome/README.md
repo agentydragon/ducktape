@@ -86,3 +86,21 @@ busctl --user call org.gnome.Shell /org/gnome/Shell \
 publishes fixture screenshots for visual review. There is no checked-in pixel
 golden, and screenshot differences are not a test assertion; the gate checks
 render health. Setup and capture details live in `aiquota/gnome/test_render.py`.
+
+### Layout debugging
+
+When a popup is laid out wrongly, get the shell's own numbers instead of guessing. Run the
+render test with `GNOME_LAYOUT_DEBUG=1`:
+
+```bash
+bbr test //aiquota/gnome:test_render --test_env=GNOME_LAYOUT_DEBUG=1 --test_filter=<test>
+```
+
+Each `GnomeMenuCapture.capture` then also publishes two outputs: `layout-tree` (JSON: every
+actor's type, style class, text, screen box and `[minimum, natural]` width request) and
+`layout-overlay` (the screenshot with every actor outlined; meters are labelled with allocated
+width and width request). Fetch them with `bbapi artifact download <invocation> files/<hash>`
+(`bbapi artifact list <invocation>` shows the records). Read a mismatch from the tree: an
+actor's allocation is its parent's share of the spare width, and each `x_expand` sibling takes
+part of it. A new extension needs a `GetActorTree` method in its `shell-test.xml`, which the
+shared `exportShellTest` implements.

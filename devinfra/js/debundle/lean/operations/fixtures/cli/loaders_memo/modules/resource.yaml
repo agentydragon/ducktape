@@ -8,3 +8,4 @@ source_matches:
         }, SEQ_EXPRS) : memo = EXPR), memo;
       }
     bindings: [{ local: readable, name: label_resource }]
+imports: []

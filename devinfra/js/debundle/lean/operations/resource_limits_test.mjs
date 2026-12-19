@@ -19,7 +19,18 @@ async function checkMove(body, expected, stop) {
     if (result !== ${JSON.stringify(expected)}) throw "wrong result";
     export { result };`
   );
-  writeFileSync(log, JSON.stringify([{ source: "provider.mjs", target: "result.mjs", units: [0] }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "provider.mjs",
+        target: "result.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
+      },
+    ])
+  );
   const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
     encoding: "utf8",
   });
