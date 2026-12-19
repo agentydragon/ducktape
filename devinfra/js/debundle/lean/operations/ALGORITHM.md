@@ -96,6 +96,20 @@ The strict CLI still needs to instantiate this interface, enforce the flags
 and deployment above, and bind the frozen intent and verified paths and
 bytes to that readback. Changes to source lowering need their own proof.
 
+### Acorn checkpoint
+
+In the [three-file variant](PLAN.md#stage-r), location requests only
+whitespace. Its units 35–38 move before 29.
+In the [full checkpoint test](https://app.buildbuddy.io/invocation/163f09f7-df8f-4476-94dd-b01bac41a517),
+`HostPremises.ecmascript.specialize World.probe` satisfies `[.ecmascript]`.
+With display `[]` and bound 2542, both programs stop inspecting
+`%Object.hasOwn%` at unit 29 with empty queues. The same `Position` cell
+contains `undefined` in the source and object `⟨36, 0⟩` in the candidate,
+where unit 36 already installed `offset`. That difference refutes the
+checkpoint equation. In this world both exhaust fuel at 2541. In the
+specialized startup world both return normally at 2542. Neither control repairs the
+failed equation or shows a discrepancy in native JavaScript.
+
 ## Representation
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
@@ -138,7 +152,7 @@ unassigned policy only to unclaimed units. Freeze spellings, paths, exports, pin
 **every** ordered request list, including empty ones, before validation.
 
 **Resolve one layout (target).** For the [Acorn split](PLAN.md#stage-r),
-the author supplies the three lists. Resolve each specifier once relative
+the author supplies all four lists. Resolve each specifier once relative
 to its importer. A list determines both order and membership. Reject
 missing, duplicate, unknown or self targets. Check each named binding and
 the importer's own side-effect obligations against that list. Keep extra

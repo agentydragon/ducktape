@@ -54,28 +54,28 @@ which callers still need recursive results before changing any promise.
 
 **R · Checked representation and fixed layout · Frontend owner · Partial.**
 Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
-entry (`e2478dfe…`). This is the requested tree, not a publication claim:
+entry (`e2478dfe…`). The author supplied these [exact rows](ALGORITHM.md#representation):
 
-| File             | Original units and contents                                           | Requests in order    |
-| ---------------- | --------------------------------------------------------------------- | -------------------- |
-| `whitespace.mjs` | 22–23: `isNewLine`, `nextLineBreak`                                   | none                 |
-| `location.mjs`   | 35–38: `Position`, offset assignment, `SourceLocation`, `getLineInfo` | whitespace           |
-| `entry.mjs`      | 0–21, 24–34, 39–446 including the public exports                      | whitespace, location |
+| File             | Source ordinals and contents                                          | Requests in order           |
+| ---------------- | --------------------------------------------------------------------- | --------------------------- |
+| `setup.mjs`      | 0–21, 24–34: early initialization                                     | none                        |
+| `whitespace.mjs` | 22–23: `isNewLine`, `nextLineBreak`                                   | none                        |
+| `location.mjs`   | 35–38: `Position`, offset assignment, `SourceLocation`, `getLineInfo` | setup, whitespace           |
+| `entry.mjs`      | 39–446 including the original public exports                          | setup, whitespace, location |
 
-Use [exact rows](ALGORITHM.md#representation) in the existing
-[CoreJS program](../EsmSplit/CoreJS/Syntax.lean). Location imports
-`nextLineBreak` and exports the three definitions; offset is an assignment.
-The entry imports both whitespace helpers and the three location exports.
-Reuse the original export list at 446, including aliases. Do not
-add `nextLineBreak` to the entry's public API.
+The [strict run](https://app.buildbuddy.io/invocation/06d4a457-4073-4d0e-932c-c72636aca017)
+published all four files. Node checked export names, constructor identities
+and source locations. The current evaluator's `all-outcomes` proof and
+certified normal startup do not establish universal machine equality.
 
-Show the emitted definitions, imports and remaining entry. Compare
-parsing and source locations on multiline input against the unsplit
-entry in Node. Check public names and live bindings. The [first strict attempt](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
-on `b520a31de9` refused operation 1, move 2. The checker could not
-exchange units 31 and 35. The same diagnostic flags a separate risk:
-unit 36 could throw ahead of source predecessor 6. No throw was
-observed and no files were published.
+**Why setup comes first.** Leaving setup in the entry with requests
+`[whitespace, location]` runs unit 35 before 29. This [three-file preview](https://app.buildbuddy.io/invocation/865f6fe1-c951-400f-878e-75ca2e4f4178)
+matched the tested Node observations. The [strict check](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
+refused operation 1, move 2: it could not exchange units 31 and 35.
+The same diagnostic flags a possible throw by 36 ahead of 6. No throw was
+observed and no files were published. A [different observation](ALGORITHM.md#acorn-checkpoint)
+refutes exact machine equality for this order. The four-file spec puts
+29 before 35 explicitly. The checker never needs to guess that edit.
 
 [InspectedIntent](Operations/InspectedIntent.lean) checks one captured
 inventory, original occurrences and ordered requests against inspected
