@@ -60,13 +60,16 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
         client ⟨input, final, tree, q, ⟨files, installed⟩, target.symm ▸ startup,
           pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
 
-/-- Each read runs in the state left by the previous call, including a caught throw. -/
+/-- Keep the original reader across writes and caught throws, checking its live export at each step. -/
 private def exercise (ns : Name → Option Addr) : M World.probe Unit := do
   let some count := ns "count" | unknown "missing count"
   let some snapshot := ns "snapshot" | unknown "missing snapshot"
   unless ns "alias" == some count && count != snapshot do unknown "wrong alias or snapshot address"
+  let reader ← MachineClient.read ns "read"
   let check (step : String) (n : Float) : M World.probe Unit := do
-    unless (← MachineClient.invoke ns "read" 128 .undef []) == .num n do
+    unless ← lift (strictEq (← MachineClient.read ns "read") reader World.probe.hostObject) do
+      unknown s!"{step}: read changed identity"
+    unless (← Machine.call 128 reader .undef []) == .num n do
       unknown s!"{step}: read() did not return {n}"
     for name in ["count", "alias", "snapshot"] do
       let expected := if name == "snapshot" then 0 else n
