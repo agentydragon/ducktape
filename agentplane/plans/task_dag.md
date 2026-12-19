@@ -1265,6 +1265,10 @@ flowchart LR
     SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
+    SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
+    SAMPLER_CHAINING_LIVE_CHECKS[Unscheduled: live sanity checks of continued API calls]
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1605,6 +1609,32 @@ compaction.
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
 thread.
+
+### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
+
+**Decision, unscheduled (operator, 2026-12-19).** Direct Anthropic Messages calls bypass LLM ingress
+and LiteLLM, so they leave no Langfuse generation. A Responses WebSocket turn's generation carries
+its Session but not its step or attempt: LiteLLM copies each turn's metadata from the handshake
+([plan](../sampler/plans/incremental_input.md#websocket-path)). Alternatives: route the
+Anthropic routes through LLM ingress and LiteLLM; add Sampler-side Langfuse export, possibly optional
+per route ([sketch](../sampler/plans/anthropic.md#optional-langfuse-export)); or both. No
+recommendation yet. Question for review: which calls must reach Langfuse, with which attribution?
+
+**Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
+the gaps.
+
+### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
+
+**Unscheduled (operator request 2026-12-19).** Check chaining against the real direct APIs: the
+OpenAI Responses routes (`store` with `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`, through LiteLLM)
+and the Anthropic Messages routes (`message_threads`). Extend the manual
+`//agentplane/sampler:test_live_provider` and `:test_live_anthropic_provider` targets: a Session's
+second sampling request continues the first (`previous_response_id`, `thread: {type: continue}`),
+including across a tool round trip, and the answer uses context that only the earlier turns hold.
+Fake-provider tests already cover the request shapes; this covers what only the providers decide.
+The ChatGPT WebSocket route is out of scope: the luna canary checks it on staging.
+
+**Exit.** Both manual targets run a continued exchange against the real API and pass.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
