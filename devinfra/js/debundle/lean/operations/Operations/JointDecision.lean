@@ -53,9 +53,10 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
       Prefix work (HostPromise.Worlds ps)
   | append (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
-  | forwarded {next depth}
-      (left : ForwardedClosure.Pair work.pair.before.ready work.left next depth)
-      (right : ForwardedClosure.Pair work.pair.before.ready work.right next depth) :
+  | forwarded {next}
+      (swapped : SameUnits work.left.reverse work.right)
+      (left : ForwardedClosure.Pair work.pair.before.ready work.left next)
+      (right : ForwardedClosure.Pair work.pair.before.ready work.right next) :
       Prefix work (fun _ => True)
   | lexical {next : State World.probe} {leftKnown rightKnown : List Addr}
       (left : MachinePrefix.Lexical work.pair.before.ready [] work.left next leftKnown)
@@ -124,17 +125,18 @@ Compare the allocation and parameter cell as part of the complete post-state. -/
 def forwarded? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (fun _ => True) work) := do
-  let [a,b] := work.left | none
-  let forwards := fun u : LinkedUnit => u.stmt matches .decl .const _ (.call (.var _) [.func _])
-  guard (forwards a || forwards b)
-  let _ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
-  let l ← ForwardedClosure.check? work.pair.before.ready work.left
-  let r ← ForwardedClosure.check? work.pair.before.ready work.right
-  let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? l.machine r.machine
-  let .isTrue depth := (inferInstance : Decidable (l.depth = r.depth)) | none
-  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-    (fun w _ d n => machine w trivial d (n+2))
-  return ⟨saved, .forwarded l.pair (by rw [same, depth]; exact r.pair)⟩
+  match cut : work.left with
+  | [a,b] =>
+    let forwards := fun u : LinkedUnit => u.stmt matches .decl .const _ (.call (.var _) [.func _])
+    guard (forwards a || forwards b)
+    let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
+    let l ← ForwardedClosure.check? work.pair.before.ready work.left
+    let r ← ForwardedClosure.check? work.pair.before.ready work.right
+    let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? l.machine r.machine
+    let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
+      (fun w _ d n => machine w trivial d (n+2))
+    return ⟨saved, .forwarded (by simpa only [cut, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append] using ordered.same) l.pair (same.symm ▸ r.pair)⟩
+  | _ => none
 
 def lexical? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

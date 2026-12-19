@@ -26,6 +26,14 @@ open CoreJS CoreJS.LinkedBehavior
 
 variable {ps : List HostPromise} {a b : Program}
 
+/-- The script-only exact fallback has equality on the active rows even
+when it cannot certify the machine at every fuel. Keep the link boundary
+with those rows so the audit can restore the inert declarations. -/
+structure ExactRows (worlds : World → Prop) (work : MachineFamily.Prepared p q) : Prop where
+  ready : work.pair.before.ready = work.pair.after.ready
+  boundary : MachineFamily.Boundary work.pair
+  runs : ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units
+
 private theorem walkRuns {ready pre us vs} (walk : MachineCapture.Walk ps us vs ready pre) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready (pre ++ us) (pre ++ vs) := by
   intro w hw d n
@@ -63,9 +71,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
   | prefixedCapture rows => exact rows.runs
   | append comparison => exact fun w _ => comparison.runs w
-  | forwarded left right =>
-    intro w _ d n
-    rw [left.run, right.run]
+  | forwarded swapped left right => exact fun w _ => left.exchange right swapped w
   | lexical left right empty =>
     intro w _ d n
     rw [LexicalExchange.lexicalRun left, LexicalExchange.lexicalRun right, empty]

@@ -45,6 +45,22 @@ function compareClosures(fixture, expectedOutput) {
   assert.equal(invokeExport(entry), expectedOutput);
 }
 
+test("a forwarded closure reads the live marker after the exact swap", async () => {
+  const source = (body) =>
+    `function pass(fn) { ${body} } export const marker = 42; export const reader = pass(() => marker);`;
+  const move = (body) => stageMove(source(body), [0, 2], movedReadingEntry);
+  const { entry, operation, out } = move("return fn;");
+  certify(entry, operation, out);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(pathToFileURL(file));
+    assert.equal(api.reader(), api.marker);
+    assert.equal(api.marker, 42);
+  }
+  const eager = move("return fn();");
+  assert.equal((await import(pathToFileURL(eager.entry))).reader, 42);
+  strictRefusal([eager.entry, eager.operation, eager.out]);
+});
+
 test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
 });

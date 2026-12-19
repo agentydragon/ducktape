@@ -258,6 +258,19 @@ control, change the body to `return f();` and the last declaration to
 `export var later = "later";`. The source now exports `early === undefined`.
 Advancing the initializer would change it to `"later"`. Require refusal.
 
+For a closure passed to an identity function, run `installed_forwarded_closure_test`,
+`closure_test` and `forwarded_closure_axioms_test`. The installed check used to
+compare two recursive-evaluator depths after it had already compared the
+machine thresholds and complete stores. It now publishes the checked machine
+family directly; the verified swap suffices for the historical test audit.
+The CLI fixture supplies the request order, imports the emitted module and
+calls its exported reader. Calling that reader eagerly instead must refuse.
+
+Arithmetic and dense placement still have depth-indexed rows. Stable-read
+replay and linked pivots can still supply an evaluator guarantee without an
+all-budget machine certificate. Retire each only when its replacement covers
+the same public cells, admitted worlds and observations at the claimed strength.
+
 For [one arithmetic row](Operations/ArithmeticFrame.lean), run
 `arithmetic_frame_test` and `arithmetic_frame_axioms_test`. Check that
 replay preserves an unrelated cell and the two runner thresholds. A

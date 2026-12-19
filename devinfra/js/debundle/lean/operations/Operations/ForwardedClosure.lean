@@ -158,50 +158,48 @@ private def budget (c : Call s id env f x cb) :
 
 end
 
-/-- Store the actual derivation for the evaluator audit. -/
-inductive Row : State World.probe → LinkedUnit → State World.probe → Nat → Prop where
+/-- The two declarations retain the resolved call or binding and its full successor state. -/
+inductive Row : State World.probe → LinkedUnit → State World.probe → Prop where
   | forward {s id env f x cb} (c : Call s id env f x cb) :
       Row s (id, .decl .const x (.call (.var f) [.func cb]), env)
-        {c.post.assign c.dest c.arg with region := 0} 6
+        {c.post.assign c.dest c.arg with region := 0}
   | lexical {s env x id} {e : Expr} {v : Val} (r : SharedPrefix.ResolvedWrite env x e)
       (value : SharedPrefix.Source.Value s r.source v) :
-      Row s (id, .decl .const x e, env) {s.assign r.dest v with region := 0} 2
+      Row s (id, .decl .const x e, env) {s.assign r.dest v with region := 0}
 
 
 private structure Step (s : State World.probe) (u : LinkedUnit) where
   machine : MachineDeclaration.Budget s u
-  depth : Nat
-  row : Row s u machine.next depth
+  row : Row s u machine.next
 
 private def step? (s : State World.probe) : (u : LinkedUnit) → Option (Step s u)
   | (id, .decl .const x (.call (.var f) [.func cb]), env) => do
     let c ← call? s id env f x cb
-    return ⟨budget c, 6, .forward c⟩
+    return ⟨budget c, .forward c⟩
   | (id, .decl .const x e, env) => do
     let r ← SharedPrefix.resolve? env x e
     let ⟨b, written⟩ ← MachineDeclaration.lexicalBudget? s id
       (show DeclKind.const ≠ .var by decide) r
-    return ⟨b, 2, by
+    return ⟨b, by
       obtain ⟨v, val, next⟩ := written.2
       rw [next]
       exact .lexical r val⟩
   | _ => none
 
-inductive Pair : State World.probe → List LinkedUnit → State World.probe → Nat → Prop where
-  | mk {s a b mid last n m} (first : Row s a mid n) (second : Row mid b last m) :
-      Pair s [a,b] last (max n m)
+inductive Pair : State World.probe → List LinkedUnit → State World.probe → Prop where
+  | mk {s a b mid last} (first : Row s a mid) (second : Row mid b last) :
+      Pair s [a,b] last
 
 structure Checked (s : State World.probe) (us : List LinkedUnit) where
   machine : MachinePrefix.PrefixBudget s us
-  depth : Nat
-  pair : Pair s us machine.next depth
+  pair : Pair s us machine.next
 
 def check? (s : State World.probe) : (us : List LinkedUnit) → Option (Checked s us)
   | [a,b] => do
     let first ← step? s a
     let second ← step? first.machine.next b
     return ⟨MachinePrefix.pair first.machine second.machine,
-      max first.depth second.depth, .mk first.row second.row⟩
+      .mk first.row second.row⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.ForwardedClosure
