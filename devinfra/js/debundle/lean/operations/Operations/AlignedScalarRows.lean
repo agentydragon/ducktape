@@ -63,7 +63,7 @@ structure PreparedScope (row : Nat → LinkedUnit) where
   correct : ∀ id, shape id = scopeShape (row id).stmt
 
 /-- Delay the grammar check until a row has different environment objects.
-The same thunk serves both alignment passes. First occurrence wins as in rowAt. -/
+First occurrence wins as in rowAt. -/
 @[noinline] def shapeIndex (rows : List LinkedUnit) : Std.HashMap Nat (Thunk Bool) :=
   rows.foldr (fun u t => t.insert u.id (Thunk.mk fun _ => scopeShape u.stmt)) {}
 
@@ -168,7 +168,51 @@ structure Alignment (pair : CheckedProbePair p q) : Prop where
   left : Side (sourceRows pair) (row pair)
   right : Side (targetRows pair) (row pair)
 
-/-- Share the lookup checked on both sides with the subsequent effect scan. -/
+/-- With distinct occurrence IDs, looking up a source row returns the entire row,
+including its environment. The index default is unreachable on these keys. -/
+private theorem rowAt_member {rows : List LinkedUnit} (unique : (ids rows).Nodup)
+    {u : LinkedUnit} (member : u ∈ rows) : rowAt rows u.id = u := by
+  induction rows with
+  | nil => simp at member
+  | cons v vs ih =>
+    obtain ⟨fresh, distinct⟩ := List.nodup_cons.mp unique
+    rcases List.mem_cons.mp member with eq | tail
+    · subst u; simp [rowAt]
+    · have ne : v.id ≠ u.id := by
+        intro e
+        apply fresh
+        change v.id ∈ ids vs
+        rw [e]
+        exact List.mem_map_of_mem tail
+      simpa [rowAt, List.find?_cons, ne] using ih distinct tail
+
+/-- The source side is reflexive after key validation. Keep the first-tick
+recognizer on the actual head; there is no need to reconstruct or walk the
+whole list to compare it to itself. -/
+theorem sourceSide (rows : List LinkedUnit) (unique : (ids rows).Nodup)
+    (start : OrderedMachine.sameStart rows rows = true) : Side rows (rowAt rows) := by
+  have eq : (ids rows).map (rowAt rows) = rows := by
+    calc
+      _ = rows.map id := by
+        rw [ids, List.map_map]
+        exact List.map_congr_left fun u hu => rowAt_member unique hu
+      _ = rows := List.map_id rows
+  constructor <;> rw [eq]
+  · suffices ∀ us : List LinkedUnit, SameUnits us us from this rows
+    intro us
+    induction us with
+    | nil => exact .nil
+    | cons u us ih => exact .cons ⟨rfl, rfl, Agree.refl _ _⟩ ih
+  · suffices ∀ us : List LinkedUnit, (us.zip us).all (fun (a,b) => supportedScope a b) = true from this rows
+    intro us
+    induction us with
+    | nil => rfl
+    | cons u us ih =>
+      change (supportedScope u u && _) = true
+      exact Bool.and_eq_true_iff.mpr ⟨by simp [supportedScope], ih⟩
+  · exact start
+
+/-- Share the source lookup with candidate alignment and the subsequent effect scan. -/
 structure Prepared (pair : CheckedProbePair p q) (C : Prop) where
   lookup : Nat → LinkedUnit
   agrees : lookup = row pair
@@ -176,7 +220,7 @@ structure Prepared (pair : CheckedProbePair p q) (C : Prop) where
   coverage : C
 
 /-- Check occurrence coverage after ready state and exports, before either
-row comparison. The caller may retain the witness for its schedule scan. -/
+side is discharged. The caller may retain the witness for its schedule scan. -/
 def checkWith (pair : CheckedProbePair p q) {C : Prop}
     (cover : Unit → Except String (PLift (C ∧ (source pair).Nodup ∧ (source pair).Perm (target pair)))) :
     Except String (Prepared pair C) := do
@@ -189,10 +233,10 @@ def checkWith (pair : CheckedProbePair p q) {C : Prop}
     have agrees : lookup = row pair := indexedRow_eq rows
     let base := prepareScope rows
     let prep : PreparedScope lookup := ⟨base.shape, agrees.symm ▸ base.correct⟩
-    let some ⟨a⟩ := sideWithScope? rows lookup prep | throw "source row mismatch"
+    let .isTrue start := decEq (OrderedMachine.sameStart rows rows) true | throw "source row mismatch"
     let some ⟨b⟩ := sideWithScope? (targetRows pair) lookup prep | throw "candidate row mismatch"
     return ⟨lookup, agrees,
-      ⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, agrees ▸ a, agrees ▸ b⟩,
+      ⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, sourceSide rows left start, agrees ▸ b⟩,
       evidence⟩
   else throw "changed entry exports"
 
