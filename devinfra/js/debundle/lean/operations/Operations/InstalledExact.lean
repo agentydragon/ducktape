@@ -21,6 +21,12 @@ namespace InstalledExact
 
 variable {ps : List HostPromise} {originals : List CoreJS.Module} {p q : Program}
 
+/-- The installed machine family also agrees after the FIFO drain at every
+admitted world, display and budget, whether or not startup returns normally. -/
+theorem run (c : InstalledExact ps originals p q) {w} (hw : HostPromise.Worlds ps w) (d n) :
+    Machine.runProgram w d n p = Machine.runProgram w d n q :=
+  MachineCheckpoint.transfer (c.machine.before w hw d n)
+
 /-- The existing graph startup receipt needs a completed source at the same
 display and fuel; machine equality alone also allows matching throws or fuel. -/
 theorem startup (c : InstalledExact ps originals p q) {w d n} (source : StartupCompletes ps p d w n) :

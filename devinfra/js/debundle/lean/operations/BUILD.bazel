@@ -13164,6 +13164,7 @@ lean_proof_test(
     modules = ["Operations.InstalledExact"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.InstalledExact.observe",
+        "EsmSplit.Approaches.Operations.InstalledExact.run",
         "EsmSplit.Approaches.Operations.InstalledExact.startup",
     ],
     deps = [":operations_installed_exact"],
@@ -13209,7 +13210,10 @@ lean_library(
 lean_proof_test(
     name = "installed_readback_axioms_test",
     modules = ["Operations.InstalledReadback"],
-    required_theorems = ["EsmSplit.Approaches.Operations.InstalledExact.readback"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchAttempt.installedExact",
+        "EsmSplit.Approaches.Operations.InstalledExact.readback",
+    ],
     deps = [":operations_installed_readback"],
 )
 
@@ -13217,33 +13221,8 @@ assert_no_deps(
     name = "installed_readback_no_validator_test",
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_common_validator$",
-        "//devinfra/js/debundle/lean/operations:operations_installed_exact_legacy$",
     ],
     targets = ["//devinfra/js/debundle/lean/operations:operations_installed_readback"],
-)
-
-lean_library(
-    name = "operations_installed_exact_legacy",
-    testonly = True,
-    srcs = ["Operations/InstalledExactLegacy.lean"],
-    module_system = True,
-    deps = [
-        ":operations_common_validator",
-        ":operations_graph",
-        ":operations_installed_exact",
-    ],
-)
-
-lean_proof_test(
-    name = "installed_exact_legacy_axioms_test",
-    modules = ["Operations.InstalledExactLegacy"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.InstalledExact.ofResult",
-        "EsmSplit.Approaches.Operations.InstalledExact.ofResultFor",
-        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule",
-        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule_strength",
-    ],
-    deps = [":operations_installed_exact_legacy"],
 )
 
 executable_test(
@@ -13251,7 +13230,7 @@ executable_test(
     src = "Operations/InstalledExactTest.lean",
     module_system = True,
     deps = [
-        ":operations_installed_exact_legacy",
+        ":operations_installed_readback",
         ":operations_literal_view",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13295,7 +13274,7 @@ executable_test(
         ":operations_admitted_capture_cut",
         ":operations_aligned_scalar_fixture",
         ":operations_common_entry",
-        ":operations_installed_exact_legacy",
+        ":operations_installed_readback",
         ":operations_scalar_startup",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13320,7 +13299,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_common_entry",
-        ":operations_installed_exact_legacy",
+        ":operations_installed_readback",
     ],
 )
 
@@ -13346,6 +13325,7 @@ executable_test(
         ":operations_common_entry",
         ":operations_common_next",
         ":operations_mixed_batch_fixture",
+        ":operations_scalar_tree",
         ":operations_startup_transfer",
     ],
 )

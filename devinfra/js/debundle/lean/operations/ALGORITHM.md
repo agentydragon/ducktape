@@ -1468,8 +1468,12 @@ that yields different observed values after the drain at `n + 8` rules out
 the family if the distinguishing world is admitted. Refuting structural
 order also requires compatible active scopes.
 
-Replace the [recursive schedule lift](Operations/InstalledExactLegacy.lean)
-with the machine proof for the actual pair. The [moved-write control](Operations/MachineFuelBoundary.lean)
+The [inspected receipt](Operations/InstalledReadback.lean) uses the installed
+pair and its export gates. [CommonNext](Operations/CommonNext.lean) stores
+the machine checkpoint directly. Graph construction still requires recursive
+row equality in `MoveProof.behavioral`.
+
+The [moved-write control](Operations/MachineFuelBoundary.lean)
 executes the branch before the write in the source and after it in the candidate.
 Both arms cost the same number of machine ticks. Below budget 16 both schedules
 exhaust their fuel; from 16 onward both reach the same state with the exported
@@ -1498,7 +1502,8 @@ The selected view scans their footprints once, with every later row a
 barrier. While both declarations are enabled, no row has run. Their pair
 law therefore applies at the original start. Failure ends this check.
 
-Use `InstalledExact.ofResultFor` with the inspected public exports. The
+Pass the admitted machine checkpoint to `BatchAttempt.installedExact`; the
+inspected attempt already identifies the entry and original public exports. The
 deployment must still admit the promises and complete source startup at
 the requested display and bound. This proof supplies neither an
 unconditional saved machine route nor a decision to retain requests.

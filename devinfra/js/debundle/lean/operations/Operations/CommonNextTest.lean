@@ -2,26 +2,28 @@ module
 
 import Operations.CommonNext
 import Operations.CommonEntry
+import Operations.ScalarTree
 import Operations.MixedBatchFixture
 import Operations.StartupTransfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations MixedBatchFixture
 
-private def source (hidden stop : Bool) : Except String GraphState := do
+private def source (hidden stop : Bool) : Except String GraphInput := do
   let input ← add {} "entry.mjs" "import {result} from './library.mjs'; export {result};"
   let visibility := if hidden then "" else "export "
   let input ← add input library ("const a = 2; const b = 3; " ++ visibility ++
     "const hidden = 1; export function read() { return hidden; } export const result = a + b;" ++
     (if stop then "throw 7;" else ""))
-  GraphState.init [] "entry.mjs" input
+  return input
 
 private def active (l : CheckedLink p World.probe []) :=
   ((unitsOf l.linked).filter fun u => !u.stmt.inert).map (·.1)
 
-private def exercise (hidden stop retain : Bool) : IO Unit := do
-  let s ← IO.ofExcept (source hidden stop)
-  let req := [(library, [right, left])]
-  match seen : s.inspectBatch [] moves req .checked retain with
+private def exercise (hidden stop : Bool) : IO Unit := do
+  let input ← IO.ofExcept (source hidden stop)
+  let s ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let req := [("entry.mjs", [library]), (library, [right, left])]
+  match seen : s.inspectBatch [] moves req .checked false with
   | .error why =>
     unless hidden && why.reason.contains "hidden" && why.reason.contains "extra 1" do
       throw (IO.userError why.reason)
@@ -55,10 +57,23 @@ private def exercise (hidden stop retain : Bool) : IO Unit := do
         let cells ← IO.ofExcept (EntryExports.resolve library target.linked)
         let some addr := cells.lookup "result" | throw (IO.userError "missing published result")
         unless ((st.cellAt addr).bind (·.value)) == some (.num 5) do throw (IO.userError "wrong result")
-      IO.println s!"retain={retain}, stop={stop}: {src} -> {dst}; {next.layout.moves.length} moves"
+        let receipt : InstalledExact next.promises next.before.modules next.installed next.layout.installed := by
+          rw [step.target, step.baseline, step.original]
+          exact a.installedExact (fun w _ => r.checkpoint w)
+        let srcLink ← IO.ofExcept (checkLink next.installed)
+        let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup admitted (srcLink.forWorld World.probe d))
+        let parts ← IO.ofExcept (ScalarTree.outputParts input next)
+        IO.FS.withTempDir fun root => do
+          let checked ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts (root / "out") (root / "work") fun tree => pure do
+            let ⟨physical⟩ ← GraphRealization.check input s next tree
+            let actual := GraphRealization.decode input next tree
+            let ⟨installed⟩ ← next.checkInstallation actual
+            have _strict : next.Readback false actual := receipt.readback physical.decoded installed completed
+            return ()
+          IO.ofExcept checked
+      IO.println s!"stop={stop}: {src} -> {dst}; {next.layout.moves.length} moves"
 
 public def main : IO Unit := do
-  for retain in [false, true] do
-    exercise false false retain
-    exercise true false retain
-    exercise false true retain
+  exercise false false
+  exercise true false
+  exercise false true
