@@ -25,9 +25,6 @@ _RPC = {
     "tls": {"cert_file": "/test/tls.crt", "key_file": "/test/tls.key"},
     "spiffe": {"ca_file": "/test/client-ca.crt"},
 }
-# CLEANUP(added 2026-12-18): drop the grpc_tls cases once grpc_tls is reserved.
-_TLS = {"listen": ":8083", "cert_file": "/test/tls.crt", "key_file": "/test/tls.key"}
-_TRUSTING_TLS = _TLS | {"client_ca_file": "/test/client-ca.crt"}
 
 
 def _environment_service(server_uri: str = SANDBOX_CONTROLLER_URI, client_uri: str = POLICY_CONTROLLER_URI) -> Any:
@@ -83,10 +80,6 @@ _ISSUING: dict[str, Any] = {
             id="service callers",
         ),
         pytest.param(
-            {"rpc": None, "grpc_tls": _TRUSTING_TLS, "reader_services": [ACTIONS_URI]},
-            id="legacy service callers with client CA",
-        ),
-        pytest.param(
             _ISSUING
             | {
                 "workload_reader_scopes": {
@@ -126,11 +119,6 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
             {"kubernetes": _KUBERNETES | {"environment_service": _environment_service(client_uri=ACTIONS_URI)}},
             id="EnvironmentService caller",
         ),
-        pytest.param(
-            {"rpc": None, "grpc_tls": _TLS, "reader_services": [ACTIONS_URI]},
-            id="legacy service callers without client CA",
-        ),
-        pytest.param({"grpc_tls": _TRUSTING_TLS}, id="both listener forms"),
         pytest.param({"rpc": None}, id="no listener"),
         pytest.param(
             {"claim_owner_kinds": {GATEWAY_SESSIONS_URI: "CLAIM_OWNER_KIND_UNSPECIFIED"}},

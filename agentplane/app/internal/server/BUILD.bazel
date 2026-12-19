@@ -141,6 +141,8 @@ go_test(
         "//agentplane/egress/api/admin:egress_admin_go_proto",
         "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/identity/auth/listener",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",

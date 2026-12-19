@@ -69,8 +69,6 @@ Policy Controller server SVID. Its read watches run on every replica independent
 leader election. `reader_services` admits exact service SPIFFE IDs to read methods;
 `writer_services` admits callers to grant and Identity writes. `policy_manager_services`
 admits callers to create catalog records and to update or delete them by name and record UID.
-The deprecated `grpc_tls` listener is still read in place of `rpc`; with it, each list requires
-`grpc_tls.client_ca_file`.
 `claim_owner_kinds` (service ID to `CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox

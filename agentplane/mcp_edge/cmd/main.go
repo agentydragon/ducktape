@@ -51,7 +51,7 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
-	rpcTLSListener, err := net.Listen("tcp", listener.ListenAddressOrLegacy(c.settings.GetRpc(), c.settings.GetRpcTls()))
+	rpcTLSListener, err := net.Listen("tcp", c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("TLS gRPC listener: %w", err)
 	}
@@ -110,7 +110,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
 	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})
 	tlsGate := admission.NewGateWithOperatorServices(operators, c.settings.GetOperatorServices())
-	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(c.settings.GetRpc(), c.settings.GetRpcTls(), peertls.MCPEdgeURI)
+	credentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.MCPEdgeURI)
 	if err != nil {
 		return fmt.Errorf("configure TLS gRPC listener: %w", err)
 	}

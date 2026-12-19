@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
@@ -347,9 +349,10 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 	valid := issuer.Token(t, nil)
 	ca := peertlstesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.MCPEdgeURI)
-	serverCredentials, err := (peertls.ServerTLSListener{
-		Listen: "127.0.0.1:0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile,
-	}).Credentials(peertls.MCPEdgeURI)
+	serverCredentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{
+		Tls:    &listenerconfig.TLS{CertFile: new(serverSVID.CertFile), KeyFile: new(serverSVID.KeyFile)},
+		Spiffe: &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
+	}, peertls.MCPEdgeURI)
 	if err != nil {
 		t.Fatal(err)
 	}

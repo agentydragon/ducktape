@@ -141,13 +141,13 @@ func run(c config) error {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)
-	credentials, err := authlistener.ServerCredentialsWithServicesOrLegacy(s.GetRpc(), s.GetGrpcTls(), peertls.PolicyControllerURI)
+	credentials, err := authlistener.ServerCredentialsWithServices(s.GetRpc(), peertls.PolicyControllerURI)
 	if err != nil {
 		return err
 	}
 	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
 	policypb.RegisterPolicyServiceServer(server, api)
-	rpcListener, err := listener.Open(authlistener.ListenAddressOrLegacy(s.GetRpc(), s.GetGrpcTls()))
+	rpcListener, err := listener.Open(s.GetRpc().GetListenAddress())
 	if err != nil {
 		server.Stop()
 		return err

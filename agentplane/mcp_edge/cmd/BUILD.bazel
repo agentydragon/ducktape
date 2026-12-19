@@ -49,14 +49,13 @@ go_test(
     name = "cmd_test",
     srcs = [
         "config_duration_test.go",
-        "config_rpc_listener_test.go",
+        "config_listener_test.go",
         "config_test.go",
         "http_facade_test.go",
         "http_health_test.go",
     ],
     embed = [":mcp_edge_lib"],
     deps = [
-        "//agentplane/identity/auth/listener",
         "//agentplane/mcp_edge:config_go_proto",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
         "//agentplane/mcp_edge/internal/admission",
