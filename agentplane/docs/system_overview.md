@@ -489,7 +489,7 @@ The staging picker gives direct Anthropic models only to the central sampler, ke
 subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
 LiteLLM-owned secret and mounted only in the sampler container; Cilium pins direct API traffic to
 `api.anthropic.com` and its TLS server name. Responses calls use the LLM ingress HTTPS endpoint with
-the sampler's service SVID over mTLS and typed Identity/Session delegation. A route with WebSocket continuation
+the sampler's service SVID over mTLS and typed Identity/Session delegation. A route with the WebSocket transport
 keeps one Responses WebSocket per resident Session through the same endpoint; the ingress relays it to LiteLLM. The ingress authorizes
 the recorded effective Identity; the sampler certificate supplies only the actor proof.
 

@@ -246,7 +246,8 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 _LITE_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE)
 _LITE_WEBSOCKET_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
-    continuation=sampler_config.RESPONSES_CONTINUATION_WEBSOCKET,
+    continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
+    transport=sampler_config.RESPONSES_TRANSPORT_WEBSOCKET,
 )
 _OPENAI_API_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
