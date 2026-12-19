@@ -1,3 +1,15 @@
+imports:
+  - module: stringify/stringifyDocument
+  - module: nodes/identity
+  - module: doc/directives
+  - module: doc/anchors
+  - module: doc/applyReviver
+  - module: nodes/toJS
+  - module: nodes/Alias
+  - module: doc/createNode
+  - module: nodes/Collection
+  - module: nodes/Pair
+  - module: schema/Schema
 source_matches:
   - match: |
       var Document = class Self {

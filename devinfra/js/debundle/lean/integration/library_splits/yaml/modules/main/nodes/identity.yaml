@@ -1,3 +1,4 @@
+imports: [{ module: namespace }]
 source_matches:
   - match: 'var ALIAS = Symbol.for("yaml.alias");'
     bindings: [ALIAS]

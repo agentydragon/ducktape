@@ -1,3 +1,4 @@
+imports: [{ module: schema/yaml_1_1/set }, { module: stringify/stringifyNumber }]
 source_matches:
   - match: |
       function parseSexagesimal(str, asBigInt) {

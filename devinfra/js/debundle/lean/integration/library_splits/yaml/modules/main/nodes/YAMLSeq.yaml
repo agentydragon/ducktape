@@ -1,3 +1,11 @@
+imports:
+  - module: schema/common/map
+  - module: nodes/identity
+  - module: nodes/toJS
+  - module: nodes/Scalar
+  - module: doc/createNode
+  - module: nodes/Collection
+  - module: stringify/stringifyCollection
 source_matches:
   - match: |
       var YAMLSeq = class extends Collection {

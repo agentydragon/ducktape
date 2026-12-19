@@ -1,3 +1,4 @@
+imports: [{ module: stringify/stringifyPair }]
 # Only warn survives tree shaking in the browser entry.
 source_matches:
   - match: |

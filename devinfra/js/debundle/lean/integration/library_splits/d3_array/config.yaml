@@ -70,3 +70,66 @@ import_order:
     - superset
     - subset
     - union
+chunk_imports:
+  main:
+    - module: ascending
+    - module: descending
+    - module: bisector
+    - module: number
+    - module: bisect
+    - module: blur
+    - module: count
+    - module: cross
+    - module: cumsum
+    - module: variance
+    - module: deviation
+    - module: extent
+    - module: fsum
+    - module: internmap/index
+    - module: identity
+    - module: group
+    - module: permute
+    - module: sort
+    - module: groupsort
+    - module: array
+    - module: constant
+    - module: ticks
+    - module: nice
+    - module: threshold/sturges
+    - module: bin
+    - module: max
+    - module: maxindex
+    - module: min
+    - module: minindex
+    - module: quickselect
+    - module: greatest
+    - module: quantile
+    - module: threshold/freedmandiaconis
+    - module: threshold/scott
+    - module: mean
+    - module: median
+    - module: merge
+    - module: mode
+    - module: pairs
+    - module: range
+    - module: rank
+    - module: least
+    - module: leastindex
+    - module: greatestindex
+    - module: scan
+    - module: shuffle
+    - module: sum
+    - module: transpose
+    - module: zip
+    - module: every
+    - module: some
+    - module: filter
+    - module: map
+    - module: reduce
+    - module: reverse
+    - module: difference
+    - module: disjoint
+    - module: intersection
+    - module: superset
+    - module: subset
+    - module: union

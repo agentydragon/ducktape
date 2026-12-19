@@ -1,3 +1,9 @@
+imports:
+  - module: schema/yaml_1_1/binary
+  - module: nodes/identity
+  - module: nodes/Scalar
+  - module: nodes/Pair
+  - module: nodes/YAMLSeq
 source_matches:
   - match: |
       function resolvePairs(items, onError) {

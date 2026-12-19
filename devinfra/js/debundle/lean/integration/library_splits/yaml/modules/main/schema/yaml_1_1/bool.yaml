@@ -1,3 +1,4 @@
+imports: [{ module: schema/yaml_1_1/omap }, { module: nodes/Scalar }]
 source_matches:
   - match: |
       function boolStringify({ value: value, source: source }, ctx) {

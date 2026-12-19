@@ -1,3 +1,4 @@
+imports: [{ module: nodes/identity }]
 # The CST visitor also defines BREAK and SKIP, but removes items instead of nodes.
 source_matches:
   - match: |
