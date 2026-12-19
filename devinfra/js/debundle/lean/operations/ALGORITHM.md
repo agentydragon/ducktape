@@ -1092,6 +1092,17 @@ jobs. The test uses `ScalarStartup.world`, the empty final display and
 the generic authored test; even with matching bytes the receipt refuses it.
 The directory is renamed only after the callback succeeds.
 
+**Shared output preparation.** The scalar fixture used to reconstruct
+only the emitted ASTs, bypassing the CLI's byte-for-byte handling of
+unchanged modules and dropping constructor offsets and import-write reports.
+Both [publication](Operations/Main.lean) and [fixture staging](Operations/ScalarTree.lean)
+now use [graphOutput](Operations/GraphOutput.lean). It prepares the checked
+program with the source paths and ordinals, preserves the parser metadata,
+and validates comment positions when the CLI supplies authored comments.
+Both paths use the final owner's renames to restore the reread names.
+Preparing these parts proves no fact about the files on disk. Each caller
+still checks the staged tree before promotion.
+
 **Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
 test uses two hardcoded batches without renames. The full scan checks
 independent literal initializations. The mixed fixture adds `var idle`:

@@ -7,6 +7,7 @@ public import Operations.DeploymentStartup
 public import Operations.StartupTransfer
 public import Operations.Discover
 public import Operations.Graph
+public import Operations.GraphOutput
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.SpecComments
@@ -31,8 +32,6 @@ public import Operations.UnitTrace
 public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.ESTreeEmit
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
 
@@ -355,19 +354,6 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     if chain.length ≤ limit then pure ()
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
-/-- The program to print and the original source data required for readback. -/
-private structure OutputLayout where
-  profile : CoreJS.HostProfile
-  program : CoreJS.Program
-  parts : List OutputPart
-  nodes : CoreJS.LinkedInput.OriginalUnits
-  /-- Restore the original binding identities in a reread module. -/
-  restore : String → ESTree.Program → ESTree.Program
-  /-- Original paths, where location-dependent units can stay. -/
-  pinned : List String
-  standIns : List CoreJS.Module := []
-  literalWriter : Option LiteralWriterRoute.Request := none
-
 private def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
@@ -377,11 +363,6 @@ private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List Strin
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
     (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
-
-/-- Restore the files of this particular physical readback. Its import-write
-reports and the raw program in the publication receipt refer to one tree. -/
-private def OutputLayout.restoredFiles (layout : OutputLayout) (tree : Readback) : ESTree.Files :=
-  tree.files.foldl (init := {}) fun files name p => files.insert name (layout.restore name p)
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
@@ -411,63 +392,6 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
   IO.ofExcept result
-
-private abbrev OutputLayout.For (state : GraphState) :=
-  { layout : OutputLayout // layout.program = state.checked.program }
-
-private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
-    (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
-    IO (OutputLayout.For state) := do
-  let graph := state.checked
-  let mut parts := #[]
-  let mut offset := 0
-  for part in graph.parts do
-    let file := part.file
-    let verbatim := match part.modules with
-      | [m] => part.renames.isEmpty && m.imports == part.original.imports
-      | _ => false
-    let (programs, placed) ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
-      else IO.ofExcept (ESTreeEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
-          (some file.name) part.renames.display)
-    -- A comment describes the unit at its ordinal in the source file; check that this
-    -- graph unit is that node before printing the comment above it.
-    if comments.units.any (·.1 == file.name) then
-      for (_, units) in placed.toList do
-        for (id, _) in units do
-          unless id ≥ offset && graph.nodes[id]? == file.nodes[id - offset]? do
-            throw (IO.userError s!"{file.name}: unit {id} is not ordinal {id - offset} of its source")
-    let leading := placed.foldl (init := {}) fun acc name units =>
-      let text := SpecComments.leading comments file.name name offset units
-      if text.isEmpty then acc else acc.insert name text
-    offset := offset + file.nodes.size
-    let output : OutputPart :=
-      { programs := programs
-        source := file.source
-        sourceNodes := file.nodes
-        constructorOffsets := file.constructorOffsets
-        verbatim := verbatim
-        writtenImports := file.writtenImports
-        standIn := part.standIn
-        renames := part.renames
-        parsed := parsed
-        leading }
-    parts := parts.push output
-  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
-    match graph.parts.find? (·.modules.any (·.name == module)) with
-    | some part =>
-      restoreProgram part.renames.restore
-        (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
-    | none => p
-  return ⟨{
-    profile
-    program := graph.program
-    literalWriter := literalSplit? state.parts
-    parts := parts.toList
-    nodes := { nodes := graph.nodes, paths }
-    restore
-    pinned := graph.parts.map (·.file.name)
-    standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
 /-- The AST route has no files to reread. A physical result must retain
 the readback of the same checked graph, including for a deployment replay. -/
@@ -513,7 +437,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
   let state := checked.val
   let report := checked.property
   let ⟨family⟩ ← IO.ofExcept report.forFiles.get
-  let output ← graphOutput state sink.deployment.profile parsed comments
+  let output ← IO.ofExcept (graphOutput state sink.deployment.profile parsed comments)
   let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :

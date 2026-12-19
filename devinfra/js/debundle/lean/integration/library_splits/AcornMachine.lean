@@ -35,7 +35,7 @@ public def main (args : List String) : IO Unit := do
   | .error why => throw (IO.userError why.reason)
   | .ok a =>
     let v := PreparedReadback.view s a.parts
-    let parts ← IO.ofExcept (ScalarTree.outputParts v)
+    let parts ← IO.ofExcept (ScalarTree.outputParts input v)
     -- Use the CLI's directory check, including leading text and the physical import-write reports.
     let tree ← compareDirectory (parts.map fun part =>
       (part, Thunk.mk fun _ => ESTree.OutputCheck.originalOf part.source part.renames
