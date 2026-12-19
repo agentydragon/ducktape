@@ -158,15 +158,16 @@ alone could miss.
   completed source startup across an inert move with a live export.
   Check the receipt and graph adapter with `installed_exact_axioms_test`,
   `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
-  The graph still imports legacy schedules. Migrate `installed_exact_test`
-  and replace `installed_exact_legacy_axioms_test` with machine audits.
+  `installed_exact_test` checks the reordered library and rejects an exposed
+  internal export. Only graph construction in `CommonNext` still needs the
+  evaluator row proof required by `MoveProof.behavioral`.
   Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/MachineFuelBoundary.lean).
   Check the different active schedules, equal results before and after draining at every
   budget, and normal startup at reference fuel. This proof does not exercise the file writer.
 
 - [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
   `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,
-  `literal_view_axioms_test` and `installed_exact_legacy_axioms_test` audits.
+  `literal_view_axioms_test` and `installed_readback_axioms_test` audits.
   Check both batch layouts in an admitted world and the different key
   stores on an unanswered Object read. Refuse a missing promise and
   a crossing outside the first two slots.
