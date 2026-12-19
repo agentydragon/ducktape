@@ -272,21 +272,11 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩) none
     (planFor promises work plan (some ⟨linked⟩))
 
-/-- The retained-request attempt has its own linked positions. Keep these
-separate from the first failure used for request attribution and recovery. -/
-structure RetainedFailure where
-  reason : String
-  scheduleFailure : Option ScheduleFailure
-  implicated : Option (List Nat) := none
-  planning : Bool := false
-  importList : Bool := false
-
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
   reason : String
   units : List Nat := []
   scheduleFailure : Option ScheduleFailure := none
-  retainedFailure : Option RetainedFailure := none
 
 def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 

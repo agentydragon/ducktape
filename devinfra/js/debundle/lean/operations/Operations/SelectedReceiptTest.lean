@@ -15,7 +15,6 @@ private structure Bound {f : Frozen} (h : Handoff f) (s : GraphState) (a : Batch
   selected : ∃ moves rows order next,
     Resolved.Step.batch h.steps = .batch moves rows order ∧
     s.FromBatchPlan [] moves rows order false a.parts ∧
-    BatchSelection.Picked s [] moves rows order (.ok (false, next)) ∧
     s.apply (Resolved.Step.batch h.steps) [] = .ok next ∧
     next.parts = a.parts ∧ next.layout.strength = .allOutcomes ∧
     next.layout.installed = run.program
@@ -43,8 +42,8 @@ private def stage {f : Frozen} (h : Handoff f) (out : System.FilePath) : IO Unit
               ScalarJoined.Verified.ofSchedule installed schedule src
             have proof := BatchSelection.selectedReceipt seen full physical run
             let receipt : Bound h s a tree := ⟨init, physical, run, proof.2.1, by
-              obtain ⟨plan, _, next, picked, applied, parts, strength, same⟩ := proof
-              exact ⟨moves, rows, order, next, op, plan, picked, by rw [op]; exact applied,
+              obtain ⟨plan, _, next, _, applied, parts, strength, same⟩ := proof
+              exact ⟨moves, rows, order, next, op, plan, by rw [op]; exact applied,
                 parts, strength, same⟩⟩
             return (⟨tree, receipt⟩ : (t : Readback) × Bound h s a t))
           pure ()

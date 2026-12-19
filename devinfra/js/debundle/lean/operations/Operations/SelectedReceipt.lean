@@ -10,8 +10,7 @@ namespace EsmSplit.Approaches.Operations.BatchSelection
 
 open CoreJS ModuleFiles
 
-/-- Identify the callback's reinstalled program with the winning plain
-installation. The winner stays in Prop: no second application of the batch. -/
+/-- The program reinstalled by the callback is the one checked by batch application. -/
 theorem selectedReceipt {s : GraphState} {existing moves rows order a}
     (seen : s.inspectBatch existing moves rows order false = .ok a)
     (full : a.resume.get = .ok .allOutcomes)

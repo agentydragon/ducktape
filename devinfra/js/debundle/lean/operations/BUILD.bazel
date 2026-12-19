@@ -3274,7 +3274,6 @@ lean_proof_test(
     modules = ["Operations.BatchSelection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.BatchSelection.erase",
-        "EsmSplit.Approaches.Operations.BatchSelection.refused_iff",
         "EsmSplit.Approaches.Operations.BatchSelection.plain_full",
     ],
     deps = [":operations_batch_selection"],
@@ -3365,7 +3364,6 @@ executable_test(
     src = "Operations/BatchAttemptTest.lean",
     module_system = True,
     deps = [
-        ":operations_batch_selection",
         ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -3429,6 +3427,7 @@ lean_proof_test(
         "Operations.GraphRealization",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.applyBatch_inspected",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_installation",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
@@ -12980,28 +12979,6 @@ executable_test(
     ],
 )
 
-proof_module_test_lib(
-    name = "operations_batch_inspected_proof",
-    testonly = True,
-    src = "Operations/BatchInspectedProof.lean",
-    module = "Operations.BatchInspectedProof",
-    deps = [
-        ":operations_batch_selection",
-        ":operations_graph",
-        ":operations_move",
-    ],
-)
-
-lean_proof_test(
-    name = "batch_inspected_axioms_test",
-    modules = ["Operations.BatchInspectedProof"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.BatchSelection.inspected_offers",
-        "EsmSplit.Approaches.Operations.BatchSelection.inspected_decision",
-    ],
-    deps = [":operations_batch_inspected_proof"],
-)
-
 lean_library(
     name = "operations_weak_map_machine",
     testonly = True,
@@ -13032,71 +13009,15 @@ lean_proof_test(
 )
 
 executable_test(
-    name = "retained_selection_test",
-    src = "Operations/RetainedSelectionTest.lean",
+    name = "explicit_batch_order_test",
+    src = "Operations/ExplicitBatchOrderTest.lean",
     module_system = True,
     deps = [
-        ":operations_batch_selection",
+        ":operations_graph",
         ":operations_machine_checkpoint",
         ":operations_paired_comparison",
         ":operations_startup_transfer",
         ":operations_weak_map_machine",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-proof_module_test_lib(
-    name = "operations_reached_batch",
-    testonly = True,
-    src = "Operations/ReachedBatch.lean",
-    module = "Operations.ReachedBatch",
-    native = True,
-    deps = [
-        ":operations_batch_selection",
-        ":operations_graph",
-        ":operations_move",
-    ],
-)
-
-lean_proof_test(
-    name = "reached_batch_axioms_test",
-    modules = ["Operations.ReachedBatch"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.BatchSelection.Reached.picked",
-        "EsmSplit.Approaches.Operations.BatchSelection.Reached.erase_result",
-        "EsmSplit.Approaches.Operations.BatchSelection.Reached.winner_receipt",
-    ],
-    deps = [":operations_reached_batch"],
-)
-
-lean_library(
-    name = "operations_reached_common",
-    testonly = True,
-    srcs = ["Operations/ReachedCommon.lean"],
-    module_system = True,
-    deps = [
-        ":operations_paired_comparison",
-        ":operations_reached_batch",
-    ],
-)
-
-lean_proof_test(
-    name = "reached_common_axioms_test",
-    modules = ["Operations.ReachedCommon"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.BatchSelection.Reached.commonVisit",
-        "EsmSplit.Approaches.Operations.BatchSelection.Reached.commonDecision",
-    ],
-    deps = [":operations_reached_common"],
-)
-
-executable_test(
-    name = "reached_batch_test",
-    src = "Operations/ReachedBatchTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_mixed_batch_fixture",
-        ":operations_reached_common",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -13448,94 +13369,6 @@ executable_test(
         ":operations_common_next",
         ":operations_mixed_batch_fixture",
         ":operations_startup_transfer",
-    ],
-)
-
-proof_module_test_lib(
-    name = "operations_offer_tree",
-    testonly = True,
-    src = "Operations/OfferTree.lean",
-    module = "Operations.OfferTree",
-    native = True,
-    deps = [
-        ":operations_batch_selection",
-        ":operations_graph",
-        ":operations_move",
-        ":operations_paired_comparison",
-        ":operations_reached_batch",
-        ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
-    ],
-)
-
-lean_proof_test(
-    name = "offer_tree_axioms_test",
-    modules = ["Operations.OfferTree"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.original_eq",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.erase_result",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferTree.offered_iff",
-    ],
-    deps = [":operations_offer_tree"],
-)
-
-lean_library(
-    name = "operations_offer_tree_fixture",
-    testonly = True,
-    srcs = ["Operations/OfferTreeFixture.lean"],
-    module_system = True,
-    deps = [
-        ":operations_offer_tree",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-executable_test(
-    name = "offer_tree_test",
-    src = "Operations/OfferTreeTest.lean",
-    module_system = True,
-    deps = [":operations_offer_tree_fixture"],
-)
-
-lean_library(
-    name = "operations_offer_graph",
-    testonly = True,
-    srcs = ["Operations/OfferGraph.lean"],
-    module_system = True,
-    deps = [
-        ":operations_common_next",
-        ":operations_offer_tree",
-        ":operations_paired_comparison",
-    ],
-)
-
-executable_test(
-    name = "offer_graph_test",
-    src = "Operations/OfferGraphTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_offer_graph",
-        ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-lean_proof_test(
-    name = "offer_graph_axioms_test",
-    modules = [
-        "Operations.CommonNextFacts",
-        "Operations.OfferGraph",
-    ],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.CommonNext.Step.checked",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.install",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.plainRefusedOfOffered",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.run_winner",
-        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.Installed.fromPlan",
-    ],
-    deps = [
-        ":operations_common_next_facts",
-        ":operations_offer_graph",
     ],
 )
 

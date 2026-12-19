@@ -649,14 +649,12 @@ world that satisfies the [host profile](#host-promises)'s stable intrinsics
 (`GraphState.preservesBaseline`). An import-free input with a batch takes the
 graph route.
 
-**Accepted sets.** Moves accepted one at a time are accepted as a batch with
-the same output: the batch's one check is the last check of the sequence. The
-converse fails. A batch may pass through a layout that would be refused on its
-own, e.g. a move that reads a binding left in the entry before the next move
-takes that binding too ([batch test](batch_move_test.mjs)). A batch tries the
-retained-requests layout for all its moves together, never per move, so it can
-refuse a sequence that needs it for some moves only. On the Excalidraw pilots
-(below) both ways accepted the same owners.
+**Accepted sets.** A batch checks the final layout. It may pass through a
+layout that would be refused on its own, for example when a later move
+takes a binding read by the first ([batch test](batch_move_test.mjs)).
+Moves and batches do not retry by retaining earlier requests. Explicitly
+list any request that must survive after its last named use moves
+([request order test](retained_requests_test.mjs)).
 
 **Refusals.** A refused batch is one refusal of its operation, with
 `implicated`: the positions (from 1) of the moves that select a unit the

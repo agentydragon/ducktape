@@ -5941,7 +5941,7 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
         "EsmSplit.Approaches.Operations.machineTrace_normal",
-        "EsmSplit.Approaches.Operations.preferRequests_checked",
+        "EsmSplit.Approaches.Operations.GraphState.applyBatch_inspected",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",

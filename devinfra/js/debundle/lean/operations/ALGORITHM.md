@@ -1244,8 +1244,9 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
-**Production today: bounded search.** The steps below describe the
-legacy caller. The [target](#representation) has one frozen plan.
+**Graph validation.** The graph checks a single request order. The
+[outer selector](#independent-retries) can still change the graph before
+publication. The [target](#representation) fixes all requests up front.
 
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
@@ -1261,22 +1262,15 @@ parts at a time. The first failing guard determines the diagnostic.
    after it succeeds does `checkExports` use its entry comparison and
    check the remaining original modules. A schedule refusal can therefore
    come first even when an export also changed.
-4. The caller can retry with earlier requests retained when that changes
-   evaluation order. A retry gets its own checks. `preferRequests` compares
-   the results and proof strengths; preserve-order batches never retry.
-   A single move checks its exact target import order after selection.
-
-The [retained-request tests](retained_requests_test.mjs) exercise distinct
-failures on both attempts. Only the selected transition can advance the
-operation log. Startup and physical readback still check the final layout.
+4. [Graph application](Operations/Graph.lean) checks one plan for a move
+   or batch. A refusal ends that operation. Only an accepted transition
+   advances the log. Startup and readback still check the final layout.
 
 ### Independent retries
 
-**Legacy inner choice.** [preferRequests](Operations/Move.lean) stops
-on plain `allOutcomes`. Otherwise an eligible retained plan can rescue a
-refusal or win on proof strength. Plain wins ties. Two refusals can
-contribute diagnostics. Equal evaluation orders suppress a redundant
-retry. Retention can change undeclared rows, not declared ones.
+An earlier graph check could retry with retained requests and choose by
+strength. The graph no longer does so. To preserve a bare dependency,
+list it explicitly even after its last named use moves.
 
 **Legacy outer choice.** [executePreferred](Operations/SelectorReadback.lean)
 keeps sequential execution and an already ordered ordinary success.
@@ -1286,12 +1280,6 @@ success matching the initial startup units wins. In the [mixed case](Operations/
 the ordinary entry `[side,b,a]` fails and the inferred `[side,a,b]`
 succeeds. An explicit reversed entry still fails. In the target the
 author specifies the desired order up front or gets the conflict.
-
-**Tests only.** [OfferTree](Operations/OfferTree.lean) shares preparation
-but lets the legacy and alternative checks reach retained attempts
-independently. [Seven winners changed](ENGINEERING_LOG.md#2026-12-18-retry-selection)
-despite matching final strengths. Keep this comparison offline. It
-covers the inner decision only.
 
 ### Inspecting a fixed batch
 
@@ -1342,19 +1330,15 @@ of two requests. Both layouts reach inspection; only one keeps the first
 potentially throwing read in place. An explicit empty list fails earlier.
 `inspectBatch_checked` proves installation and placement for the accumulated
 moves. Resuming the same pair yields the exact refusal or strength of
-`batchVerdict` for that plan. Inspection neither chooses a retry nor
-establishes that a selector ran, startup succeeded or bytes were published.
+`batchVerdict` for that plan. Inspection does not establish that a
+selector ran, startup succeeded or bytes were published.
 
-[BatchSelection](Operations/BatchSelection.lean) labels the plain and
-retained alternatives before `preferRequests` chooses between them.
-Removing the label recovers the ordinary result, including the whole
-refusal. A planning error before the first check has no retry. If the
-plain inspection resumes with `allOutcomes`, the selector keeps that
-attempt's parts and strength without consulting the retry. Comparing
-the final programs alone could not distinguish identical alternatives.
+[BatchSelection](Operations/BatchSelection.lean) tags the single graph
+application for the outer selector. Erasing the tag recovers its full
+result. For an inspected `allOutcomes` success,
+[selectedReceipt](Operations/SelectedReceipt.lean) connects the checked
+parts to the callback's installed program.
 
-For this plain success, [selectedReceipt](Operations/SelectedReceipt.lean)
-joins the tagged winner to the callback's installed program.
 `GraphState.apply_batch_installation` uses the original entry and templates
 with the accepted parts. Rewriting those parts and using the inspection's
 program equality identifies the winning installation with the candidate.
@@ -1374,22 +1358,17 @@ Its installed program and display are the receipt's. The checkpoint
 equality holds at every fuel in that world; normal startup through
 drain uses the source run at the receipt bound.
 
-In the [retained request test](Operations/RetainedSelectionTest.lean),
-the plain attempt runs `key` before `table`. On the probe host at five
-ticks the machine runs out of fuel there, while the source and retained
-attempt stop at the unanswered `WeakMap` lookup. At 128 ticks both runners
-reach that lookup in all three programs, but only the plain attempt has
-initialized `key`. This rules out an unconditional checkpoint equality
-for the plain attempt. The probe lacks the `[.ecmascript]` promise, and
-the selector still chooses the retained `allOutcomes` attempt.
+The [WeakMap control](Operations/ExplicitBatchOrderTest.lean) checks two
+different inputs. Requesting `key` then `alias` runs the key initializer
+before the table. The [machine proof](Operations/WeakMapMachine.lean)
+gives `upToStop` under `[.ecmascript]` for that installed pair, without
+requiring equal exhaustion at every small bound. This is preview only.
+Listing `table` first instead gives the exact order and normal startup.
 
-Pinning the entry requests to `key.mjs` then `alias.mjs` leaves the plain
-order as the weak winner. For that inspected installed pair, the test-only
-[machine check](Operations/WeakMapMachine.lean) proves `upToStop` under
-`[.ecmascript]`. Both two-row prefixes reach the same state at 24 ticks.
-At every larger budget the ordered suffix starts there and the machine
-uses the same budget for the job drain. This does not establish equality
-at small bounds. The offer remains preview-only.
+With a barrier on the same source, the [CLI](retained_requests_test.mjs)
+refuses both orders at operation 3. Key first exposes units 0 and 1.
+Table first exposes 2 and 3. Each input has its own primary diagnostic
+and neither publishes files.
 
 **Promise domain.** [CommonValidator.Result](Operations/CommonValidator.lean)
 requires exactness for every promise list and checkpoints in every world.
@@ -1465,7 +1444,7 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Remove the [retry paths](#independent-retries)
+**Replacement gates.** Remove the [outer proposal](#independent-retries)
 and the serial fallback after failed declared planning. A failed
 `checkUnder` route currently leads to further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared

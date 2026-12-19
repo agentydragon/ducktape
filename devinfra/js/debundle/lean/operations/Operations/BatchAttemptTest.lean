@@ -1,6 +1,6 @@
 module
 
-import Operations.BatchSelection
+import Operations.Graph
 import EsmSplit.CoreJS.SyntaxMatch
 import NativeJs.Input
 
@@ -40,10 +40,7 @@ public def main : IO Unit := do
       let old := state.apply (.batch moves imports) []
       match reversed, full : attempt.resume.get, old with
       | false, .ok .allOutcomes, .ok next =>
-        have _winner := BatchSelection.plain_full h full
-        -- The selector keeps the first success even if the two payloads are identical.
-        let .ok (false, _) := BatchSelection.tagged old (fun _ => some old) (fun a _ => a)
-          | throw (IO.userError "expected the plain branch")
+        have _installed := GraphState.applyBatch_inspected h full
         unless next.layout.strength == .allOutcomes &&
             (SyntaxMatch.programEq attempt.candidate next.layout.installed).isSome do
           throw (IO.userError "accepted a different installation")

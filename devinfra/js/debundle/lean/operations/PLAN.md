@@ -75,10 +75,9 @@ explicit empty lists, side-effect edges and interleaved owners. Replace
 `split_intervals` and inferred helper splits with authored owners and
 their exact requests. Missing is different from `[]` even for a raw move.
 [Resolved](Operations/Resolved.lean) still offers `mixedEntryOrder?`
-through `sourceOrder?`. [Graph](Operations/Graph.lean) still uses
-`preferRequests` to retry with retained requests and can fall back from
-`planDeclared?` to serial planning. Remove all three choices and their
-selection proofs. Report the failed obligation on the authored graph.
+through `sourceOrder?`. [Graph](Operations/Graph.lean) now checks each
+move or batch once, without retaining requests for a retry. Remove the
+outer proposal and the fallback from `planDeclared?` to serial planning. Report the failed obligation on the authored graph.
 
 **Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
 entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):
@@ -124,7 +123,7 @@ across these consumers:
 - <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
   with one validation of the fixed rows. Share reached-state laws for
   reads, writes, captures and abrupt exits. Translate weak-only controls,
-  including [WeakMap](Operations/RetainedSelectionTest.lean), to machine
+  including [WeakMap](Operations/ExplicitBatchOrderTest.lean), to machine
   observations. Keep preview explicit and strict refusal without output.
 - **S · Startup and diagnostics.** Derive startup and traces from the
   same transitions. Replace the separate [`replayUnits` traversal](Operations/MachineTrace.lean)

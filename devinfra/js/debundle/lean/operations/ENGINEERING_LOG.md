@@ -37,7 +37,7 @@ the stopped states differ outside the [promised worlds](ALGORITHM.md#independent
 
 Record every reached attempt, including losers, as refusal, `endings`,
 `upToStop` or `allOutcomes`. With `new WeakMap([])` and `{id: 7}`,
-both chose retained at `allOutcomes`. The [legacy check](Operations/RetainedSelectionTest.lean)
+both chose retained at `allOutcomes`. The [legacy check](https://github.com/agentydragon/ducktape/blob/7d7e5659d22c1f9d12e7a9f4e481ff00ba4d4620/devinfra/js/debundle/lean/operations/Operations/RetainedSelectionTest.lean)
 accepted plain at `upToStop`; the common checker refused it with
 `conflicting schedule`. Preserve or account for that weaker acceptance
 for non-strict callers. It cannot authorize strict publication.
