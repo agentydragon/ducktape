@@ -492,7 +492,12 @@ chunk_imports: {main: [{module: right}]}
     "imports: []\nmembers:\n  - name: right\n    selector: {binding: {name: right, kind: variable_declarator}}\n"
   );
   const log = path.join(root, "request.json");
-  writeFileSync(log, JSON.stringify([{ source: "main.js", target: "right.mjs", units: [1] }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      { source: "main.js", target: "right.mjs", units: [1], importOrder: [], imports: { "main.js": ["right.mjs"] } },
+    ])
+  );
   const original = await load(root, "main.js");
   assert.deepEqual({ ...original }, { label: "ok", answer: 42 });
   for (const [name, args, target] of [

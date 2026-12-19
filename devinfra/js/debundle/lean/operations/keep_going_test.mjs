@@ -112,10 +112,22 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
   const source = "counter-entry.mjs";
   const input = path.join(tmp, source);
   writeFileSync(input, "const seed = 7; export let count = seed; export function bump() { return ++count; }");
-  const producer = { op: "phases", source, phases: [{ target: "producer.mjs", units: [1, 2] }] };
-  const seed = { op: "phases", source, phases: [{ target: "seed.mjs", units: [0] }] };
+  const producer = (from) => ({
+    op: "phases",
+    source,
+    phases: [{ target: "producer.mjs", units: [1, 2], importOrder: [from] }],
+    imports: { [source]: ["producer.mjs"] },
+  });
+  const early = producer(source);
+  const retry = producer("seed.mjs");
+  const seed = {
+    op: "phases",
+    source,
+    phases: [{ target: "seed.mjs", units: [0], importOrder: [] }],
+    imports: { [source]: ["seed.mjs"] },
+  };
   const out = path.join(tmp, "retried");
-  const requests = writeLog("retry", [producer, seed, producer]);
+  const requests = writeLog("retry", [early, seed, retry]);
   const stopped = path.join(tmp, "retry-stopped");
   const failure = operations([input, requests, stopped], { certified: true });
   assert.equal(failure.status, 1, JSON.stringify(failure.verdict));
@@ -130,7 +142,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
   assert.deepEqual(verdict.refused, [
     {
       operation: 1,
-      request: producer,
+      request: early,
       reason:
         "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1",
       primaryCause: "direct",
@@ -143,7 +155,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
 
   assert.deepEqual(verdict.checks, [
     { operation: 2, ids: [2], request: seed },
-    { operation: 3, ids: [3], request: producer },
+    { operation: 3, ids: [3], request: retry },
   ]);
   const strict = path.join(tmp, "retry-strict");
   const accepted = writeLog(

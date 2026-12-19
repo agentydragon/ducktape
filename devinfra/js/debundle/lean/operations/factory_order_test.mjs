@@ -56,11 +56,21 @@ test("moving the wrapper or splitting both phases keeps the live lookup after th
   const { entry, operation, out } = stageMove(program(), definitions, movedLeaf);
   certifyMove(entry, operation, out);
   const phases = [
-    { target: "factory.mjs", units: definitions },
-    { target: "prepare.mjs", units: [4] },
-    { target: "call.mjs", units: [5] },
+    { target: "factory.mjs", units: definitions, importOrder: [] },
+    { target: "prepare.mjs", units: [4], importOrder: ["factory.mjs"] },
+    { target: "call.mjs", units: [5], importOrder: ["prepare.mjs", "factory.mjs"] },
   ];
-  writeFileSync(operation, JSON.stringify([{ op: "phases", source: "entry.mjs", phases }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([
+      {
+        op: "phases",
+        source: "entry.mjs",
+        phases,
+        imports: { "entry.mjs": ["call.mjs", "factory.mjs", "prepare.mjs"] },
+      },
+    ])
+  );
   const split = path.join(path.dirname(entry), "split");
   certifyMove(entry, operation, split);
   const expected = { output: "", exports: { distinct: true, shared: true, result: 2 } };

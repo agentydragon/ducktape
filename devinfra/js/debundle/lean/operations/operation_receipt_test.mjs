@@ -77,6 +77,56 @@ ${owners.length ? "import_order: {main: " + JSON.stringify(owners) + "}" : "chun
   return { write, run, authored, replay };
 }
 
+test("raw logs require each target and existing source order before checking a prefix", () => {
+  const f = fixture("export const a = 1; export const b = 2;");
+  const first = {
+    source: "main.mjs",
+    target: "a.mjs",
+    units: [0],
+    importOrder: [],
+    imports: { "main.mjs": ["a.mjs"] },
+  };
+  const move = { source: "main.mjs", target: "b.mjs", units: [1] };
+  for (const [request, reason] of [
+    [{ ...move, imports: { "main.mjs": [] } }, /operation 2: .*main.mjs units \[1\].*missing importOrder for b.mjs/],
+    [{ ...move, importOrder: [] }, /operation 2: .*missing imports\[main.mjs\]/],
+    [{ op: "batch", moves: [{ ...move, importOrder: [] }], imports: {} }, /missing imports\[main.mjs\]/],
+    [{ op: "phases", source: "main.mjs", phases: [{ target: "b.mjs", units: [1] }] }, /phase 1: .*missing importOrder/],
+  ]) {
+    const strict = f.run(1, [], [first, request]).verdict;
+    assert.match(strict.reason, reason);
+    const kept = f.run(1, ["--keep-going"], [first, request]).verdict;
+    assert.equal(kept.reason, strict.reason);
+    assert.deepEqual(kept.accepted, []);
+  }
+});
+
+test("a non-entry move must also declare the entry's requests", () => {
+  const f = fixture('import { a } from "./dep.mjs"; export { a };');
+  f.write("dep.mjs", "export const a = 1;");
+  const move = { source: "dep.mjs", target: "a.mjs", units: [0], importOrder: [], imports: { "dep.mjs": ["a.mjs"] } };
+  const declared = { ...move, imports: { ...move.imports, "main.mjs": [] } };
+  for (const flags of [[], ["--keep-going"]]) {
+    const missing = f.run(1, flags, [move]).verdict;
+    assert.match(missing.reason, /missing imports\[main.mjs\] for entry/);
+    const empty = f.run(1, flags, [declared]).verdict;
+    const refusal = flags.length ? empty.refused[0] : empty.refusal;
+    assert.match(refusal.reason, /main.mjs: imports: missing dep.mjs/);
+  }
+});
+
+test("a phase receipt preserves explicit empty target requests and the source order", () => {
+  const f = fixture("const a = 1; export const b = a + 1;");
+  const phases = {
+    op: "phases",
+    source: "main.mjs",
+    phases: [{ target: "a.mjs", units: [0], importOrder: [] }],
+    imports: { "main.mjs": ["a.mjs"] },
+  };
+  const { verdict } = f.run(0, [], [phases]);
+  assert.deepEqual(verdict.checks[0].request, phases);
+});
+
 for (const flags of [[], ["--lower-all"]]) {
   test("startup failure retains the log and refuses publication " + flags, () => {
     const source = "const a = 1; const b = 2; typeof unknownHost; export {a,b};";

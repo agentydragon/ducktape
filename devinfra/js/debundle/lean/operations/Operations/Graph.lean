@@ -1505,6 +1505,9 @@ private def GraphState.inferenceSource (state : GraphState) (parts : Array Graph
     (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
     Except Refusal (Option CoreJS.Module) := do
   if order = .checked then return none
+  -- Authored phases use the same declarations as a checked batch. The
+  -- preserve tag still checks the complete startup order after placement.
+  if !imports.isEmpty && moves.all (fun m => m.importOrder matches .declared _) then return none
   let first :: _ := moves | throw (Refusal.ofReason "expected at least one startup phase")
   unless imports.isEmpty && moves.all (fun m => m.source == first.source && decide (m.importOrder = .exact [])) do
     throw (Refusal.ofReason "inference needs one source and no declared import lists")

@@ -545,7 +545,12 @@ members:
   // relax the constraint to the legal exchange used by the selector batch.
   const log = path.join(path.dirname(entry), "exact.json");
   const fixed = path.join(path.dirname(entry), "exact");
-  writeFileSync(log, JSON.stringify([{ op: "phases", source: "main.mjs", phases: selections }]));
+  const phases = [
+    { target: "main/pair.mjs", units: [0, 2], importOrder: [] },
+    { target: "main/middle.mjs", units: [1], importOrder: [] },
+  ];
+  const imports = { "main.mjs": ["main/pair.mjs", "main/middle.mjs"] };
+  writeFileSync(log, JSON.stringify([{ op: "phases", source: "main.mjs", phases, imports }]));
   const result = spawnSync(process.env.OPERATIONS, [entry, log, fixed], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
@@ -654,8 +659,14 @@ test("a nested move keeps the original ordinal of the authored binding", async (
   // The generated file has a single declaration. Index 0 still belongs to b in the entry.
   for (const ordinal of [1, 0]) {
     const requests = [
-      { source, target, units },
-      { source: target, target: "inner.mjs", units: [ordinal] },
+      { source, target, units, importOrder: [], imports: { [source]: [target] } },
+      {
+        source: target,
+        target: "inner.mjs",
+        units: [ordinal],
+        importOrder: [],
+        imports: { [target]: ["inner.mjs"], [source]: [target, "inner.mjs"] },
+      },
     ];
     const out = path.join(path.dirname(entry), "move-" + ordinal);
     const log = out + ".json";

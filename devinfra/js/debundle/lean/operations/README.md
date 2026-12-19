@@ -57,8 +57,8 @@ with import order [bundle:0, bundle:1, "runtime"]
 ```
 
 The caller supplies intent. The approach resolves the selected units against
-the current bundle, constructs the target module, infers its imports and
-exports, and checks whether the requested boundary preserves the modeled
+the current bundle, constructs the target module, derives binding names
+for the declared requests, and checks whether the requested boundary preserves the modeled
 behavior.
 
 ## Certified startup
@@ -571,14 +571,22 @@ moves, [startup phases](#startup-phases), [batches](#batches) and [renames](#ren
 moves source unit 0 into `elements.mjs`.
 
 ```json
-[{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
+[
+  {
+    "source": "entry.mjs",
+    "target": "elements.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["elements.mjs"] }
+  }
+]
 ```
 
 Operations [decodes the entire log](Operations/OperationLog.lean) before
 applying any step. Omitting `op` selects `move`. Unknown or misplaced fields
 reject the whole log, even with `--keep-going`. For example, a batch declares
-`imports` on the batch itself and `importOrder` on a child move. A phase
-takes only `target` and `units`.
+`imports` on the batch itself and `importOrder` on a child move. Each phase
+also needs `importOrder` alongside `target` and `units`.
 
 With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
@@ -596,9 +604,9 @@ prevents publication of the output directory.
 ### Startup phases
 
 Use `phases` when an initializer must run at its current point in startup.
-For example, unit 1 registers components and unit 2 reads a factory method
-that registration can replace. This request gives each its own module and
-leaves the remaining entry body as their consumer.
+In the [factory test](factory_order_test.mjs), a getter replaces a method
+before the wrapper calls it. The call requests the getter's module first
+for its effect and the factory module for the wrapper binding.
 
 ```json
 [
@@ -606,26 +614,22 @@ leaves the remaining entry body as their consumer.
     "op": "phases",
     "source": "entry.mjs",
     "phases": [
-      { "target": "registration.mjs", "units": [1] },
-      { "target": "context.mjs", "units": [2] }
-    ]
+      { "target": "factory.mjs", "units": [0, 1, 2, 3], "importOrder": [] },
+      { "target": "prepare.mjs", "units": [4], "importOrder": ["factory.mjs"] },
+      { "target": "call.mjs", "units": [5], "importOrder": ["prepare.mjs", "factory.mjs"] }
+    ],
+    "imports": { "entry.mjs": ["call.mjs", "factory.mjs", "prepare.mjs"] }
   }
 ]
 ```
 
-The CLI translates `phases` to one [batch](#batches) with an exact startup
+The CLI checks `phases` as one [batch](#batches) with an exact startup
 order requirement. Each child selects original file ordinals from the same
 current owner. Selections may include expression statements without a binding
-and need not be contiguous. The batch planner infers named imports from the
-final placement and makes each target import its predecessor, using a bare
-import when only its effects matter.
-
-The source module keeps its previous requests and imports the last phase
-before its remaining body. A non-entry original module can also have phases
-after its body. Each static importer requests the final continuation just
-before the original module, preserving the original named bindings. A
-continuation needs a reachable static importer and cannot silently extend
-a previously declared importer list.
+and need not be contiguous. Declare predecessor and continuation requests
+explicitly, including bare imports needed only for their effects. If a
+continuation changes the requests of a static importer, supply that importer's
+complete new list in `imports`.
 
 The checker compares the startup sequence of source unit IDs before and after
 the batch, including units in other modules. Even a legal exchange of two
@@ -640,7 +644,7 @@ receiver and argument order.
 
 ### Batches
 
-`{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
+`{"op": "batch", "moves": [<move>, …], "imports": {…}}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
 linked graph is checked once, after the last move.
@@ -2394,7 +2398,7 @@ and the consumer prints the same output. A fact a bundle implies, such as
 
 A module's static imports, in order, are part of the layout. A move's
 `importOrder` declares its target's list; a request's `imports` object
-(`{"<module>": [...]}`, on a batch or a move) declares the lists of modules
+(`{"<module>": [...]}`, on a move, batch or phases request) declares the lists of modules
 that exist before it, replacing earlier declarations. A declared list:
 
 - orders the module's imports; an entry the module reads no binding from is a
@@ -2411,9 +2415,11 @@ The checker derives the binding names and checks that the resulting
 execution schedule preserves normal completion and uncaught exceptions, so a
 list can only choose among checked layouts.
 
-An omitted `importOrder` declares nothing: the target must have no
-dependencies when it is created, and later operations order its imports
-as before.
+Raw logs must declare `importOrder` for each target and an `imports` row
+for the entry and each pre-existing source in every move, batch or phases
+request. Use `[]` for a module with no requests. An absent row rejects the
+log before execution, even with `--keep-going`. An empty row is a declaration:
+if the module needs a binding, the checker reports the missing dependency.
 
 The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
 import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`

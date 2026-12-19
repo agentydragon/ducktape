@@ -301,6 +301,7 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
       OrderedDelivery.Accepted promises entry input requests existing keepGoing result.1.val ∧
       (keepGoing = true → OrderedDelivery.Ran promises entry input requests existing result.2 result.1.val ∧
         ∀ ids, expected = some ids → OrderedDelivery.Pinned requests result.2 ids) } := do
+  IO.ofExcept (Operation.checkEntry entry requests)
   let start ← IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
     match GraphState.init promises entry input with
     | .error why => .error why
