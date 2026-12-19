@@ -1052,7 +1052,11 @@ failure to run a weaker check. Label preview output separately.
 For a primitive throw crossing a literal lexical declaration,
 [the row witness](Operations/PrivateThrowAudit.lean) proves that both
 orders exhaust fuel below four ticks. At four or more ticks, both throw
-the same value with the same visible snapshot.
+the same value with the same visible snapshot. For a single swap the
+[preview](Operations/PreviewReceipt.lean) checks the full linked rows and
+the [entry frame](Operations/PrivateThrowEntry.lean) at the saved strength.
+Linking supplies an empty queue. At a reached state the
+[fixture](Operations/PrivateThrow.lean) checks the actual queued roots.
 Normal results would feed the identical store to the FIFO drain; throws
 skip it. Export identity does not imply equal contents after a throw:
 `throw 17; const hidden = true; export {hidden as live}` leaves the

@@ -4,6 +4,7 @@ public import Operations.GraphTrace
 public import Operations.StartupTransfer
 public import Operations.WeakMapMachine
 public import Operations.ProjectedStop
+public import Operations.PrivateThrowAudit
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section
@@ -35,10 +36,10 @@ theorem PreviewProof.agreement {worlds p q level} (proof : PreviewProof worlds p
   | family saved => exact saved.preview level
   | observation same => exact same
 
-/-- The first row distinguishes an allocation pair from a literal prefix
-ending at an unresolved import. Neither case derives an observation from
-the script itself; both inspect the actual linked schedules. -/
-def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise) :
+/-- The first row selects the observation rule. The script alone cannot
+supply a proof; every branch inspects the installed schedules. -/
+def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise)
+    (steps : Thunk (Option (List Nat)) := Thunk.mk fun _ => none) :
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   match unitsOf pair.before.linked with
   | (_, .decl _ _ (.new ..), _) :: _ | (_, .decl _ _ (.obj _), _) :: _ =>
@@ -46,13 +47,19 @@ def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise) 
       let ⟨same⟩ ← WeakMapMachine.check pair
       return ⟨by rw [host]; exact same⟩
     else none
+  | (_, .throw _, _) :: _ =>
+    let ⟨checked⟩ ← PrivateThrow.entry? pair steps.get
+    return ⟨checked.equivalent ps⟩
   | _ => ProjectedStop.check? pair ps
 
 def CheckedSchedule.preview? {ps p q} (layout : CheckedSchedule ps p q) :
     Option (PreviewProof (HostPromise.Worlds ps) p q layout.proof.strength) := do
   match found : layout.proof with
-  | .behavioral .upToStop _ (.script ..) =>
-    let ⟨same⟩ ← stoppedPreview? layout.pair ps
+  | .behavioral .endings _ (.script _ steps) =>
+    let ⟨checked⟩ ← PrivateThrow.entry? layout.pair steps.materialize
+    return .observation (by rw [found]; exact (checked.endings ps).2)
+  | .behavioral .upToStop _ (.script _ steps) =>
+    let ⟨same⟩ ← stoppedPreview? layout.pair ps (Thunk.mk fun _ => steps.materialize)
     return .observation (by rw [found]; exact same)
   | _ =>
     let ⟨saved⟩ ← layout.checkedFor?

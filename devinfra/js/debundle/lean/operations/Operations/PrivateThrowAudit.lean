@@ -1,6 +1,6 @@
 module
 
-public import Operations.PrivateThrow
+public import Operations.PrivateThrowEntry
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.SuspendingEquivalence
 

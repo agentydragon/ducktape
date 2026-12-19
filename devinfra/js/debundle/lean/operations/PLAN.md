@@ -64,8 +64,8 @@ alone can still serve an AST-only client.
 The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
-The [private-throw fixture](Operations/PrivateThrowPivotTest.lean) now checks
-the suspending machine's abrupt observations. Removing the CLI dependency
+The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
+a primitive throw past a fresh literal declaration. Removing the CLI dependency
 on recursive literal evaluation still needs the projected-swap checker to
 stop requesting evaluator runs, including depth-padded record and string reads.
 
@@ -175,8 +175,8 @@ across these consumers:
   reports `previewMachineGuarantee` for the physically checked pair at
   the strength proved, including the [WeakMap](Operations/WeakMapMachine.lean)
   and [unresolved import](Operations/ProjectedStop.lean) observations.
-  A bare script supplies no such receipt. Translate the remaining throw
-  cases without treating weaker claims as strict startup.
+  A bare script supplies no such receipt. Generalize the private
+  throw check to reached prefixes without treating weaker claims as strict startup.
 - **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)
   and [observations](Operations/TraceObservation.lean) now share the production
   trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to

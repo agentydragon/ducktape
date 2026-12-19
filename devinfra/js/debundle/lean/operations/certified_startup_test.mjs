@@ -1252,6 +1252,18 @@ function located(source, units) {
   }));
 }
 
+test("a primitive throw across a fresh binding certifies only the preview", () => {
+  const source = "throw 17; const hidden = true;";
+  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
+  assert.equal(preview.reference.end, "threw");
+  assert.equal(preview.guarantee, "up-to-stop");
+  assert.equal(preview.previewMachineGuarantee, "up-to-stop");
+  assert.equal(preview.certificateStartup, undefined);
+  const verdict = run(source, { units: [1], status: 1 });
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.previewMachineGuarantee, undefined);
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "/*😀*/const a = new WeakMap([]), b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
