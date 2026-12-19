@@ -1547,6 +1547,10 @@ the same traversal after a possibly suspending call:
   reach. A callback writing `flag` breaks this proof. The reset takes
   four ticks. With no preceding write to establish that lower bound,
   check that the linked nullary call also exhausts at two and three ticks.
+  For a [sequence of three calls](var_call_sequence_test.mjs), check
+  the reset at each adjacent position. A throw from the middle call
+  still leaves the earlier effects visible. Reading the reset binding
+  from inside a callback prevents the crossing.
 - [Constant call](Operations/KeptCrossing.lean). To move `answer = make()`
   before `marker = "ready"`, protect the callee binding, function object
   and return expression's reads through the [initial call](Operations/IsolatedInitializer.lean)

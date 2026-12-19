@@ -4830,11 +4830,6 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.checkTraceFor",
         "CoreJS.ExactProjectedSwap.checkTraceUsing",
         "CoreJS.ExactProjectedSwap.TraceFor.runs",
-        "CoreJS.ExactProjectedSwap.VarCallBatch.runs",
-        "CoreJS.ExactProjectedSwap.VarCallPair.runs",
-        "CoreJS.ExactProjectedSwap.groupedVarCallBatch?",
-        "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
-        "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCalls",
     ],
     deps = [
         ":corejs_append_exchange_replay",

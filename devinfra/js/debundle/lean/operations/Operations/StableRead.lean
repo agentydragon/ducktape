@@ -13,9 +13,6 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
     List LinkedUnit → List LinkedUnit → Prop where
   | projected {us vs} (step : Step ps ready (projected ps us) (projected ps vs)) : Step ps ready us vs
   | exactRuns {us vs} (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs) : Step ps ready us vs
-  | batch {us vs} (checked : ExactProjectedSwap.VarCallBatch ready us vs) : Step ps ready us vs
-  | single {pre a b} (checked : ExactProjectedSwap.VarCallPair ready pre a b) :
-      Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | constant {pre a b} (checked : ExactProjectedSwap.ConstantCallPair ready pre a b) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | aliases (pre : List LinkedUnit) {a b} (cert : ExactProjectedSwap.AliasPair ready a b) :
@@ -58,7 +55,7 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
       ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩) <|>
       (if eligible then projectedPair? ps ready pre x y else none)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)
-    (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.constant Step.aliases Step.partner
+    (Step := Step ps ready) Step.exactRuns Step.constant Step.aliases Step.partner
     (fun cert => some ⟨Step.append cert⟩) rule
   let (_, ⟨trace⟩) ← replay a b plan
   return .raw trace

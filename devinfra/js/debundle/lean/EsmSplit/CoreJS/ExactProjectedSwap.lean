@@ -118,526 +118,6 @@ private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
       intro s writable
       exact runDeclValue linked value id s writable
 
-private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
-    (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
-  apply Array.ext_getElem?
-  intro j
-  by_cases h : i = j
-  · subst j
-    simp [Array.getElem?_modify, found, same]
-  · simp [Array.getElem?_modify, h]
-
-theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
-    (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
-    s.assign a value = s := by
-  obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found
-  let updateBinding : Binding → Binding := fun b => { b with value := some value }
-  have rowSame : row.modify a.index updateBinding = row :=
-    arrayModifyAt_eq_self cellFound (f := updateBinding) same
-  have cellsSame := arrayModifyAt_eq_self rowFound
-    (f := fun cells => cells.modify a.index updateBinding) rowSame
-  dsimp [updateBinding] at cellsSame
-  cases s
-  simp only [State.assign, cellsSame]
-
-/-- An initialized mutable `var` declaration whose initializer is `undefined`
-is a state identity. This lets the schedule checker move this precise
-initializer across a framed call, including calls that throw. -/
-private theorem runVarUndefined {w : World} {id : Nat} {name : Name} {env : Env}
-    {cell : Addr} {s : State w} (linked : env.vars.lookup name = some cell)
-    (initialized : s.cellAt cell = some ⟨some .undef, true⟩) (root : s.region = 0)
-    (fuel : Nat) :
-    runUnit fuel env id (.decl .var name .undef) s =
-      if fuel < 2 then .fuel else .ok .normal s := by
-  cases fuel with
-  | zero => rfl
-  | succ fuel =>
-    cases fuel with
-    | zero => rfl
-    | succ fuel =>
-      have active : ({ s with region := id + 1 } : State w).cellAt cell =
-          some ⟨some .undef, true⟩ := by simpa [State.cellAt] using initialized
-      have unchanged :
-          ({ s with region := id + 1 } : State w).assign cell .undef =
-            { s with region := id + 1 } :=
-        assign_same active (by rfl)
-      have value : evalExpr (W := w) (fuel + 1) env .undef = (pure .undef : M w Val) :=
-        by cases fuel <;> rfl
-      simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
-        M.bind_apply, getState, active, setCell]
-      change Res.ok (W := w) Flow.normal
-        ({ ({ s with region := id + 1 } : State w).assign cell .undef with region := 0 }) =
-        Res.ok (W := w) Flow.normal s
-      rw [unchanged]
-      have rootState : ({ s with region := 0 } : State w) = s := by
-        cases s
-        simp_all
-      exact congrArg (Res.ok Flow.normal) rootState
-
-private theorem runCallInitializerSmallFuel {w : World} {fuel : Nat} {env : Env}
-    {id : Nat} {kind : DeclKind} {name : Name} {callee : Expr} {args : List Expr}
-    (small : fuel < 2) (s : State w) :
-    runUnit fuel env id (.decl kind name (.call callee args)) s = .fuel := by
-  cases fuel with
-  | zero => rfl
-  | succ fuel =>
-    cases fuel with
-    | zero => cases kind <;>
-        simp [runUnit, inRegion, execStmt, evalExpr, M.bind_apply, modifyState, outOfFuel]
-    | succ fuel => omega
-
-private theorem swapFuelUnits {w : World} {fuel : Nat} {pivot call : LinkedUnit}
-    {tail : List LinkedUnit} {s : State w}
-    (pivotFuel : unitStep fuel pivot s = .fuel) (callFuel : unitStep fuel call s = .fuel) :
-    runUnits fuel (pivot :: call :: tail) s = runUnits fuel (call :: pivot :: tail) s := by
-  simp only [runUnits_cons_apply, pivotFuel, callFuel]
-
-private theorem runUnits_rootRegion {w : World} {fuel : Nat} {units : List LinkedUnit}
-    {s t : State w} (root : s.region = 0) (run : runUnits fuel units s = .ok () t) :
-    t.region = 0 := by
-  induction units generalizing s with
-  | nil => cases run; exact root
-  | cons unit units ih =>
-    obtain ⟨id, stmt, env⟩ := unit
-    obtain ⟨_, middle, step, rest⟩ := bind_ok run
-    have middleRoot : middle.region = 0 := by
-      simpa using congrArg State.region (runUnit_region_zero step)
-    exact ih middleRoot rest
-
-private theorem isolatedUnits_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
-    {fuel : Nat} {units : List LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
-    (safe : ∀ u ∈ units, IsolatedUnit q u) (access : Access [] (Outside q) s)
-    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
-    (run : runUnits fuel units s = .ok () t) :
-    Access [] (Outside q) t ∧ t.cellAt cell = some binding := by
-  induction units generalizing s with
-  | nil =>
-    cases run
-    exact ⟨access, initialized⟩
-  | cons unit units ih =>
-    obtain ⟨id, stmt, env⟩ := unit
-    obtain ⟨_, middle, step, rest⟩ := bind_ok run
-    have kept := isolated_rows nonzero (safe (id, stmt, env) List.mem_cons_self) access step
-    have cellSame : middle.cellAt cell = s.cellAt cell := by
-      simp only [State.cellAt, cellRegion, kept.2.2]
-    exact ih (fun u hu => safe u (List.mem_cons_of_mem _ hu)) kept.1
-      (cellSame.trans initialized) rest
-
-private theorem isolatedUnit_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
-    {fuel : Nat} {unit : LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
-    (safe : IsolatedUnit q unit) (access : Access [] (Outside q) s)
-    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
-    {flow : Flow} (run : runUnit fuel unit.env unit.id unit.stmt s = .ok flow t) :
-    t.cellAt cell = some binding := by
-  have kept := isolated_rows nonzero safe access run
-  have cellSame : t.cellAt cell = s.cellAt cell := by
-    simp only [State.cellAt, cellRegion, kept.2.2]
-  exact cellSame.trans initialized
-
-/-- Equal runs for a specific local exchange: a linked `var x = undefined`
-binding that still contains its link-time `undefined` moves across one direct
-call initializer. The checked frame excludes `x` from the call and every
-earlier unit, including objects that can reenter through callbacks. Thus the
-call may have arbitrary host effects or throw; on success its actual suffix is
-unchanged. Non-idempotent initializers are deliberately outside this rule. -/
-theorem swapVarUndefinedAcrossCall {ready : State World.probe} {pre : List LinkedUnit}
-    {id : Nat} {name : Name} {env : Env} {cell : Addr}
-    {callId : Nat} {callKind : DeclKind} {callName : Name} {callEnv : Env}
-    {callee : Expr} {args : List Expr}
-    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
-    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
-    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
-    (safe : ∀ u ∈ pre ++ [(callId, .decl callKind callName (.call callee args), callEnv)],
-      IsolatedUnit (id + 1) u) :
-    EqualRuns ready
-      (pre ++ [(id, .decl .var name .undef, env), (callId, .decl callKind callName (.call callee args), callEnv)])
-      (pre ++ [(callId, .decl callKind callName (.call callee args), callEnv),
-        (id, .decl .var name .undef, env)]) := by
-  intro w display fuel
-  let start := linkState w display ready
-  have startAccess : Access [] (Outside (id + 1)) start :=
-    CoreJS.LinkedBehavior.Access.linkState access
-  have startCell : start.cellAt cell = some ⟨some .undef, true⟩ := by
-    simpa [start, linkState, State.cellAt] using initialized
-  have startRoot : start.region = 0 := by simpa [start, linkState] using root
-  have prefixSafe : ∀ u ∈ pre, IsolatedUnit (id + 1) u := by
-    intro u member
-    exact safe u (List.mem_append_left _ member)
-  have safeCall : IsolatedUnit (id + 1)
-      (callId, .decl callKind callName (.call callee args), callEnv) :=
-    safe _ (by simp)
-  simp only [runUnits_append, M.bind_apply]
-  cases prefixRun : runUnits fuel pre start with
-  | throw | unknown | fuel | violated => rfl
-  | ok _ state =>
-    have prefixState : Access [] (Outside (id + 1)) state ∧
-        state.cellAt cell = some ⟨some .undef, true⟩ :=
-      isolatedUnits_keepCell (by omega) prefixSafe startAccess cellRegion startCell prefixRun
-    have stateRoot := runUnits_rootRegion startRoot prefixRun
-    cases fuel with
-    | zero =>
-      have pivotFuel :
-          unitStep 0 (id, .decl .var name .undef, env) state = .fuel := by
-        change runUnit 0 env id (.decl .var name .undef) state = .fuel
-        rw [runVarUndefined linked prefixState.2 stateRoot]
-        rfl
-      have callFuel : unitStep 0
-          (callId, .decl callKind callName (.call callee args), callEnv) state = .fuel := by
-        change runUnit 0 callEnv callId (.decl callKind callName (.call callee args)) state = .fuel
-        exact runCallInitializerSmallFuel (by omega) state
-      exact swapFuelUnits pivotFuel callFuel
-    | succ fuel =>
-      cases fuel with
-      | zero =>
-        have pivotFuel :
-            unitStep 1 (id, .decl .var name .undef, env) state = .fuel := by
-          change runUnit 1 env id (.decl .var name .undef) state = .fuel
-          rw [runVarUndefined linked prefixState.2 stateRoot]
-          rfl
-        have callFuel : unitStep 1
-            (callId, .decl callKind callName (.call callee args), callEnv) state = .fuel := by
-          change runUnit 1 callEnv callId (.decl callKind callName (.call callee args)) state = .fuel
-          exact runCallInitializerSmallFuel (by omega) state
-        exact swapFuelUnits pivotFuel callFuel
-      | succ fuel =>
-        have pivotRun :
-            runUnit (fuel + 2) env id (.decl .var name .undef) state = .ok .normal state := by
-          rw [runVarUndefined linked prefixState.2 stateRoot]
-          split
-          · omega
-          · rfl
-        cases callRun : runUnit (fuel + 2) callEnv callId
-            (.decl callKind callName (.call callee args)) state with
-        | ok flow after =>
-          have cellAfter := isolatedUnit_keepCell (by omega) safeCall prefixState.1 cellRegion
-            prefixState.2 callRun
-          have afterRoot : after.region = 0 := by
-            simpa using congrArg State.region (runUnit_region_zero callRun)
-          have pivotAfter :
-              runUnit (fuel + 2) env id (.decl .var name .undef) after = .ok .normal after := by
-            rw [runVarUndefined linked cellAfter afterRoot]
-            split
-            · omega
-            · rfl
-          simp [runUnits_cons_apply, unitStep, pivotRun, callRun, pivotAfter]
-        | throw value after => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
-        | unknown why after => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
-        | fuel => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
-        | violated promise => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
-
-/-- A direct call initializer has no extra structural promise here: its
-effects and abrupt completion remain arbitrary. -/
-@[expose] def IsDirectCallInitializer (unit : LinkedUnit) : Prop :=
-  ∃ callId callKind callName callEnv callee args,
-    unit = (callId, .decl callKind callName (.call callee args), callEnv)
-
-private theorem equalRuns_appendSuffix {ready : State World.probe} {before after suffix : List LinkedUnit}
-    (runs : EqualRuns ready before after) :
-    EqualRuns ready (before ++ suffix) (after ++ suffix) := by
-  intro w display fuel
-  simp only [runUnits_append, M.bind_apply]
-  rw [runs w display fuel]
-
-/-- Move one linked `var x = undefined` initializer across a consecutive list
-of independent direct-call initializers. The ordinary prefix is included in
-the frame check, and the arbitrary suffix runs only after the same successful
-state. A call may throw or exhaust its bound; both schedules retain that early
-completion. The theorem quantifies over every fuel bound, including bounds too
-small to execute either initializer. -/
-theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffix : List LinkedUnit}
-    {id : Nat} {name : Name} {env : Env} {cell : Addr}
-    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
-    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
-    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
-    (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
-    (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
-    EqualRuns ready
-      (pre ++ [(id, .decl .var name .undef, env)] ++ calls ++ suffix)
-      (pre ++ calls ++ [(id, .decl .var name .undef, env)] ++ suffix) := by
-  induction calls generalizing pre with
-  | nil =>
-    intro w display fuel
-    simp [List.append_assoc]
-  | cons call calls ih =>
-    rcases direct call (List.mem_cons_self ..) with
-      ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
-    let callUnit : LinkedUnit :=
-      (callId, .decl callKind callName (.call callee args), callEnv)
-    have safePair : ∀ unit ∈ pre ++ [callUnit], IsolatedUnit (id + 1) unit := by
-      intro unit member
-      rcases List.mem_append.mp member with before | current
-      · exact safe unit (List.mem_append_left _ before)
-      · simp only [List.mem_singleton] at current
-        subst unit
-        exact safe callUnit (List.mem_append_right _ (List.mem_cons_self ..))
-    have directRest : ∀ unit ∈ calls, IsDirectCallInitializer unit := by
-      intro unit member
-      exact direct unit (List.mem_cons_of_mem callUnit member)
-    have safeRest : ∀ unit ∈ (pre ++ [callUnit]) ++ calls, IsolatedUnit (id + 1) unit := by
-      intro unit member
-      rcases List.mem_append.mp member with before | after
-      · exact safePair unit before
-      · exact safe unit (List.mem_append_right pre (List.mem_cons_of_mem callUnit after))
-    have first := swapVarUndefinedAcrossCall linked cellRegion initialized root access safePair
-    have firstWithTail := equalRuns_appendSuffix (suffix := calls ++ suffix) first
-    have rest := ih directRest safeRest
-    intro w display fuel
-    let pivot : LinkedUnit := (id, .decl .var name .undef, env)
-    have firstStep :
-        runUnits fuel (pre ++ [pivot, callUnit] ++ calls ++ suffix) (linkState w display ready) =
-          runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) := by
-      simpa [List.append_assoc, pivot, callUnit] using firstWithTail w display fuel
-    have restStep :
-        runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) =
-          runUnits fuel (pre ++ [callUnit] ++ calls ++ [pivot] ++ suffix) (linkState w display ready) := by
-      simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
-    simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
-
-/-- A live, initialized pivot and the checked isolation frame for the
-actual prefix and calls. No execution equality is needed to select it. -/
-inductive VarCallFrame (ready : State World.probe) (pre calls : List LinkedUnit) :
-    LinkedUnit → Prop where
-  | checked {id : Nat} {name : Name} {env : Env} {cell : Addr}
-      (linked : env.vars.lookup name = some cell) (region : cell.region = id + 1)
-      (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
-      (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
-      (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
-      (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
-      VarCallFrame ready pre calls (id, .decl .var name .undef, env)
-
-theorem VarCallFrame.runs {ready pre calls pivot} (frame : VarCallFrame ready pre calls pivot)
-    (suffix : List LinkedUnit) :
-    EqualRuns ready (pre ++ [pivot] ++ calls ++ suffix) (pre ++ calls ++ [pivot] ++ suffix) := by
-  cases frame with
-  | checked linked region initialized root access direct safe =>
-    exact swapVarUndefinedAcrossCalls linked region initialized root access direct safe
-
-/-- Count only adjacent direct calls crossed by this pivot. An insertion
-script can continue in the same direction across unrelated initializers.
-Stop at that boundary before preparing or checking the isolation frame. -/
-def callRun (forward : Bool) (expected : Nat) (indices : ExchangeScript.Plan) : List LinkedUnit → Nat
-  | (_, .decl _ _ (.call ..), _) :: calls =>
-    match indices.uncons with
-    | some (index, rest) =>
-      if index != expected then 0
-      else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
-    | none => 0
-  | _ => 0
-
-/-- Keep the direction, source cut and exact unconsumed script with the
-checked frame. A single-call fallback cannot be a grouped step. -/
-inductive VarCallScan (ready : State World.probe) (units : List LinkedUnit) :
-    ExchangeScript.Plan → List LinkedUnit → ExchangeScript.Plan → Prop where
-  | forward {indices : ExchangeScript.Plan} {first rest pre pivot calls suffix count afterPivot}
-      (head : indices.uncons = some (first, rest))
-      (start : pre = units.take first) (cut : units.drop first = pivot :: afterPivot)
-      (scan : count = callRun true first indices afterPivot)
-      (enough : 2 ≤ count) (width : List.length calls = count)
-      (source : units = pre ++ [pivot] ++ calls ++ suffix)
-      (frame : VarCallFrame ready pre calls pivot) :
-      VarCallScan ready units indices (pre ++ calls ++ [pivot] ++ suffix)
-        (indices.drop count)
-  | backward {indices : ExchangeScript.Plan} {first rest pre pivot calls suffix count}
-      (head : indices.uncons = some (first, rest))
-      (scan : count = callRun false first indices (units.take (first + 1)).reverse)
-      (start : pre = units.take (first + 1 - count))
-      (endpoint : first + 1 - count + count = first + 1)
-      (enough : 2 ≤ count) (width : List.length calls = count)
-      (source : units = pre ++ calls ++ [pivot] ++ suffix)
-      (frame : VarCallFrame ready pre calls pivot) :
-      VarCallScan ready units indices (pre ++ [pivot] ++ calls ++ suffix)
-        (indices.drop count)
-
-def VarCallBatch (ready : State World.probe) (units out : List LinkedUnit) : Prop :=
-  ∃ indices remaining, VarCallScan ready units indices out remaining
-
-theorem VarCallBatch.runs {ready units out} (batch : VarCallBatch ready units out) :
-    EqualRuns ready units out := by
-  obtain ⟨_, _, scan⟩ := batch
-  cases scan with
-  | forward _ _ _ _ _ _ source frame =>
-    rw [source]
-    exact frame.runs _
-  | backward _ _ _ _ _ _ source frame =>
-    rw [source]
-    exact fun w d n => (frame.runs _ w d n).symm
-
-private structure GroupedVarCallExchange (ready : State World.probe)
-    (units : List LinkedUnit) (indices : ExchangeScript.Plan) where
-  remaining : ExchangeScript.Plan
-  out : List LinkedUnit
-  shorter : remaining.length < indices.length
-  checked : VarCallScan ready units indices out remaining
-
-private def directCallInitializer? (unit : LinkedUnit) :
-    Option (PLift (IsDirectCallInitializer unit)) :=
-  match unit with
-  | (callId, .decl callKind callName (.call callee args), callEnv) =>
-    some ⟨⟨callId, callKind, callName, callEnv, callee, args, rfl⟩⟩
-  | _ => none
-
-private def directCallInitializers? : (calls : List LinkedUnit) →
-    Option (PLift (∀ call ∈ calls, IsDirectCallInitializer call))
-  | [] => some ⟨by simp⟩
-  | call :: calls => do
-    let ⟨callProof⟩ ← directCallInitializer? call
-    let ⟨restProof⟩ ← directCallInitializers? calls
-    return ⟨by
-      intro unit member
-      simp only [List.mem_cons] at member
-      rcases member with same | member
-      · cases same
-        exact callProof
-      · exact restProof unit member⟩
-
-/-- Apply the list theorem only to a contiguous direct-call run whose full
-prefix and calls stay outside the moving binding's frame. -/
-private def checkVarUndefinedCallGroup (ready : State World.probe)
-    (pre calls : List LinkedUnit) (pivot : LinkedUnit) :
-    Option (PLift (VarCallFrame ready pre calls pivot)) := do
-  match pivotEq : pivot with
-  | (id, .decl .var name .undef, env) =>
-    if root : ready.region = 0 then
-      match linked : env.vars.lookup name with
-      | none => none
-      | some cell => do
-        if cellRegion : cell.region = id + 1 then
-          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
-            let prepared := PreparedUnit.ofUnits (pre ++ calls)
-            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
-            let ⟨_, access, isolated⟩ := isolation
-            have preparedUnits : prepared.map PreparedUnit.unit = pre ++ calls :=
-              PreparedUnit.ofUnits_units (pre ++ calls)
-            have safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit := by
-              intro unit member
-              have preparedMember : unit ∈ prepared.map PreparedUnit.unit := by
-                rw [preparedUnits]
-                exact member
-              exact isolated unit preparedMember
-            let some ⟨directCalls⟩ := directCallInitializers? calls | none
-            return ⟨by rw [pivotEq]; exact .checked linked cellRegion initialized root access directCalls safe⟩
-          else none
-        else none
-    else none
-  | _ => none
-
-/-- A single call uses the same checked frame as a batch. Record which
-side holds the pivot so the audit can orient the exchange. -/
-inductive VarCallPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
-  | forward (frame : VarCallFrame ready pre [b] a)
-  | backward (frame : VarCallFrame ready pre [a] b)
-
-theorem VarCallPair.runs {ready pre a b} (pair : VarCallPair ready pre a b) :
-    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
-  cases pair with
-  | forward frame => simpa [List.append_assoc] using frame.runs []
-  | backward frame =>
-    have reverse : EqualRuns ready (pre ++ [b,a]) (pre ++ [a,b]) := by
-      simpa [List.append_assoc] using frame.runs []
-    exact fun w d n => (reverse w d n).symm
-
-/-- Reject unrelated pairs before preparing the prefix for the isolation check. -/
-private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
-    (a b : LinkedUnit) :
-    Option (PLift (VarCallFrame ready pre [b] a)) := do
-  let .decl .var _ .undef := a.stmt | none
-  let .decl _ _ (.call ..) := b.stmt | none
-  checkVarUndefinedCallGroup ready pre [b] a
-
-private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
-    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
-  match dropEq : units.drop first with
-  | pivot :: afterPivot => do
-    let (_, .decl .var _ .undef, _) := pivot | none
-    let count := callRun true first indices afterPivot
-    if countEnough : 2 ≤ count then
-      let pre := units.take first
-      let calls := afterPivot.take count
-      if callsLength : calls.length = count then
-        let suffix := afterPivot.drop count
-        let some ⟨frame⟩ := checkVarUndefinedCallGroup ready pre calls pivot | none
-        have sourceSplit : units = pre ++ [pivot] ++ calls ++ suffix := by
-          have callsSplit := (List.take_append_drop count afterPivot).symm
-          calc
-          units = pre ++ units.drop first := by simp [pre]
-            _ = pre ++ pivot :: afterPivot := by rw [dropEq]
-            _ = pre ++ pivot :: (calls ++ suffix) := by rw [callsSplit]
-            _ = pre ++ [pivot] ++ calls ++ suffix := by simp [List.append_assoc]
-        have shorter : (indices.drop count).length < indices.length := by
-          rw [ExchangeScript.Plan.length_drop]
-          have := ExchangeScript.Plan.uncons_length head
-          omega
-        return {
-          remaining := indices.drop count
-          out := pre ++ calls ++ [pivot] ++ suffix
-          shorter
-          checked := .forward head rfl dropEq rfl countEnough callsLength sourceSplit frame
-        }
-      else none
-    else none
-  | [] => none
-
-private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
-    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
-  let (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ := units.drop first | none
-  let count := callRun false first indices (units.take (first + 1)).reverse
-  if countEnough : 2 ≤ count then
-    let start := first + 1 - count
-    if endpoint : start + count = first + 1 then
-      let pre := units.take start
-      let segment := units.drop start
-      let calls := segment.take count
-      let tail := segment.drop count
-      if callsLength : calls.length = count then
-        match tailEq : tail with
-        | pivot :: suffix => do
-          let some ⟨frame⟩ := checkVarUndefinedCallGroup ready pre calls pivot | none
-          have segmentSplit : segment = calls ++ pivot :: suffix := by
-            calc
-              segment = segment.take count ++ segment.drop count :=
-                (List.take_append_drop count segment).symm
-              _ = calls ++ pivot :: suffix := by
-                have tailValue : segment.drop count = pivot :: suffix := by simpa [tail] using tailEq
-                exact congrArg (fun rest => segment.take count ++ rest) tailValue
-          have sourceSplit : units = pre ++ calls ++ [pivot] ++ suffix := by
-            calc
-              units = pre ++ units.drop start := by simp [pre]
-              _ = pre ++ segment := by simp [segment]
-              _ = pre ++ calls ++ pivot :: suffix := by rw [segmentSplit]; simp [List.append_assoc]
-              _ = pre ++ calls ++ [pivot] ++ suffix := by simp [List.append_assoc]
-          have shorter : (indices.drop count).length < indices.length := by
-            rw [ExchangeScript.Plan.length_drop]
-            have := ExchangeScript.Plan.uncons_length head
-            omega
-          return {
-            remaining := indices.drop count
-            out := pre ++ [pivot] ++ calls ++ suffix
-            shorter
-            checked := .backward head rfl rfl endpoint countEnough callsLength sourceSplit frame
-          }
-        | [] => none
-      else none
-    else none
-  else none
-
-private def groupedVarCallExchange? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
-    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
-  -- Only these two source shapes can start a group. An ordinary refusal
-  -- needs no lookahead into the remaining insertion runs.
-  match units.drop first with
-  | (_, .decl .var _ .undef, _) :: (_, .decl _ _ (.call ..), _) :: _ =>
-    let (second, _) ← rest.uncons
-    guard (second == first + 1)
-    groupedVarCallForward? ready units indices head
-  | (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ =>
-    let (second, _) ← rest.uncons
-    guard (first == second + 1)
-    groupedVarCallBackward? ready units indices head
-  | _ => none
-
 /-- The common prefix can end abruptly. When the swap is reached, each
 initializer either exhausts its bound or writes its own distinct cell. If
 either exhausts, CoreJS returns the same state-free `Res.fuel`. Otherwise
@@ -1334,7 +814,6 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
     (append : AppendExchange.Certificate ready pre a b → Option α)
-    (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre))
     (partner : AliasLocalPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
@@ -1345,8 +824,6 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>
     ((ConstantCallSwap.certificate? ready pre b a).map fun ⟨cert⟩ => constant (.backward cert)) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
-    ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
-    ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
     ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>
     ((aliasLocal? ready pre a b).map fun ⟨cert⟩ => partner (.forward cert)) <|>
     ((aliasLocal? ready pre b a).map fun ⟨cert⟩ => partner (.backward cert)) <|>
@@ -1366,25 +843,13 @@ abbrev RuleFor (P : World → Prop) :=
 def liftRule (P : World → Prop) (rule : ExchangeRule) : RuleFor P :=
   fun ready pre a b => (rule ready pre a b).map fun ⟨step⟩ => ⟨fun w _ => step w⟩
 
-/-- Map a verified group into a caller's trace without auditing the group
-or rescanning the script. -/
-def groupedVarCallBatch? (ready : State World.probe)
-    {Step : List LinkedUnit → List LinkedUnit → Prop}
-    (embed : ∀ {a b}, VarCallBatch ready a b → Step a b)
-    (units : List LinkedUnit) (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
-    (head : indices.uncons = some (first, rest)) : Option (Batch Step units indices) := do
-  let batch ← groupedVarCallExchange? ready units indices head
-  return ⟨batch.remaining, batch.out, batch.shorter, embed ⟨indices, batch.remaining, batch.checked⟩⟩
-
 abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
   ExchangeTrace (RunsFor P ready)
 
-/-- The caller chooses how to retain ordinary, grouped and append steps. -/
+/-- The caller chooses how to retain ordinary and append steps. -/
 def checkTraceWith {P : World → Prop} {ready : State World.probe}
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
-    (group : ∀ {us vs}, VarCallBatch ready us vs → Step us vs)
-    (single : ∀ {pre a b}, VarCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (constant : ∀ {pre a b}, ConstantCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (partner : ∀ {pre a b}, AliasLocalPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
@@ -1397,15 +862,13 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
   let some script := plan |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
   replay (Step := Step)
-    (groupedVarCallBatch? ready group)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        append (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩)
+        append (fun pair => ⟨constant pair⟩)
         (fun cert => ⟨aliases pre cert⟩) (fun pair => ⟨partner pair⟩))
     after before script
 
-/-- Retain the checked steps. A grouped exchange counts once, and extra
-rules take precedence over ordinary adjacent exchanges. -/
+/-- Retain the checked steps. Extra rules take precedence over ordinary adjacent exchanges. -/
 def checkTraceUsing {P : World → Prop} (extra : RuleFor P) (ready : State World.probe)
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Option (PLift (RunsFor P ready (pre ++ [a,b]) (pre ++ [b,a]))))
@@ -1413,7 +876,7 @@ def checkTraceUsing {P : World → Prop} (extra : RuleFor P) (ready : State Worl
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
-    (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
+    (fun pair w _ => pair.runs w)
     (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
     append (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
 
@@ -1424,7 +887,6 @@ theorem TraceFor.runs {P : World → Prop} {ready : State World.probe} {before a
   intro w hw display n
   induction trace with
   | done same => exact congrFun (runUnits_same n same) _
-  | grouped step _ ih => exact (step w hw display n).trans ih
   | @adjacent units target pos step _ ih =>
     obtain ⟨pre, a, b, tail, cut⟩ := pos
     refine Eq.trans ?_ ih
