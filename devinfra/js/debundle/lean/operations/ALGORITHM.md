@@ -213,8 +213,8 @@ bare edges in their authored slots. Moving the last reader of `first` to
 [transitive reachability](retained_requests_test.mjs) won't ensure that.
 
 Preserve an explicit row per importer, including [`.declared []`](Operations/Graph.lean).
-The current module parser rejects empty lists, while `chunk_imports`
-accepts them. Fix this asymmetry and reject omission. For raw operations
+Both module `imports` and `chunk_imports` accept an explicit empty list.
+Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
 entry, even inside batches. Neither `import_order` nor the planner's
 `.exact []` sentinel supplies the missing row. Replace generated

@@ -216,12 +216,7 @@ def parseModule (source : String) : Except String Module := do
   let annotations := if annotations == .scalar "" || annotations == .scalar "null" || annotations == .scalar "~"
     then .mapping #[] else annotations
   let bindingComments ← annotationComments annotations
-  let imports ← match ← Yaml.find? raw "imports" with
-    | none => pure none
-    | some rows =>
-      let imports ← parseImportList "imports" rows
-      if imports.isEmpty then throw "imports: an empty list; omit `imports` to derive module imports"
-      pure (some imports)
+  let imports ← (← Yaml.find? raw "imports").mapM (parseImportList "imports")
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
   let privateHelpers ← optionalBool raw "private_helpers" false
