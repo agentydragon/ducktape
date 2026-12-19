@@ -1,8 +1,10 @@
 # Operation-driven debundling approach
 
 Start with a JavaScript bundle and YAML describing which implementations
-belong together. The CLI resolves the selectors, plans moves and renames,
-infers imports and exports and checks whether it can publish the split.
+belong together. The [contract](../SPEC.md#acceptance) requires exact
+ordered requests, including `[]`, and one suspending machine. This guide
+describes the current CLI. Inferred requests, retries and recursive
+proofs below are [implementation gaps](PLAN.md#current-priorities).
 
 ## Recover minified SemVer
 

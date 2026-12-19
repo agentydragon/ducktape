@@ -10,6 +10,10 @@ Record every additional realm assumption.
 
 ## What the checker establishes
 
+These are current checks. [Acceptance](../SPEC.md#acceptance) requires
+one machine throughout. The historical strength tag alone cannot justify
+machine agreement at every budget.
+
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
    discover the reachable modules, bind chunks and resolve selectors.
    [Coverage](Operations/SelectorCoverage.lean) accounts for each requested owner.
@@ -25,7 +29,7 @@ Record every additional realm assumption.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
-3. **Synchronous execution.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
+3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
    interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
    the evaluator results agree in every admitted world, for every common
    display and bound. This includes equal stops. The proof audit interprets
@@ -60,6 +64,24 @@ survive both passes. Use independent parsing and native public behavior to
 test those assumptions.
 
 ## What to investigate first
+
+**[Deletion gates](PLAN.md#stage-d).** Verify these on the production
+path and its fixtures before removing the superseded controls:
+
+- Require exact requests for every owner. Pair `[]` with omission in
+  selector YAML and raw logs. Hold placement fixed and change a side-effect
+  edge, entry order or loop back edge. Check the resulting ordered graph or
+  refusal. A failed declared plan must never reach serial planning or retry.
+- For ordered and exchanged rows, compare both machine checkpoints at the
+  original budget. Test zero, one, empty versus inert rows, suspension,
+  pending jobs, callback throws and revoked host reads. Keep the weak-only
+  [WeakMap](Operations/RetainedSelectionTest.lean) case and strict refusal.
+- Corrupt a staged import, alias, placement or writer. Require refusal
+  without promotion from the same readback used on success. Check the
+  CLI, deployment and fixture consumers actually call the shared code.
+- Audit production, proofs and tests after deleting `Eval`. Check erased
+  traces against the same machine. Replace the current guard's positive
+  check for recursive bodies with absence checks on dependencies and IR.
 
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
@@ -121,8 +143,8 @@ alone could miss.
   completed source startup across an inert move with a live export.
   Check the receipt and graph adapter with `installed_exact_axioms_test`,
   `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
-  The graph still imports legacy schedules. Check their separate bridge
-  with `installed_exact_test` and `installed_exact_legacy_axioms_test`.
+  The graph still imports legacy schedules. Migrate `installed_exact_test`
+  and replace `installed_exact_legacy_axioms_test` with machine audits.
   Run `machine_fuel_boundary_axioms_test` for the [depth-five counterexample](Operations/MachineFuelBoundary.lean)
   and the proof that this pair lacks ordered links.
 
