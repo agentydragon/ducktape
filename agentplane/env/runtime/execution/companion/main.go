@@ -93,8 +93,13 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 		return err
 	}
 	// Bind under a staging name and rename into place: listen(2) creates the socket with the umask's
-	// mode, so binding the final path directly would expose it until the chmod.
-	staging := socket + ".binding"
+	// mode, so binding the final path directly would expose it until the chmod. The staging name has
+	// the socket's length because sun_path is capped, so a longer name could fail to bind where the
+	// socket itself fits.
+	staging := socket[:len(socket)-1] + "~"
+	if staging == socket {
+		staging = socket[:len(socket)-1] + "#"
+	}
 	for _, path := range []string{socket, staging} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

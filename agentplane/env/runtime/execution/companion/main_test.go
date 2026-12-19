@@ -108,6 +108,26 @@ func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
 	}
 }
 
+func TestCompanionBindsSocketPathAtTheUnixPathLimit(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "cs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	const sunPathMax = 107 // sizeof(sockaddr_un.sun_path) less the terminating NUL
+	socket := filepath.Join(dir, strings.Repeat("s", sunPathMax-len(dir)-1))
+	if len(socket) != sunPathMax {
+		t.Fatalf("socket path length = %d, want %d", len(socket), sunPathMax)
+	}
+	startCompanion(t, Config{
+		Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"), Listen: "ws://127.0.0.1:4501",
+	})
+	info, err := os.Stat(socket)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("ownership socket mode = %v, %v; want 0600", info, err)
+	}
+}
+
 func TestFenceRequestsStayWithTheirOwnerGeneration(t *testing.T) {
 	state := &companionOwnership{
 		status:        companionStatus{Generation: "g1", Owned: true},
