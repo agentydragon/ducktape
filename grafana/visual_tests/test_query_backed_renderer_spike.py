@@ -7,6 +7,7 @@ import os
 import struct
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -29,9 +30,9 @@ def scenario() -> str:
 
 
 @pytest.fixture
-def dashboard(scenario: str) -> dict:
-    dashboard = json.loads(
-        Path(Runfiles.CreateOrRaise().Rlocation(os.environ["GRAFANA_DASHBOARD_RLOCATION"])).read_text()
+def dashboard(scenario: str) -> dict[str, Any]:
+    dashboard: dict[str, Any] = json.loads(
+        (Runfiles.CreateOrRaise().root() / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text()
     )
     if scenario in {"invalid-query", "filtered"}:
         panel_id = 26 if scenario == "invalid-query" else 27
@@ -43,7 +44,7 @@ def dashboard(scenario: str) -> dict:
 
 
 @pytest.fixture
-def grafana_url(tmp_path: Path, dashboard: dict) -> Iterator[str]:
+def grafana_url(tmp_path: Path, dashboard: dict[str, Any]) -> Iterator[str]:
     record_stage("loading renderer and service images")
     load_images(
         grafana_image_renderer_spike.LAYOUT_RLOCATION,
