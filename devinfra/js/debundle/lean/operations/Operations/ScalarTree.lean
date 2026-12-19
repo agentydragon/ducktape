@@ -1,6 +1,7 @@
 module
 
 public import Operations.AlignedScalarFixture
+public import Operations.GraphOutput
 public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import NativeJs.Input
@@ -71,14 +72,11 @@ def prepare : Except String Fixture := do
 
 variable {input : GraphInput} {log : List Operation} {shape : Shape}
 
-def outputParts (state : GraphState) : Except String (List OutputPart) :=
-  state.checked.parts.mapM fun part => do
-    let programs ← ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      state.nodes part.file.source (some part.file.name) part.renames.display
-    return { programs, source := part.file.source, sourceNodes := part.file.nodes, renames := part.renames }
+def outputParts (input : GraphInput) (state : GraphState) : Except String (List OutputPart) := do
+  return (← graphOutput state input.profile).val.parts
 
 def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
-  outputParts p.final
+  outputParts input p.final
 
 /-- Check the freshly reread tree before the producer's rename. The caller may
 join other evidence on this exact tree and refuse promotion. -/

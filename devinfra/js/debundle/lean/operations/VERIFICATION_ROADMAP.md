@@ -240,11 +240,16 @@ entry too would change its value to 15. Reject that layout.
 
 ## What can be removed
 
-- Share [`GraphRealization.restore`](Operations/GraphRealization.lean)
-  with `graphOutput`. To eliminate a second decode, first align the
-  source nodes, paths, profile, pinned files, stand-ins and import premises.
-  Retain both physical and restored slot checks. Restoration can map
-  different printed names to one original name.
+- [Graph output](Operations/GraphOutput.lean) now shares preparation and
+  name restoration. In [the live counter test](corpus_exports_test.mjs),
+  check that the CLI and fixture publish identical entry and counter files.
+  Declaring an empty request list for the entry must leave no output.
+  Next, share one verified readback indexed by the staged tree. Align the
+  original nodes, paths, profile, pinned files, stand-ins and receiver
+  premises before reusing a decode. Account for reported import writes
+  against the physical program, then use the checked result after resolving
+  stand-ins for reinstallation. Retain both physical and restored slot
+  checks: different printed names can restore to one original name.
 - A separate runtime replay for one successful modeled call adds no evidence
   once both sides have the same lookup function and post-drain state.
   In the [default export cases](corpus_exports_test.mjs), read the default,
