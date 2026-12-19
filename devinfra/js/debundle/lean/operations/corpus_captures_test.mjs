@@ -38,7 +38,23 @@ for (const [file, snapshot, calls, answer] of [
 ]) {
   for (const config of ["config.yaml", "safe.yaml"]) {
     test(`startup call in ${file} preserves the counter and snapshot with ${config}`, async () => {
-      const { entry, importOutput, verdict } = runSpec("captures_startup", { ...startup, entry: file, config });
+      const { entry, ast, importOutput, verdict } = runSpec("captures_startup", { ...startup, entry: file, config });
+      // Both orders yield the same exports. Check which one was actually emitted.
+      if (file === "write.mjs") {
+        const requests = (module) =>
+          ast(module)
+            .body.filter((s) => s.source)
+            .map((s) => s.source.value);
+        const order =
+          config === "safe.yaml" ? ["cell", "snapshot", "result", "marker"] : ["cell", "snapshot", "marker", "result"];
+        assert.deepEqual(
+          requests(file),
+          order.map((owner) => "./main/" + owner + ".mjs")
+        );
+        for (const owner of ["cell", "marker"]) assert.deepEqual(requests("main/" + owner + ".mjs"), []);
+        for (const owner of ["snapshot", "result"])
+          assert.deepEqual(requests("main/" + owner + ".mjs"), ["./cell.mjs"]);
+      }
       assert.ok(verdict.moves.length > 0);
       for (const api of [await import(entry), await importOutput()]) {
         assert.deepEqual({ ...api }, { snapshot, calls, marker: 1, answer });
