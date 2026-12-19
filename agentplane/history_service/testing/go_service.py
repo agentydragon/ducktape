@@ -318,9 +318,9 @@ class GoHistoryService:
                 )
                 return acknowledgement.cursor
 
-            await call.write(session_ingress_pb2.PushFrame(announce=announce))
+            await call.write(session_ingress_pb2.PushRequest(announce=announce))
             for entry in entries:
-                await call.write(session_ingress_pb2.PushFrame(entry=entry))
+                await call.write(session_ingress_pb2.PushRequest(entry=entry))
             # Closing the call commits what arrived without acknowledging it, so wait for the acknowledgement first.
             committed = await acknowledged_cursor()
             while committed < max((entry.cursor for entry in entries), default=0):
