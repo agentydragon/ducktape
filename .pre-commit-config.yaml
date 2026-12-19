@@ -156,6 +156,13 @@ repos:
         language: system
         files: "(BUILD|WORKSPACE|\\.bzl|\\.bazel)$"
 
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+        exclude: "(\\.zsh|\\.envrc)$"
+
       # Exclude .zsh: pre-commit's identify tags zsh as shell, but shfmt can't parse
       # advanced zsh-specific syntax (e.g. p10k.zsh, zsh-init.zsh).
       - id: shfmt
