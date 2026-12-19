@@ -381,7 +381,9 @@ resent once in full within the same attempt. With `transport: RESPONSES_TRANSPOR
 is one `response.create` frame on a Responses WebSocket that the resident Session keeps open, and `continuation`
 continues the socket's previous response without `store`. The handshake carries the Session's attribution but no
 step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
-failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A socket
+failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A call that
+ends early sends `response.interrupt` for its response and keeps the socket when the provider acknowledges it and ends
+the response within one second; the next request then carries the full context. A socket
 that fails before the response starts after sitting idle gets one full resend on a new socket within the same
 attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests use HTTP. `store`,
 `continuation` and `transport` do not affect model-change eligibility.

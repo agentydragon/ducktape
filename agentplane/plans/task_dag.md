@@ -1585,7 +1585,7 @@ no implementation or rollout is scheduled by this entry.
 Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
 on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
 on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
-the canary in a luna Session; `response.interrupt`. Langfuse shows each continued call's new items,
+the canary in a luna Session. Langfuse shows each continued call's new items,
 grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the

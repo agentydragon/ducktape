@@ -24,6 +24,10 @@ const SocketLifetime = 50 * time.Minute
 // websocketBeta is the beta header Codex sends on its handshake (`core/src/client.rs` `build_websocket_headers`).
 const websocketBeta = "responses_websockets=2026-02-06"
 
+// interruptDrain bounds how long a cancelled call waits for its interrupted response to end, as Codex's cleanup
+// deadline does (`core/src/session/turn.rs`).
+const interruptDrain = time.Second
+
 // liteClientMetadataKey carries the Lite dialect flag in a frame: a socket message has no headers, so Codex sends
 // header stand-ins in `client_metadata`.
 const liteClientMetadataKey = "ws_request_header_x_openai_internal_codex_responses_lite"
@@ -79,7 +83,8 @@ var ErrSocketLost = errors.New("the Responses WebSocket failed before the respon
 
 // Sample sends encoded, a Responses request body, as one `response.create` frame and reads its events through
 // the terminal one. An `error` event in place of the response is a refusal before the stream, carrying the
-// event's status, and leaves the socket usable; any other failure closes it, and one before the first event also
+// event's status, and leaves the socket usable; when ctx ends, the response is interrupted and the socket stays
+// usable if the provider ends it in time. Any other failure closes the socket, and one before the first event also
 // matches ErrSocketLost. The socket's handshake carried the call's headers.
 func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
 	frame, err := createFrame(encoded, dialect)
@@ -101,16 +106,21 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 	}
 	maxEvents, _ := hooks.BatchLimits()
 	messages := make(chan providerio.Message, maxEvents)
+	// The connection closes when a Read's context ends, so reads outlive the call: a call that ends early
+	// interrupts its response instead.
+	readCtx, stopReads := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopReads()
 	stop, stopped := make(chan struct{}), make(chan struct{})
-	go s.read(ctx, messages, stop, stopped)
+	go s.read(readCtx, messages, stop, stopped)
 	stream := newResponseStream(evidence)
 	err = providerio.ReadMessages(ctx, messages, evidence, hooks, protocol.APIStyleResponses, stream.dispatch)
+	kept := err != nil && ctx.Err() != nil && s.interrupt(messages, stream.result.Events)
 	close(stop)
 	if refusal := socketRefusal(stream.result.Events, err); refusal != nil {
 		<-stopped
 		return nil, refusal
 	}
-	if err != nil {
+	if err != nil && !kept {
 		s.Close()
 	}
 	<-stopped
@@ -122,6 +132,93 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 		return nil, providerio.ProviderContextError(ctx, err)
 	}
 	return result, nil
+}
+
+// interrupt ends the response a cancelled call left running, as Codex does (`codex-api/src/endpoint/responses_websocket.rs`):
+// once the response's ID is known it sends `response.interrupt`, then reads the rest of messages and of the socket
+// until the response has ended and the interrupt is acknowledged. It reports whether that happened within
+// interruptDrain with the response ending as interrupted or completed; the caller closes the socket otherwise.
+// events are those the call already read.
+func (s *Socket) interrupt(messages <-chan providerio.Message, events []Event) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), interruptDrain)
+	defer cancel()
+	responseID := ""
+	for _, event := range events {
+		if event.Type == EventCreated && event.Response != nil {
+			responseID = event.Response.ID()
+		}
+	}
+	sent, ended, acknowledged := false, false, false
+	send := func() bool {
+		frame, err := json.Marshal(map[string]string{"type": "response.interrupt", "response_id": responseID, "mode": "discard_partial_items"})
+		sent = err == nil && s.conn.Write(ctx, websocket.MessageText, frame) == nil
+		return sent
+	}
+	if responseID != "" && !send() {
+		return false
+	}
+	for !ended || (sent && !acknowledged) {
+		var data []byte
+		if messages != nil {
+			select {
+			case message, open := <-messages:
+				if !open {
+					// The reader stops after the terminal event; an acknowledgement can follow it.
+					messages = nil
+					continue
+				}
+				if message.Err != nil {
+					return false
+				}
+				data = message.Data
+			case <-ctx.Done():
+				return false
+			}
+		} else {
+			var err error
+			if _, data, err = s.conn.Read(ctx); err != nil {
+				return false
+			}
+		}
+		var event struct {
+			Type       EventType `json:"type"`
+			ResponseID string    `json:"response_id"`
+			Response   *struct {
+				ID                string `json:"id"`
+				IncompleteDetails *struct {
+					Reason string `json:"reason"`
+				} `json:"incomplete_details"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(data, &event) != nil {
+			return false
+		}
+		switch event.Type {
+		case EventCreated:
+			if event.Response == nil || responseID != "" {
+				return false
+			}
+			responseID = event.Response.ID
+			if !send() {
+				return false
+			}
+		case EventInterruptAccepted:
+			if !sent || event.ResponseID != responseID {
+				return false
+			}
+			acknowledged = true
+		case EventCompleted:
+			ended = true
+		case EventIncomplete:
+			if event.Response == nil || event.Response.IncompleteDetails == nil || event.Response.IncompleteDetails.Reason != "interrupted" {
+				return false
+			}
+			ended = true
+		case EventInterruptFailed, EventFailed, EventError:
+			return false
+		}
+	}
+	return true
 }
 
 // lost is err, a failure before the call's first event. A transport failure while the call's context lives
