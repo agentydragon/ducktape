@@ -624,11 +624,21 @@ mutable captures. Establish it after every enabled normal prefix step.
 so it does not cover the snapshot segment. A product moved before an
 uninitialized read or a write to a read-only binding can leave `area`
 initialized to 42 instead of uninitialized on the same throw, even when
-the addresses are disjoint. [Call exchange](Operations/ConstantCallPlacement.lean)
-checks the live callee there. Its [evaluator law](Operations/ConstantCallAudit.lean)
-covers every bound; `Runs.machine` covers `n+2`. For 0 and 1 use
-[runUnits_lowFuel](Operations/OrderedExecution.lean), checking `pureStart`
-on both nonempty orders at 1. Neither adapter proves the cut invariant.
+the addresses are disjoint.
+
+**Reached calls (test only).** At a checked cut, [call effects](Operations/ReachedCallEffects.lean)
+turn frontier independence into a pair exchange for a nullary reader
+and a lexical peer, or a captured counter writer and a literal marker.
+[ReachedCallCut](Operations/ReachedCallCut.lean) proves equality in each
+runner at every fuel. Below two ticks the machine proof checks emptiness
+at zero and both original starts at one, before filtering inert rows.
+
+The [guard](Operations/ReachedCallGuard.lean) survives a lexical write
+that preserves the dispatch cell, callee object and captured inputs.
+For example, `snapshot = calls` leaves the writer ready to run, but the
+writer cannot cross it: the snapshot reads the very cell the call writes.
+V still needs to maintain the cut invariant over the whole layout using
+one frontier scan. All six [M blockers](PLAN.md#stage-m) remain open.
 
 **Diagnostic order.** Preserve the first failure the caller reports.
 In the [legacy check](#one-layout-attempt), motion can fail before

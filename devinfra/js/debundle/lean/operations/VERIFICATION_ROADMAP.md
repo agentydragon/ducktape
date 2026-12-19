@@ -104,7 +104,16 @@ alone could miss.
 Use the [startup calls](corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
-dispatch, body effects and fuel together. For [S](PLAN.md#stage-s),
+dispatch, body effects and fuel together.
+
+Run `reached_call_{cut,effects,guard}_axioms_test` and
+[`reached_call_cut_test`](Operations/ReachedCallCutTest.lean) for the
+nullary cases. Both calls can cross the marker; only the reader can
+cross the snapshot. Redirect the marker to the dispatch cell and both
+runners must throw on the reader call. Redirect it to the writer's counter
+and the two orders must finish with different counts (2 versus 1).
+
+For [S](PLAN.md#stage-s),
 verify the linked startup witness even when the exchange proof succeeds.
 Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
 [standalone witness](ALGORITHM.md#publication). Check the one-tick

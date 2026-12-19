@@ -11827,3 +11827,96 @@ executable_test(
     module_system = True,
     deps = [":operations_indexed_copy_suffix"],
 )
+
+lean_library(
+    name = "operations_reached_call_cut",
+    testonly = True,
+    srcs = ["Operations/ReachedCallCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_constant_call_audit",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_cut_axioms_test",
+    modules = ["Operations.ReachedCallCut"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallCut.pair",
+        "EsmSplit.Approaches.Operations.ReachedCallCut.full",
+    ],
+    deps = [":operations_reached_call_cut"],
+)
+
+test_runner(
+    name = "reached_call_cut_runner",
+    src = "Operations/ReachedCallCutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_reached_call_guard",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "reached_call_cut_test",
+    data = [
+        "fixtures/cli/captures_startup/capture.mjs",
+        "fixtures/cli/captures_startup/write.mjs",
+        ":reached_call_cut_runner",
+    ],
+    entry_point = "reached_call_cut_test.mjs",
+    env = {
+        "CALL_CUT": "$(rootpath :reached_call_cut_runner)",
+        "CAPTURED_READER": "$(rootpath fixtures/cli/captures_startup/capture.mjs)",
+        "CAPTURED_WRITER": "$(rootpath fixtures/cli/captures_startup/write.mjs)",
+    },
+)
+
+lean_library(
+    name = "operations_reached_call_effects",
+    testonly = True,
+    srcs = ["Operations/ReachedCallEffects.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reached_call_cut",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_effects_axioms_test",
+    modules = ["Operations.ReachedCallEffects"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.indexed",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.reader",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.writer",
+        "EsmSplit.Approaches.Operations.ReachedCallEffects.writerSnapshot",
+    ],
+    deps = [":operations_reached_call_effects"],
+)
+
+lean_library(
+    name = "operations_reached_call_guard",
+    testonly = True,
+    srcs = ["Operations/ReachedCallGuard.lean"],
+    module_system = True,
+    deps = [":operations_reached_call_effects"],
+)
+
+lean_proof_test(
+    name = "reached_call_guard_axioms_test",
+    modules = ["Operations.ReachedCallGuard"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.keepRead",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.readerEffect",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.writerEffect",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.afterPeer",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.peerRuns",
+        "EsmSplit.Approaches.Operations.ReachedCallGuard.dispatchChanged",
+    ],
+    deps = [":operations_reached_call_guard"],
+)
