@@ -527,7 +527,7 @@ spec:
     diskType: ssd
     replication: "001"
   quota:
-    size: 150Gi
+    size: 100Gi
   reclaimPolicy: Retain
 ---
 apiVersion: seaweed.seaweedfs.com/v1

@@ -527,10 +527,10 @@ def _cache_bucket(scope: Construct) -> None:
     switches `[storage]` to S3, so the bucket and its key can be checked first.
 
     `replication` is `001`, the cluster default, written out so the bucket does not depend on that
-    default. `quota` is about twice the ~66 GiB the cache held on 2026-12-19 (half the 133 GiB
-    allocated across the two DRBD copies of `attic-local-storage`; the 7-day retention in
-    `server-local.toml` bounds growth), so a runaway cache stops at the quota instead of filling
-    the three 250 GiB SSD volume servers."""
+    default. `quota` is 100Gi: the cache held 47-82 GiB over the 14 days to 2026-12-19 (the 7-day
+    retention in `server-local.toml` bounds growth). Each volume has two copies on two of the three
+    SSD servers, so a full bucket can put 100 GiB on one server, and `ovh-ns104952`'s SSD pool had
+    150 GiB free then. A runaway cache stops at the quota instead of filling that pool."""
     s3.PrivateBucket(
         scope,
         "cache-bucket",
@@ -539,7 +539,7 @@ def _cache_bucket(scope: Construct) -> None:
         adopt_existing=False,
         description="Attic NAR chunks on the SeaweedFS SSD tier.",
         placement=BucketSpecPlacement(disk_type="ssd", replication="001"),
-        quota=BucketSpecQuota(size=BucketSpecQuotaSize.from_string("150Gi")),
+        quota=BucketSpecQuota(size=BucketSpecQuotaSize.from_string("100Gi")),
     )
 
 
