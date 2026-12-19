@@ -100,7 +100,7 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 			return err
 		}
 	}
-	scan := progress.StartJournal(ctx, false, total)
+	scan := progress.Start(ctx, "central-sampler", false, total)
 	defer scan.Close(ctx)
 	o.OnProgress = func(_ uint64, sourceBytes, _ int64) { scan.Advance(0, sourceBytes, 0) }
 	ids := scope.Sessions
@@ -146,7 +146,7 @@ func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingr
 	for _, r := range ranges {
 		total += r.Through - r.After
 	}
-	scan := progress.StartJournal(ctx, true, total)
+	scan := progress.Start(ctx, "central-sampler", true, total)
 	defer scan.Close(ctx)
 	o.OnProgress = func(entries uint64, sourceBytes, removed int64) { scan.Advance(entries, sourceBytes, removed) }
 	for _, r := range ranges {

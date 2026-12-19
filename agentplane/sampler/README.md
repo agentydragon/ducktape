@@ -232,6 +232,8 @@ and these frames had grown to ~69 GiB across the Sampler and History journals. W
 `cell`, `tool` and `executor` records still tie each exec call to its nested effects and result,
 but the host's requests, replies and delegate exchanges are not kept, and the
 `sampler_javascript_send_*` metrics record nothing. No recovery path reads these frames.
+[`prune-code-mode-frames`](../journalmaintenance/README.md#empty-stored-code-mode-host-frames)
+empties frames already stored in both journals.
 
 ## APB v1 journal repacking and verification
 
