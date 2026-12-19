@@ -7,6 +7,8 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -18,8 +20,77 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 )
+
+type quiesceRuntime struct {
+	environmentruntimepb.EnvironmentRuntimeClient
+	calls       int
+	beforeReply func()
+}
+
+func (r *quiesceRuntime) Quiesce(_ context.Context, req *sessionpb.QuiesceRequest, _ ...grpc.CallOption) (*sessionpb.QuiesceResponse, error) {
+	r.calls++
+	if req.GetIfIdleSince().GetSeconds() != 42 {
+		return nil, status.Error(codes.Aborted, "lost idle guard")
+	}
+	if r.beforeReply != nil {
+		r.beforeReply()
+	}
+	return &sessionpb.QuiesceResponse{Stage: sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING}, nil
+}
+
+func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
+	runtime := &quiesceRuntime{}
+	id := &sandboxreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
+	connection := &runtimeConnection{
+		destination: runtimeDestination{identity: id, podUID: "pod", target: "localhost:9090"},
+		podUID:      "pod", bootID: "boot", runtime: runtime,
+	}
+	gateway := assignedGateway(t, connection)
+	o := gateway.observer
+	a := o.assignments[id.Uid]
+	service := &gatewayLifecycle{gateway: gateway}
+	req := &environmentruntimepb.GatewayQuiesceRequest{
+		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
+		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
+	}
+	reject := func(want codes.Code) {
+		t.Helper()
+		if response, err := service.Quiesce(t.Context(), req); response != nil || status.Code(err) != want {
+			t.Fatalf("Quiesce = %v, %v; want %s", response, err, want)
+		}
+	}
+	reject(codes.Aborted) // Serving, not draining.
+	a.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
+	req.AcceptedBootId = ""
+	reject(codes.InvalidArgument)
+	req.AcceptedBootId = "old-boot"
+	reject(codes.Aborted)
+	req.AcceptedBootId = "boot"
+	a.Generation++
+	reject(codes.Aborted)
+	req.AssignmentGeneration = a.Generation
+	req.IncarnationUid = "old-pod"
+	reject(codes.Aborted)
+	req.IncarnationUid = "pod"
+	if runtime.calls != 0 {
+		t.Fatalf("invalid requests reached Runtime %d times", runtime.calls)
+	}
+	response, err := service.Quiesce(t.Context(), req)
+	if err != nil || response.GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING {
+		t.Fatalf("forwarding with idle guard: %v, %v", response, err)
+	}
+	runtime.beforeReply = func() { a.Generation++ }
+	reject(codes.Aborted)
+	req.AssignmentGeneration = a.Generation
+	runtime.beforeReply = func() { delete(o.assignments, id.Uid) }
+	reject(codes.Unavailable)
+	if runtime.calls != 3 {
+		t.Fatalf("got %d Runtime calls, want one per admitted request", runtime.calls)
+	}
+}
 
 type observedHarnessHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer

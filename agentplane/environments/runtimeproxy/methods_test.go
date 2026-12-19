@@ -24,6 +24,7 @@ import (
 
 // registerStandIns registers servicers that answer Unimplemented to every call the policy admitted.
 func registerStandIns(server *grpc.Server) {
+	environmentruntimepb.RegisterGatewayLifecycleServer(server, environmentruntimepb.UnimplementedGatewayLifecycleServer{})
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, environmentruntimepb.UnimplementedEnvironmentRuntimeServer{})
 	harnesshostpb.RegisterHarnessHostServer(server, harnesshostpb.UnimplementedHarnessHostServer{})
 	executorpb.RegisterExecutorServer(server, executorpb.UnimplementedExecutorServer{})
@@ -44,7 +45,7 @@ func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
 	g := f.newServer(t)
 	methods := serverMethods(t, g)
 	connection := serveServer(t, g, registerStandIns)
-	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
+	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, environmentruntimepb.GatewayLifecycle_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
 		for _, method := range grpcmethods.Of(desc) {
 			want := codes.Unauthenticated
 			if _, listed := methods[method.Name]; !listed {
@@ -115,7 +116,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 	for _, actor := range proxyCallers {
 		t.Run(actor, func(t *testing.T) {
 			conn := grpcmethods.AsCaller(server, actor)
-			for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
+			for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, environmentruntimepb.GatewayLifecycle_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
 				for _, method := range grpcmethods.Of(desc) {
 					allowed := false
 					switch method.Name {
@@ -125,7 +126,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 						allowed = actor == peertls.SessionsURI
 					case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
 						allowed = actor == peertls.SessionsURI
-					case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
+					case environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
 						allowed = actor == peertls.SandboxControllerURI
 					default:
 						if strings.HasPrefix(method.Name, "/"+executorpb.Executor_ServiceDesc.ServiceName+"/") {

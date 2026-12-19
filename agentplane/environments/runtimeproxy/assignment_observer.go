@@ -304,6 +304,25 @@ func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {
 func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	return o.admitLocked(uid, expected, held)
+}
+
+func (o *AssignmentObserver) admitQuiesce(req *environmentruntimepb.GatewayQuiesceRequest) (*runtimeConnection, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	c, err := o.admitLocked(req.EnvironmentUid, req.IncarnationUid, true)
+	if err != nil {
+		return nil, err
+	}
+	a := o.assignments[req.EnvironmentUid]
+	if a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING ||
+		a.Generation != req.AssignmentGeneration || a.AcceptedBootId != req.AcceptedBootId {
+		return nil, status.Error(codes.Aborted, "Runtime draining assignment changed")
+	}
+	return c, nil
+}
+
+func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*runtimeConnection, error) {
 	a := o.assignments[uid]
 	c := o.live[uid]
 	reason := ""

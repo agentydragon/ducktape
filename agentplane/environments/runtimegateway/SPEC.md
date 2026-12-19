@@ -2,7 +2,18 @@
 
 The Runtime Gateway serves HarnessHost for Sessions and Executor for Central Sampler. It reuses one Environments channel for the assignment watch. The gateway opens an authenticated Runtime stream per assigned endpoint, verifies the peer URI, Environment and incarnation, and only forwards to the accepted boot.
 
-Each complete snapshot replaces the local inventory. A disconnect or partial refresh neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire 30 seconds after the last complete snapshot by default. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining permits only held Executor operations.
+Each complete snapshot replaces the local inventory. A disconnect or partial refresh neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire 30 seconds after the last complete snapshot by default. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining limits execution to held Executor operations.
+
+## Controller lifecycle
+
+Only the Sandbox Controller identity can call [GatewayLifecycle.Quiesce](../../env/runtime/control/environment_runtime.proto).
+The gateway requires the exact Environment UID, generation, incarnation and accepted boot of a live
+draining assignment. It forwards the request, including any idle guard, once. It discards a successful
+reply if the assignment or authenticated connection changed during the call. An error can mean the
+Runtime already started quiescing.
+
+The controller still calls Environments. The service identity is shared across controller replicas;
+before switching callers, [fence leadership and publish the durable attempt](../../plans/control_plane_rollout.md#2-extract-the-runtime-gateway).
 
 ## Settings
 
