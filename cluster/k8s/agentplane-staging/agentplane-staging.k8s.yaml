@@ -6035,7 +6035,9 @@ data:
           "auto_compact_tokens": 244800,
           "api": "responses",
           "responses": {
-            "api_dialect": "RESPONSES_DIALECT_LITE"
+            "api_dialect": "RESPONSES_DIALECT_LITE",
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
