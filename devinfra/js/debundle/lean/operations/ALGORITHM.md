@@ -1179,9 +1179,10 @@ Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
 the checked readback and runs `ScalarSchedule.check` on the installed
 source and that candidate in the selected mode. `Verified.ofSchedule` uses the witness for
 that linked pair and the reinstallation equality for that tree.
-[`InstalledStartup.Receipt.ofExact`](Operations/InstalledStartup.lean)
-uses `FixedLayout.Exact.startup` to transfer the normal source run to
-that candidate. The pre-drain checkpoint and normal post-drain state
+[`InstalledStartup.Receipt.ofMachine`](Operations/InstalledStartup.lean)
+uses the machine family to transfer the normal source run to that candidate.
+The receipt also gives equality before and after draining jobs for every
+admitted world, common display and fuel budget. The pre-drain checkpoint and normal post-drain state
 match at the same world, startup display and fuel. The scalar caller
 specializes this receipt to `ScalarStartup.world`.
 The caller still checks the staged files and proves placement with

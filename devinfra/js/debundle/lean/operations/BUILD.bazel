@@ -6594,7 +6594,12 @@ lean_library(
     testonly = True,
     srcs = ["Operations/InstalledStartup.lean"],
     module_system = True,
-    deps = [":operations_fixed_layout_contract"],
+    deps = [
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        ":operations_machine_schedule",
+        ":operations_machine_startup_evidence",
+    ],
 )
 
 lean_library(
@@ -6616,7 +6621,8 @@ lean_proof_test(
         "Operations.ScalarJoined",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.InstalledStartup.Receipt.ofExact",
+        "EsmSplit.Approaches.Operations.InstalledStartup.Receipt.ofMachine",
+        "EsmSplit.Approaches.Operations.InstalledStartup.Receipt.outcomes",
         "EsmSplit.Approaches.Operations.ScalarJoined.Verified.ofSchedule",
         "EsmSplit.Approaches.Operations.ScalarJoined.verify",
     ],

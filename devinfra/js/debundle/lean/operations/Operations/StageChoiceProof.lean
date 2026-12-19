@@ -22,15 +22,16 @@ public theorem Bound.selected {s steps ms rows order a ps input tree w fuel}
         beforeJobs w sel.state.startupDisplay n sel.state.layout.installed) ∧
       beforeJobs w sel.state.startupDisplay fuel sel.state.layout.installed = .ok () run.source.evaluated ∧
       Machine.runProgram w sel.state.startupDisplay fuel sel.state.layout.installed = .ok () run.source.final := by
-  obtain ⟨_, candidate, next, picked, _, parts, strength, installed⟩ :=
+  obtain ⟨_, _, next, picked, _, parts, strength, installed⟩ :=
     BatchSelection.selectedReceipt h.seen h.full h.physical run
   obtain ⟨sel, ordinary, st, log⟩ := execute_picked h.nonempty h.operation picked
   rw [strength] at ordinary
   have display : sel.state.startupDisplay = (PreparedReadback.view s a.parts).startupDisplay := by
     simp only [GraphState.startupDisplay, PreparedReadback.view, st, parts]
   have target : sel.state.layout.installed = run.program := by rw [st]; exact installed
-  have checkpoints := h.checkpoints
-  exact ⟨sel, ordinary, log, st ▸ picked, target, display, by rw [display, target, candidate]; exact checkpoints,
+  exact ⟨sel, ordinary, log, st ▸ picked, target, display, by
+    rw [display, target]
+    exact run.family.before w run.source.admitted _,
     by rw [display, target]; exact run.checkpoint,
     by rw [display, target]; exact run.normal⟩
 
