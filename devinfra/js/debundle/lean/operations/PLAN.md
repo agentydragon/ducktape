@@ -70,12 +70,12 @@ Reuse the original export list at 446, including aliases. Do not
 add `nextLineBreak` to the entry's public API.
 
 Show the emitted definitions, imports and remaining entry. Compare
-parsing and source locations
-on multiline input against the unsplit entry in Node. Check public names
-and live bindings. The [first strict attempt](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
-on `b520a31de9` refused to exchange units 31 and 35 on move 2.
-It published no files. Explain that crossing on these rows before
-claiming the split works.
+parsing and source locations on multiline input against the unsplit
+entry in Node. Check public names and live bindings. The [first strict attempt](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
+on `b520a31de9` refused operation 1, move 2. The checker could not
+exchange units 31 and 35. The same diagnostic flags a separate risk:
+unit 36 could throw ahead of source predecessor 6. No throw was
+observed and no files were published.
 
 [InspectedIntent](Operations/InspectedIntent.lean) checks one captured
 inventory, original occurrences and ordered requests against inspected
@@ -152,8 +152,10 @@ these gaps **before** migrating production:
 
 1. Replace recursive [Eval](../EsmSplit/CoreJS/Eval.lean) laws in
    `FixedLayout.Exact`, `CommonValidator` cuts, [saved schedules](Operations/InstalledExact.lean)
-   and [move proofs](Operations/LegacyHolds.lean). Machine equality does
-   not recover recursive depth, synchronous results or weak observations.
+   and [move proofs](Operations/LegacyHolds.lean). Exact machine equality
+   implies machine `endings` and `upToStop` by `Suspending.Equivalent.of_runs`.
+   It does not establish the recursive evaluator's synchronous results,
+   fuel behavior or weaker observations.
    Prove each required bridge or explicitly revise SPEC and its callers.
    Remove duplicate row proofs, scripts and fallback checks. A startup
    transfer at one budget cannot replace all-bound equality.
