@@ -52,11 +52,37 @@ theorem MachineCapture.Prefixed.runs {ready us vs} (rows : MachineCapture.Prefix
     intro w hw d n
     rw [walkRuns walk w hw d n, runUnits_append, runUnits_append, ← runUnits_same n ordered.same]
 
+private theorem literalStep {u : LinkedUnit} (row : MachineExchange.Write u) :
+    ∃ step : LexicalExchange.Step u, step.dest = row.cell ∧ step.reads = [] := by
+  obtain ⟨id, stmt, env⟩ := u
+  obtain ⟨kind, x, e, shape, lex, bound, lit⟩ := row.resolved
+  change stmt = _ at shape
+  subst stmt
+  exact ⟨LexicalExchange.ofWrite ⟨row.cell, bound, .literal row.value lit⟩ lex, rfl, rfl⟩
+
+private theorem segmentRuns {us vs} (cert : MachineExchange.Segment us vs) (w : World) (n : Nat) :
+    (runUnits n us : M w Unit) = runUnits n vs := by
+  apply cert.interpret (fun xs => (runUnits n xs : M w Unit))
+  · intro x l r eq
+    change runUnits n ([x] ++ l) = runUnits n ([x] ++ r)
+    rw [runUnits_append, runUnits_append, eq]
+  · intro a b wa wb apart tail
+    obtain ⟨l, ld, lr⟩ := literalStep wa
+    obtain ⟨r, rd, rr⟩ := literalStep wb
+    have pair : (runUnits n [a,b] : M w Unit) = runUnits n [b,a] := by
+      funext s
+      apply LexicalExchange.commute l r (by simp [ld, rd, lr, rr, apart]) n s <;>
+        simpa only [lr, rr] using LexicalExchange.live_nil s
+    change runUnits n ([a,b] ++ tail) = runUnits n ([b,a] ++ tail)
+    rw [runUnits_append, runUnits_append, pair]
+  · exact fun h => runUnits_same n h.same
+
 theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFamily.Prepared a b}
     (placed : JointDecision.Placement worlds work) :
     ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units := by
   apply placed.saved.extendRuns
   cases placed.rows with
+  | segment order => exact fun w _ d n => congrFun (segmentRuns order w n) _
   | factory rows => exact rows.runs
   | aggregates left right =>
     intro w _ d n

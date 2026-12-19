@@ -2576,6 +2576,7 @@ lean_library(
         ":operations_property_read",
         ":operations_record_rotation",
         ":operations_record_scalar",
+        ":operations_static_segment",
     ],
 )
 

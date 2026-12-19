@@ -49,6 +49,8 @@ structure Step (u : LinkedUnit) where
 def Live (s : State w) (xs : List Addr) : Prop :=
   ∀ a ∈ xs, ∃ v, (s.cellAt a).bind Binding.value = some v
 
+theorem live_nil (s : State w) : Live s [] := fun _ mem => nomatch mem
+
 variable {a b : LinkedUnit}
 
 /-- Equal updates also preserve the allocation region reset. -/
