@@ -3,6 +3,7 @@
     "source": "entry.mjs",
     "target": "elements.mjs",
     "units": [0],
-    "importOrder": []
+    "importOrder": [],
+    "imports": { "entry.mjs": ["elements.mjs"] }
   }
 ]

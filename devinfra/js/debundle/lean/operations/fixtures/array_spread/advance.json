@@ -1,1 +1,9 @@
-[{ "source": "advance.mjs", "target": "tables.mjs", "units": [0, 1, 2, 6, 7] }]
+[
+  {
+    "source": "advance.mjs",
+    "target": "tables.mjs",
+    "units": [0, 1, 2, 6, 7],
+    "importOrder": [],
+    "imports": { "advance.mjs": ["tables.mjs"] }
+  }
+]
