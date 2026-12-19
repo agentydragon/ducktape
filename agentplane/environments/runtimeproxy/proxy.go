@@ -25,7 +25,7 @@ type gatewayLifecycle struct {
 	gateway *Gateway
 }
 
-func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
 	}
@@ -44,7 +44,10 @@ func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentrun
 		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
 	}
 	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*emptypb.Empty, error) {
-		return c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince})
+		if _, err := c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince}); err != nil {
+			return nil, err
+		}
+		return &emptypb.Empty{}, nil
 	})
 }
 
@@ -53,7 +56,10 @@ func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentru
 		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
 	}
 	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*emptypb.Empty, error) {
-		return c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration})
+		if _, err := c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration}); err != nil {
+			return nil, err
+		}
+		return &emptypb.Empty{}, nil
 	})
 }
 
@@ -172,7 +178,7 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 	return connection.runtime.Quiesce(ctx, request)
 }
 
-func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
+func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*environmentruntimepb.PrepareSuspendResponse, error) {
 	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
@@ -180,7 +186,7 @@ func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *e
 	return connection.runtime.PrepareSuspend(ctx, request)
 }
 
-func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
+func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*environmentruntimepb.ResumeAdmissionResponse, error) {
 	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
