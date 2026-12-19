@@ -2,6 +2,7 @@ module
 
 public import Operations.DenseDecision
 public import Operations.JointDecision
+public import Operations.MachineLiveBindings
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
@@ -187,7 +188,8 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
           return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
         -- A common prefix can suspend. Independent literal writes commute in
         -- every state it can leave behind, including one with pending jobs.
-        if let some ⟨runs⟩ := MachineExchange.checkStatic? us vs script.get then
+        if let some ⟨runs⟩ := MachineExchange.checkStatic? us vs script.get <|>
+            MachineLiveBindings.check? us vs script.get then
           return .machine (lift (fun _ => True) (fun w _ d n =>
             congrFun (runs w n) (linkState w d work.pair.before.ready))).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>

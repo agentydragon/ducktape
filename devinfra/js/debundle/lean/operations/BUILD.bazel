@@ -2980,6 +2980,7 @@ lean_library(
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
+        ":operations_machine_live_bindings",
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
@@ -5623,6 +5624,16 @@ executable_test(
     deps = [
         ":operations_machine_dense_spread",
         ":operations_machine_exchange",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_live_bindings",
+    srcs = ["Operations/MachineLiveBindings.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 

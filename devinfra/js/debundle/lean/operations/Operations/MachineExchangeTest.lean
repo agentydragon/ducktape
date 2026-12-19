@@ -181,6 +181,9 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
+    let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+    let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
+    unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "expected to need reached-state evidence")
     let some _ := transferSchedule [.ecmascript] left right 248
@@ -305,9 +308,15 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    let .behavioral _ _ (.script _ saved) := next.layout.proof
-      | throw (IO.userError "expected the suspended alias to need a reached-state check")
-    unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
+    let lexicalPair := (spare.stmt matches .decl .const ..) && (alias.stmt matches .decl .const ..)
+    if mode == "alias" && lexicalPair then
+      let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+      let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
+      unless layout.checkedFor?.isSome do throw (IO.userError "missing family after the seed write")
+    else
+      let .behavioral _ _ (.script _ saved) := next.layout.proof
+        | throw (IO.userError "unproved live destination received a family")
+      unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then

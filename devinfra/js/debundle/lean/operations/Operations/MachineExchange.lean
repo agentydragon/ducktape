@@ -794,14 +794,19 @@ def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State
 
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
-def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+def checkSteps? (step : ∀ pre a b tail,
+      Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
+    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits (n+2) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     (fun pre a b tail => do
-      let ⟨step⟩ ← literalStep? pre a b tail
+      let ⟨step⟩ ← step pre a b tail
       return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
+
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :=
+  checkSteps? literalStep? us vs plan
 
 end EsmSplit.Approaches.Operations.MachineExchange
