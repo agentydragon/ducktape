@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -790,4 +791,71 @@ func TestAnIssueSubjectMustBeThatIssueAndNotAPullRequest(t *testing.T) {
 	h.fake.Respond("/repos/owner/repo/issues/7", http.StatusNotFound, nil, "")
 	_, err = h.provider.Authorize(t.Context(), source)
 	fixture.AsError[*client.AccessError](t, err)
+}
+
+func TestClosedPullRequestsRepairOnTheLongerIntervalUntilReopened(t *testing.T) {
+	h := newHarness(t)
+	subscription := h.follow(pullRequestSource(7))
+	subject := githubstate.SubjectKey{RepositoryID: baseRepository, Kind: "pull_request", Key: "7"}
+	pullRequestPath := "/repos/owner/repo/pulls/7"
+	respond := func(state string, merged bool) {
+		h.fake.Respond(pullRequestPath, http.StatusOK, nil,
+			`{"number":7,"state":"`+state+`","merged":`+strconv.FormatBool(merged)+`,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":true,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
+	}
+	nextRepair := func() (time.Time, time.Time) {
+		t.Helper()
+		state, err := h.provider.state.Subject(t.Context(), subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := h.subscription(subscription.ID).NextSourceCheckAt
+		if state.LastSuccessAt == nil || next == nil {
+			t.Fatalf("subject state = %+v, next source check = %v; want a refreshed subject and a deadline", state, next)
+		}
+		return *state.LastSuccessAt, *next
+	}
+	if h.provider.closedPRRepairInterval <= h.provider.prRepairInterval*6/5 {
+		t.Fatalf("closed interval %v must exceed the jittered open interval %v for this test", h.provider.closedPRRepairInterval, h.provider.prRepairInterval)
+	}
+	claim := h.claim()
+
+	respond("closed", true)
+	h.reconcileAll(claim)
+	refreshed, next := nextRepair()
+	if next.Before(refreshed.Add(h.provider.closedPRRepairInterval)) {
+		t.Fatalf("merged PR next source check = %v; want at least %v after %v", next, h.provider.closedPRRepairInterval, refreshed)
+	}
+
+	respond("open", false)
+	reads := h.fake.Count(pullRequestPath)
+	h.ingest("pull_request", map[string]any{
+		"action": "reopened", "installation": map[string]any{"id": baseInstallation},
+		"repository": repositoryPayload(baseRepository, baseRepositoryName),
+		"pull_request": map[string]any{
+			"number": 7, "state": "open", "merged": false,
+			"head": map[string]any{"sha": fixture.SHA}, "base": map[string]any{"ref": "main"},
+		},
+	})
+	h.reconcileAll(claim)
+	if h.fake.Count(pullRequestPath) == reads {
+		t.Fatal("reopen webhook did not refresh the pull request")
+	}
+	// A reopen starts the bounded mergeability rechecks; the periodic repair follows them.
+	for range 4 {
+		state, err := h.provider.state.Subject(t.Context(), subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.RetryAt == nil {
+			break
+		}
+		postgres.Exec(h.t, h.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`, baseRepository)
+		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
+		h.reconcileAll(claim)
+	}
+	refreshed, next = nextRepair()
+	if next.Before(refreshed.Add(h.provider.prRepairInterval)) || !next.Before(refreshed.Add(h.provider.closedPRRepairInterval)) {
+		t.Fatalf("reopened PR next source check = %v after %v; want the open interval %v plus jitter",
+			next, refreshed, h.provider.prRepairInterval)
+	}
 }

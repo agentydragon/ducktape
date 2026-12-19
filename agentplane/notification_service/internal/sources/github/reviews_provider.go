@@ -20,9 +20,9 @@ func reviewsSelected(source githubmodel.Source) bool {
 }
 
 // Review API failures have their own durable deadline and do not stop ordinary webhook or lifecycle delivery.
-func (p *Provider) refreshReviews(ctx context.Context, subject githubstate.SubjectKey, fence githubstate.AccessFence) (*time.Time, error) {
+func (p *Provider) refreshReviews(ctx context.Context, subject githubstate.SubjectKey, fence githubstate.AccessFence, repairDelay time.Duration) (*time.Time, error) {
 	key := githubstate.ReviewRefreshKey{AppID: p.appID, InstallationID: fence.Key.InstallationID, Subject: subject}
-	return p.refreshResource(ctx, key, subject, func(ctx context.Context, lease githubstate.RefreshLease) error {
+	return p.refreshResource(ctx, key, repairDelay, func(ctx context.Context, lease githubstate.RefreshLease) error {
 		name, err := p.state.RepositoryName(ctx, subject.RepositoryID)
 		if err != nil {
 			return err
@@ -37,12 +37,12 @@ func (p *Provider) refreshReviews(ctx context.Context, subject githubstate.Subje
 
 // Only unfiltered comment categories select repair. Each endpoint owns its own
 // lease and retry deadline, sharing the PR budget with reviews and checks.
-func (p *Provider) refreshComments(ctx context.Context, subject githubstate.SubjectKey, fence githubstate.AccessFence, event githubmodel.EventName) (*time.Time, error) {
+func (p *Provider) refreshComments(ctx context.Context, subject githubstate.SubjectKey, fence githubstate.AccessFence, event githubmodel.EventName, repairDelay time.Duration) (*time.Time, error) {
 	key := githubstate.CommentRefreshKey{
 		ReviewRefreshKey: githubstate.ReviewRefreshKey{AppID: p.appID, InstallationID: fence.Key.InstallationID, Subject: subject},
 		Event:            event,
 	}
-	return p.refreshResource(ctx, key, subject, func(ctx context.Context, lease githubstate.RefreshLease) error {
+	return p.refreshResource(ctx, key, repairDelay, func(ctx context.Context, lease githubstate.RefreshLease) error {
 		name, err := p.state.RepositoryName(ctx, subject.RepositoryID)
 		if err != nil {
 			return err

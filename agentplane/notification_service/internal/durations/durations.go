@@ -51,6 +51,11 @@ func AppPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetPrRepairInterval(), AppFreshness(app))
 }
 
+// AppClosedPRRepairInterval is at least an hour, and never shorter than AppPRRepairInterval, when unset.
+func AppClosedPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetClosedPrRepairInterval(), max(time.Hour, AppPRRepairInterval(app)))
+}
+
 func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetWebhookQueueWait(), 250*time.Millisecond)
 }
