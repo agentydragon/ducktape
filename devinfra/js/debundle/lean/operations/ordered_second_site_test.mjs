@@ -16,7 +16,8 @@ const single = { binding: "listen", callback: "alias", first: true, late: "snaps
 const caught = { ...single, second: "confirm" };
 const propagated = { ...caught, propagate: true };
 
-const move = { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5, 6] };
+const child = { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5, 6], importOrder: [] };
+const move = { ...child, imports: { "entry.mjs": ["cells.mjs"] } };
 const rename = { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" };
 
 function run(label, spec, { text = source, reason, flags = [], requests = [move, rename], status = 0 } = {}) {
@@ -114,20 +115,34 @@ assert.match(readFileSync(path.join(normal.out, "cells.mjs"), "utf8"), /changed 
 await observe(normal.entry, false);
 await observe(path.join(normal.out, "entry.mjs"), false);
 
-// An atomic batch contributes its moves to the same placement proof.
-// Even the correct IDs cannot make a batch a single pinned move.
-const batch = [{ op: "batch", moves: [move] }, rename];
+// Both spellings supply the same singleton batch, including the source row.
+const batch = [{ op: "batch", moves: [child], imports: move.imports }, rename];
 const atomic = run("atomic-batch", caught, { requests: batch });
 await observe(path.join(atomic.out, "entry.mjs"), false);
-const refusedBatch = run(
-  "pinned-batch",
+const pinnedBatch = run(
+  "pinned-singleton",
   { ...caught, accepted: [1, 2] },
   {
     requests: batch,
     flags: ["--keep-going"],
+  }
+);
+assert.deepEqual(pinnedBatch.verdict.accepted, [1, 2]);
+await observe(path.join(pinnedBatch.out, "entry.mjs"), false);
+
+// Even the correct two log positions cannot hide a second move in the batch.
+const extra = { source: "entry.mjs", target: "extra.mjs", units: [8], importOrder: [] };
+const refusedBatch = run(
+  "pinned-two-moves",
+  { ...caught, accepted: [1, 2] },
+  {
+    text: source + "\nconst extra = false;",
+    requests: [{ op: "batch", moves: [child, extra], imports: { "entry.mjs": ["cells.mjs", "extra.mjs"] } }, rename],
+    flags: ["--keep-going"],
     reason: /accepted callback log must be one move followed by one rename/,
   }
 );
+assert.deepEqual(refusedBatch.verdict.accepted, [1, 2]);
 assert.equal(refusedBatch.verdict.reference, undefined);
 
 const rejected = run("propagated", propagated, { reason: /uncaught engine error/ });

@@ -59,6 +59,11 @@ machine agreement at every budget.
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 
+The [ordered callback replay](ordered_second_site_test.mjs) pins the accepted
+singleton batch and rename around a refused operation. It compares published
+files against strict replay and calls the retained writer. A two-child batch
+with the right accepted positions must fail before startup or publication.
+
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
 verdict status and the entry file. It relies on the checker for certification.
 The proof starts from decoded programs. It relies on the chosen input bytes,

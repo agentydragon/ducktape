@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackRequest
 public import Operations.DisplayRegistration
 public import Operations.MachineSchedule
 import EsmSplit.CoreJS.LinkedRun
@@ -49,9 +50,9 @@ theorem Checked.transfer (c : Checked state valueName callback mode none)
 /-- Start at the input to the actual operation log. The name-to-address
 pairs are those resolved at each run's display, including the callback
 and the changed cell. -/
-theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+theorem Checked.fromLog {initial : GraphState} {request : CallbackRequest}
     {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial request.operations = .ok state)
     (c : Checked state valueName callback mode none)
     (family : MachineFamily.CheckedFor worlds state.installed state.layout.installed)
     (w : World) (admitted : worlds w) (n : Nat) :
@@ -115,9 +116,9 @@ def Registration.delivery (r : Registration c) (w : World) (d : Display) (n : Na
 /-- Match the public live cells and the reachable registration at the late
 read, on each side of the accepted operation log. -/
 theorem Registration.linked {c : Checked state valueName callback (.tdz late) (some k) param}
-    {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+    {initial : GraphState} {request : CallbackRequest}
     {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial request.operations = .ok state)
     (r : Registration c) (family : MachineFamily.CheckedFor worlds state.installed state.layout.installed)
     (w : World) (admitted : worlds w) (n : Nat) :
     let d : Display := [(c.scalar, c.printed)]
@@ -134,9 +135,9 @@ theorem Registration.linked {c : Checked state valueName callback (.tdz late) (s
 
 /-- Match the public live cells and the actual host delivery at the late
 read, on each side of the accepted operation log. -/
-theorem Registration.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+theorem Registration.fromLog {initial : GraphState} {request : CallbackRequest}
     {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial request.operations = .ok state)
     (r : Registration c) (family : MachineFamily.CheckedFor worlds state.installed state.layout.installed)
     (w : World) (admitted : worlds w) (n : Nat) :
     let d : Display := [(c.scalar, c.printed)]

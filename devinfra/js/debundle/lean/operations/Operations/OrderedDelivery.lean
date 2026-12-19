@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackRequest
 public import Operations.CallbackStartup
 
 public section
@@ -85,13 +86,17 @@ The selected operations are never inferred from the emitted names. -/
 operation cannot be silently substituted for an accepted operation. -/
 structure Pinned (requests : List Operation) (refused : List LogRefusal) (ids : List Nat) : Prop where
   exactIds : ids = acceptedNumbers requests.length refused
-  shape : ∃ move rename, selectIds requests ids = [.move move, .rename rename]
+  shape : ∃ request : CallbackRequest, selectIds requests ids = request.operations
 
 def pin (requests : List Operation) (refused : List LogRefusal) (ids : List Nat) :
     Except String (PLift (Pinned requests refused ids)) := do
   if same : ids = acceptedNumbers requests.length refused then
     match shape : selectIds requests ids with
-    | [.move move, .rename rename] => return ⟨same, move, rename, shape⟩
+    | [.batch [move] rows .checked, .rename rename] =>
+      if target : (move.importOrder matches .declared _) = true then
+        if source : (rows.lookup move.source).isSome = true then
+          return ⟨same, ⟨move, rows, rename, target, source⟩, shape⟩
+      throw "callback move requires declared source and target import lists"
     | _ => throw "accepted callback log must be one move followed by one rename"
   else throw "callback accepted IDs differ from the checked operation log"
 

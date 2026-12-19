@@ -161,7 +161,11 @@ To use `--keep-going`, pin the complete list of
 one-based accepted positions in the registration JSON, for example
 `"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
 runs **all** requests and compares the actual positions before startup. The
-accepted operations must be one move followed by one rename. The CLI reports
+accepted operations must be a checked batch containing exactly one move,
+followed by one rename. Give the target its `importOrder` (including `[]`)
+and declare the source row in `imports`. The pin retains both rows for replay.
+A batch containing two moves still counts as one log position but cannot
+satisfy this policy. The CLI reports
 the refusals and exits 2 on successful partial publication; an ID mismatch
 or propagated throw exits 1 with no certificate or output directory.
 
