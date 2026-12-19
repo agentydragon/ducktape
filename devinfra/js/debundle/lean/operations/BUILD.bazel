@@ -2331,6 +2331,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "installed_forwarded_closure_test",
+    src = "Operations/InstalledForwardedClosureTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_proof_test(
     name = "forwarded_closure_axioms_test",
     modules = [
