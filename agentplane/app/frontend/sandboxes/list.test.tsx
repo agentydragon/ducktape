@@ -542,14 +542,20 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   }
 });
 
+function volumeButton(container: HTMLElement, label: string): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(label);
+  return button;
+}
+
 it("recovers both volume pickers after a failed inventory read", async () => {
   vi.mocked(sandboxClient.listVolumes).mockRejectedValueOnce(new Error("Unavailable"));
   const { container } = await render();
-  expect(input(container, "Workspace volume").disabled).toBe(true);
+  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(true);
   const retry = [...container.querySelectorAll("button")].find((node) => node.textContent === "Retry");
   await act(async () => retry!.click());
-  expect(input(container, "Workspace volume").disabled).toBe(false);
-  expect(input(container, "Harness store").disabled).toBe(false);
+  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(false);
+  expect(volumeButton(container, "Choose Harness store").disabled).toBe(false);
 });
 
 it("passes only available retained slots to the launch request", async () => {
@@ -591,12 +597,11 @@ it("passes only available retained slots to the launch request", async () => {
     await act(async () => button.click());
   };
 
-  await choose(container, "Workspace volume", "10.0 GiB · hdd · DirectoryTree · tree");
-  await act(async () => input(container, "Harness store").click());
-  expect(options(container, "Harness store").map((node) => node.textContent)).toEqual([
-    "10.0 GiB · ssd · DirectoryTree · store",
-  ]);
-  await act(async () => options(container, "Harness store")[0]!.click());
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Select tree").click());
+  await act(async () => volumeButton(container, "Choose Harness store").click());
+  expect(container.querySelector('button[aria-label="Select busy"]')).toBeNull();
+  await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
   await click("New sandbox");
   expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });

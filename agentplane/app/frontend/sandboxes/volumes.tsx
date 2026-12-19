@@ -1,4 +1,4 @@
-import { Anchor, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Button, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Volume } from "../../../environments/v1/environment_service_pb";
@@ -7,11 +7,16 @@ import { displayableError } from "../transport/client";
 import { listVolumes } from "./client";
 import { formatBytes } from "./resources";
 
-export function volumeAvailable(v: Volume): boolean {
+function volumeAvailable(v: Volume): boolean {
   return !v.environmentUid && !v.deleting && !!v.claimUid && ["Pending", "Bound"].includes(v.backingState);
 }
 
-export function useVolumes() {
+export function useVolumes(): {
+  items: Volume[];
+  loading: boolean;
+  listError: JSX.Element | null;
+  refresh: () => void;
+} {
   const [items, setItems] = useState<Volume[]>([]);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -50,6 +55,177 @@ export function useVolumes() {
   return { items, loading, listError, refresh };
 }
 
+function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
+  if (v.deleting)
+    return (
+      <Text size="sm" c="red">
+        Deleting
+      </Text>
+    );
+  if (!v.environmentUid) return <>{volumeAvailable(v) ? "Available" : "Unattached"}</>;
+  return v.environmentName ? (
+    <Anchor size="sm" component={Link} to={"/sandboxes/" + encodeURIComponent(v.environmentName)}>
+      {v.environmentName}
+    </Anchor>
+  ) : (
+    <>Attached</>
+  );
+}
+
+function VolumeTable({ items, onPick }: { items: Volume[]; onPick?: (uid: string) => void }): JSX.Element {
+  const [query, setQuery] = useState("");
+  const visible = items.filter((v) =>
+    [
+      v.request?.uid,
+      v.request?.storageClass,
+      v.request?.layout,
+      v.request?.purpose,
+      v.environmentName,
+      v.claimName,
+      v.backingState,
+    ].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))
+  );
+  if (items.length === 0)
+    return <Text size="sm">{onPick ? "No available volumes for this slot." : "No retained volumes."}</Text>;
+  return (
+    <Stack gap="xs">
+      <TextInput
+        type="search"
+        aria-label="Search volumes"
+        placeholder="Search volumes"
+        value={query}
+        onChange={(e) => setQuery(e.currentTarget.value)}
+      />
+      {visible.length === 0 ? (
+        <Text size="sm">No matching volumes.</Text>
+      ) : (
+        <Table.ScrollContainer minWidth={onPick ? 580 : 780}>
+          <Table highlightOnHover aria-label={onPick ? "Available volumes" : "Retained volumes"}>
+            <Table.Thead>
+              <Table.Tr>
+                {onPick ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
+                <Table.Th>Volume ID</Table.Th>
+                <Table.Th ta="right">Capacity</Table.Th>
+                {!onPick && <Table.Th>Attachment</Table.Th>}
+                <Table.Th>Storage class</Table.Th>
+                <Table.Th>Layout</Table.Th>
+                <Table.Th>Claim state</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {visible.map((v) => {
+                const r = v.request;
+                if (!r) return null;
+                return (
+                  <Table.Tr key={r.uid}>
+                    <Table.Td>
+                      {onPick ? (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          aria-label={"Select " + r.uid}
+                          onClick={() => onPick(r.uid)}
+                        >
+                          Select
+                        </Button>
+                      ) : r.purpose === "HarnessStore" ? (
+                        "Harness store"
+                      ) : (
+                        r.purpose
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <details>
+                        <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>{r.uid.slice(0, 8)}</summary>
+                        <Stack gap={2} w="12rem" style={{ overflowWrap: "anywhere" }}>
+                          <Text size="xs">{r.uid}</Text>
+                          {v.claimName && (
+                            <Text size="xs">
+                              Claim: {v.namespace}/{v.claimName}
+                            </Text>
+                          )}
+                          {v.claimUid && <Text size="xs">Claim UID: {v.claimUid}</Text>}
+                          {v.environmentUid && <Text size="xs">Sandbox UID: {v.environmentUid}</Text>}
+                        </Stack>
+                      </details>
+                    </Table.Td>
+                    <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
+                      {formatBytes(r.capacityBytes)}
+                    </Table.Td>
+                    {!onPick && (
+                      <Table.Td>
+                        <Attachment volume={v} />
+                      </Table.Td>
+                    )}
+                    <Table.Td>{r.storageClass}</Table.Td>
+                    <Table.Td>{r.layout}</Table.Td>
+                    <Table.Td>{v.backingState || "Unknown"}</Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+    </Stack>
+  );
+}
+
+export function VolumePicker({
+  items,
+  loading,
+  failed,
+  purpose,
+  value,
+  onChange,
+}: {
+  items: Volume[];
+  loading: boolean;
+  failed: boolean;
+  purpose: "Workspace" | "HarnessStore";
+  value: string | null;
+  onChange: (uid: string | null) => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const label = purpose === "Workspace" ? "Workspace volume" : "Harness store";
+  return (
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Text size="sm" fw={500} w="9rem">
+          {label}
+        </Text>
+        <Button
+          size="compact-sm"
+          variant="light"
+          disabled={loading || failed}
+          aria-label={"Choose " + label}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Close" : loading ? "Loading volumes…" : value ? "Change" : "Choose"}
+        </Button>
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          {value ?? "Template default"}
+        </Text>
+        {value && (
+          <Button variant="subtle" size="compact-xs" onClick={() => onChange(null)}>
+            Use template default
+          </Button>
+        )}
+      </Group>
+      {open && !loading && !failed && (
+        <VolumeTable
+          items={items.filter((v) => v.request?.purpose === purpose && volumeAvailable(v))}
+          onPick={(uid) => {
+            onChange(uid);
+            setOpen(false);
+          }}
+        />
+      )}
+    </Stack>
+  );
+}
+
 export function VolumesPage(): JSX.Element {
   const { items, loading, listError } = useVolumes();
   return (
@@ -60,53 +236,7 @@ export function VolumesPage(): JSX.Element {
         </Title>
       </TopbarTitle>
       <Text size="sm">These volumes survive sandbox deletion. Storage owned by a sandbox is not listed here.</Text>
-      {loading ? (
-        <Text role="status">Loading volumes…</Text>
-      ) : (
-        (listError ??
-        (items.length === 0 ? (
-          <Text>No retained volumes.</Text>
-        ) : (
-          items.map((v) => (
-            <Card withBorder key={v.request?.uid ?? v.claimUid} style={{ overflowWrap: "anywhere" }}>
-              <Group justify="space-between">
-                <Text fw={600}>
-                  {v.request?.purpose === "HarnessStore" ? "Harness store" : v.request?.purpose} ·{" "}
-                  {v.request && formatBytes(v.request.capacityBytes)} · {v.request?.storageClass}
-                </Text>
-                <Group gap="xs">
-                  {v.deleting && <Text c="red">Deleting</Text>}
-                  {v.environmentUid ? (
-                    <Text>
-                      Attached to{" "}
-                      {v.environmentName ? (
-                        <Anchor component={Link} to={"/sandboxes/" + encodeURIComponent(v.environmentName)}>
-                          {v.environmentName}
-                        </Anchor>
-                      ) : (
-                        v.environmentUid
-                      )}
-                    </Text>
-                  ) : (
-                    !v.deleting && <Text>{volumeAvailable(v) ? "Available" : "Unattached · Not ready"}</Text>
-                  )}
-                </Group>
-              </Group>
-              <Text size="sm">{v.request?.uid}</Text>
-              <Text size="sm" c="dimmed">
-                {v.request?.layout} · {v.backingState || "Unknown"}
-              </Text>
-              <details>
-                <summary>Storage details</summary>
-                <Text size="sm">
-                  Claim: {v.namespace}/{v.claimName} · {v.claimUid || "No claim UID"}
-                </Text>
-                {v.environmentUid && <Text size="sm">Sandbox UID: {v.environmentUid}</Text>}
-              </details>
-            </Card>
-          ))
-        )))
-      )}
+      {loading ? <Text role="status">Loading volumes…</Text> : (listError ?? <VolumeTable items={items} />)}
     </Stack>
   );
 }

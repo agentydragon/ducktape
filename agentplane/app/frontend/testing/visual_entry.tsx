@@ -1726,7 +1726,7 @@ routes.push(
         },
         {
           request: {
-            uid: "98f6fba0-f271-4533-a721-b15667023ab2",
+            uid: "de124a9d-f271-4533-a721-b15667023ab2",
             purpose: "HarnessStore",
             storageClass: "ssd",
             capacityBytes: "10737418240",

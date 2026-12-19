@@ -1162,12 +1162,19 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
 
 
 @DESKTOP_AND_MOBILE
+async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/sandboxes")
+    await view.page.get_by_role("button", name="Choose Workspace volume").click()
+    await expect(view.page.get_by_role("table", name="Available volumes")).to_be_visible()
+    await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
 async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/volumes")
     await expect(view.page.get_by_text("Available", exact=True)).to_be_visible()
-    await expect(view.page.get_by_role("link", name="ready-sandbox")).to_have_attribute(
-        "href", "/sandboxes/ready-sandbox"
-    )
+    table = view.page.get_by_role("table", name="Retained volumes")
+    await expect(table.get_by_role("link", name="ready-sandbox")).to_have_attribute("href", "#/sandboxes/ready-sandbox")
     await view.capture(target=view.page.locator("#app"))
 
 

@@ -1,5 +1,5 @@
-import { useVolumes, volumeAvailable } from "./volumes";
-import { formatBytes, ResourceWarningBadge, useResourceWarnings } from "./resources";
+import { useVolumes, VolumePicker } from "./volumes";
+import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
   CreateEnvironmentRequestSchema,
@@ -501,51 +501,11 @@ function Storage({
       setBusy(false);
     }
   }
-  function choices(slot: string) {
-    return items.flatMap((v) =>
-      v.request?.purpose === slot && volumeAvailable(v)
-        ? [
-            {
-              value: v.request.uid,
-              label: [
-                formatBytes(v.request.capacityBytes),
-                v.request.storageClass,
-                v.request.layout,
-                v.request.uid,
-              ].join(" · "),
-            },
-          ]
-        : []
-    );
-  }
+  const picker = { items, loading, failed: listError !== null };
   return (
     <Stack gap="xs">
-      <Group align="end">
-        <Select
-          label="Workspace volume"
-          searchable
-          clearable
-          placeholder={loading ? "Loading volumes…" : "Template default"}
-          disabled={loading || listError !== null}
-          nothingFoundMessage="No matching volumes available"
-          data={choices("Workspace")}
-          value={workspace}
-          onChange={setWorkspace}
-          style={{ flex: "1 1 14rem" }}
-        />
-        <Select
-          label="Harness store"
-          searchable
-          clearable
-          placeholder={loading ? "Loading volumes…" : "Template default"}
-          disabled={loading || listError !== null}
-          nothingFoundMessage="No matching volumes available"
-          data={choices("HarnessStore")}
-          value={store}
-          onChange={setStore}
-          style={{ flex: "1 1 14rem" }}
-        />
-      </Group>
+      <VolumePicker {...picker} purpose="Workspace" value={workspace} onChange={setWorkspace} />
+      <VolumePicker {...picker} purpose="HarnessStore" value={store} onChange={setStore} />
       {listError}
       {error && <Text c="red">{error}</Text>}
       <Link to="/volumes" target="_blank" rel="noopener">
