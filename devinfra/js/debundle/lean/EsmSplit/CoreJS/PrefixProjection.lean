@@ -924,11 +924,28 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
       return ⟨e, none, fun _ _ _ => rfl, by
         intro w n s t v hs run
         rw [he] at run
-        refine ⟨intrinsicSet_extends (hs.setBinding stable) (fun m vs mid evaluated => ?_) run, by simp⟩
-        rw [cooked.same m s hs] at evaluated
-        have keeps := (allocOnly_keeps m).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
-        rw [evaluated] at keeps
-        exact keeps⟩
+        refine ⟨?_, by simp⟩
+        match n with
+        | 0 | 1 | 2 => cases run
+        | m + 3 =>
+          change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (m+2) env args >>=
+            fun vs => constructTarget (m+2) ctor ctor vs) s) = _ at run
+          have binding : w.StableRead (.binding "Set") (.identity "%Set%") := hs.setBinding stable
+          rw [binding.readObservedRef_eq_pure (by decide), pure_bind] at run
+          obtain ⟨vs, mid, evaluated, made⟩ := bind_ok run
+          rw [cooked.same (m+2) s hs] at evaluated
+          have before := (allocOnly_keeps (m+2)).2.1 env cooked.elems s s cooked.allocs (Extends.refl s)
+          rw [evaluated] at before
+          have kept := Machine.constructSet_keeps (m+2) vs (base := s) (s := mid) before
+          cases vs with
+          | nil =>
+            change (Val.obj <$> alloc (collectionObject .set) : M w Val) mid = .ok v t at made
+            change ((Val.obj <$> alloc (collectionObject .set) : M w Val) mid).Keeps s at kept
+            rwa [made] at kept
+          | cons input rest =>
+            change constructPrimitiveSet input mid = .ok v t at made
+            change (constructPrimitiveSet input mid).Keeps s at kept
+            rwa [made] at kept⟩
     else none
   | .arr es =>
     if p.nativeIteration then

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.SetConstructorFrame
 import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
@@ -182,6 +182,28 @@ def main : IO Unit := do
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
+  -- Keep the original prototype in the *actual* post-constructor heap,
+  -- for both allocation and refusal. The frame applies before any host
+  -- admission, once the constructor value has been identified.
+  let runFramed (s : State World.probe) (guardFails : Bool) : IO Unit := do
+    let proto := collectionProto .set
+    let some _ := s.objAt proto | throw (IO.userError "missing Set prototype")
+    have frame : (newSet [.str "a"] s).Keeps s := Machine.constructSet_keeps 30 [.str "a"] (Extends.refl s)
+    match ran : newSet [.str "a"] s with
+    | .ok (.obj fresh) t =>
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
+      if guardFails then throw (IO.userError "accepted replaced adder")
+      unless fresh != proto && (t.objAt fresh).isSome do throw (IO.userError "missing allocated Set")
+    | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") t =>
+      have preserved : Extends s t := by simpa only [ran, Res.Keeps] using frame
+      have _prototype := preserved.objs proto
+      unless guardFails do throw (IO.userError "refused intrinsic adder")
+    | _ => throw (IO.userError "unexpected Set completion")
+  runFramed state false
+  let .ok _ changed := deleteProp (.obj (collectionProto .set)) (.str "add") state |
+    throw (IO.userError "failed to remove adder")
+  runFramed changed true
   -- Even the empty string acquires both methods after reading the adder.
   let methods : List (Addr × PropertyKey) :=
     [(collectionProto .set, .str "add"),
