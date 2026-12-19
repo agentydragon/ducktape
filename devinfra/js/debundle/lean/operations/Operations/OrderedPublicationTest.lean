@@ -64,12 +64,15 @@ private def reinstalledCalls (input : GraphInput) (initial state : GraphState)
           -- observation sees its predecessor's heap, even across the catch.
           let steps : List ((Name → Option Addr) → M World.probe Val) := [
             (fun ns => MachineClient.read ns "now"),
+            (fun ns => do
+              let _ ← MachineClient.invoke ns "bump" 64 .undef [.bool false]
+              MachineClient.read ns "now"),
             (fun ns => MachineClient.catchUser (MachineClient.invoke ns "bump" 64 .undef [.bool true])
               (fun _ => MachineClient.read ns "now")),
             (fun ns => MachineClient.read ns "stable")]
           let sequence : (Name → Option Addr) → M World.probe (List Val) := fun ns => steps.mapM (fun action => action ns)
           have _trace := MachineClient.installed strict normal src dst member resolved unique sequence
-          let .ok [.num 0, .num 1, .num 0] _ := MachineClient.run dst owner.name referenceFuel sequence
+          let .ok [.num 0, .num 1, .num 2, .num 0] _ := MachineClient.run dst owner.name referenceFuel sequence
             | throw (IO.userError "catch handler did not see the write or snapshot changed")
           let protect := fun (action : M World.probe Val) => MachineClient.catchUser action (fun _ => pure .null)
           let run := fun action => MachineClient.run dst owner.name referenceFuel (fun _ => protect action)
