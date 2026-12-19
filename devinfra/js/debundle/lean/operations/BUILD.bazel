@@ -2540,6 +2540,71 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_arithmetic_advance",
+    testonly = True,
+    srcs = ["Operations/ArithmeticAdvance.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_cuts",
+        ":operations_arithmetic_exchange",
+        ":operations_arithmetic_prefix",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_advance_axioms_test",
+    modules = ["Operations.ArithmeticAdvance"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.advance",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.initial",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.source",
+        "EsmSplit.Approaches.Operations.ArithmeticAdvance.writerWindow",
+    ],
+    deps = [":operations_arithmetic_advance"],
+)
+
+lean_library(
+    name = "operations_source_advance",
+    testonly = True,
+    srcs = ["Operations/SourceAdvance.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_advance",
+        ":operations_arithmetic_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "source_advance_axioms_test",
+    modules = ["Operations.SourceAdvance"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ArithmeticAdvance.sourceAdvance"],
+    deps = [":operations_source_advance"],
+)
+
+test_runner(
+    name = "source_advance_runner",
+    src = "Operations/SourceAdvanceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_source_advance",
+    ],
+)
+
+js_test(
+    name = "source_advance_test",
+    data = [
+        "fixtures/cli/arithmetic_order/entry.mjs",
+        ":source_advance_runner",
+    ],
+    entry_point = "source_advance_test.mjs",
+    env = {
+        "RUNNER": "$(rootpath :source_advance_runner)",
+        "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
+    },
+)
+
+lean_library(
     name = "operations_joint_decision",
     testonly = False,
     srcs = ["Operations/JointDecision.lean"],
