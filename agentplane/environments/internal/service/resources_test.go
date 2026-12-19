@@ -67,7 +67,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}))
 	ctx := serviceContext(t, peertls.AppURI)
-	details, err := rpc.GetEnvironmentResources(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandboxUID})
+	details, err := rpc.GetEnvironmentResources(ctx, &environmentpb.GetEnvironmentResourcesRequest{EnvironmentUid: sandboxUID})
 	if err != nil {
 		t.Fatal(err)
 	}

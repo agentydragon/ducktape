@@ -359,8 +359,8 @@ func (s *Service) GetEnvironmentByName(ctx context.Context, request *environment
 	return descriptor, err
 }
 
-func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
-	descriptor, err := s.GetEnvironment(ctx, request)
+func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
+	descriptor, err := s.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		return nil, err
 	}
@@ -376,11 +376,11 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 	return environmentIdentityRecord(record), nil
 }
 
-func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.EnvironmentIdentityRecord {
+func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.GetEnvironmentIdentityRecordResponse {
 	if record != nil && record.Subject.Name != "" {
-		return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: record.Subject.Name, Uid: string(record.Subject.UID)}}
+		return &environmentpb.GetEnvironmentIdentityRecordResponse{Identity: &identitypb.Identity{Name: record.Subject.Name, Uid: string(record.Subject.UID)}}
 	}
-	return &environmentpb.EnvironmentIdentityRecord{}
+	return &environmentpb.GetEnvironmentIdentityRecordResponse{}
 }
 
 // getEnvironment returns both the full caller-authorized snapshot and the currently reported Pod

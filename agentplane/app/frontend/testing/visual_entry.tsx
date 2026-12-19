@@ -143,13 +143,13 @@ import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
   EnvironmentPhase,
   EnvironmentDescriptorSchema,
-  EnvironmentResourcesSchema,
+  GetEnvironmentResourcesResponseSchema,
   EnvironmentResourceWarning_Reason,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
   BatchGetEnvironmentResourceSummariesRequestSchema,
   type EnvironmentDescriptor,
-  type EnvironmentResources,
+  type GetEnvironmentResourcesResponse,
 } from "../../../environments/v1/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
@@ -565,11 +565,11 @@ const VM_SIDECARS = [
   "virtiofs-agentplane-environment-runtime-tls",
 ];
 
-function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
+function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentResourcesResponse {
   const pod = sandbox.kubernetesDiagnostics?.pod;
   const environmentUid = sandbox.uid;
   if (pod?.status?.phase !== "Running") {
-    return create(EnvironmentResourcesSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
+    return create(GetEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
   const sampledAt = timestampFromDate(new Date(ago(21_000)));
   const mib = 1024n * 1024n;
@@ -608,7 +608,7 @@ function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
       warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
     };
   };
-  return create(EnvironmentResourcesSchema, {
+  return create(GetEnvironmentResourcesResponseSchema, {
     environmentUid,
     status: ResourceStatus.AVAILABLE,
     readings: vm
@@ -1929,7 +1929,7 @@ routes.push(
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):resources$/,
     (match) => {
       const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
-      return sandbox ? toJson(EnvironmentResourcesSchema, visualResources(sandbox)) : undefined;
+      return sandbox ? toJson(GetEnvironmentResourcesResponseSchema, visualResources(sandbox)) : undefined;
     },
   ],
   [

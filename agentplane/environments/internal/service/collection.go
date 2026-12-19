@@ -36,7 +36,7 @@ const (
 )
 
 // WatchEnvironments sends one initial snapshot followed by coalesced descriptor changes.
-func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentsResponse]) error {
+func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentsResponse]) error {
 	ctx := stream.Context()
 	identity, err := environmentSubject(ctx)
 	if err != nil {

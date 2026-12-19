@@ -19,7 +19,7 @@ type openAssignments struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 }
 
-func (openAssignments) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
+func (openAssignments) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	if err := stream.Send(&environmentpb.WatchRuntimeAssignmentsResponse{
 		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
 	}); err != nil {
@@ -37,7 +37,7 @@ func TestWatchDrainEndsOnlyEnvironmentServiceStreams(t *testing.T) {
 	grpc_health_v1.RegisterHealthServer(server, otherService)
 	conn := grpcserver.ConnectInMemory(t, server)
 
-	assignments, err := environmentpb.NewEnvironmentServiceClient(conn).WatchRuntimeAssignments(t.Context(), &emptypb.Empty{})
+	assignments, err := environmentpb.NewEnvironmentServiceClient(conn).WatchRuntimeAssignments(t.Context(), &environmentpb.WatchRuntimeAssignmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
