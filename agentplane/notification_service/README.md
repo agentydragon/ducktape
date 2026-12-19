@@ -286,7 +286,9 @@ Ordinary and periodic PR reconciliation share `github.app.pr_api_requests_per_ho
 `github.app.pr_api_request_burst` across replicas per installation. App-authenticated installation
 lookups have a separate App budget. Token mints and subsequent pages count against their scope.
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
-`Retry-After` suspend requests within that scope.
+`Retry-After` suspend requests within that scope. A refresh the budget turns away retries after the
+budget's next slot plus a jittered delay that grows with its wait so far (`github.app.pr_api_retry`),
+so denied refreshes don't all wake for the same slot.
 
 The following gauges use one database snapshot per scrape. They count each resource selected
 by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`

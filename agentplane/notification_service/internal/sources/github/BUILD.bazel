@@ -30,6 +30,7 @@ go_library(
         "//agentplane/notification_service/internal/sources/github/state",
         "//agentplane/notification_service/internal/subscriptionstore",
         "//agentplane/notification_service/model",
+        "//agentplane/protosettings",
         "@com_github_google_go_github_v93//github",
         "@com_github_google_uuid//:uuid",
         "@io_opentelemetry_go_otel//:otel",

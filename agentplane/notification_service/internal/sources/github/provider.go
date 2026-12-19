@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 var _ sources.Provider = (*Provider)(nil)
@@ -40,6 +41,7 @@ type Provider struct {
 	closedPRRepairInterval time.Duration
 	prRequestSpacing       time.Duration
 	prRequestBurst         int
+	apiRetry               protosettings.Backoff
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHubApp) (*Provider, error) {
@@ -54,6 +56,7 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 		closedPRRepairInterval: durations.AppClosedPRRepairInterval(settings),
 		prRequestSpacing:       time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
 		prRequestBurst:         int(settings.GetPrApiRequestBurst()),
+		apiRetry:               durations.AppPRAPIRetry(settings),
 	}, nil
 }
 
