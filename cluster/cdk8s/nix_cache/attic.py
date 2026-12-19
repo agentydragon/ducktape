@@ -309,6 +309,15 @@ def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -
         metadata=k8s.ObjectMeta(name=_NEXT, namespace=NAMESPACE),
         spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.k8s_service_port()], selector=_NEXT_LABELS),
     )
+    # TODO: This Job is not sequenced after the server it configures. Flux applies it together with the
+    #   Deployment, and under `Recreate` it can run while the old pod still serves, so it can succeed against
+    #   the old database and create nothing. That happened on 2026-12-19: the Job ran 04:06:20-04:06:24, the
+    #   new pod started at 04:06:54, and the new database had no caches until the Job was deleted by hand and
+    #   recreated. Any database swap or cold start can repeat it. Replace the one-shot Job with a declarative
+    #   reconciler of the caches that retries until the server is ready, such as a Crossplane/OpenTofu
+    #   `Workspace` over Attic's `/_api/v1/cache-config/<name>` (no Attic provider exists; searched
+    #   2026-12-19). The auth token is the open part: Attic accepts only a JWT signed by the server's secret.
+    #   Until then, order this Job after the Deployment's readiness.
     k8s.KubeJob(
         scope,
         "candidate-bootstrap",
