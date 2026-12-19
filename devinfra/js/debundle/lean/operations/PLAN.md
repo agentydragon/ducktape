@@ -120,6 +120,16 @@ observed and no files were published. A [different observation](ALGORITHM.md#aco
 refutes exact machine equality for this order. The four-file spec puts
 29 before 35 explicitly. The checker never needs to guess that edit.
 
+The stable-member preview still uses the projected-schedule retry after an
+opaque call. On a nonlocal allocation, it can try a record receiver and
+then a factory receiver. The [record proof](Operations/ReachedRecord.lean)
+supplies the fresh address and preserves preexisting bindings through the
+property writes. Retiring the retry requires the authored crossing to carry
+the reached receiver, own descriptor and prefix effects on **both** sides.
+A matching field value at a different address does not suffice. The
+[rotation test](Operations/RecordRotationTest.lean) checks that distinction;
+the host-call preview is still a stop, not a normal startup certificate.
+
 <a id="stage-v"></a>
 <a id="stage-s"></a>
 <a id="stage-a"></a>

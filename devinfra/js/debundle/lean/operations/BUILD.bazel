@@ -5926,13 +5926,25 @@ lean_library(
     testonly = False,
     srcs = ["Operations/ReachedRecord.lean"],
     module_system = True,
-    deps = [":operations_machine_object"],
+    deps = [
+        ":operations_machine_object",
+        "//devinfra/js/debundle/lean:corejs_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "reached_record_no_eval_frame_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_frame$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_reached_record"],
 )
 
 lean_proof_test(
     name = "reached_record_axioms_test",
     modules = ["Operations.ReachedRecord"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ReachedRecord.Built.machine"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedRecord.Built.machine",
+        "EsmSplit.Approaches.Operations.ReachedRecord.Definitions.frame",
+    ],
     deps = [":operations_reached_record"],
 )
 

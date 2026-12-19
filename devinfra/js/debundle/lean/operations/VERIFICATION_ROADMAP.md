@@ -210,6 +210,12 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
+For fresh record definitions run `reached_record_axioms_test` and
+`reached_record_no_eval_frame_test`. Use `reached_fields_test` for repeated
+keys, the exact completion budget, and a frozen destination; use
+`record_rotation_test` for a changed receiver at the same field value and
+the candidate's actual import binding.
+
 **Exchange regressions: frames and composition ([E](PLAN.md#stage-e)).**
 Use the [startup calls](corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving

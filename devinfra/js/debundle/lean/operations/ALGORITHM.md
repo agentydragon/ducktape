@@ -1578,6 +1578,22 @@ property read, depth three suffices there, while three machine ticks
 do not reach the property. Retire that caller's contract before removing
 its evaluator dependency; the two bounds cannot be substituted.
 
+A [reached record](Operations/ReachedRecord.lean) allocates one fresh receiver.
+Each data-property definition uses the preceding state and preserves the objects
+and bindings that existed before allocation. The last definition of a repeated
+key wins. Publication still requires a writable binding for a `var` assignment.
+The field read must reach that receiver's own data descriptor, even if another
+object holds the same value. For one-transition field values the declaration
+costs six ticks per property plus six for setup and publication. The
+[boundary test](Operations/ReachedFieldsTest.lean) checks the last short budget
+and the effects retained when publication throws.
+
+[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) still uses
+[EvalFrame](../EsmSplit/CoreJS/EvalFrame.lean) for allocation-only field
+expressions and for evaluating the arguments of an unreplaced `Set`.
+Once the arguments have been evaluated, [the machine constructor proof](../EsmSplit/CoreJS/SetConstructorFrame.lean)
+preserves the earlier state through construction.
+
 ## Design updates
 
 A `var` destination in a swap after an async call needs to be writable at the

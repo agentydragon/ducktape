@@ -47,7 +47,10 @@ private def reachedReceiver : IO Unit := do
   let some duplicate := own other copy.env "copy" "label" | throw (IO.userError "missing copied field")
   unless original.value == duplicate.value && addr != other do throw (IO.userError "bad redirection control")
   let redirected := afterCopy.assign original.cell (.obj other)
-  if (ReachedRecord.field? redirected addr options.env "options" "label").isSome then
+  let read := Expr.get (.var "options") (.str "label")
+  unless (RecordRotation.value? [] afterCopy (some addr) options.env read).isSome do
+    throw (IO.userError "rotation missed the original receiver")
+  if (RecordRotation.value? [] redirected (some addr) options.env read).isSome then
     throw (IO.userError "field proof followed a different receiver")
   let .ok () endState := Machine.runUnits 64 [access] afterCopy | throw (IO.userError "getter allocation failed")
   let some cell := access.env.vars.lookup "access" | throw (IO.userError "missing accessor binding")

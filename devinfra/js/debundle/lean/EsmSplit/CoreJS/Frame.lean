@@ -418,6 +418,13 @@ theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State 
     · exact writeObj_keeps a _ hb2 ha
     · exact (inert_throwErr _ _).keeps hb2
 
+/-- Defining a data property on a receiver allocated since the checkpoint
+preserves every object and cell that already existed there. -/
+theorem Extends.afterCreateData {base s t : State W} (before : Extends base s)
+    (fresh : base.objAt a = none) (wrote : createData a k v s = .ok () t) : Extends base t := by
+  have frame : (createData a k v s).Keeps base := defineOwn_keeps a k _ before fresh
+  rwa [wrote] at frame
+
 theorem staticInitializers_plain {members : List ClassMember} (h : plainClassMembers members = true)
     (keys : List (Bool × PropertyKey)) : staticInitializers members keys = [] := by
   induction members with
