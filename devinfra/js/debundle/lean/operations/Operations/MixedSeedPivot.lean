@@ -79,9 +79,8 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
   | [2,1], [(seed,.decl .const x (.num v),writer),first,last,
       (id,.decl .const name (.regexp data),env)], vs =>
     insert? s incoming seed x v writer first [last] id .const name (.regexp data) env vs
-  | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.seq (.num k) (.var y)),reader),
-      (id,.decl .const name (.regexp data),env)], vs =>
-    insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id .const name (.regexp data) env vs
+  | [1], [(seed,.decl .const x (.num v),writer),peer,(id,.decl .const name (.regexp data),env)], vs =>
+    insert? s incoming seed x v writer peer [] id .const name (.regexp data) env vs
   | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.var y),reader),
       (id,.decl .let_ name (.cls (.fixed label) false (.mk (.fixed ctor) .classCtor false [] [] none)
         [.field true (.str key) (.num k)]),env)], vs => do
