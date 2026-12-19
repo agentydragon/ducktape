@@ -79,8 +79,8 @@ and initialization at each reached cell and compares both orders through
 the 14-tick boundary. It also covers a native constructor crossing a
 numeric constant in either direction on the original rows. The [adjacent checker](Operations/MachineExchange.lean)
 replays the submitted positions on the linked rows. A failed crossing
-retains the two original unit IDs for diagnostics. Only tests use the
-[projected comparison](Operations/StableRead.lean).
+retains the two original unit IDs for diagnostics. [Property rotations](Operations/MachineCapture.lean) check the original rows
+with the effective host promises.
 
 The [linked step](Operations/LinkedExchange.lean) now checks array
 allocations, redundant private resets and protected constant calls in

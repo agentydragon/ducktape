@@ -2582,8 +2582,8 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_machine_capture",
         ":operations_property_read",
-        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -2594,76 +2594,9 @@ executable_test(
     src = "Operations/PropertyReadTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_capture",
         ":operations_property_read",
-        ":operations_stable_read",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
-    ],
-)
-
-lean_library(
-    name = "operations_stable_projection",
-    testonly = False,
-    srcs = ["Operations/StableProjection.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_host_admission",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_program_link",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_reg_exp_operations",
-    ],
-)
-
-assert_no_deps(
-    name = "operations_stable_projection_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_stable_projection"],
-)
-
-lean_library(
-    name = "operations_stable_read",
-    testonly = True,
-    srcs = ["Operations/StableRead.lean"],
-    module_system = True,
-    deps = [
-        ":operations_stable_projection",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-    ],
-)
-
-lean_library(
-    name = "operations_stable_projection_audit",
-    testonly = True,
-    srcs = ["Operations/StableProjectionAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_stable_read",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
-    ],
-)
-
-lean_proof_test(
-    name = "stable_read_axioms_test",
-    modules = [
-        "Operations.StableRead",
-        "Operations.StableProjectionAudit",
-    ],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
-        "EsmSplit.Approaches.Operations.StableRead.check",
-        "EsmSplit.Approaches.Operations.StableRead.projectedRows",
-        "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
-        "EsmSplit.Approaches.Operations.StableRead.project_runs",
-        "EsmSplit.Approaches.Operations.StableRead.read_eq",
-        "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
-    ],
-    deps = [
-        ":operations_stable_projection_audit",
-        ":operations_stable_read",
     ],
 )
 
@@ -2790,8 +2723,7 @@ executable_test(
     src = "Operations/RegExpAuditTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_regexp_direct",
-        ":operations_stable_read",
+        ":operations_machine_regexp",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -5034,10 +4966,10 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_linked_exchange",
         ":operations_machine_exchange",
         ":operations_machine_regexp",
         ":operations_machine_regexp_reader",
-        ":operations_stable_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5859,11 +5791,10 @@ executable_test(
     src = "Operations/RecordRotationTest.lean",
     module_system = True,
     deps = [
+        ":operations_linked_exchange",
         ":operations_record_rotation",
         ":operations_schedule",
-        ":operations_stable_read",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
     ],
 )
 

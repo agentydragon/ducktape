@@ -1,7 +1,6 @@
 module
 
-import Operations.MachineRegExpDirect
-import Operations.StableRead
+import Operations.MachineRegExp
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -45,9 +44,9 @@ public def main : IO Unit := do
   let ps := [HostPromise.ecmascript]
   let .ok data := regexpConstructorData [.str "x"] | throw (IO.userError "invalid fixture")
   let substitute : LinkedUnit := (ctor.id, .decl .var "aux" (.seq .undef (.seq .undef (.regexp data))), ctor.env)
-  if (StableRead.check ps s [ctor] [substitute] (some [])).isOk then
+  if (MachineExchange.checkOrdered [ctor] [substitute]).isOk then
     throw (IO.userError "empty script accepted a different constructor initializer")
-  if (StableRead.check ps s [ctor, lit] [lit, substitute] (some [0])).isOk then
+  if (MachineRegExp.directSwap? ps s [ctor, lit] [lit, substitute] (Thunk.mk fun _ => some [0])).isSome then
     throw (IO.userError "crossing accepted a substitute for the original constructor")
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
@@ -55,10 +54,10 @@ public def main : IO Unit := do
   let ready := linkState w [] s
   for us in [[ctor, lit], [lit, ctor]] do
     let vs := us.reverse
-    let script := ExactProjectedSwap.scriptFor (us ++ [tail]) (vs ++ [tail])
+    let script := ExchangeScript.scriptFor (us ++ [tail]) (vs ++ [tail])
     unless script == some [0] do throw (IO.userError "suffix changed the adjacent swap script")
-    unless (StableRead.check ps s (us ++ [tail]) (vs ++ [tail]) script).isOk do
-      throw (IO.userError "promoted a refused projection")
+    unless (MachineRegExp.compare? ps s (us ++ [tail]) (vs ++ [tail])).isSome do
+      throw (IO.userError "lost the unchanged suffix")
     let some ⟨swap⟩ := MachineRegExp.directSwap? ps s us vs (Thunk.mk fun _ => script)
       | throw (IO.userError "lost the direct RegExp exchange")
     for n in [:15] do

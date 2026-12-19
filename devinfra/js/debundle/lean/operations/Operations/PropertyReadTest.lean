@@ -1,9 +1,8 @@
 module
 
-import Operations.StableRead
+import Operations.MachineCapture
 import Operations.PropertyRead
 import Operations.StartupTransfer
-import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -26,12 +25,12 @@ private def checkReachedPrefix : IO Unit := do
   let ready := pair.before.ready
   let a := rows.before.units
   let b := rows.after.units
-  let plan := some [1]
-  let .error original := StableRead.check [] ready a b plan | throw (IO.userError "unexpected raw exchange")
-  let .ok (.raw _) := StableRead.check [.ecmascript] ready a b plan
-    | throw (IO.userError "descriptor after active prefix used substituted rows")
+  let .error original := MachineExchange.checkStepsFor (LinkedExchange.step? ready) a b (some [1])
+    | throw (IO.userError "unexpected unconditional exchange")
+  unless (MachineCapture.script? [.ecmascript] ready a b [1]).isSome do
+    throw (IO.userError "lost descriptor after active prefix")
   unless original.units == [1,2] do throw (IO.userError "wrong denied crossing")
-  if (StableRead.check [.ecmascript] ready a a plan).isOk then throw (IO.userError "accepted wrong target")
+  if (MachineCapture.script? [.ecmascript] ready a a [1]).isSome then throw (IO.userError "accepted wrong target")
   let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
   let .exchanged _ (.ordinary _) _ _ := published
     | throw (IO.userError "prefixed descriptor was classified as a record rotation")
@@ -54,20 +53,20 @@ private def checkRotation : IO Unit := do
     let positions := if flip then [0,1] else [1,0]
     let check := fun promises steps => JointDecision.capture? promises work
       (Thunk.mk fun _ => some (.ofList steps)) boundary
-    let .ok (.raw _) := StableRead.check [.ecmascript] pair.before.ready rows.before.units rows.after.units (some positions)
-      | throw (IO.userError "rotation used substituted rows")
-    let some placed := check [.ecmascript] positions | throw (IO.userError "missing rotation")
     let replay := fun ps steps =>
-      StableRead.check ps pair.before.ready rows.before.units rows.after.units (some steps)
+      MachineCapture.script? ps pair.before.ready rows.before.units rows.after.units steps
+    unless (replay [.ecmascript] positions).isSome do
+      throw (IO.userError "lost rotation on original rows")
+    let some placed := check [.ecmascript] positions | throw (IO.userError "missing rotation")
     for wrong in [[], [0], [1], positions.reverse, positions ++ [2]] do
-      if (check [.ecmascript] wrong).isSome || (replay [.ecmascript] wrong).isOk then
+      if (check [.ecmascript] wrong).isSome || (replay [.ecmascript] wrong).isSome then
         throw (IO.userError s!"accepted {wrong}")
     let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
     for write in [HostRef.binding "Object", .property owner "defineProperty"] do
       let ⟨filtered, _⟩ := HostPromise.withoutReads [write] [.ecmascript]
       if filtered.isEmpty then throw (IO.userError "filter removed even unrelated observations")
       for ps in [[], filtered] do
-        if (check ps positions).isSome || (replay ps positions).isOk then
+        if (check ps positions).isSome || (replay ps positions).isSome then
           throw (IO.userError "rotation without the effective property promise")
         if let .ok published := checkLinkedMove ps pair true then
           let denied : CheckedSchedule ps _ _ := ⟨pair, published.proof⟩
@@ -124,11 +123,10 @@ public def main : IO Unit := do
       let a := rows.before.units
       let b := rows.after.units
       let ready := pair.before.ready
-      if (ExactProjectedSwap.checkSchedule ready a b (some [0])).isOk ||
-          (StableRead.check [] ready a b (some [0])).isOk ||
+      if (MachineCapture.script? [] ready a b [0]).isSome ||
           (JointDecision.capture? [] work (Thunk.mk fun _ => some (.ofList [0])) boundary).isSome then
         throw (IO.userError "accepted property read without the required promise")
-      unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
+      unless (MachineCapture.script? [.ecmascript] ready a b [0]).isSome do
         throw (IO.userError "missing exchange on original property rows")
       if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
       let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
