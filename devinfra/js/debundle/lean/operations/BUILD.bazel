@@ -563,6 +563,29 @@ lean_proof_test(
     deps = [":operations_machine_local_throw"],
 )
 
+lean_library(
+    name = "operations_registration_fixture",
+    testonly = True,
+    srcs = ["Operations/RegistrationFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_normal_export",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "registration_frame_legacy_test",
+    src = "Operations/RegistrationFrameLegacyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_registration_fixture",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+    ],
+)
+
 executable_test(
     name = "registration_frame_test",
     src = "Operations/RegistrationFrameTest.lean",
@@ -572,11 +595,9 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
-        ":operations_normal_export",
-        ":operations_registration_frame",
+        ":operations_registration_fixture",
         ":operations_registration_readback",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -588,6 +609,7 @@ assert_no_deps(
     name = "machine_registration_readback_no_legacy_test",
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean/operations:operations_registration_frame$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:registration_readback_axioms_test",
@@ -612,6 +634,7 @@ lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.checkpointRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.entryWrite",
     ],

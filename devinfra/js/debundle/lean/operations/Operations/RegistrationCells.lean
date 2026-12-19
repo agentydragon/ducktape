@@ -51,6 +51,12 @@ theorem Corresponds.thrown {e : Val} {s : State w} (h : Corresponds rows (.throw
   exact ⟨_, rfl, CellPatch.agree_outside hidden (fun a priv ⟨name, mem⟩ => priv name mem) _,
     patch.apply_heap _, patch.apply_world _, patch.apply_out _⟩
 
+/-- A throw after the initializer is distinguishable even if no closure
+could read it. Missing bindings, other errors and stops do not count. -/
+def atThrow (cell : Addr) (err : Val) : Res w Unit → Option (Option Val)
+  | .throw e t => if e = err then (t.cellAt cell).map (·.value) else none
+  | _ => none
+
 end EsmSplit.Approaches.Operations.RegistrationFrame
 
 end
