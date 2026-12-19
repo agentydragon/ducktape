@@ -11,7 +11,7 @@ from psycopg import sql
 
 from cluster.cdk8s.agentplane.database_reader import grant_sql
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, SHADOW_ROLE, Database, role_secret_name
 from cluster.cdk8s.testing.manifests import find_resource
 from util.db_url import render_postgresql_url
 
@@ -49,6 +49,25 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
             ALTER TABLE public.with_rls ENABLE ROW LEVEL SECURITY;
         """)
         yield owner, reader
+
+
+def test_shadow_access(staging_manifests: list[dict[str, Any]]) -> None:
+    cluster = find_resource(staging_manifests, "Cluster", "postgres")
+    login = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == SHADOW_ROLE)
+    assert login["login"]
+    assert not login.get("inRoles")
+    assert login["passwordSecret"]["name"] == role_secret_name(SHADOW_ROLE)
+    job = find_resource(staging_manifests, "Job", "database-reader-grants-environments-environment-shadow")
+    script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
+    assert grant_sql(("sandbox_record", "runtime_assignment", "environment_template"), role=SHADOW_ROLE) in script
+    role = find_resource(staging_manifests, "Role", "environment-shadow")
+    assert {(resource, verb) for rule in role["rules"] for resource in rule["resources"] for verb in rule["verbs"]} == {
+        ("pods", "get"),
+        ("pods", "list"),
+        ("persistentvolumeclaims", "get"),
+        ("virtualmachines", "get"),
+        ("virtualmachineinstances", "get"),
+    }
 
 
 def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -> None:

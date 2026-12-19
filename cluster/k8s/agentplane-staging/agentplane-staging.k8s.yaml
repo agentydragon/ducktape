@@ -430,6 +430,196 @@ spec:
           cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
 ---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: database-reader-grants-egress
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: database-reader-grants
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: postgres-environment-shadow-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-environment-shadow
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-environment-shadow-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-environment-shadow
+    template:
+      data:
+        dbname: environments
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://environment_shadow:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/environments
+        username: environment_shadow
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles environment_shadow's reviewed table grants on environments.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-environments-environment-shadow
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO environment_shadow;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['sandbox_record', 'runtime_assignment', 'environment_template']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO environment_shadow', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'environment_shadow'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM environment_shadow', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: environments
+            - name: PGUSER
+              value: environments
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-environments
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -469,34 +659,6 @@ spec:
         labels:
           cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: database-reader-grants-egress
-  namespace: agentplane-staging
-spec:
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            k8s-app: kube-dns
-            k8s:io.kubernetes.pod.namespace: kube-system
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            k8s:cnpg.io/cluster: postgres
-      toPorts:
-        - ports:
-            - port: "5432"
-              protocol: TCP
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: database-reader-grants
 ---
 apiVersion: batch/v1
 kind: Job
@@ -1998,6 +2160,11 @@ spec:
         passwordSecret:
           name: postgres-electric
         replication: true
+      - ensure: present
+        login: true
+        name: environment_shadow
+        passwordSecret:
+          name: postgres-environment-shadow
       - ensure: present
         login: true
         name: agentplane_reader
@@ -15390,6 +15557,91 @@ spec:
     matchLabels:
       app.kubernetes.io/name: notifications
   ingress: []
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: environment-shadow
+  namespace: agentplane-staging
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: environment-shadow
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - get
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachines
+    verbs:
+      - get
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: environment-shadow
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: environment-shadow
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: environment-shadow
+    namespace: agentplane-staging
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: environment-shadow
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEntities:
+        - kube-apiserver
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: environment-shadow
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

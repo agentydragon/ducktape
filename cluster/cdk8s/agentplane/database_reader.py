@@ -19,14 +19,14 @@ _LABELS = {"app.kubernetes.io/name": "database-reader-grants"}
 _CA_VOLUME = "/etc/postgres-tls"
 
 
-def grant_sql(tables: Sequence[str]) -> str:
+def grant_sql(tables: Sequence[str], *, role: str = READER_ROLE) -> str:
+    if re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", role) is None:
+        raise ValueError("Expected an unquoted PostgreSQL role name")
     if any(re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name) is None for name in tables):
         raise ValueError(f"Expected unquoted PostgreSQL table names, got {tables!r}")
     table_literals = ", ".join(f"'{name}'" for name in tables)
     schema_grant = (
-        f"GRANT USAGE ON SCHEMA public TO {READER_ROLE};"
-        if tables
-        else f"REVOKE USAGE ON SCHEMA public FROM {READER_ROLE};"
+        f"GRANT USAGE ON SCHEMA public TO {role};" if tables else f"REVOKE USAGE ON SCHEMA public FROM {role};"
     )
     # Lock the relation before checking its owner and kind. A view can read from a table that
     # the view's caller cannot, so allow only ordinary and partitioned tables.
@@ -50,7 +50,7 @@ def grant_sql(tables: Sequence[str]) -> str:
                 ) THEN
                     RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
                 END IF;
-                EXECUTE format('GRANT SELECT ON TABLE public.%I TO {READER_ROLE}', relation_name);
+                EXECUTE format('GRANT SELECT ON TABLE public.%I TO {role}', relation_name);
             END LOOP;
             FOR relation_name IN
                 SELECT relname FROM pg_class
@@ -60,10 +60,10 @@ def grant_sql(tables: Sequence[str]) -> str:
                   AND relname <> ALL(allowed)
                   AND EXISTS (
                       SELECT 1 FROM aclexplode(relacl)
-                      WHERE grantee = '{READER_ROLE}'::regrole AND privilege_type = 'SELECT'
+                      WHERE grantee = '{role}'::regrole AND privilege_type = 'SELECT'
                   )
             LOOP
-                EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM {READER_ROLE}', relation_name);
+                EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM {role}', relation_name);
             END LOOP;
         END
         $grants$;
@@ -81,16 +81,20 @@ def grant_network_policy(scope: Construct, cluster: PostgresRef) -> None:
     )
 
 
-def grant_job(scope: Construct, *, cluster: PostgresRef, database: Database, tables: Sequence[str]) -> None:
+def grant_job(
+    scope: Construct, *, cluster: PostgresRef, database: Database, tables: Sequence[str], role: str = READER_ROLE
+) -> None:
     # TODO: Consider moving reader grants and revocations into each service's Goose migrations
     # so they change alongside the tables and we can retire these psql Jobs. Account for
     # deployments without a reader and for CNPG creating the login after migrations have run.
     owner_credentials = SecretRef(namespace=cluster.namespace, name=database.secret_name)
     name = "database-reader-grants-" + database.replace("_", "-")
+    if role != READER_ROLE:
+        name += "-" + role.replace("_", "-")
     # Embed the transaction in the Job template so each allowlist change re-runs provisioning.
     script = (
         "until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'\n"
-        f"{grant_sql(tables)}"
+        f"{grant_sql(tables, role=role)}"
         "SQL\ndo\n  sleep 5\ndone\n"
     )
     k8s.KubeJob(
@@ -100,7 +104,7 @@ def grant_job(scope: Construct, *, cluster: PostgresRef, database: Database, tab
             name=name,
             namespace=cluster.namespace,
             annotations={
-                "description": f"Reconciles {READER_ROLE}'s reviewed table grants on {database}.",
+                "description": f"Reconciles {role}'s reviewed table grants on {database}.",
                 "kustomize.toolkit.fluxcd.io/force": "enabled",
             },
         ),
