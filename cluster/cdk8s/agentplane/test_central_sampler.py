@@ -398,8 +398,8 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                     config_pb2.EXEC_ENCODING_FREEFORM,
                 )
                 # CLIProxyAPI drops `previous_response_id` over HTTP, so a continued request would lose its context.
-                if model.responses.continuation == config_pb2.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE:
-                    assert model.responses.transport == config_pb2.RESPONSES_TRANSPORT_WEBSOCKET
+                assert model.responses.continuation == config_pb2.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+                assert model.responses.transport == config_pb2.RESPONSES_TRANSPORT_WEBSOCKET
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
                 assert (model.responses.api_dialect, model.exec_tool_encoding) == (

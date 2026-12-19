@@ -174,7 +174,6 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     GPT6_3_ASTRA_RESPONSES,
-    GPT6_LUNA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     QWEN4_AUTO_COMPACT_TOKENS,
     TABBYAPI_QWEN_STOCK,
@@ -239,13 +238,12 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 
 # ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode. They cannot
 # continue a previous response over HTTP: CLIProxyAPI forces `store: false` and drops
-# `previous_response_id`. Luna is the canary for continuing on a WebSocket, as Codex does.
+# `previous_response_id`. Use a WebSocket for continuation, as Codex does.
 # Direct OpenAI API routes use Responses Lite for remote compaction,
 # while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
 # response and send only the items added since it. Other third-party routes use standard
 # Responses with JSON exec.
-_LITE_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE)
-_LITE_WEBSOCKET_RESPONSES = sampler_config.Responses(
+_CHATGPT_SUB_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
     continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
     transport=sampler_config.RESPONSES_TRANSPORT_WEBSOCKET,
@@ -880,9 +878,7 @@ def environment() -> Environment:
                         responses=(
                             _OPENAI_API_RESPONSES
                             if route.upstream.provider == Provider.OPENAI
-                            else _LITE_WEBSOCKET_RESPONSES
-                            if route == GPT6_LUNA_RESPONSES
-                            else _LITE_RESPONSES
+                            else _CHATGPT_SUB_RESPONSES
                             if route.upstream.provider == Provider.CHATGPT
                             else _STANDARD_RESPONSES
                         ),
