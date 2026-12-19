@@ -99,7 +99,7 @@ Not covered — need custom regex managers or restructuring:
 
 - [ ] OpenTofu `version` in `MODULE.bazel`'s `tf.download` — a sibling key of the covered `mirror` map, so the mirror manager's shape does not match it.
 - [ ] `tfdoc_version` and `tflint_version` in `MODULE.bazel`
-- [ ] Talos installer/imager versions — the `var.talos_version` and `var.proxmox_talos_version` defaults in `cluster/terraform/main/variables.tf`, and the `factory.talos.dev/metal-installer/<schematic>` image URLs they interpolate into. The `siderolabs/talos` provider pin is covered (by the `terraform` manager's `~> 0.11.0` in `cluster/terraform/main/terraform.tf` and by the mirror manager above); these are not.
+- [ ] Talos installer/imager versions — the `var.talos_version` default in `cluster/terraform/main/variables.tf`, and the `factory.talos.dev/metal-installer/<schematic>` image URLs they interpolate into. The `siderolabs/talos` provider pin is covered (by the `terraform` manager's `~> 0.11.0` in `cluster/terraform/main/terraform.tf` and by the mirror manager above); these are not.
 
 ### LLM-powered update summaries
 

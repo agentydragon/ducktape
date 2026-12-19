@@ -1,6 +1,8 @@
-# Proxmox Home Nodes
-# No active Talos control planes are provisioned on Proxmox. The old
-# talos-pve-cp-0 VM is retired; remove its state after atlas is reachable.
+# Proxmox Talos nodes
+# No Talos VMs run on Proxmox: `local.proxmox_nodes` is empty (infrastructure.tf),
+# so every `for_each = local.proxmox_nodes` resource below is a no-op. Kept for
+# posterity and a possible revival; a revived node follows `var.talos_version`.
+# The old talos-pve-cp-0 VM is retired; remove its state after atlas is reachable.
 
 # Shared schematic with just extensions (network config via cloud-init snippets)
 resource "talos_image_factory_schematic" "proxmox" {
@@ -21,7 +23,7 @@ resource "talos_image_factory_schematic" "proxmox" {
 # Get download URL for shared schematic
 data "talos_image_factory_urls" "proxmox" {
   schematic_id  = talos_image_factory_schematic.proxmox.id
-  talos_version = var.proxmox_talos_version
+  talos_version = var.talos_version
   platform      = "nocloud" # nocloud platform reads cloud-init from cidata ISO
   architecture  = "amd64"
 }
@@ -162,7 +164,7 @@ data "talos_machine_configuration" "proxmox" {
   cluster_endpoint   = local.cluster_endpoint
   machine_secrets    = local.machine_secrets
   machine_type       = each.value.type
-  talos_version      = var.proxmox_talos_version
+  talos_version      = var.talos_version
   kubernetes_version = var.kubernetes_version
   examples           = false
   docs               = false
