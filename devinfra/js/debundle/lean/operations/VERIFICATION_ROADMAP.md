@@ -156,6 +156,11 @@ For [one arithmetic row](Operations/ArithmeticFrame.lean), run
 replay preserves an unrelated cell and the two runner thresholds. A
 read-only assignment target and an uninitialized operand must throw.
 
+For [arithmetic exchange](Operations/ArithmeticExchange.lean), run
+`arithmetic_exchange_test` and `arithmetic_exchange_axioms_test`.
+Check both fuel cutoffs and the whole normal state. When the update
+throws, only the area-first order may have initialized `area`.
+
 For arithmetic, start with `base = 3`, `fee = base + 2`, `area = 6 * 7`,
 `balance = 10`, `before = balance`, `posted = (balance = balance + fee)`
 and `after = balance` in that order. Export each as a separate `const`

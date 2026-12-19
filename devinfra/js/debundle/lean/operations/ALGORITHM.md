@@ -271,6 +271,32 @@ addresses and checking binding equality still cost work at runtime.
 This law alone proves neither that two rows can cross nor that a schedule
 scan has linear cost.
 
+**Arithmetic exchange (test only).** [ArithmeticExchange.comparison](Operations/ArithmeticExchange.lean)
+requires two checked singleton budgets at the same reached state.
+The scanner's keys must cover each linked operand and destination.
+Independence excludes a write by either row to a cell read or written
+by the other. Extra keys may prevent an exchange. Neither row may be
+a barrier.
+
+Replay each recipe after the other row. The two ordered write lists
+commute across rows, including the reset to region zero. This proves
+equality of the whole poststate. Each runner gives both rows the same
+fuel, so the pair needs the larger of its two bounds. Below it both
+orders exhaust fuel. `Comparison.runs` and `Comparison.machine` apply at
+every fuel, world and display from the linked probe state.
+
+In the [test](Operations/ArithmeticExchangeTest.lean), `area = 6 * 7`
+can cross `posted = (balance = balance + 5)` once mutable `balance`
+holds 10. Before initialization the update throws a reference error;
+after a `const` initialization it throws a type error. The footprints
+still look independent, but only the area-first order writes 42 before
+the throw. Both cases lack a budget for the update.
+
+`forPlan` takes readiness and coverage proofs from the caller. It adds
+no runtime pair check and establishes neither premise for a particular
+plan. This rule does not change the production validator or clear the
+six migration blockers.
+
 [ScalarFrames](Operations/ScalarFrames.lean) proves a test-only case for
 linked `let` and `const` declarations with primitive literal initializers.
 Resolving the name gives an address `(region, index)`. The initializer reads
