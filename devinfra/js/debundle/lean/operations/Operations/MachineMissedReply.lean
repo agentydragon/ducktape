@@ -186,9 +186,7 @@ theorem same_iff_masked (left : Observation w d n p result chosen v)
   rw [left.observed_eq, right.observed_eq]
   cases chosen <;> simp [different]
 
-/-- The machine comparison requires compatible active scopes. The recursive
-evaluator's independent, scope-unrestricted comparison at its n+3 budget
-remains in Operations.MissedReply. -/
+/-- Compatible active scopes lift structural order to a machine comparison. -/
 theorem not_ordered (left : Observation w d n p result true v)
     (right : Observation w d n q result true v') (different : v ≠ v')
     (ok : OrderedMachine.compatible (OrderedMachine.active left.link) (OrderedMachine.active right.link) = true) :

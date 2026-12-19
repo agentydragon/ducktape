@@ -1438,6 +1438,15 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](Operations/InstalledReadback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
+For [display transfer](Operations/DisplayTransfer.lean), initialize the source
+under each display at machine fuel `n + 5`. Use the checked family's
+checkpoint at the renamed display to transfer that run. A complete Boolean
+initializer drains an empty queue; a registration cut instead resumes the
+actual linked suffix and need not finish. A [missed reply](Operations/MachineMissedReplyCheck.lean)
+that yields different observed values after the drain at `n + 8` rules out
+the family if the distinguishing world is admitted. Refuting structural
+order also requires compatible active scopes.
+
 Replace the [recursive schedule lift](Operations/InstalledExactLegacy.lean)
 with the machine proof for the actual pair. The [fuel regression](Operations/MachineFuelBoundary.lean)
 moves a write across a branch. The arms cost equal ticks but differ in

@@ -152,6 +152,9 @@ def main : IO Unit := do
       have distinct : Val.bool before.1 ≠ .bool mutant.1 := fun eq => different (Val.bool.inj eq)
       have _masked := same_iff_masked before.2 mutant.2 distinct
       if chosen : useLive = true then
+        have _noFamily : ¬ MachineFamily.CheckedFor (· = host reply) source changed := by
+          subst useLive
+          exact not_family rfl before.2 mutant.2 distinct
         let .isTrue ok := (inferInstance : Decidable
           (OrderedMachine.compatible (OrderedMachine.active before.2.link)
             (OrderedMachine.active mutant.2.link) = true))
