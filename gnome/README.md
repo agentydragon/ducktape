@@ -102,5 +102,12 @@ actor's type, style class, text, screen box and `[minimum, natural]` width reque
 width and width request). Fetch them with `bbapi artifact download <invocation> files/<hash>`
 (`bbapi artifact list <invocation>` shows the records). Read a mismatch from the tree: an
 actor's allocation is its parent's share of the spare width, and each `x_expand` sibling takes
-part of it. A new extension needs a `GetActorTree` method in its `shell-test.xml`, which the
-shared `exportShellTest` implements.
+part of it.
+
+Tests read the popup and panel through that tree instead of per-extension getters: an extension
+names the actors a test needs with `actor.set_name(...)` (unique within the shell), and the Python
+side looks them up with `ActorNode.named`, `named_matching` and `label_texts`. The tree covers the
+panel indicator and the menu. `gnome/dbus/shell-test-common.xml` holds the controls every extension
+shares (`OpenMenu`, `CloseMenu`, `WaitForPaint`, `GetMenuGeometry`, `GetActorTree`, `Reload`,
+`GetDaemonOwner`, `SetSubmenuOpen`, `GetSubmenuOpen`); an extension's own `shell-test.xml` keeps
+only what the tree cannot express (setting state, ATK values, model text).

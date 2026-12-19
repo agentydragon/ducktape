@@ -185,8 +185,18 @@ class GnomeSession:
         return self.dbus_call(self.destination, method, *args, interface=self.shell_interface)
 
     def reload(self, fixture_path: str) -> None:
-        self.call("Reload", fixture_path)
+        self.shell_call("Reload", fixture_path)
         self.wait_for_paint()
+
+    def daemon_owner(self) -> str:
+        return string_reply(self.shell_call("GetDaemonOwner"))
+
+    def set_submenu_open(self, name: str, open_: bool) -> bool:
+        """Open or close the named submenu item and return whether it is open (a hidden item stays closed)."""
+        return bool_reply(self.shell_call("SetSubmenuOpen", name, str(open_).lower()))
+
+    def submenu_open(self, name: str) -> bool:
+        return bool_reply(self.shell_call("GetSubmenuOpen", name))
 
     def wait_for_paint(self) -> None:
         self.shell_call("WaitForPaint")
@@ -195,25 +205,25 @@ class GnomeSession:
         self.shell_call("OpenMenu")
         self.wait_for_paint()
         # Opening a submenu can queue another layout during the first paint.
-        previous = self.geometry("GetMenuGeometry", interface=self.shell_interface)
+        previous = self.menu_geometry()
         deadline = time.monotonic() + 15
         while True:
             self.wait_for_paint()
-            current = self.geometry("GetMenuGeometry", interface=self.shell_interface)
+            current = self.menu_geometry()
             if current == previous:
                 return current
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Menu geometry did not settle across paints: {previous} -> {current}")
             previous = current
 
-    def geometry(self, method: str, *, interface: str) -> tuple[int, int, int, int]:
-        output = self.dbus_call(self.destination, method, interface=interface)
+    def menu_geometry(self) -> tuple[int, int, int, int]:
+        output = self.shell_call("GetMenuGeometry")
         match = re.search(rb"\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)", output)
         if match is None:
-            raise RuntimeError(f"{method} returned unparseable output: {output!r}")
+            raise RuntimeError(f"GetMenuGeometry returned unparseable output: {output!r}")
         geometry = (int(match[1]), int(match[2]), int(match[3]), int(match[4]))
         if geometry[2] <= 0 or geometry[3] <= 0:
-            raise AssertionError(f"{method} returned non-positive dimensions after paint: {geometry}")
+            raise AssertionError(f"GetMenuGeometry returned non-positive dimensions after paint: {geometry}")
         return geometry
 
     def actor_tree(self) -> ActorNode:
@@ -320,6 +330,14 @@ def string_reply(reply: bytes) -> str:
     if not isinstance(parsed, tuple) or len(parsed) != 1 or not isinstance(parsed[0], str):
         raise RuntimeError(f"Unexpected D-Bus string reply: {output!r}")
     return parsed[0]
+
+
+def bool_reply(reply: bytes) -> bool:
+    # gdbus prints a boolean reply as `(true,)`, which is not a Python literal.
+    match = re.fullmatch(r"\((true|false),\)", reply.decode().strip())
+    if match is None:
+        raise RuntimeError(f"Unexpected D-Bus boolean reply: {reply!r}")
+    return match[1] == "true"
 
 
 def crop_panel_menu(full: Image.Image, geometry: tuple[int, int, int, int], *, left_padding: int = 0) -> Image.Image:

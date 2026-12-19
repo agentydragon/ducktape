@@ -39,6 +39,7 @@ from python.runfiles import Runfiles
 from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, load_quota_view_fixture, meter_quota_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
+from gnome.testing.layout import ActorNode
 from gnome.testing.session import (
     GnomeMenuCapture,
     GnomeSession,
@@ -65,6 +66,15 @@ def _configure_personal_settings(session: GnomeSession) -> None:
         session.gsettings("set", _SETTINGS_SCHEMA, key, value)
 
 
+def _label_text(tree: ActorNode, name: str) -> str:
+    """Text of the first label in the named row, or "" when it has none."""
+    return next(iter(tree.named(name).label_texts()), "")
+
+
+def _submenu_rows(tree: ActorNode, item: str) -> str:
+    return "\n".join(tree.named(f"{item}/menu").label_texts())
+
+
 @dataclass(frozen=True)
 class _ProviderPopup:
     session: GnomeSession
@@ -73,9 +83,12 @@ class _ProviderPopup:
     def text(self, method: str) -> str:
         return string_reply(self.session.call(method, self.provider))
 
+    def _label(self, suffix: str) -> str:
+        return _label_text(self.session.actor_tree(), f"{self.provider}/{suffix}")
+
     @property
     def header(self) -> str:
-        return self.text("GetHeaderText")
+        return self._label("header")
 
     @property
     def balance(self) -> str:
@@ -87,11 +100,15 @@ class _ProviderPopup:
 
     @property
     def status(self) -> str:
-        return self.text("GetStatusText")
+        return self._label("status")
 
     @property
     def burn(self) -> str:
-        return self.text("GetBurnText")
+        return self._label("burn")
+
+    @property
+    def spend(self) -> str:
+        return self._label("spend")
 
     @property
     def reset(self) -> str:
@@ -99,11 +116,24 @@ class _ProviderPopup:
 
     @property
     def panel(self) -> str:
-        return self.text("GetPanelText")
+        return self.session.actor_tree().named(f"{self.provider}/panel-pace").text
 
     @property
     def windows(self) -> list[str]:
-        return cast(list[str], json.loads(self.text("GetWindowRows")))
+        tree = self.session.actor_tree()
+        rows = [row for row in tree.named_matching(rf"{re.escape(self.provider)}/window/\d+") if row.visible]
+        return [
+            "  ".join(
+                part
+                for part in (
+                    f"{tree.named(f'{row.name}/summary').text} {tree.named(f'{row.name}/usage').text}",
+                    tree.named(f"{row.name}/reset").text,
+                    tree.named(f"{row.name}/forecast").text,
+                )
+                if part
+            )
+            for row in rows
+        ]
 
     @property
     def groups(self) -> list[dict[str, str]]:
@@ -111,7 +141,64 @@ class _ProviderPopup:
 
     @property
     def details(self) -> str:
-        return self.text("GetDetailsText")
+        return _submenu_rows(self.session.actor_tree(), f"{self.provider}/details")
+
+    @property
+    def reset_details(self) -> str:
+        return _submenu_rows(self.session.actor_tree(), f"{self.provider}/reset-details")
+
+    @property
+    def row_positions(self) -> dict[str, int]:
+        """Top edge of the status, first balance, spend and first window rows."""
+        tree = self.session.actor_tree()
+        return {
+            key: tree.named(f"{self.provider}/{suffix}").y
+            for key, suffix in (
+                ("status", "status"),
+                ("balance", "balance/0"),
+                ("spend", "spend"),
+                ("window", "window/0"),
+            )
+        }
+
+    @property
+    def window_columns(self) -> list[dict[str, int]]:
+        """Left edges of the usage, reset and forecast labels of each visible window row, and the forecast's lines."""
+        tree = self.session.actor_tree()
+        rows = [row for row in tree.named_matching(rf"{re.escape(self.provider)}/window/\d+") if row.visible]
+        return [
+            {
+                "usage": tree.named(f"{row.name}/usage").x,
+                "reset": tree.named(f"{row.name}/reset").x,
+                "forecast": tree.named(f"{row.name}/forecast").x,
+                "forecastLines": tree.named(f"{row.name}/forecast").line_count,
+            }
+            for row in rows
+        ]
+
+    @property
+    def grant_columns(self) -> list[dict[str, int]]:
+        """Left edges of the amount and context labels of each grant row."""
+        tree = self.session.actor_tree()
+        provider = re.escape(self.provider)
+        return [
+            {"amount": amount.x, "context": tree.named(amount.name.removesuffix("amount") + "context").x}
+            for amount in tree.named_matching(rf"{provider}/grant/\d+/\d+/amount")
+        ]
+
+
+def _empty_label(session: GnomeSession) -> str:
+    label = session.actor_tree().named("empty-label")
+    return label.text if label.visible else ""
+
+
+def _connection_details(session: GnomeSession) -> str:
+    tree = session.actor_tree()
+    return _label_text(tree, "connection-error") if tree.named("connection-error").visible else ""
+
+
+def _panel_providers(session: GnomeSession) -> list[str]:
+    return [icon.name.removesuffix("/panel-icon") for icon in session.actor_tree().named_matching(r".*/panel-icon")]
 
 
 def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
@@ -193,7 +280,7 @@ def test_banked_reset_visibility(
     if known:
         session.open_menu()
         try:
-            session.call("SetDetailsOpen", "codex", "true")
+            session.set_submenu_open("codex/details", True)
             session.wait_for_paint()
             capture_menu.capture(
                 session.open_menu(), label=f"{scenario} zero reset details", checkpoint="reset-details"
@@ -207,12 +294,12 @@ def test_banked_expiries_expand_at_reset_row(session: GnomeSession, capture_menu
     popup = _ProviderPopup(session, "codex:example-max")
     assert "Banked resets: 2" in popup.reset
     assert "Banked resets" not in popup.details
-    assert "Known expiries:" in popup.text("GetResetDetailsText")
-    assert "2026-02-02 12:00 UTC" in popup.text("GetResetDetailsText")
-    assert "2026-02-03 12:00 UTC" in popup.text("GetResetDetailsText")
+    assert "Known expiries:" in popup.reset_details
+    assert "2026-02-02 12:00 UTC" in popup.reset_details
+    assert "2026-02-03 12:00 UTC" in popup.reset_details
     session.open_menu()
     try:
-        assert session.call("SetResetDetailsOpen", "codex:example-max", "true") == b"(true,)\n"
+        assert session.set_submenu_open("codex:example-max/reset-details", True)
         capture_menu.capture(session.open_menu(), label="Banked reset expiries", checkpoint="reset-expiries")
     finally:
         session.close_menu()
@@ -224,9 +311,9 @@ def test_quota_bars_toggle_provider_details(session: GnomeSession, capture_menu:
     try:
         assert len(_ProviderPopup(session, "codex").windows) == 2
         for index in (0, 1):
-            assert session.call("GetDetailsOpen", "codex") == b"(false,)\n"
+            assert not session.submenu_open("codex/details")
             assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
-            assert session.call("GetDetailsOpen", "codex") == b"(true,)\n"
+            assert session.submenu_open("codex/details")
             if index == 0:
                 capture_menu.capture(session.open_menu(), label="Expanded quota bars", checkpoint="bar-details")
             assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
@@ -242,20 +329,16 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
     assert "35%" in pro.windows[0]
     assert "80%" in maximum.windows[0]
     assert maximum.header == "Codex · Example Max · promax · 1,235 credits"
-    assert json.loads(string_reply(session.call("GetPanelProviders"))) == [
-        "claude:example-claude",
-        "codex:example-pro",
-        "codex:example-max",
-    ]
+    assert _panel_providers(session) == ["claude:example-claude", "codex:example-pro", "codex:example-max"]
     session.open_menu()
     try:
         assert session.call("ActivateMeter", "codex:example-pro", "0") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-max") == b"(false,)\n"
+        assert session.submenu_open("codex:example-pro/details")
+        assert not session.submenu_open("codex:example-max/details")
         capture_menu.capture(session.open_menu(), label="Multiple accounts first expanded", checkpoint="first-expanded")
         assert session.call("ActivateMeter", "codex:example-max", "0") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(false,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-max") == b"(true,)\n"
+        assert not session.submenu_open("codex:example-pro/details")
+        assert session.submenu_open("codex:example-max/details")
         capture_menu.capture(
             session.open_menu(), label="Multiple accounts second expanded", checkpoint="second-expanded"
         )
@@ -270,8 +353,8 @@ def test_balance_only_provider_keeps_details_toggle(session: GnomeSession) -> No
         popup = _ProviderPopup(session, "openai_platform")
         assert not popup.windows
         assert popup.details
-        session.call("SetDetailsOpen", "openai_platform", "true")
-        assert session.call("GetDetailsOpen", "openai_platform") == b"(true,)\n"
+        session.set_submenu_open("openai_platform/details", True)
+        assert session.submenu_open("openai_platform/details")
     finally:
         session.close_menu()
 
@@ -326,7 +409,7 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     assert "paused" in grants
     session.open_menu()
     try:
-        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
+        rows = _ProviderPopup(session, "claude").grant_columns
         assert len(rows) == 2
         for column in ("amount", "context"):
             assert abs(rows[0][column] - rows[1][column]) <= 1
@@ -362,7 +445,7 @@ def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) 
     _reload_fixture(session, "stale_fallback")
     session.open_menu()
     try:
-        positions = json.loads(string_reply(session.call("GetRowPositions", "claude")))
+        positions = _ProviderPopup(session, "claude").row_positions
         assert positions["status"] < positions["window"]
     finally:
         session.close_menu()
@@ -370,7 +453,7 @@ def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) 
     _reload_fixture(session, "hot")
     popup = _ProviderPopup(session, "claude")
     assert "Extra usage enabled" not in popup.status
-    assert "Extra spend this month: $3,142 of $5,000 limit · extra usage enabled" in popup.text("GetSpendText")
+    assert "Extra spend this month: $3,142 of $5,000 limit · extra usage enabled" in popup.spend
     assert any("100%" in window for window in popup.windows)
     assert "⚡" in popup.panel
 
@@ -379,8 +462,8 @@ def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) 
     try:
         popup = _ProviderPopup(session, "claude")
         assert "Extra spend" not in popup.status
-        assert "Extra spend this month: $2,325" in popup.text("GetSpendText")
-        positions = json.loads(popup.text("GetRowPositions"))
+        assert "Extra spend this month: $2,325" in popup.spend
+        positions = popup.row_positions
         assert positions["window"] < positions["spend"]
     finally:
         session.close_menu()
@@ -392,20 +475,20 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
 ) -> None:
     _reload_fixture(session, fixture_name)
     popup = _ProviderPopup(session, "claude")
-    assert "Extra spend this month: $26 of $100 limit" in popup.text("GetSpendText")
+    assert "Extra spend this month: $26 of $100 limit" in popup.spend
     assert "Extra spend" not in popup.status
     assert "No quota or balance readings" not in popup.status
     if popup.windows:
         session.open_menu()
         try:
-            positions = json.loads(popup.text("GetRowPositions"))
+            positions = popup.row_positions
             assert positions["window"] < positions["spend"]
         finally:
             session.close_menu()
     if fixture_name == "extra_spend_fallback":
         assert "Stale · observation" not in popup.status
         assert "Refresh failed" in popup.status
-        assert "extra usage enabled" in popup.text("GetSpendText")
+        assert "extra usage enabled" in popup.spend
         assert "⚡" in popup.panel
     else:
         assert "extra usage enabled" not in popup.status
@@ -459,7 +542,7 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     assert "expires" in grants
     assert "original $100.00" not in popup.details
     assert "original $30.00" in popup.details
-    assert string_reply(session.call("GetEmptyLabelText")) == "AI quota"
+    assert _empty_label(session) == "AI quota"
 
 
 def test_platform_credits_with_subscription_resets(session: GnomeSession) -> None:
@@ -473,7 +556,7 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
     assert "Banked resets: 3 · expiry: next known" in resets
     assert "1 unknown" in resets
     assert "Banked resets" not in codex.details
-    assert "Known expiries:" in codex.text("GetResetDetailsText")
+    assert "Known expiries:" in codex.reset_details
     assert len(codex.windows) == 2
 
     openai = _ProviderPopup(session, "openai_platform")
@@ -567,7 +650,7 @@ def test_window_columns_align_across_providers(session: GnomeSession) -> None:
         positions = [
             position
             for provider in ("claude", "codex", "zai")
-            for position in json.loads(string_reply(session.call("GetWindowColumnPositions", provider)))
+            for position in _ProviderPopup(session, provider).window_columns
         ]
         assert len(positions) == 6
         for column in ("usage", "reset", "forecast"):
@@ -634,7 +717,7 @@ def test_stale_observation(session: GnomeSession, capture_menu: GnomeMenuCapture
     disconnected_panel = claude.panel
     assert "Stale · observation" in disconnected_status
     assert disconnected_panel.startswith("~")
-    assert "cached view retained" in string_reply(session.call("GetConnectionDetails"))
+    assert "cached view retained" in _connection_details(session)
 
     try:
         geometry = session.open_menu()
@@ -667,7 +750,7 @@ def test_active_extra_usage_falls_back_to_status_without_monthly_spend_row(
 
     popup = _ProviderPopup(session, "claude")
     assert "Extra usage enabled" in popup.status
-    assert "Extra spend" not in popup.text("GetSpendText")
+    assert "Extra spend" not in popup.spend
     assert "100%" in " ".join(popup.windows)
 
 
@@ -683,7 +766,7 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     assert "Codex · 45,191 credits" in codex.header
     assert not claude.balance
     assert not codex.balance
-    assert json.loads(string_reply(session.call("GetPanelProviders"))) == ["claude", "codex"]
+    assert _panel_providers(session) == ["claude", "codex"]
     openai_grants = openai.grants
     assert len(openai_grants.splitlines()) == 3
     grants = anthropic.grants
@@ -699,11 +782,11 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"account popup exceeds compact width: {geometry}"
-        session.call("SetDetailsOpen", "anthropic_platform", "true")
+        session.set_submenu_open("anthropic_platform/details", True)
         expanded = session.open_menu()
         assert expanded[2] <= 480, f"expanded scope widens account popup: {expanded}"
         capture_menu.capture(expanded, label="Observed account promo details", checkpoint="promo-details")
-        session.call("SetDetailsOpen", "anthropic_platform", "false")
+        session.set_submenu_open("anthropic_platform/details", False)
     finally:
         session.close_menu()
 
@@ -797,7 +880,7 @@ def test_quota_row_escapes_markup_and_keeps_plain_text(
     menu = session.open_menu()
     try:
         session.wait_for_paint()
-        (zai_window,) = json.loads(string_reply(session.call("GetWindowColumnPositions", "zai")))
+        (zai_window,) = _ProviderPopup(session, "zai").window_columns
         assert zai_window["forecastLines"] == 1
         capture_menu.capture(menu, label="Long quota label", checkpoint="long-label")
     finally:
@@ -817,7 +900,7 @@ def test_first_window_moves_above_balance_and_back(session: GnomeSession, fixtur
     session.call("SetViewForTest", json.dumps(data))
     session.open_menu()
     try:
-        positions = json.loads(_ProviderPopup(session, "claude").text("GetRowPositions"))
+        positions = _ProviderPopup(session, "claude").row_positions
         assert positions["window"] < positions["balance"]
     finally:
         session.close_menu()
@@ -845,7 +928,7 @@ def test_render_distinct_prepaid_and_quota_staleness(
 
     geometry = session.open_menu()
     try:
-        positions = json.loads(popup.text("GetRowPositions"))
+        positions = popup.row_positions
         assert positions["status"] < positions["window"] < positions["balance"]
         capture_menu.capture(geometry, label="Claude distinct staleness")
     finally:
@@ -872,7 +955,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
         daemon.call("ReleaseGetView")
         daemon.call("EmitStreamStatus", "disconnected", error)
         wait_until(
-            lambda: string_reply(session.call("GetConnectionDetails")) == f"Desktop sync error: {error}",
+            lambda: _connection_details(session) == f"Desktop sync error: {error}",
             "daemon Error property did not reach the visible popup row",
         )
         assert string_reply(session.call("GetCurrentView")) == last_view
@@ -891,13 +974,10 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
 
         daemon.call("EmitStreamStatus", "connected", "")
         wait_until(
-            lambda: (
-                string_reply(session.call("GetConnectionDetails")) == ""
-                and string_reply(session.call("GetStreamStatus")) == "Connected"
-            ),
+            lambda: _connection_details(session) == "" and string_reply(session.call("GetStreamStatus")) == "Connected",
             "popup did not clear the error on reconnect",
         )
-    wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
+    wait_until(lambda: session.daemon_owner() == "", "extension did not observe daemon shutdown")
 
 
 def test_render_disconnected_without_snapshot(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
@@ -937,9 +1017,7 @@ def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: Gn
         wait_until(lambda: daemon.counters()[0] == 2, "extension did not start second getter")
         daemon.call("SetViewSilently", _view_json(4))
         daemon.call("ReleaseName")
-        wait_until(
-            lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown"
-        )
+        wait_until(lambda: session.daemon_owner() == "", "extension did not observe daemon shutdown")
         daemon.call("ReleaseGetView")
         assert string_reply(session.call("GetCurrentView")) == signal_view
 

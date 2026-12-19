@@ -1,5 +1,6 @@
 """Actor-tree layout evidence for GNOME Shell render tests: a JSON dump and a drawn overlay."""
 
+import re
 from collections.abc import Iterator
 
 from PIL import Image, ImageDraw
@@ -13,8 +14,10 @@ class ActorNode(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel)
 
     type: str
+    name: str
     style_class: str
     text: str
+    line_count: int
     visible: bool
     x: int
     y: int
@@ -30,6 +33,19 @@ class ActorNode(BaseModel):
 
     def with_style_class(self, name: str) -> list[ActorNode]:
         return [node for node in self.walk() if name in node.style_class.split()]
+
+    def named(self, name: str) -> ActorNode:
+        """The one actor the extension gave this `actor.set_name` name."""
+        (node,) = (node for node in self.walk() if node.name == name)
+        return node
+
+    def named_matching(self, pattern: str) -> list[ActorNode]:
+        """Named actors whose full name matches the regular expression, in tree order."""
+        return [node for node in self.walk() if node.name and re.fullmatch(pattern, node.name)]
+
+    def label_texts(self) -> list[str]:
+        """Text of every label under this actor (itself included), in tree order."""
+        return [node.text for node in self.walk() if node.type == "St_Label"]
 
 
 _OUTLINES = (

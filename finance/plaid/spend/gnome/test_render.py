@@ -75,6 +75,17 @@ def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
     assert "50" in metadata["shell-version"]
 
 
+def _menu_text(session: GnomeSession) -> str:
+    """The first label of each top-level menu item, one per line."""
+    (content,) = session.actor_tree().with_style_class("popup-menu-content")
+    return "\n".join(next(iter(item.label_texts()), "") for item in content.children if item.type.startswith("Popup"))
+
+
+def _actor_box(session: GnomeSession, name: str) -> tuple[int, int, int, int]:
+    node = session.actor_tree().named(name)
+    return node.x, node.y, node.width, node.height
+
+
 @pytest.fixture(scope="module")
 def allowance_scenarios() -> dict[str, SpendView]:
     dashboard_url = "https://spend.example.test/"
@@ -213,7 +224,7 @@ def test_fixture_preview_starts_without_daemon(
         ) as session,
         session.override_gsettings(_SETTINGS_SCHEMA) as set_value,
     ):
-        assert string_reply(session.call("GetDaemonOwner")) == ""
+        assert session.daemon_owner() == ""
 
         def panel_state() -> dict[str, Any]:
             return cast(dict[str, Any], json.loads(string_reply(session.call("GetPanelState"))))
@@ -249,16 +260,16 @@ def test_host_daemon_uses_separate_session_bus(
     ) as session:
         daemon = FakeDaemon(session, address=host_bus)
 
-        wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "host daemon was not connected")
+        wait_until(lambda: bool(session.daemon_owner()), "host daemon was not connected")
         wait_until(lambda: daemon.counters()[2] > 0, "host view was not requested")
         daemon.call("ReleaseGetView")
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$10", "host view was not loaded")
         daemon.call("SetView", _card_view(2000))
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$20", "host update was not received")
         daemon.call("ReleaseName")
-        wait_until(lambda: not string_reply(session.call("GetDaemonOwner")), "host daemon loss was not observed")
+        wait_until(lambda: not session.daemon_owner(), "host daemon loss was not observed")
         daemon.call("AcquireName")
-        wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "host daemon did not reconnect")
+        wait_until(lambda: bool(session.daemon_owner()), "host daemon did not reconnect")
         wait_until(lambda: daemon.counters()[2] > 0, "host view was not requested after reconnect")
         daemon.call("ReleaseGetView")
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$20", "host view was not reloaded")
@@ -292,20 +303,14 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
         test_clock = datetime.fromisoformat("2026-10-15T12:00:00+00:00").timestamp()
         daemon.call("SetTiming", str(test_clock - 75), str(test_clock + 20))
         wait_until(
-            lambda: all(
-                text in string_reply(session.call("GetMenuText"))
-                for text in ("Last attempt 1m 15s ago", "Retry in 20s")
-            ),
+            lambda: all(text in _menu_text(session) for text in ("Last attempt 1m 15s ago", "Retry in 20s")),
             "extension did not project desktop retry properties",
         )
 
         daemon.call("SetViewSilently", _card_view(3000))
         daemon.call("ReleaseName")
-        wait_until(
-            lambda: string_reply(session.call("GetDaemonOwner")) == "",
-            "extension did not observe the daemon going away",
-        )
-        assert "Last attempt" not in string_reply(session.call("GetMenuText"))
+        wait_until(lambda: session.daemon_owner() == "", "extension did not observe the daemon going away")
+        assert "Last attempt" not in _menu_text(session)
         daemon.call("AcquireName")
         wait_until(lambda: daemon.counters()[0] == 2, "extension did not rehydrate after daemon restart")
         daemon.call("ReleaseGetView")
@@ -348,7 +353,7 @@ def _menu(session: GnomeSession, fixture_name: str, expected_label: str) -> Iter
 
 
 def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
-    menu_text = string_reply(session.call("GetMenuText"))
+    menu_text = _menu_text(session)
     assert view.spending.status == "complete"
     assert view.cards
     assert all(card.label not in menu_text for card in view.cards)
@@ -377,7 +382,7 @@ def test_card_status(
     session: GnomeSession, fixture_name: str, expected_label: str, capture_menu: GnomeMenuCapture
 ) -> None:
     with _menu(session, fixture_name, expected_label) as geometry:
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         if fixture_name == "ready_two_cards":
             assert json.loads(string_reply(session.call("GetPanelState")))["level"] == "caution"
         elif fixture_name == "offline":
@@ -418,7 +423,7 @@ def test_allowance_paced(
 
 def test_rounded_balance_has_no_details_toggle(session: GnomeSession) -> None:
     with _menu(session, "allowance_fractional", "$200"):
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "$200 available" in menu_text
         assert "Balance details" not in menu_text
 
@@ -449,7 +454,7 @@ def test_partial_spending_keeps_pace_and_named_warning(
     assert "sparkline" in json.loads(string_reply(session.call("GetPanelState")))["items"]
     geometry = session.open_menu()
     try:
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "Recorded flexible spending · partial coverage" in menu_text
         assert "Example Checking is missing from the latest Plaid account list." in menu_text
         assert "7d recorded:" in menu_text
@@ -488,12 +493,12 @@ def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
     session: GnomeSession, capture_menu: GnomeMenuCapture
 ) -> None:
     with _menu(session, "retrying", "Offline") as geometry:
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "Last attempt 1m 15s ago" in menu_text
         assert "Retry in 20s" in menu_text
         assert "Oldest linked sync 1h ago" in menu_text
         session.call("AdvanceClock", "5")
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "Last attempt 1m 20s ago" in menu_text
         assert "Retry in 15s" in menu_text
         assert "Oldest linked sync 1h ago" in menu_text
@@ -502,7 +507,7 @@ def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
 
 def test_authentication_required_has_no_retry_countdown(session: GnomeSession) -> None:
     with _menu(session, "authentication_required", "Sign in"):
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "Sign in to see flexible spending" not in menu_text
         assert "Sign in with Authentik" in menu_text
         assert "Last attempt 1m 15s ago" in menu_text
@@ -517,7 +522,7 @@ def test_authentication_required_has_no_retry_countdown(session: GnomeSession) -
 )
 def test_sign_in_keeps_distinct_errors(session: GnomeSession, fixture_name: str, detail: str) -> None:
     with _menu(session, fixture_name, "Sign in"):
-        menu_text = string_reply(session.call("GetMenuText"))
+        menu_text = _menu_text(session)
         assert "Sign in with Authentik" in menu_text
         if detail:
             assert detail in menu_text
@@ -545,11 +550,11 @@ def test_custom_panel_items_and_pace_window(
             "level": "caution",
             "window": "7d",
         }
-        assert "$12,345 available" in string_reply(session.call("GetMenuText"))
-        assert "7d $22/day (110%) · 30d $28/day (140%)" in string_reply(session.call("GetMenuText"))
-        assert "Customize panel" in string_reply(session.call("GetMenuText"))
-        assert "Use 30-day pace" not in string_reply(session.call("GetMenuText"))
-        assert "Pace history has coverage gaps" in string_reply(session.call("GetMenuText"))
+        assert "$12,345 available" in _menu_text(session)
+        assert "7d $22/day (110%) · 30d $28/day (140%)" in _menu_text(session)
+        assert "Customize panel" in _menu_text(session)
+        assert "Use 30-day pace" not in _menu_text(session)
+        assert "Pace history has coverage gaps" in _menu_text(session)
         capture_menu.capture(geometry, label="custom panel 7d with sparkline", checkpoint="7d", left_padding=160)
     panel_settings({"pace-window": "30d"})
     assert string_reply(session.call("GetPanelLabel")) == "30d 140% $12.3k"
@@ -607,7 +612,7 @@ def test_sparkline_options(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
     def sparkline_image() -> Image.Image:
-        x, y, width, height = session.geometry("GetSparklineGeometry", interface=session.destination)
+        x, y, width, height = _actor_box(session, "sparkline")
         return Image.open(BytesIO(session.screenshot())).convert("RGB").crop((x, y, x + width, y + height))
 
     try:
@@ -622,7 +627,7 @@ def test_sparkline_options(
         )
         session.reload("/fixtures/panel_composition.json")
         geometry = session.open_menu()
-        assert "Sparkline: last 30 days of 30d averages" in string_reply(session.call("GetMenuText"))
+        assert "Sparkline: last 30 days of 30d averages" in _menu_text(session)
         zero_with_leash = sparkline_image()
         capture_menu.capture(geometry, label="sparkline at zero with leash", checkpoint="zero-leash", left_padding=160)
         panel_settings({"sparkline-leash-color": "#00ffff"})
@@ -647,7 +652,7 @@ def test_sparkline_options(
         assert any(r > g + 30 and r > b + 30 for r, g, b in pixels)
         capture_menu.capture(geometry, label="sparkline fitted without leash", checkpoint="fitted", left_padding=160)
         panel_settings({"sparkline-history-days": "7"})
-        assert "Sparkline: last 7 days of 30d averages" in string_reply(session.call("GetMenuText"))
+        assert "Sparkline: last 7 days of 30d averages" in _menu_text(session)
         assert ImageChops.difference(fitted_without_leash, sparkline_image()).getbbox() is not None
         capture_menu.capture(geometry, label="sparkline seven-day history", checkpoint="seven-days", left_padding=160)
         session.reload("/fixtures/panel_flat.json")
@@ -665,7 +670,7 @@ def test_history_from_daemon_drops_stale_replies(
     fixture = json.loads((fixture_json_dir / "panel_composition.json").read_text())
     session.reload("/fixtures/panel_composition.json")
     with fake_daemon(session) as daemon:
-        wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "daemon did not connect")
+        wait_until(lambda: bool(session.daemon_owner()), "daemon did not connect")
         daemon.call("SetHistory", json.dumps(fixture["pace_history"]))
         panel_settings({"panel-visible": ["sparkline"]})
 
@@ -697,7 +702,7 @@ def test_history_from_daemon_drops_stale_replies(
         wait_until(lambda: pending() == 1, "extension did not request the unavailable history")
         daemon.call("ReleaseGetHistory")
         wait_until(
-            lambda: "Pace history unavailable" in string_reply(session.call("GetMenuText")),
+            lambda: "Pace history unavailable" in _menu_text(session),
             "extension did not report the invalid history reply",
         )
         _assert_no_plaid_extension_error(session)

@@ -271,7 +271,12 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._paceWindowLabel = new St.Label({ y_align: Clutter.ActorAlign.CENTER });
       this._paceLabel = new St.Label({ y_align: Clutter.ActorAlign.CENTER });
       this._sparklineUnavailable = new St.Label({ text: "—", y_align: Clutter.ActorAlign.CENTER });
-      this._sparkline = new St.DrawingArea({ width: 60, height: 16, y_align: Clutter.ActorAlign.CENTER });
+      this._sparkline = new St.DrawingArea({
+        name: "sparkline",
+        width: 60,
+        height: 16,
+        y_align: Clutter.ActorAlign.CENTER,
+      });
       this._sparklineColors = Object.fromEntries(
         ["good", "caution", "danger"].map((level) => {
           const actor = new St.Widget({ visible: false, style_class: `plaid-spend-${level}` });
@@ -654,42 +659,41 @@ const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      this._unexportTestInterface = exportShellTest(this.menu, {
-        Reload: (path) => this._loadFixtureFile(path),
-        AdvanceClock: (seconds) => {
-          if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
-            throw new Error("test clock can only advance by a positive number of seconds");
-          }
-          TEST_NOW_MS += seconds * 1000;
-          this._renderPopup();
+      this._unexportTestInterface = exportShellTest(
+        this.menu,
+        {
+          reload: (path) => this._loadFixtureFile(path),
+          daemonOwner: () => this._daemon.proxy?.g_name_owner || "",
         },
-        OpenPreferences: () => this._openPreferences(),
-        HideOverview: () => Main.overview.hide(),
-        GetOverviewVisible: () => Main.overview.visible,
-        GetPanelLabel: () => this._panelText,
-        GetPanelState: () => {
-          const actors = new Map([
-            [this._icon, "status"],
-            [this._label, "balance"],
-            [this._paceWindowLabel, "pace-window"],
-            [this._paceLabel, "pace"],
-            [this._sparkline, "sparkline"],
-            [this._sparklineUnavailable, "sparkline-unavailable"],
-          ]);
-          return JSON.stringify({
-            items: this._box.get_children().map((actor) => actors.get(actor)),
-            level: this._panelLevel,
-            window: this._settings.get_string("pace-window"),
-          });
-        },
-        GetDaemonOwner: () => this._daemon.proxy?.g_name_owner || "",
-        GetMenuText: () =>
-          this.menu
-            ._getMenuItems()
-            .map((item) => item.label?.get_text() || "")
-            .join("\n"),
-        GetSparklineGeometry: () => actorGeometry(this._sparkline),
-      });
+        {
+          AdvanceClock: (seconds) => {
+            if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
+              throw new Error("test clock can only advance by a positive number of seconds");
+            }
+            TEST_NOW_MS += seconds * 1000;
+            this._renderPopup();
+          },
+          OpenPreferences: () => this._openPreferences(),
+          HideOverview: () => Main.overview.hide(),
+          GetOverviewVisible: () => Main.overview.visible,
+          GetPanelLabel: () => this._panelText,
+          GetPanelState: () => {
+            const actors = new Map([
+              [this._icon, "status"],
+              [this._label, "balance"],
+              [this._paceWindowLabel, "pace-window"],
+              [this._paceLabel, "pace"],
+              [this._sparkline, "sparkline"],
+              [this._sparklineUnavailable, "sparkline-unavailable"],
+            ]);
+            return JSON.stringify({
+              items: this._box.get_children().map((actor) => actors.get(actor)),
+              level: this._panelLevel,
+              window: this._settings.get_string("pace-window"),
+            });
+          },
+        }
+      );
     }
 
     _addReadOnly(text, styleClass = null) {

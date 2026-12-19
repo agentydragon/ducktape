@@ -329,158 +329,82 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      this._unexportTestInterface = exportShellTest(this.menu, {
-        Reload: (path) => {
-          const [ok, bytes] = GLib.file_get_contents(path);
-          if (!ok) throw new Error(`fixture not readable: ${path}`);
-          this._loadFixtureView(decodeBytes(bytes));
+      this._unexportTestInterface = exportShellTest(
+        this.menu,
+        {
+          reload: (path) => {
+            const [ok, bytes] = GLib.file_get_contents(path);
+            if (!ok) throw new Error(`fixture not readable: ${path}`);
+            this._loadFixtureView(decodeBytes(bytes));
+          },
+          daemonOwner: () => this._daemon.proxy?.g_name_owner ?? "",
         },
-        SetStreamStatus: (status, error) => this._setStreamState(status, error),
-        GetBalanceText: (provider) => this._readingText(provider, "balanceRow"),
-        GetGrantText: (provider) => this._readingText(provider, "grantRow"),
-        GetReadingGroups: (provider) =>
-          JSON.stringify(
-            this._providers
-              .find(({ id }) => id === provider)
-              ?.readingSections.map((section) => ({
-                header: section.header?.label.get_text() ?? "",
-                balance: section.balanceRow.visible ? section.balanceRow._summaryLabel.get_text() : "",
-                grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
-              })) ?? []
-          ),
-        GetStatusText: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.statusRow?._summaryLabel.get_text() ?? "",
-        GetBurnText: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.burnRow?._summaryLabel.get_text() ?? "",
-        GetSpendText: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.spendRow?._summaryLabel.get_text() ?? "",
-        GetRowPositions: (provider) => {
-          const p = this._providers.find(({ id }) => id === provider);
-          if (!p) return "{}";
-          return JSON.stringify({
-            status: p.statusRow.get_transformed_position()[1],
-            balance: p.readingSections[0].balanceRow.get_transformed_position()[1],
-            spend: p.spendRow.get_transformed_position()[1],
-            window: p.windowRows[0].get_transformed_position()[1],
-          });
-        },
-        GetResetText: (provider) => {
-          const p = this._providers.find(({ id }) => id === provider);
-          return p?.resetDetailsItem.visible
-            ? p.resetDetailsItem.label.get_text()
-            : (p?.resetRow._summaryLabel.get_text() ?? "");
-        },
-        SetResetDetailsOpen: (provider, open) => {
-          const item = this._providers.find(({ id }) => id === provider)?.resetDetailsItem;
-          if (!item?.visible) return false;
-          if (open) item.menu.open(false);
-          else item.menu.close(false);
-          return item.menu.isOpen;
-        },
-        GetResetDetailsText: (provider) =>
-          this._providers
-            .find(({ id }) => id === provider)
-            ?.resetDetailsItem?._detailRows.map((row) => row.label.get_text())
-            .join("\n") ?? "",
-        GetPanelText: (provider) => this._providers.find(({ id }) => id === provider)?.paceLabel?.get_text() ?? "",
-        GetPanelProviders: () =>
-          JSON.stringify(this._providers.filter((provider) => provider.icon).map(({ id }) => id)),
-        SetDetailsOpen: (provider, open) => {
-          const menu = this._providers.find(({ id }) => id === provider)?.detailsItem.menu;
-          if (open) menu.open(false);
-          else menu.close(false);
-        },
-        ActivateMeter: (provider, index) => {
-          const p = this._providers.find(({ id }) => id === provider);
-          const track = p?.windowRows[index]?._quotaBar.track;
-          if (!track?.visible) return false;
-          const [x, y] = track.get_transformed_position();
-          const [width, height] = track.get_transformed_size();
-          const hit = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x + width / 2, y + height / 2);
-          if (hit !== p.detailsItem) return false;
-          p.detailsItem.activate(null);
-          return true;
-        },
-        GetDetailsOpen: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.detailsItem.menu.isOpen ?? false,
-        GetDetailsText: (provider) =>
-          this._providers
-            .find(({ id }) => id === provider)
-            ?.detailsItem?._detailRows.map((row) => row.label.get_text())
-            .join("\n") ?? "",
-        GetConnectionDetails: () =>
-          this._connectionErrorRow.visible ? this._connectionErrorRow._summaryLabel.get_text() : "",
-        GetEmptyLabelText: () => (this._emptyLabel.visible ? this._emptyLabel.get_text() : ""),
-        GetHeaderText: (provider) => {
-          const item = this._providers.find(({ id }) => id === provider)?.header;
-          return item?.label.get_text() ?? "";
-        },
-        GetWindowRows: (provider) => {
-          const rows = this._providers
-            .find(({ id }) => id === provider)
-            ?.windowRows.filter((row) => row.visible)
-            .map((row) => quotaRowText(row));
-          return JSON.stringify(rows ?? []);
-        },
-        GetWindowColumnPositions: (provider) => {
-          const rows = this._providers.find(({ id }) => id === provider)?.windowRows ?? [];
-          return JSON.stringify(
-            rows
-              .filter((row) => row.visible)
-              .map((row) => ({
-                usage: row._usageLabel.get_transformed_position()[0],
-                reset: row._resetLabel.get_transformed_position()[0],
-                forecast: row._forecastLabel.get_transformed_position()[0],
-                forecastLines: row._forecastLabel.clutter_text.get_layout().get_line_count(),
-              }))
-          );
-        },
-        GetGrantColumnPositions: (provider) => {
-          const sections = this._providers.find(({ id }) => id === provider)?.readingSections ?? [];
-          return JSON.stringify(
-            sections
-              .flatMap((section) => section.grantRow._grantRows)
-              .map((row) => ({
-                amount: row._amount.get_transformed_position()[0],
-                context: row._context.get_transformed_position()[0],
-              }))
-          );
-        },
-        GetMeterAccessibility: (provider) =>
-          JSON.stringify(
-            this._providers
-              .find(({ id }) => id === provider)
-              ?.windowRows.filter((row) => row.visible)
-              .map((row) => {
-                const accessible = row._quotaBar.track.get_accessible();
-                return {
-                  role: Atk.role_get_name(accessible.get_role()),
-                  name: accessible.get_name(),
-                  description: accessible.get_description(),
-                  value: accessible.accessible_value,
-                  minimum: accessible.get_minimum_value(),
-                  maximum: accessible.get_maximum_value(),
-                };
-              }) ?? []
-          ),
-        SetSyncState: (lastAttemptAt, nextRetryAt, now) => {
-          this._lastAttemptAt = lastAttemptAt;
-          this._nextRetryAt = nextRetryAt;
-          this._testNow = now;
-          this._renderPopup();
-        },
-        GetStreamStatus: () => this._statusRow._summaryLabel.get_text(),
-        SetPresentationTime: (now) => {
-          fixtureNowMs = now;
-          this._renderPanel();
-          this._renderPopup();
-        },
-        SetViewForTest: (view) => this._acceptView(view),
-        ConnectDaemon: () => this._daemon.connect(),
-        FetchView: () => this._daemon.fetchView(),
-        GetCurrentView: () => this._remoteView,
-        GetDaemonOwner: () => this._daemon.proxy?.g_name_owner ?? "",
-      });
+        {
+          SetStreamStatus: (status, error) => this._setStreamState(status, error),
+          GetBalanceText: (provider) => this._readingText(provider, "balanceRow"),
+          GetGrantText: (provider) => this._readingText(provider, "grantRow"),
+          GetReadingGroups: (provider) =>
+            JSON.stringify(
+              this._providers
+                .find(({ id }) => id === provider)
+                ?.readingSections.map((section) => ({
+                  header: section.header?.label.get_text() ?? "",
+                  balance: section.balanceRow.visible ? section.balanceRow._summaryLabel.get_text() : "",
+                  grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
+                })) ?? []
+            ),
+          GetResetText: (provider) => {
+            const p = this._providers.find(({ id }) => id === provider);
+            return p?.resetDetailsItem.visible
+              ? p.resetDetailsItem.label.get_text()
+              : (p?.resetRow._summaryLabel.get_text() ?? "");
+          },
+          ActivateMeter: (provider, index) => {
+            const p = this._providers.find(({ id }) => id === provider);
+            const track = p?.windowRows[index]?._quotaBar.track;
+            if (!track?.visible) return false;
+            const [x, y] = track.get_transformed_position();
+            const [width, height] = track.get_transformed_size();
+            const hit = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x + width / 2, y + height / 2);
+            if (hit !== p.detailsItem) return false;
+            p.detailsItem.activate(null);
+            return true;
+          },
+          GetMeterAccessibility: (provider) =>
+            JSON.stringify(
+              this._providers
+                .find(({ id }) => id === provider)
+                ?.windowRows.filter((row) => row.visible)
+                .map((row) => {
+                  const accessible = row._quotaBar.track.get_accessible();
+                  return {
+                    role: Atk.role_get_name(accessible.get_role()),
+                    name: accessible.get_name(),
+                    description: accessible.get_description(),
+                    value: accessible.accessible_value,
+                    minimum: accessible.get_minimum_value(),
+                    maximum: accessible.get_maximum_value(),
+                  };
+                }) ?? []
+            ),
+          SetSyncState: (lastAttemptAt, nextRetryAt, now) => {
+            this._lastAttemptAt = lastAttemptAt;
+            this._nextRetryAt = nextRetryAt;
+            this._testNow = now;
+            this._renderPopup();
+          },
+          GetStreamStatus: () => this._statusRow._summaryLabel.get_text(),
+          SetPresentationTime: (now) => {
+            fixtureNowMs = now;
+            this._renderPanel();
+            this._renderPopup();
+          },
+          SetViewForTest: (view) => this._acceptView(view),
+          ConnectDaemon: () => this._daemon.connect(),
+          FetchView: () => this._daemon.fetchView(),
+          GetCurrentView: () => this._remoteView,
+        }
+      );
     }
 
     _readProperties(proxy, lastAttemptAt, nextRetryAt) {
@@ -571,7 +495,12 @@ const QuotaIndicator = GObject.registerClass(
       for (const p of this._providers) {
         if (isApiProvider(p.id)) continue;
         p.icon = this._makeIcon(p.iconFile);
-        p.paceLabel = new St.Label({ style_class: "quota-pace", y_align: Clutter.ActorAlign.CENTER });
+        p.icon.set_name(`${p.id}/panel-icon`);
+        p.paceLabel = new St.Label({
+          name: `${p.id}/panel-pace`,
+          style_class: "quota-pace",
+          y_align: Clutter.ActorAlign.CENTER,
+        });
         const provBox = new St.BoxLayout({ style_class: "quota-provider", y_align: Clutter.ActorAlign.CENTER });
         provBox.add_child(p.icon);
         provBox.add_child(p.paceLabel);
@@ -579,6 +508,7 @@ const QuotaIndicator = GObject.registerClass(
       }
       this._panelBox = box;
       this._emptyLabel = new St.Label({
+        name: "empty-label",
         text: "AI quota",
         style_class: "quota-empty-label",
         y_align: Clutter.ActorAlign.CENTER,
@@ -598,11 +528,11 @@ const QuotaIndicator = GObject.registerClass(
     _buildPopup() {
       this.menu.removeAll();
       this.menu.box.add_style_class_name("quota-popup-content");
-      this._statusRow = this._makeTextRow();
+      this._statusRow = this._makeTextRow("stream-status");
       this._statusRow._summaryLabel.add_style_class_name("quota-stream-status");
       this._statusRow._summaryLabel.clutter_text.line_wrap = true;
       this.menu.addMenuItem(this._statusRow);
-      this._connectionErrorRow = this._makeTextRow();
+      this._connectionErrorRow = this._makeTextRow("connection-error");
       this.menu.addMenuItem(this._connectionErrorRow);
       const subscriptions = this._providers.filter(({ id }) => !isApiProvider(id));
       const apiProviders = this._providers.filter(({ id }) => isApiProvider(id));
@@ -617,27 +547,28 @@ const QuotaIndicator = GObject.registerClass(
       this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(title));
       for (const p of providers) {
         p.header = new PopupMenu.PopupSeparatorMenuItem(p.state.label || p.label);
+        p.header.set_name(`${p.id}/header`);
         const groups = readingGroups(p.state);
-        p.readingSections = groups.map((group) => ({
+        p.readingSections = groups.map((group, index) => ({
           name: group.name,
           header: groups.length > 1 && group.name ? new PopupMenu.PopupSeparatorMenuItem(group.name) : null,
-          balanceRow: this._makeTextRow(),
-          grantRow: this._makeGrantRow(),
+          balanceRow: this._makeTextRow(`${p.id}/balance/${index}`),
+          grantRow: this._makeGrantRow(`${p.id}/grant/${index}`),
         }));
-        p.resetRow = this._makeTextRow();
-        p.resetDetailsItem = this._makeDetailsSubmenu("Banked resets");
+        p.resetRow = this._makeTextRow(`${p.id}/reset`);
+        p.resetDetailsItem = this._makeDetailsSubmenu("Banked resets", `${p.id}/reset-details`);
         p.resetDetailsItem.label.clutter_text.line_wrap = true;
         p.resetDetailsItem.label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         p.resetDetailsItem.label.clutter_text.ellipsize = 0;
-        p.statusRow = this._makeTextRow();
-        p.burnRow = this._makeTextRow();
-        p.spendRow = this._makeTextRow();
+        p.statusRow = this._makeTextRow(`${p.id}/status`);
+        p.burnRow = this._makeTextRow(`${p.id}/burn`);
+        p.spendRow = this._makeTextRow(`${p.id}/spend`);
         for (const row of [p.resetRow, p.burnRow, p.spendRow])
           row._summaryLabel.add_style_class_name("quota-popup-secondary");
-        p.windowRows = Array.from({ length: Math.max(1, effectiveState(p.state).windows.length) }, () =>
-          this._makeQuotaRow("quota")
+        p.windowRows = Array.from({ length: Math.max(1, effectiveState(p.state).windows.length) }, (_, index) =>
+          this._makeQuotaRow("quota", `${p.id}/window/${index}`)
         );
-        p.detailsItem = this._makeDetailsSubmenu("Details");
+        p.detailsItem = this._makeDetailsSubmenu("Details", `${p.id}/details`);
         p.detailsItem._windowsFirst = effectiveState(p.state).windows.length > 0;
         p.detailsItem._windows = new St.BoxLayout({
           orientation: Clutter.Orientation.VERTICAL,
@@ -672,8 +603,10 @@ const QuotaIndicator = GObject.registerClass(
       }
     }
 
-    _makeDetailsSubmenu(title) {
+    _makeDetailsSubmenu(title, name) {
       const item = new PopupMenu.PopupSubMenuMenuItem(title);
+      item.set_name(name);
+      item.menu.actor.set_name(`${name}/menu`);
       item._detailRows = [];
       return item;
     }
@@ -698,8 +631,9 @@ const QuotaIndicator = GObject.registerClass(
       item.visible = next.length > 0;
     }
 
-    _makeTextRow() {
+    _makeTextRow(name) {
       const item = new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false });
+      item.set_name(name);
       item.add_style_class_name("quota-popup-read-only");
       item.add_style_class_name("quota-popup-bar-item");
       item._summaryLabel = new St.Label({ text: "", style_class: "quota-popup-row", x_expand: true });
@@ -710,8 +644,9 @@ const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeGrantRow() {
+    _makeGrantRow(name) {
       const item = new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false });
+      item.set_name(name);
       item.add_style_class_name("quota-popup-read-only");
       item.add_style_class_name("quota-popup-bar-item");
       item._box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true });
@@ -721,13 +656,15 @@ const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeQuotaRow(label) {
+    _makeQuotaRow(label, name) {
       const item = new St.BoxLayout({
+        name,
         style_class: "quota-popup-bar-content quota-popup-bar-item",
         orientation: Clutter.Orientation.VERTICAL,
         x_expand: true,
       });
       item._summaryLabel = new St.Label({
+        name: `${name}/summary`,
         text: `${label}:`,
         style_class: "quota-popup-row",
         x_expand: false,
@@ -735,9 +672,14 @@ const QuotaIndicator = GObject.registerClass(
       item._summaryLabel.clutter_text.line_wrap = true;
       item._summaryLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
       item._summaryLabel.clutter_text.ellipsize = 0;
-      item._usageLabel = new St.Label({ text: "no data", style_class: "quota-popup-row" });
-      item._resetLabel = new St.Label({ text: "", style_class: "quota-popup-row quota-popup-timing" });
+      item._usageLabel = new St.Label({ name: `${name}/usage`, text: "no data", style_class: "quota-popup-row" });
+      item._resetLabel = new St.Label({
+        name: `${name}/reset`,
+        text: "",
+        style_class: "quota-popup-row quota-popup-timing",
+      });
       item._forecastLabel = new St.Label({
+        name: `${name}/forecast`,
         text: "",
         style_class: "quota-popup-row quota-popup-timing",
         x_expand: true,
@@ -1101,7 +1043,11 @@ const QuotaIndicator = GObject.registerClass(
       while (item._grantRows.length < group.grants.length) {
         const box = new St.BoxLayout({ style_class: "quota-popup-grant-columns", x_expand: true });
         const labels = [0, 1, 2].map((index) => {
-          const label = new St.Label({ style_class: "quota-popup-row quota-popup-secondary", x_expand: index === 2 });
+          const label = new St.Label({
+            name: `${item.get_name()}/${item._grantRows.length}/${["name", "amount", "context"][index]}`,
+            style_class: "quota-popup-row quota-popup-secondary",
+            x_expand: index === 2,
+          });
           label.clutter_text.line_wrap = true;
           label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
           label.clutter_text.ellipsize = 0;

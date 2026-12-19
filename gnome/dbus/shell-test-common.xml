@@ -1,6 +1,12 @@
 <?xml version="1.0"?>
 <node>
   <interface name="works.allegedly.ShellTest">
+    <method name="Reload">
+      <arg name="path" type="s" direction="in"/>
+    </method>
+    <method name="GetDaemonOwner">
+      <arg name="owner" type="s" direction="out"/>
+    </method>
     <method name="OpenMenu"/>
     <method name="WaitForPaint"/>
     <method name="CloseMenu"/>
@@ -9,6 +15,15 @@
     </method>
     <method name="GetMenuGeometry">
       <arg name="rect" type="(iiii)" direction="out"/>
+    </method>
+    <method name="SetSubmenuOpen">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="open" type="b" direction="in"/>
+      <arg name="isOpen" type="b" direction="out"/>
+    </method>
+    <method name="GetSubmenuOpen">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="isOpen" type="b" direction="out"/>
     </method>
   </interface>
 </node>
