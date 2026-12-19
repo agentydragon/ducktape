@@ -1,3 +1,8 @@
+imports:
+  - module: schema/core/schema
+  - module: nodes/Scalar
+  - module: schema/common/map
+  - module: schema/common/seq
 source_matches:
   - match: |
       function jsonIntIdentify(value) { return typeof value == "bigint" || Number.isInteger(value); }

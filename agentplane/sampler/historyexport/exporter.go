@@ -269,7 +269,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 	return exportTurn{}, nil
 }
 
-func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
+func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
 	if limits == nil {
 		return sendIndividualEntries(call, entries)
 	}
@@ -293,7 +293,7 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb
 			n = 1
 		} else {
 			batch := &ingresspb.EventBatch{Entries: entries[:n]}
-			if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Batch{Batch: batch}}); err != nil {
+			if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Batch{Batch: batch}}); err != nil {
 				return err
 			}
 		}
@@ -302,16 +302,16 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb
 	return nil
 }
 
-func sendIndividualEntries(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry) error {
+func sendIndividualEntries(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry) error {
 	for _, entry := range entries {
-		if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Entry{Entry: entry}}); err != nil {
+		if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Entry{Entry: entry}}); err != nil {
 			return err
 		}
 	}
-	return call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
+	return call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
 }
 
-func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
+func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
 	for after < through {
 		ack, err := call.Recv()
 		if err != nil {
@@ -325,7 +325,7 @@ func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string,
 	return after, nil
 }
 
-func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], *ingresspb.Acknowledgement, error) {
+func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], *ingresspb.Acknowledgement, error) {
 	pushCtx, err := pushContext(ctx, session.Description.GetAttached())
 	if err != nil {
 		return nil, nil, err
@@ -337,7 +337,7 @@ func announceSampler(ctx context.Context, history grpc.ClientConnInterface, sess
 	announcement := &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}
 	// An early rejection can close the send side before the announcement.
 	// gRPC reports EOF on Send and delivers the server's status on Recv.
-	if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil && !errors.Is(err, io.EOF) {
+	if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil && !errors.Is(err, io.EOF) {
 		return nil, nil, err
 	}
 	first, err := call.Recv()

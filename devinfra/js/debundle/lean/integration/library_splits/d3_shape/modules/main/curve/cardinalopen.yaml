@@ -1,3 +1,4 @@
+imports: [{ module: curve/cardinal }]
 members:
   - selector: { export: curveCardinalOpen }
 source_matches:

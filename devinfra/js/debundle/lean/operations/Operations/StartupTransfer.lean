@@ -117,10 +117,9 @@ def CheckedSchedule.publicationFamily (layout : CheckedSchedule ps p q)
         simp only at tag
         subst proof
         exact accepted
-    if start : linkedStart layout.pair = true then
-      return ⟨fun _ => ⟨saved.links.sameExports, fun world _ display fuel =>
-        (saved.machine.get present).down.beforeLinked layout.pair fuel (fun _ => start) world display⟩⟩
-    throw "cannot publish ordered layout: first machine tick not certified"
+    let some ⟨family⟩ := MachineFamily.orderedFromWitness? ps layout.pair saved present
+      | throw "cannot publish ordered layout: first machine tick not certified"
+    return ⟨fun _ => family⟩
   | .behavioral .. => return ⟨by simp [MoveProof.OrderedFamily, tag]⟩
 
 /-- The additional ordered obligation is exactly the first tick. It can
@@ -131,7 +130,7 @@ theorem publicationFamily_ordered_iff (completed : StartupCompletes ps p d w ref
     (CheckedSchedule.publicationFamily ⟨pair, .ordered saved⟩
       (completed := completed) (level := rfl) accepted).isOk ↔ linkedStart pair = true := by
   cases h : linkedStart pair <;>
-    simp [CheckedSchedule.publicationFamily, h, Except.isOk, Except.toBool,
+    simp [CheckedSchedule.publicationFamily, MachineFamily.orderedFromWitness?, h, Except.isOk, Except.toBool,
       pure, Except.pure, throw]
 
 /-- A strict publication also requires an exact placement and a

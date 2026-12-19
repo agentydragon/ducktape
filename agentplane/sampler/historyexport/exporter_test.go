@@ -215,11 +215,11 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 }
 
 type pageRecorder struct {
-	grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement]
-	frames []*ingresspb.PushFrame
+	grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement]
+	frames []*ingresspb.PushRequest
 }
 
-func (r *pageRecorder) Send(frame *ingresspb.PushFrame) error {
+func (r *pageRecorder) Send(frame *ingresspb.PushRequest) error {
 	r.frames = append(r.frames, frame)
 	return nil
 }
@@ -245,13 +245,13 @@ func TestExportPageFraming(t *testing.T) {
 			var received []*eventlogpb.EventEntry
 			for _, frame := range recorder.frames {
 				switch body := frame.GetFrame().(type) {
-				case *ingresspb.PushFrame_Batch:
+				case *ingresspb.PushRequest_Batch:
 					sizes = append(sizes, len(body.Batch.Entries))
 					received = append(received, body.Batch.Entries...)
-				case *ingresspb.PushFrame_Entry:
+				case *ingresspb.PushRequest_Entry:
 					sizes = append(sizes, 1)
 					received = append(received, body.Entry)
-				case *ingresspb.PushFrame_Heartbeat:
+				case *ingresspb.PushRequest_Heartbeat:
 					sizes = append(sizes, 0)
 				default:
 					t.Fatalf("unexpected frame %T", body)

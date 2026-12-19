@@ -1,3 +1,4 @@
+imports: [{ module: nodes/Alias }, { module: nodes/identity }, { module: nodes/toJS }, { module: nodes/Node }]
 source_matches:
   - match: 'var isScalarValue = value => !value || typeof value != "function" && typeof value != "object";'
     bindings: [isScalarValue]

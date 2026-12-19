@@ -1,3 +1,4 @@
+imports: [{ module: curve/basis }]
 members:
   - selector: { export: curveBundle }
 source_matches:

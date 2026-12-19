@@ -130,6 +130,7 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 	}
 	return auth.Methods{
 		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:         controller,
+		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:         controller,
 		environmentruntimepb.GatewayLifecycle_PrepareSuspend_FullMethodName:  controller,
 		environmentruntimepb.GatewayLifecycle_ResumeAdmission_FullMethodName: controller,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName:                dispatcher,

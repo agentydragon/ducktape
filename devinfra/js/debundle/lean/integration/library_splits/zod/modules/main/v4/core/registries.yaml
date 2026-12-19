@@ -1,3 +1,5 @@
+imports:
+  - module: v4/locales/yo
 members:
   - selector: { export: $output }
   - selector: { export: $input }

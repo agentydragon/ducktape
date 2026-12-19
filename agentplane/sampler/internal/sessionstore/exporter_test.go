@@ -50,7 +50,7 @@ type fixtureHistory struct {
 	received            chan uint64
 }
 
-func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) error {
+func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	first, err := stream.Recv()
 	if err != nil {

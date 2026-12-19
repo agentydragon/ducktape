@@ -1,3 +1,10 @@
+imports:
+  - module: compose/util_empty_scalar_position
+  - module: nodes/identity
+  - module: nodes/Alias
+  - module: compose/resolve_end
+  - module: compose/compose_collection
+  - module: compose/compose_scalar
 source_matches:
   - match: "var CN = { composeNode: composeNode, composeEmptyNode: composeEmptyNode };"
     bindings: [CN, composeNode, composeEmptyNode]

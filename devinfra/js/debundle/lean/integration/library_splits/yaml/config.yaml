@@ -81,3 +81,22 @@ import_order:
     - parse/line_counter
     - parse/parser
     - public_api
+chunk_imports:
+  main:
+    - module: public_api
+    - module: namespace
+    - module: nodes/identity
+    - module: visit
+    - module: nodes/Alias
+    - module: nodes/Scalar
+    - module: nodes/Pair
+    - module: nodes/YAMLMap
+    - module: nodes/YAMLSeq
+    - module: schema/Schema
+    - module: doc/Document
+    - module: errors
+    - module: compose/composer
+    - module: parse/namespace
+    - module: parse/lexer
+    - module: parse/line_counter
+    - module: parse/parser

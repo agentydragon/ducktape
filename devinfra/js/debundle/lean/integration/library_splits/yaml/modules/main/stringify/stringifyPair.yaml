@@ -1,3 +1,8 @@
+imports:
+  - module: stringify/stringify
+  - module: nodes/identity
+  - module: nodes/Scalar
+  - module: stringify/stringifyComment
 source_matches:
   - match: |
       function stringifyPair({ key: key, value: value }, ctx, onComment, onChompKeep) {

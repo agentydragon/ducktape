@@ -1,3 +1,7 @@
+imports:
+  - module: v4/core/parse
+  - module: runtime
+  - module: v4/core/util
 source_matches:
   # The public getters identify the local bindings without matching regex literals.
   - match: |

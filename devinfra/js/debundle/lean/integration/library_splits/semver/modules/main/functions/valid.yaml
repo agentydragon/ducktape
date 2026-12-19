@@ -1,3 +1,6 @@
+imports:
+  - module: commonjs
+  - module: functions/parse
 source_matches:
   - match: |
       var requireValid = __commonJS((exports, module) => {

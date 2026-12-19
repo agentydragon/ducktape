@@ -1,6 +1,6 @@
 import {
-  GetActionPolicyResponseSchema,
-  type GetActionPolicyResponse,
+  WatchActionPolicyResponseSchema,
+  type WatchActionPolicyResponse,
 } from "../../../action_service/api/contracts/action_service_pb";
 import { Decision_Outcome, Decision_Reason, type Decision } from "../../../egress/api/admin/egress_admin_pb";
 import { decisionFixture, type DecisionFixture } from "../egress/decision_fixture";
@@ -10,14 +10,14 @@ import { ago } from "./clock";
 /** What the Action Service auto-decides for ready-sandbox, from the sets those bindings name. */
 export function actionPolicy(
   subject: { namespace: string; name: string } | { name: string; uid: string }
-): GetActionPolicyResponse {
+): WatchActionPolicyResponse {
   const policy = (binding: string, policySet: string, index: number, actionNames: string[]) => ({
     binding,
     policySet,
     index,
     policy: { kind: { case: "exactActions" as const, value: { actions: [{ group: "github", names: actionNames }] } } },
   });
-  return create(GetActionPolicyResponseSchema, {
+  return create(WatchActionPolicyResponseSchema, {
     actionPolicy: {
       ...("uid" in subject ? { identity: subject } : { subject }),
       synced: true,

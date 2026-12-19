@@ -41,7 +41,7 @@ type Service struct {
 	SamplerServiceActor string
 }
 
-type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]
+type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
 
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
@@ -301,7 +301,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			return status.Error(codes.Unavailable, "no frame within the silence limit")
 		}
 		switch body := frame.GetFrame().(type) {
-		case *session_ingresspb.PushFrame_Heartbeat:
+		case *session_ingresspb.PushRequest_Heartbeat:
 			// An idle writer counts the call alive only while acknowledgements arrive, so every heartbeat gets one.
 			if len(j.batch) > 0 {
 				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerHeartbeat); err != nil {
@@ -312,7 +312,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
 				return err
 			}
-		case *session_ingresspb.PushFrame_Batch:
+		case *session_ingresspb.PushRequest_Batch:
 			limits := c.service.batchLimits()
 			entries := body.Batch.GetEntries()
 			if !j.sampler || len(j.batch) != 0 || len(entries) == 0 || len(entries) > int(limits.MaxEntries) {
@@ -330,7 +330,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerSamplerBatch); err != nil {
 				return err
 			}
-		case *session_ingresspb.PushFrame_Entry:
+		case *session_ingresspb.PushRequest_Entry:
 			size := proto.Size(body.Entry)
 			if len(j.batch) > 0 && j.batchBytes+size > c.service.CommitByteLimit {
 				if err := j.commit(ctx, storage.AppendTriggerByteLimit); err != nil {
@@ -357,7 +357,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 					return err
 				}
 			}
-		case *session_ingresspb.PushFrame_Sealed:
+		case *session_ingresspb.PushRequest_Sealed:
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
@@ -474,7 +474,7 @@ func (j *journal) seal(ctx context.Context, sealed *sessionpb.Sealed) error {
 }
 
 type received struct {
-	frame *session_ingresspb.PushFrame
+	frame *session_ingresspb.PushRequest
 	err   error
 }
 
@@ -508,7 +508,7 @@ func (f *frameReader) ready() bool { return len(f.queue) > 0 }
 
 // next returns the next frame; io.EOF once the writer has closed its side of the call; or timedOut after
 // timeout without either.
-func (f *frameReader) next(timeout time.Duration) (frame *session_ingresspb.PushFrame, timedOut bool, err error) {
+func (f *frameReader) next(timeout time.Duration) (frame *session_ingresspb.PushRequest, timedOut bool, err error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {

@@ -7,3 +7,4 @@ unassigned_mode:
 import_order:
   main: [result, residual]
   provider: [values]
+chunk_imports: { main: [{ chunk: provider }, { module: residual }, { module: result }], provider: [{ module: values }] }

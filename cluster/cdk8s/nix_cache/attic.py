@@ -22,7 +22,7 @@ from external_secrets_crds.io.external_secrets import (
 )
 from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecPlacement, BucketSpecQuota, BucketSpecQuotaSize
 
-from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, piraeus_storage, public_web_pki
+from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
@@ -37,7 +37,6 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
-from cluster.cdk8s.volume_claim import volume_claim
 from cluster.cdk8s.vpa_policy import VPA_RESOURCE_POLICY_ANNOTATION, ContainerPolicy, resource_policy_annotation
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
@@ -64,8 +63,6 @@ _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
 _NEXT_CONFIG_MAP = "attic-local-config"
 _CACHE_DATABASE = "attic_s3"
-_LOCAL_DATABASE = "attic_local"
-_NEXT_STORAGE = "attic-local-storage"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
 ROTATOR_CONFIG = Config(
@@ -190,16 +187,6 @@ def _service(scope: Construct) -> None:
 
 
 def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -> None:
-    # CLEANUP(added 2026-12-19): Remove `attic-local-database`, `attic_local` and `attic-local-storage` once the
-    #   S3-backed server has served a full 7-day retention period without a rollback to the local volume.
-    cluster.Database(
-        scope,
-        "local-database",
-        metadata=ApiObjectMetadata(name="attic-local-database", namespace=NAMESPACE),
-        cluster=postgres,
-        name=_LOCAL_DATABASE,
-        owner="attic",
-    )
     cluster.Database(
         scope,
         "s3-database",
@@ -207,14 +194,6 @@ def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -
         cluster=postgres,
         name=_CACHE_DATABASE,
         owner="attic",
-    )
-    volume_claim(
-        scope,
-        "local-storage",
-        name=_NEXT_STORAGE,
-        namespace=NAMESPACE,
-        storage_class=piraeus_storage.HDD_REPLICATED,
-        size="100Gi",
     )
     k8s.KubeDeployment(
         scope,

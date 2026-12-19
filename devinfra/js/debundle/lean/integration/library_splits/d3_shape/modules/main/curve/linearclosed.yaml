@@ -1,3 +1,4 @@
+imports: [{ module: noop }]
 members:
   - selector: { export: curveLinearClosed }
 source_matches:

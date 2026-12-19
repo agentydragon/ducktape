@@ -1,3 +1,5 @@
+imports:
+  - module: commonjs
 source_matches:
   - match: |
       var requireIdentifiers = __commonJS((exports, module) => {

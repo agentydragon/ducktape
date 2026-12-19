@@ -3,3 +3,4 @@ main_chunk_id: main
 unassigned_mode: { main: { kind: inline_in_entry } }
 module_roots: { grouped: main, common: main }
 import_order: { main: [first, middle] }
+chunk_imports: { main: [{ module: first }, { module: middle }] }

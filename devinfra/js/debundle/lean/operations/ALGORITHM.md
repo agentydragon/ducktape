@@ -89,9 +89,12 @@ then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
 **Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
-uses the saved machine witness at the reference bound. Only
+uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
-check on that pair of probe links, before staging. A missing first-tick
+check on that pair of probe links before staging. Publication and
+`orderedFor?` use [one family constructor](Operations/MachineBeforeJobs.lean).
+Publication takes witness presence from successful startup; it does not
+rebuild the placement or run startup again. A missing first-tick
 proof refuses publication even if both programs would finish normally
 at the reference bound. Failure to prove agreement need not mean the
 first ticks differ. AST-only checks, placement previews and behavioral
@@ -103,6 +106,13 @@ export agreement and equality before jobs on the reinstalled program
 for every admitted world, common display and fuel. Normal completion
 still needs the witnessed source run and drain at the chosen parameters.
 The remaining synchronous layout proof is a deletion target.
+
+The [staged fixture](Operations/OrderedMachineTest.lean) used to cover
+ordered machine runs only from two ticks onward. The separate layout
+audit checked the recursive evaluator. Both now use the ordered machine
+family for startup transfer and [agreement at all budgets on the reinstalled program](Operations/StagedLayout.lean).
+The source run must still complete and drain. A behavioral script checked
+at a single budget supplies only that checkpoint.
 
 The separate [`FixedLayout.published`](Operations/FixedLayoutContract.lean)
 theorem takes a successful operation log and a supplied checked readback.

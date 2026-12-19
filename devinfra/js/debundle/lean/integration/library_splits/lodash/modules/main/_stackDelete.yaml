@@ -1,3 +1,4 @@
+imports: []
 source_matches:
   - match: |
       function stackDelete(key) {

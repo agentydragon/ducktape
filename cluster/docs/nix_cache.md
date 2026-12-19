@@ -13,8 +13,7 @@ metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. M
 - **Cache storage**: bucket `attic` on SeaweedFS (`ssd` disk type, replication `001`, 100Gi quota),
   reached through the public gateway `s3.allegedly.works`. Attic redirects a download to a presigned
   URL there only when the NAR is a single chunk (under `nar-size-threshold`, 64 KiB); larger NARs
-  are reassembled and streamed by the pod. Unused leftovers of the local-volume server remain in
-  `attic.py` under a `CLEANUP` tombstone.
+  are reassembled and streamed by the pod.
 - **Caches** (priority 41, ED25519 keypairs supplied from SOPS — see Bootstrap):
   - `main` — private; ducktape CI's general-purpose cache (flake outputs)
   - `gaffer` — private; gaffer-private CI's cache (drivefs and friends)

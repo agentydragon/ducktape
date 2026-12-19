@@ -1,3 +1,4 @@
+imports: [{ module: log }, { module: nodes/identity }, { module: nodes/Scalar }]
 source_matches:
   - match: |
       var MERGE_KEY = "<<",

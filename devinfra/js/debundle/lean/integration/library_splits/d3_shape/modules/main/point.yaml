@@ -1,3 +1,4 @@
+imports: []
 source_matches:
   - match: "function pointX(point) { return point[0]; }"
     bindings: [pointX]

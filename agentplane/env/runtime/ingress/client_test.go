@@ -151,13 +151,13 @@ type testIngress struct {
 }
 
 type pushCall struct {
-	grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]
 	finish chan error
 }
 
 // Keep Push alive while the test drives the server side of the RPC. Only an
 // accepted call waits for finish. The test also releases it on early failure.
-func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) error {
+func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
 	call := &pushCall{BidiStreamingServer: stream, finish: make(chan error)}
 	select {
 	case s.calls <- call:
@@ -188,7 +188,7 @@ func (c *pushCall) acknowledge(t *testing.T, cursor uint64, sealed bool) {
 	}
 }
 
-func (c *pushCall) receive(t *testing.T) *ingresspb.PushFrame {
+func (c *pushCall) receive(t *testing.T) *ingresspb.PushRequest {
 	t.Helper()
 	frame, err := c.Recv()
 	if err != nil {
@@ -197,7 +197,7 @@ func (c *pushCall) receive(t *testing.T) *ingresspb.PushFrame {
 	return frame
 }
 
-func checkEntry(t *testing.T, frame *ingresspb.PushFrame, want *eventlogpb.EventEntry) {
+func checkEntry(t *testing.T, frame *ingresspb.PushRequest, want *eventlogpb.EventEntry) {
 	t.Helper()
 	if got := frame.GetEntry(); got == nil || !proto.Equal(got, want) {
 		t.Fatalf("journal frame = %v, want entry %v", frame, want)
@@ -372,7 +372,7 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	// Keep the same receive pending across the acknowledgement. An early
 	// frame violates backpressure, and a receive error must fail either way.
 	type receivedFrame struct {
-		frame *ingresspb.PushFrame
+		frame *ingresspb.PushRequest
 		err   error
 	}
 	next := make(chan receivedFrame, 1)

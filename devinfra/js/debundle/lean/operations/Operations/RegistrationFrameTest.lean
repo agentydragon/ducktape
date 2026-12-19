@@ -4,6 +4,7 @@ import Operations.StartupTransfer
 import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
+import Operations.RegistrationControls
 import Operations.RegistrationReadback
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
@@ -332,6 +333,7 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
     IO.ofExcept result
 
 public def main : IO Unit := do
+  registrationControls
   localThrow
   queuedLocalThrow false
   queuedLocalThrow true

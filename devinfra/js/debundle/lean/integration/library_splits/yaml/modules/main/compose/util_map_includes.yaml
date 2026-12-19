@@ -1,3 +1,4 @@
+imports: [{ module: compose/util_flow_indent_check }, { module: nodes/identity }]
 source_matches:
   - match: |
       function mapIncludes(ctx, items, search) {

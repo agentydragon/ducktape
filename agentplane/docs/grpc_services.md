@@ -22,7 +22,7 @@ follows it; code that differs converges on it.
 - RPC `X` takes `XRequest` and returns `XResponse`, each its own message even when it wraps a single
   field, so either side can grow without a new method. The exception is a stream whose messages are
   frames of a protocol rather than one call's arguments, like `SessionJournalIngress.Push`'s
-  `PushFrame`/`Acknowledgement`.
+  `PushRequest`/`Acknowledgement`.
 
 ## Servicers
 

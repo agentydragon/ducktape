@@ -6,14 +6,24 @@ Each complete snapshot replaces the local inventory. A disconnect or partial ref
 
 ## Controller lifecycle
 
-Only the Sandbox Controller identity can call [GatewayLifecycle.Quiesce](../../env/runtime/control/environment_runtime.proto).
-The gateway requires the exact Environment UID, generation, incarnation and accepted boot of a live
-draining assignment. It forwards the request, including any idle guard, once. It discards a successful
-reply if the assignment or authenticated connection changed during the call. An error can mean the
-Runtime already started quiescing.
+Only the Sandbox Controller identity can call [GatewayLifecycle](../../env/runtime/control/environment_runtime.proto).
+With `lifecycle_gateway_target` configured, the controller sends Quiesce, PrepareSuspend and
+ResumeAdmission over the same mTLS channel. It never retries a lost Quiesce reply on the old path.
+The gateway waits for the requested draining generation, then asks Environments to verify the
+record version, saved operation and live Lease holder before forwarding and before accepting
+the result. A wake, takeover or reconnect can invalidate a receipt after the command took effect.
 
-The controller still calls Environments. The service identity is shared across controller replicas;
-before switching callers, [fence leadership and publish the durable attempt](../../plans/control_plane_rollout.md#2-extract-the-runtime-gateway).
+The controller makes a direct authenticated observe-only call to bind the workload and learn
+its boot ID. It closes that stream without publishing the frame. The gateway checks the pinned
+host, peer, Environment, incarnation and boot against its own authenticated connection, then
+opens an independent state stream on that connection. This also works before serving admission:
+requiring an accepted boot in the assignment here would make readiness depend on itself.
+Only fresh matching frames reach reconciliation. A stream failure forces another binding and
+a fresh observation; old controller callbacks cannot renew the successor's evidence.
+
+Deploy both services before configuring the target. To roll back, remove the setting and roll
+the controller before reverting the gateway. Without the setting, the controller observes
+directly and sends lifecycle calls through Environments.
 
 ## Settings
 
@@ -46,6 +56,6 @@ assignment_timeout: 30s
 runtime_heartbeat_timeout: 30s
 ```
 
-The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to WatchRuntimeAssignments. The Runtime assignment watch remains read-only. The gateway does not call any binding or lifecycle mutation API.
+The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to WatchRuntimeAssignments. The Runtime assignment watch remains read-only. Only the controller binds the Runtime. The gateway can request a read-only lifecycle check from Environments.
 
 The Bazel image target is `//agentplane/environments:runtime_gateway_image`; its image name is `agentplane-runtime-gateway`.

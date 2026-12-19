@@ -1,3 +1,4 @@
+imports: [{ module: ascending }, { module: permute }]
 members:
   - selector: { export: sort }
 source_matches:

@@ -1,3 +1,4 @@
+imports: [{ module: visit }, { module: nodes/identity }]
 source_matches:
   - match: 'var escapeChars = { "!": "%21", ",": "%2C", ANYTHING };'
     bindings: [escapeChars]

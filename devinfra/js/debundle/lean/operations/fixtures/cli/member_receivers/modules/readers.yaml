@@ -3,3 +3,4 @@ source_matches:
     bindings: [current]
   - match: "function advance() { return selected.next(); }"
     bindings: [advance]
+imports: [{ module: records }]

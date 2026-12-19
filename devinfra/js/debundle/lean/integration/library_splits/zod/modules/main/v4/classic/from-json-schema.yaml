@@ -1,3 +1,9 @@
+imports:
+  - module: v4/classic/iso
+  - module: v4/core/util
+  - module: v4/core/registries
+  - module: v4/classic/schemas-namespace
+  - module: v4/classic/checks
 private_helpers: true
 members:
   - selector: { export: fromJSONSchema }

@@ -33,7 +33,7 @@ type quiesceIngress struct {
 	result        chan error
 }
 
-func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
+func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) (resultErr error) {
 	defer func() { s.result <- resultErr }()
 	if values, ok := metadata.FromIncomingContext(stream.Context()); ok {
 		s.authorization <- firstString(values.Get("authorization"))

@@ -33,7 +33,7 @@ type acknowledgingHistory struct {
 	sealOnce    sync.Once
 }
 
-func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) error {
+func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
 	first, err := stream.Recv()
 	if err != nil {
 		return err

@@ -1,3 +1,11 @@
+imports:
+  - module: compose/resolve_flow_collection
+  - module: nodes/identity
+  - module: nodes/Scalar
+  - module: nodes/YAMLMap
+  - module: nodes/YAMLSeq
+  - module: compose/resolve_block_map
+  - module: compose/resolve_block_seq
 source_matches:
   - match: |
       function resolveCollection(CN, ctx, token, onError, tagName, tag) {

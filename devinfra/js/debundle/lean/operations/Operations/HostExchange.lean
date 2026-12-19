@@ -2,7 +2,7 @@ module
 
 public import Operations.GraphTrace
 public import Operations.HostIsolation
-public import Operations.RegistrationFrame
+public import Operations.RegistrationCells
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.InteractionLaws
 public import EsmSplit.CoreJS.OpenCall

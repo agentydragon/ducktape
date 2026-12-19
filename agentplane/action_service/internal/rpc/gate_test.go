@@ -274,7 +274,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 
 	streamContext, cancel := context.WithTimeout(delegated(identityRef), 12*time.Second)
 	defer cancel()
-	stream, err := s.client.WatchActionPolicy(streamContext, &action_servicepb.GetActionPolicyRequest{})
+	stream, err := s.client.WatchActionPolicy(streamContext, &action_servicepb.WatchActionPolicyRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

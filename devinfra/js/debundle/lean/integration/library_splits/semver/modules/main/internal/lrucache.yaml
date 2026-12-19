@@ -1,3 +1,5 @@
+imports:
+  - module: commonjs
 source_matches:
   - match: |
       var requireLRUCache = __commonJS((exports, module) => {

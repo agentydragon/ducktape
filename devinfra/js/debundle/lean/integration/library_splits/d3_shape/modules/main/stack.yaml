@@ -1,3 +1,4 @@
+imports: [{ module: constant }, { module: array }, { module: offset/none }, { module: order/none }]
 source_matches:
   - match: "function stackValue(row, key) { return row[key]; }"
     bindings: [stackValue]

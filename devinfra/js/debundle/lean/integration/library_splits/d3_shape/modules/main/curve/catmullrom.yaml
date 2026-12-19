@@ -1,3 +1,4 @@
+imports: [{ module: math }, { module: curve/cardinal }]
 members:
   - selector: { export: curveCatmullRom }
 source_matches:

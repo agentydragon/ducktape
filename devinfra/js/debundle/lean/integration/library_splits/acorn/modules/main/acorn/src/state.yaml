@@ -1,3 +1,10 @@
+imports:
+  - module: acorn/src/identifier
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/util
+  - module: acorn/src/options
+  - module: acorn/src/scopeflags
 source_matches:
   - match: |
       var DECLARATORS, Parser = function(opts, input, offset) {

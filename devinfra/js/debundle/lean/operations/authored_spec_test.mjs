@@ -1254,7 +1254,7 @@ chunk_imports:
     assert.equal(emitted.end, (await load(result.out, "data.mjs")).state);
   }
   // An explicit empty row cannot omit the entry's provider.
-  writeFileSync(spec, readFileSync(spec, "utf8").replace(/  main: \[.*\]/, "  main: []"));
+  writeFileSync(spec, readFileSync(spec, "utf8").replace(/^ {2}main: \[.*\]/m, "  main: []"));
   const fixed = split("zafter", "provider-fixed");
   assert.equal(fixed.status, 1, JSON.stringify(fixed.verdict));
   assert.match(fixed.verdict.reason, /imports: missing/);

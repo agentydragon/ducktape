@@ -2,3 +2,4 @@ members:
   - name: sibling_name
     selector: { binding: { name: origin_name } }
   - selector: { binding: { name: sibling_name } }
+imports: []

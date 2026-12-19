@@ -3,6 +3,7 @@ module
 import Operations.MachineStartup
 import Operations.OrderedMachine
 import Operations.Reference
+import Operations.StagedLayout
 import Operations.SuspendExchange
 import Operations.GraphRealization
 import EsmSplit.CoreJS.ConstructedOutput
@@ -215,15 +216,13 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   let some after := startEnv (OrderedMachine.active staged.target.linked)
                     | throw (IO.userError "missing the target activation")
                   if before == after then throw (IO.userError "unchanged activation scope")
-                  have orderedTransfer := OrderedMachine.stagedEvidence initialized log ordered decoded
-                    src.linked staged.target.linked (staged.ordered ordered)
-                  -- The saved scopes cover other bounds too. One tick needs
-                  -- a separate comparison of the first unfiltered rows.
+                  have _scopes := OrderedMachine.stagedEvidence initialized log ordered decoded
+                    src.linked staged.target.linked (staged.ordered ordered).1
+                  have _exports := (staged.exactLayout ordered installed).sameExports
                   have _sameRuns (n : Nat) :
-                      Machine.runProgram world next.startupDisplay (n+2) graph.installed =
-                      Machine.runProgram world next.startupDisplay (n+2) candidate := by
-                    rw [same]
-                    exact orderedTransfer.2.2.2.1.run src.linked staged.target.linked (n+2) (by omega)
+                      Machine.runProgram world next.startupDisplay n graph.installed =
+                      Machine.runProgram world next.startupDisplay n candidate :=
+                    staged.exactRuns ordered installed world src.admitted next.startupDisplay n
                   -- Run the reinstalled program independently of the transferred state.
                   let output ← IO.ofExcept (MachineStartup.produce [.ecmascript] candidate next.startupDisplay 256 observed)
                   discard <| checkRun output "entry.mjs" reject

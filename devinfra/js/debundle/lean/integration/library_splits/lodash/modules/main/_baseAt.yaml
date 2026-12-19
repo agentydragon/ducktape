@@ -1,3 +1,5 @@
+imports:
+  - chunk: main
 source_matches:
   - match: |
       function baseAt(object, paths) {

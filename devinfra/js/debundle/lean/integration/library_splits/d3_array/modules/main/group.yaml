@@ -1,3 +1,4 @@
+imports: [{ module: internmap/index }, { module: identity }]
 members:
   - selector: { export: group }
   - selector: { export: groups }
