@@ -1098,12 +1098,24 @@ The directory is renamed only after the callback succeeds.
 only the emitted ASTs, bypassing the CLI's byte-for-byte handling of
 unchanged modules and dropping constructor offsets and import-write reports.
 Both [publication](Operations/Main.lean) and [fixture staging](Operations/ScalarTree.lean)
-now use [graphOutput](Operations/GraphOutput.lean). It prepares the checked
+now use [graphOutputParts](Operations/GraphOutput.lean). It prepares the checked
 program with the source paths and ordinals, preserves the parser metadata,
 and validates comment positions when the CLI supplies authored comments.
 Both paths use the final owner's renames to restore the reread names.
 Preparing these parts proves no fact about the files on disk. Each caller
 still checks the staged tree before promotion.
+
+**One decode for full selector publication.** Selector realization used to
+decode the staged files and account for import writes a second time.
+[`verifyDecode`](Operations/GraphRealization.lean) ties the parser reports
+and physical program to one reread tree. It checks the finished program
+against the requested graph and returns that value with both proofs.
+The CLI uses the original input's nodes, paths, profile and import premises
+so that on fully lowered input [selector staging](Operations/SelectorRealization.lean)
+can reuse this evidence. It still checks physical and restored slots,
+spelling, freshness and routes. Reinstalling the template provider is a
+separate obligation. With stand-ins the CLI checks installation separately
+and makes no full physical placement claim.
 
 **Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
 test uses two hardcoded batches without renames. The full scan checks

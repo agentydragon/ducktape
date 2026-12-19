@@ -8,6 +8,7 @@ public import Operations.StartupTransfer
 public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphOutput
+public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.SpecComments
@@ -368,7 +369,9 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
     (post : Readback → Except String CoreJS.Program → Prop)
-    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
+    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) →
+      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
+        layout.standIns layout.program layout.literalWriter actual →
       Except String (PLift (post tree actual))) :
     IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
       (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
@@ -383,11 +386,9 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       let files := layout.restoredFiles readback
       let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
         let raw := layout.physical absentKeys emptyMap files
-        let actual := CoreJS.ConstructedOutput.finish layout.standIns raw
-        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
-        let ⟨writes⟩ ← LiteralWriterRoute.account layout.literalWriter readback.writtenImports raw program
-        let ⟨evidence⟩ ← checkReadback readback actual same
-        return ⟨readback, writes, evidence⟩
+        let ⟨actual, read⟩ ← GraphRealization.verifyDecode readback raw layout.standIns program layout.literalWriter
+        let ⟨evidence⟩ ← checkReadback readback actual read
+        return ⟨readback, read.writes, (congrArg (post readback) read.finished).mp evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
@@ -420,13 +421,13 @@ private structure Completion (sink : ReportSink) (physical : Bool) where
 
 /-- Both request logs and authored placements stage the very state whose
 installed layout passed the publication gate. -/
-private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
-    (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
+private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (input : GraphInput)
+    (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Option NativeJs.ResolvedProgram := none)
     (selection : Readback → Except String CoreJS.Program → Prop := fun _ _ => True)
-    (selected : ∀ tree actual, actual = .ok checked.val.checked.program → GraphReport sink checked.val →
+    (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
+      (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink checked.val →
       Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)) := by
-        exact fun _ _ read report => do
+        exact fun _ _ read _ report => do
           let ⟨verified⟩ ← GraphState.checkReadback _ read report.matched
           return ⟨trivial, verified⟩)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
@@ -437,7 +438,10 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
   let state := checked.val
   let report := checked.property
   let ⟨family⟩ ← IO.ofExcept report.forFiles.get
-  let output ← IO.ofExcept (graphOutput state sink.deployment.profile parsed comments)
+  let parts ← IO.ofExcept (graphOutputParts state parsed comments)
+  let output := graphOutput input state parts
+  let absentKeys := input.absentKeys
+  let emptyMap := input.emptyMap
   let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
@@ -446,8 +450,9 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => (state.Readback sink.placementOnly actual ∧ post actual) ∧ selection tree actual)
       fun tree actual read => do
-        let same := read.trans (congrArg Except.ok output.property)
-        let ⟨agreed, verified⟩ ← selected tree actual same report
+        let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
+          simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
+            GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨⟨verified, verify verified⟩, agreed⟩
     return ⟨by
       obtain ⟨tree, _, evidence, _⟩ := both
@@ -508,11 +513,11 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
       let ids := expected.get selected
       let ⟨ran, agreed⟩ := partialRun h
       let pinned := agreed ids (Option.some_get selected).symm
-      return ← publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+      return ← publishGraph guarantees graph files out work maxImportDepth
         (delivery := RegistrationConfig.Checked.Replayed promises name files requests existing refused ids)
         (delivered := fun {_} v {_} read => RegistrationConfig.Checked.replayed ran pinned v read)
     else throw (IO.userError "accepted callback IDs require --keep-going")
-  publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+  publishGraph guarantees graph files out work maxImportDepth
     (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
     (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
 
@@ -621,13 +626,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored (routes.map (·.logical)))
-    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
+    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       (fun tree actual => NamedSlices.Delivered routes excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
-      (fun tree actual read report => do
+      (fun tree actual read fullDecode report => do
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
+          (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
         let ⟨delivered⟩ ← NamedSlices.deliver routes staged
         -- Only the full path proved the installation during physical readback.
         let ⟨verified⟩ ← if full : files.standIns = [] then
