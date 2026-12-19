@@ -189,7 +189,6 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, "gitlab-runner", NAMESPACE, url="https://charts.gitlab.io"),
         chart="gitlab-runner",
-        # Keep in step with cluster/cdk8s/gitlab/runner.py.
         version="0.95.1",
         interval="15m",
         timeout="10m",

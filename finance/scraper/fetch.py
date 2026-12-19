@@ -145,7 +145,7 @@ async def run_scrape(
     """Clone, refresh the due sources + mirror the due markets, commit-if-changed + push.
 
     `depth` defaults to a shallow (depth=1) clone — the scraper only needs the tip to write
-    the refresh and commit on top of it, and the full history stays server-side in Forgejo.
+    the refresh and commit on top of it, and the full history stays server-side in the remote repository.
     Tests against a local filesystem remote must pass `depth=0` (libgit2's local transport
     does not support shallow fetch).
 
