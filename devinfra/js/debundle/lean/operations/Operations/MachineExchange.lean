@@ -645,25 +645,34 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
     return ⟨fun _ n => commute x y different pre tail n⟩
   else none
 
-/-- Replay the same adjacent exchanges whether we observe the whole
-machine function or its result at one state and bound. After the last
-swap, check the actual target's captures and scope compatibility. -/
+/-- Fold precisely the supplied positions. The caller chooses what to keep
+from each crossing. All callers compare the final captures and scopes. -/
+def foldScript? {R : List LinkedUnit → List LinkedUnit → Prop}
+    {S : List LinkedUnit → List LinkedUnit → Prop}
+    (done : ∀ {us vs}, Ordered us vs → R us vs)
+    (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
+      Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
+    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (R us vs)) :=
+  go us script
+where
+  go (current : List LinkedUnit) : List Nat → Option (PLift (R current vs))
+    | [] => do
+      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
+      return ⟨done ordered⟩
+    | index :: rest => do
+      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
+      let ⟨swap⟩ ← step pre a b tail
+      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
+      return ⟨cut ▸ next swap more⟩
+
 private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
     (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (observe us = observe vs)) :=
-  go us script
-where
-  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
-    | [] => do
-      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
-      return ⟨project ordered.runs⟩
-    | index :: rest => do
-      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
-      let ⟨swap⟩ ← step pre a b tail
-      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
-      return ⟨(congrArg observe cut).trans (swap.trans more)⟩
+  foldScript? (R := fun a b => observe a = observe b) (S := fun a b => observe a = observe b)
+    (fun h => project h.runs) Eq.trans step us vs script
 
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/

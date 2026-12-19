@@ -230,7 +230,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return ⟨exported, empty⟩
   if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
     return .ofMachinePlacement swap ⟨saved, .constant call⟩
-  if let some placed := JointDecision.capture? promises work savedBoundary then
+  if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.forwarded? work savedBoundary then
     return .ofMachinePlacement swap placed

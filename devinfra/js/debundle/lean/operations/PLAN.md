@@ -64,6 +64,17 @@ the suspending machine's abrupt observations. Removing the CLI dependency
 on recursive literal evaluation still needs the projected-swap checker to
 stop requesting evaluator runs, including depth-padded record and string reads.
 
+For an admitted `Object.defineProperty` capture moved across two scalar
+declarations, the [property test](Operations/PropertyReadTest.lean) now checks
+both authored rotations and obtains the installed machine family. The remaining
+[projection retry](Operations/StableRead.lean) cannot yet be deleted: swapping
+`const item = /tag/; const aux = new RegExp("x");` has exact evaluator evidence
+but no machine family. Generalize the constructor write to lexical initialization
+at its actual cell (the current native rule requires a writable var), and compare
+the full reached states and machine budgets. A native var crossing a numeric
+constant already has machine budget evidence but still needs original-row admission.
+Keep both cases as controls for deletion.
+
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
 can prove exhaustion separately for each full schedule. For a leading

@@ -1,12 +1,12 @@
 module
 
-import Operations.Graph
+import Operations.GraphRealization
 import Operations.JointPlacement
 import Operations.PropertyReadAudit
 import Operations.StartupTransfer
 import NativeJs.Input
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
 
 private def movePair (readFirst lexical : Bool) (read markerDecl : String)
     (prefixed := false) (seed := "const seed = 42; ") : IO GraphState := do
@@ -20,8 +20,8 @@ private def movePair (readFirst lexical : Bool) (read markerDecl : String)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
   let units := if prefixed then [0, 2] else [1]
   let request : MoveOperation :=
-    { source := entry.name, target := "saved.mjs", units, importOrder := .exact [] }
-  IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
+    { source := entry.name, target := "saved.mjs", units, importOrder := .declared [] }
+  IO.ofExcept ((graph.apply (.batch [request] [(entry.name, ["saved.mjs"])]) []).mapError (·.reason))
 
 private def installed (moved : GraphState) :
     IO (CheckedSchedule moved.promises moved.installed moved.layout.installed) := do
@@ -60,7 +60,7 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
     let current := PropertyRead.check? ps work boundary
     let originalCheck := StableRead.check ps layout.pair.before.ready us vs plan
     let machine := MachineCapture.compare? ps layout.pair.before.ready work.left work.right
-    let joint := JointDecision.capture? ps work boundary
+    let joint := JointDecision.capture? ps work (Thunk.mk fun _ => plan.map ExchangeScript.Plan.ofList) boundary
     unless machine.isSome == expected && joint.isSome == expected &&
         current.isSome == expected && originalCheck.isOk == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
@@ -75,7 +75,46 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
     unless (published.proof.strength == .allOutcomes) == expected do
       throw (IO.userError s!"wrong installed proof strength for {read} after {repr writes}")
 
+/-- Reinstall the bytes for a three-row rotation before looking up the export. -/
+private def stageRotation (readFirst : Bool) (root : System.FilePath) : IO Unit := do
+  let read := "var saved=Object.defineProperty; "
+  let peers := "const seed=7; const marker=true; "
+  let text := (if readFirst then read ++ peers else peers ++ read) ++ "export {seed,marker,saved};"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  match initialized : GraphState.init [.ecmascript] entry.name input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let (target, units) := if readFirst then ("peers.mjs", [1, 2]) else ("saved.mjs", [2])
+    let ops := [Operation.batch [⟨entry.name, target, units, .declared []⟩] [(entry.name, [target])]]
+    match accepted : applyAll (·.apply · []) graph ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok next =>
+      let layout ← installed next
+      unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+        throw (IO.userError "missing property rotation family")
+      let parts ← next.checked.parts.mapM fun part => do
+        let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+          next.nodes part.file.source (some part.file.name) part.renames.display)
+        pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
+                renames := part.renames } : OutputPart)
+      let verdict ← certifyOutput (α := Unit) parts (root / "out") (root / "work") fun tree => do
+        let ⟨physical⟩ ← IO.ofExcept (GraphRealization.check input graph next tree)
+        let ⟨output, _, _⟩ ← IO.ofExcept (physical.strict initialized accepted).output
+        let w := HostPremises.ecmascript.specialize World.probe
+        let linked := (← IO.ofExcept (checkLink output)).forWorld w []
+        let api ← IO.ofExcept (EntryExports.resolve entry.name linked.linked)
+        let some addr := api.lookup "saved" | throw (IO.userError "no reread saved export")
+        let .ok () t := Machine.runProgram w [] referenceFuel output | throw (IO.userError "startup failed")
+        unless (t.cellAt addr).bind Binding.value == some (.host Object.definePropertyHandle) do
+          throw (IO.userError "wrong reread captured method")
+        return .ok ()
+      let _ ← IO.ofExcept verdict
+      pure ()
+
 public def main : IO Unit := do
+  for readFirst in [false, true] do IO.FS.withTempDir (stageRotation readFirst)
   -- A D3-style derived constant reads the reached cell, not the initial
   -- hoisted undefined. Crossing the producer instead must fail.
   for (seed, read) in [("var seed = Math.PI; ", "2 * seed"),

@@ -122,6 +122,50 @@ def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List Link
   let ⟨walk⟩ ← walk? ps (us.drop cut) (vs.drop cut) s false (us.take cut)
   return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered walk⟩
 
+/-- Resolve the crossed declarations at the actual prefix state. -/
+def crossing? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (Walk ps [a,b] [b,a] s pre)) := do
+  guard (!ps.isEmpty)
+  walk? ps [a,b] [b,a] s false pre
+
+/-- A crossing retains the declarations that reach the pair, and leaves the
+remaining units untouched. Both fuel exhaustion and success propagate to that tail. -/
+inductive Crossing (ps : List HostPromise) (s : State World.probe) :
+    List LinkedUnit → List LinkedUnit → Prop where
+  | swap {pre a b tail} (walk : Walk ps [a,b] [b,a] s pre) :
+      Crossing ps s (pre ++ a :: b :: tail) (pre ++ b :: a :: tail)
+
+theorem Crossing.machine {ps s us vs} (cross : Crossing ps s us vs) :
+    ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
+  cases cross with
+  | @swap pre a b tail walk =>
+    intro w hw d n
+    have left : pre ++ a :: b :: tail = (pre ++ [a,b]) ++ tail := by simp
+    have right : pre ++ b :: a :: tail = (pre ++ [b,a]) ++ tail := by simp
+    rw [left, right]
+    rw [MachineExchange.append (n+2) (pre ++ [a,b]) tail, MachineExchange.append (n+2) (pre ++ [b,a]) tail,
+      M.bind_apply, M.bind_apply, walk.machine w hw d n]
+
+inductive Script (ps : List HostPromise) (s : State World.probe) :
+    List LinkedUnit → List LinkedUnit → Prop where
+  | done {us vs} (ordered : MachineExchange.Ordered us vs) : Script ps s us vs
+  | step {us mid vs} (cross : Crossing ps s us mid) (rest : Script ps s mid vs) : Script ps s us vs
+
+theorem Script.machine {ps s us vs} (script : Script ps s us vs) :
+    ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
+  intro w hw d n
+  induction script with
+  | done ordered => exact congrFun (ordered.runs w n) _
+  | step cross _ ih => exact (cross.machine w hw d n).trans ih
+
+def script? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
+    (positions : List Nat) : Option (PLift (Script ps s us vs)) :=
+  MachineExchange.foldScript? (R := Script ps s) (S := Crossing ps s) Script.done Script.step
+    (fun pre a b _ => (crossing? ps s pre a b).map fun h => ⟨.swap h.down⟩)
+    us vs positions
+
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
