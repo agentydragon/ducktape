@@ -48,8 +48,10 @@ public def main : IO Unit := do
   let t ← IO.ofExcept ((start.apply (.move ⟨entry,"table.mjs",[0],.exact []⟩) []).mapError (·.reason))
   let s ← IO.ofExcept ((t.apply (.move ⟨entry,"key.mjs",[1],.exact []⟩) []).mapError (·.reason))
   let moves := [⟨entry,"alias.mjs",[2],.exact ["table.mjs"]⟩]
-  let plain ← IO.ofExcept ((s.inspectBatch [] moves [] .checked false).mapError (·.reason))
-  let kept ← IO.ofExcept ((s.inspectBatch [] moves [] .checked true).mapError (·.reason))
+  let keyFirst := [(entry, ["key.mjs", "alias.mjs"])]
+  let tableFirst := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
+  let plain ← IO.ofExcept ((s.inspectBatch [] moves keyFirst .checked false).mapError (·.reason))
+  let table ← IO.ofExcept ((s.inspectBatch [] moves tableFirst .checked false).mapError (·.reason))
   let .error "conflicting schedule" := CommonValidator.check plain.pair |
     throw (IO.userError "unconditional validation should refuse")
   let .error "unsupported first capture" :=
@@ -71,15 +73,15 @@ public def main : IO Unit := do
   have _eval := r.exactLayout.allOutcomes ScalarStartup.world hw
   have _checkpoint := receipt.machine.before ScalarStartup.world hw
 
-  -- The unchanged retained schedule needs no host-specific law.
-  let keptResult ← IO.ofExcept (CommonValidator.checkFor s.promises kept.pair)
-  have _kept := InstalledExact.ofResultFor keptResult kept.publicExports
+  -- The table-first schedule needs no host-specific law.
+  let tableResult ← IO.ofExcept (CommonValidator.checkFor s.promises table.pair)
+  have _table := InstalledExact.ofResultFor tableResult table.publicExports
   let bindingsOnly := ({refs := [(.binding "Object",.identity IntrinsicName.object)]} : HostPremises).specialize World.probe
   let before := unitsOf plain.pair.before.linked
   let some key := (before.find? (·.id == 1)).bind (·.env.vars.lookup "key") | throw (IO.userError "missing key")
   let some pub := (← IO.ofExcept (EntryExports.resolve entry plain.pair.before.linked)).lookup "pair" |
     throw (IO.userError "missing original export")
-  for (prog,moved) in [(s.installed,false),(plain.candidate,true),(kept.candidate,false)] do
+  for (prog,moved) in [(s.installed,false),(plain.candidate,true),(table.candidate,false)] do
     let linked ← IO.ofExcept (checkLink prog)
     let rows := unitsOf linked.linked
     unless rows.map (·.id) == (if moved then [1,0,2,3] else [0,1,2,3]) &&

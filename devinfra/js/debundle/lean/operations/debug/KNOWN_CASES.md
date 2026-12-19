@@ -50,11 +50,10 @@ listed values using `assert.deepStrictEqual` so that `-0` differs from
 
 ## Preview compatibility when migrating batch checks
 
-In the [WeakMap batch](../Operations/RetainedSelectionTest.lean), requesting
-`key.mjs` then `alias.mjs` gives the plain and retained plans the same
-evaluation order. The batch installs with an `up-to-stop` guarantee and
-keep-going records the move. Requiring `PairedComparison.certify` here
-would reject the plain plan and lose an existing preview.
+In the [WeakMap batch](../Operations/ExplicitBatchOrderTest.lean), requesting
+`key.mjs` then `alias.mjs` gives an `up-to-stop` preview. The graph
+checker no longer retries with earlier requests. Requesting `table.mjs`
+first is a separate input with a full proof.
 
 The [CLI regression](../retained_requests_test.mjs) checks both modes.
 Strict startup refuses without writing output even though the source

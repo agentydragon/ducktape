@@ -84,7 +84,9 @@ path and its fixtures before removing the superseded controls:
 - For ordered and exchanged rows, compare both machine checkpoints at the
   original budget. Test zero, one, empty versus inert rows, suspension,
   pending jobs, callback throws and revoked host reads. Keep the weak-only
-  [WeakMap](Operations/RetainedSelectionTest.lean) case and strict refusal.
+  [WeakMap](Operations/ExplicitBatchOrderTest.lean) case and strict refusal. Run `explicit_batch_order_test` and
+  [`retained_requests_test`](retained_requests_test.mjs) for both authored
+  orders. With the barrier, require each primary refusal and no output.
 - Corrupt a staged import, alias, placement or writer. Require refusal
   without promotion from the same readback used on success. Check the
   CLI, deployment and fixture consumers actually call the shared code.

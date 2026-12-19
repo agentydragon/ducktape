@@ -43,8 +43,8 @@ private def retainedLog : IO Unit := do
       throw (IO.userError "the refused declaration leaked into the retained graph")
   | (_, bad) => throw (IO.userError s!"unexpected refusals: {bad.map toString}")
 
-/-- Moving the last reader of first.mjs would put the second log first.
-The retry keeps a bare request and leaves the opaque provider untouched. -/
+/-- Moving the last reader of first.mjs puts the second log first unless
+the entry requests first.mjs explicitly. The provider stays opaque. -/
 private def retainedProvider : IO Unit := do
   let entry := "entry.mjs"
   let dep := "shared.mjs"
@@ -57,20 +57,26 @@ private def retainedProvider : IO Unit := do
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
   let mut state ← IO.ofExcept (GraphState.init [] entry preview)
-  for (target, ordinal, source) in [("first.mjs", 1, dep), ("second.mjs", 2, dep), ("third.mjs", 3, "first.mjs")] do
-    let request : MoveOperation := ⟨entry, target, [ordinal], .exact [source]⟩
+  for (target, ordinal) in [("first.mjs", 1), ("second.mjs", 2)] do
+    let request : MoveOperation := ⟨entry, target, [ordinal], .declared [dep]⟩
     match accepted : state.apply (.move request) [] with
     | .error refusal => throw (IO.userError refusal.reason)
     | .ok next =>
       have _rows := GraphState.apply_move_sources accepted
       state := next
+  let third : MoveOperation := ⟨entry, "third.mjs", [3], .declared ["first.mjs"]⟩
+  let .error reordered := state.apply (.move third) []
+    | throw (IO.userError "silently kept the entry's request for first.mjs")
+  unless reordered.reason.contains "cannot exchange units 1 and 2" do throw (IO.userError reordered.reason)
+  let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
+  state ← IO.ofExcept ((state.apply (.batch [third] [(entry, order)]) []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
   let some first := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
   unless first.names.isEmpty && state.layout.installed.evalOrder ==
       [dep, "first.mjs", "second.mjs", "third.mjs", entry] do
     throw (IO.userError "expected the retained request to restore effect order")
   let .error refused := state.apply (.move ⟨dep, "bad.mjs", [0], .exact []⟩) []
-    | throw (IO.userError "moved from the summarized provider after the retry")
+    | throw (IO.userError "moved from the summarized provider after the declared batch")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
 
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do

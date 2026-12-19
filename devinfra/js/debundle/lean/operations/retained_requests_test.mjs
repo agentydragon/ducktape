@@ -49,11 +49,13 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false,
   );
   const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
   const last = move("alias.mjs", blockers ? 3 : 2, ["table.mjs"]);
+  const table = move("table.mjs", 0, []);
+  const tableImports = { "entry.mjs": ["table.mjs"] };
   writeFileSync(
     operations,
     JSON.stringify([
-      graph ? { op: "batch", moves: [move("table.mjs", 0)] } : move("table.mjs", 0),
-      move("key.mjs", 1),
+      graph ? { op: "batch", moves: [table], imports: tableImports } : { ...table, imports: tableImports },
+      { ...move("key.mjs", 1, []), imports: { "entry.mjs": ["table.mjs", "key.mjs"] } },
       batch ? { op: "batch", moves: [last], imports } : { ...last, imports },
     ])
   );
@@ -69,35 +71,48 @@ for (const [name, options] of [
   ["graph", { graph: true }],
   ["batch", { batch: true }],
 ]) {
-  test(name + " reports a different blocker after retention", () => {
-    const { out, status, verdict } = splitLastUse({ ...options, blockers: true });
+  test(name + " reports the blocker for the declared key-before-alias order", () => {
+    const { out, status, verdict } = splitLastUse({
+      ...options,
+      blockers: true,
+      imports: { "entry.mjs": ["key.mjs", "alias.mjs"] },
+    });
     assert.equal(status, 1, JSON.stringify(verdict));
     assert.equal(existsSync(out), false);
     assert.equal(verdict.refusal.operation, 3, JSON.stringify(verdict));
-    const { scheduleFailure, retainedRequestsFailure: retry } = verdict.refusal;
+    const { scheduleFailure } = verdict.refusal;
     assert.deepEqual(
       scheduleFailure.namedUnits.map(({ id }) => id),
       [0, 1],
       JSON.stringify(verdict.refusal)
     );
-    assert.equal(retry.stage, "schedule");
-    assert.deepEqual(
-      retry.scheduleFailure.namedUnits.map(({ id }) => id),
-      [2, 3],
-      JSON.stringify(retry)
-    );
-    // The first candidate reaches table through alias. Retaining the
-    // entry's earlier table request puts alias in a different slot.
     assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "table.mjs").firstImporter, "alias.mjs");
     const entry = (failure) => failure.candidateOrder.find((row) => row.module === "entry.mjs");
     assert.deepEqual(entry(scheduleFailure).requests, [
       { index: 0, module: "key.mjs" },
       { index: 1, module: "alias.mjs" },
     ]);
-    assert.deepEqual(entry(retry.scheduleFailure).requests, [{ index: 2, module: "alias.mjs" }]);
-    if (options.batch) assert.deepEqual(retry.implicated, [1]);
   });
 }
+
+test("requesting table first exposes the later barrier before alias", () => {
+  const { out, status, verdict } = splitLastUse({
+    blockers: true,
+    imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] },
+  });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.refusal.operation, 3);
+  assert.equal(existsSync(out), false);
+  const { scheduleFailure } = verdict.refusal;
+  assert.deepEqual(
+    scheduleFailure.namedUnits.map(({ id }) => id),
+    [2, 3]
+  );
+  const alias = scheduleFailure.candidateOrder.find(({ module }) => module === "alias.mjs");
+  assert.equal(alias.firstImporter, "entry.mjs");
+  const entry = scheduleFailure.candidateOrder.find(({ module }) => module === "entry.mjs");
+  assert.deepEqual(entry.requests, [{ index: 2, module: "alias.mjs" }]);
+});
 
 test("declared imports can require a weaker order", () => {
   const { out, status, verdict } = splitLastUse({ imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } });
@@ -109,7 +124,7 @@ test("declared imports can require a weaker order", () => {
   assert.equal(existsSync(out), false);
 });
 
-test("a weak batch with equal retry order produces a preview only", async () => {
+test("a batch declaring key before alias produces a preview only", async () => {
   const plan = { batch: true, imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } };
   const strict = splitLastUse(plan);
   assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
@@ -129,13 +144,15 @@ test("a weak batch with equal retry order produces a preview only", async () => 
 });
 
 for (const [name, options] of [
-  ["explicit retention", { imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] } }],
   ["batch", { batch: true }],
   ["graph move", { graph: true }],
   ["standalone move", {}],
 ]) {
   test(name + " keeps the exact schedule after moving the last use", async () => {
-    const { entry, out, status, verdict } = splitLastUse(options);
+    const { entry, out, status, verdict } = splitLastUse({
+      ...options,
+      imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] },
+    });
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.deepEqual(
