@@ -100,8 +100,9 @@ Migrate the separate [InstalledExact](Operations/InstalledExact.lean)
 test receipt so its consumer need not supply `evaluator`.
 
 Audit the strict [startup consumer](Operations/StartupTransfer.lean).
-`checkStartupAt` checks the strength tag and transfers machine evidence,
-with a fallback at the selected bound. Require the ordered machine
+`strictSource` checks the strength tag. `checkStartupAt` takes the proof
+of that tag and transfers machine evidence, with a fallback at the
+selected bound. Require the ordered machine
 proof at **all** bounds, including `sameStart` for the full schedules.
 Neither the tag nor that fallback suffices.
 
