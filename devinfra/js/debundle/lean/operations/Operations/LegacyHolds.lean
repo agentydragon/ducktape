@@ -34,23 +34,26 @@ structure ExactRows (worlds : World → Prop) (work : MachineFamily.Prepared p q
   boundary : MachineFamily.Boundary work.pair
   runs : ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units
 
-private theorem walkRuns {ready pre us vs} (walk : MachineCapture.Walk ps us vs ready pre) :
-    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready (pre ++ us) (pre ++ vs) := by
-  intro w hw d n
-  induction walk with
-  | swap tail => exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
-  | @step s env x e kind i pre row _ ih =>
-    rcases StableRead.rowRun row hw i n with low | done
-    · simp only [List.cons_append, runUnits_cons_apply, low (linkState w d s) (fun _ _ => rfl)]
-    · simp only [List.cons_append, runUnits_cons_apply, done (linkState w d s) (fun _ _ => rfl)]
-      exact ih
-
 theorem MachineCapture.Prefixed.runs {ready us vs} (rows : MachineCapture.Prefixed ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
   cases rows with
   | intro ordered walk =>
     intro w hw d n
-    rw [walkRuns walk w hw d n, runUnits_append, runUnits_append, ← runUnits_same n ordered.same]
+    rw [StableRead.walkRuns walk w hw d n, runUnits_append, runUnits_append, ← runUnits_same n ordered.same]
+
+private theorem captureScriptRuns {ready us vs} (script : MachineCapture.Script ps ready us vs) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
+  intro w hw d n
+  induction script with
+  | done ordered => exact congrFun (runUnits_same n ordered.same) _
+  | step cross _ ih =>
+    refine Eq.trans ?_ ih
+    cases cross with
+    | @swap pre a b tail walk =>
+      have left : pre ++ a :: b :: tail = (pre ++ [a,b]) ++ tail := by simp
+      have right : pre ++ b :: a :: tail = (pre ++ [b,a]) ++ tail := by simp
+      rw [left, right, runUnits_append n (pre ++ [a,b]) tail, runUnits_append n (pre ++ [b,a]) tail,
+        M.bind_apply, M.bind_apply, StableRead.walkRuns walk w hw d n]
 
 private theorem literalStep {u : LinkedUnit} (row : MachineExchange.Write u) :
     ∃ step : LexicalExchange.Step u, step.dest = row.cell ∧ step.reads = [] := by
@@ -95,6 +98,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | regexp rows => exact rows.runs
   | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
+  | captureScript script => exact captureScriptRuns script
   | prefixedCapture rows => exact rows.runs
   | append comparison => exact fun w _ => comparison.runs w
   | forwarded swapped left right => exact fun w _ => left.exchange right swapped w

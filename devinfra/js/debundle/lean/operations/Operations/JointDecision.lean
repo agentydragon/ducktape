@@ -53,6 +53,8 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | prefixedCapture {ps : List HostPromise}
       (rows : MachineCapture.Prefixed ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
+  | captureScript {ps : List HostPromise} (rows : MachineCapture.Script ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
   | append (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | forwarded {next}
@@ -105,10 +107,27 @@ def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : 
   | .directReader swap => finish (.directReader swap) swap.machine
   | .factoryReader swap => finish (.factoryReader swap) swap.machine
 
+/-- A single exchange must be the last pair of the active cut. For a rotation
+check the original declarations at each supplied position, in order. -/
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
+    (plan : Thunk (Option ExchangeScript.Plan))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (HostPromise.Worlds ps) work) := do
-  if let some (saved, ⟨read⟩) := PropertyRead.check? ps work boundary then
+  guard (!ps.isEmpty && work.left.length ≥ 2)
+  let steps ← plan.get
+  let cut := work.left.length - 2
+  match steps.take 2 with
+  | [_, _] =>
+    -- Restrict this placement to rotations involving an admitted global read.
+    guard (work.left.any fun u =>
+      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)))
+    let ⟨script⟩ ← MachineCapture.script? ps work.pair.before.ready work.left work.right steps.toList
+    let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary script.machine
+    return ⟨saved, .captureScript script⟩
+  | [i] => guard (i == cut)
+  | _ => none
+  if cut == 0 then
+    let (saved, ⟨read⟩) ← PropertyRead.check? ps work boundary
     return ⟨saved, .capture read.comparison⟩
   let ⟨prefixed⟩ ← MachineCapture.prefixed? ps work.pair.before.ready work.left work.right
   let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary prefixed.machine

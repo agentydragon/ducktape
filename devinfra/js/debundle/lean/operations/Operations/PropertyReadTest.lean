@@ -20,7 +20,7 @@ private def prefixed (flip : Bool) : Program :=
   let saved : Nat × Stmt := (2, .decl .var "saved" capture)
   ⟨"entry", [⟨"entry", [], seed :: (if flip then [saved, marker] else [marker, saved]), [("out", "saved")]⟩]⟩
 
-private def checkProjectedPrefix : IO Unit := do
+private def checkReachedPrefix : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (prefixed false) (prefixed true))
   let rows := OrderedMachine.scheduleRows pair
   let ready := pair.before.ready
@@ -28,13 +28,10 @@ private def checkProjectedPrefix : IO Unit := do
   let b := rows.after.units
   let plan := some [1]
   let .error original := StableRead.check [] ready a b plan | throw (IO.userError "unexpected raw exchange")
-  let .ok (.projected _) := StableRead.check [.ecmascript] ready a b plan
-    | throw (IO.userError "descriptor after active prefix needs projected exchange")
-  -- The projected exchange can cross the pair, but cannot produce the original order.
-  let .error refusal := StableRead.check [.ecmascript] ready a a plan
-    | throw (IO.userError "accepted wrong target")
-  unless original.units == [1, 2] && original.units == refusal.units && original.reason == refusal.reason do
-    throw (IO.userError "projected retry masked the raw exchange refusal")
+  let .ok (.raw _) := StableRead.check [.ecmascript] ready a b plan
+    | throw (IO.userError "descriptor after active prefix used substituted rows")
+  unless original.units == [1,2] do throw (IO.userError "wrong denied crossing")
+  if (StableRead.check [.ecmascript] ready a a plan).isOk then throw (IO.userError "accepted wrong target")
   let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
   let .exchanged _ (.ordinary _) _ _ := published
     | throw (IO.userError "prefixed descriptor was classified as a record rotation")
@@ -42,8 +39,49 @@ private def checkProjectedPrefix : IO Unit := do
   unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
     throw (IO.userError "missing admitted transfer after the shared seed")
 
+private def checkRotation : IO Unit := do
+  let rotate (flip : Bool) : Program :=
+    let a : Nat × Stmt := (0, .decl .const "seed" (.num 7))
+    let b : Nat × Stmt := (1, .decl .const "marker" (.bool true))
+    let c : Nat × Stmt := (2, .decl .var "saved" capture)
+    ⟨"entry", [⟨"entry", [], if flip then [c,a,b] else [a,b,c], [("out", "saved")]⟩]⟩
+  for flip in [false, true] do
+    let pair ← IO.ofExcept (checkProbePair (rotate flip) (rotate !flip))
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+    let positions := if flip then [0,1] else [1,0]
+    let check := fun promises steps => JointDecision.capture? promises work
+      (Thunk.mk fun _ => some (.ofList steps)) boundary
+    let .ok (.raw _) := StableRead.check [.ecmascript] pair.before.ready rows.before.units rows.after.units (some positions)
+      | throw (IO.userError "rotation used substituted rows")
+    let some placed := check [.ecmascript] positions | throw (IO.userError "missing rotation")
+    let replay := fun ps steps =>
+      StableRead.check ps pair.before.ready rows.before.units rows.after.units (some steps)
+    for wrong in [[], [0], [1], positions.reverse, positions ++ [2]] do
+      if (check [.ecmascript] wrong).isSome || (replay [.ecmascript] wrong).isOk then
+        throw (IO.userError s!"accepted {wrong}")
+    let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
+    for write in [HostRef.binding "Object", .property owner "defineProperty"] do
+      let ⟨filtered, _⟩ := HostPromise.withoutReads [write] [.ecmascript]
+      if filtered.isEmpty then throw (IO.userError "filter removed even unrelated observations")
+      for ps in [[], filtered] do
+        if (check ps positions).isSome || (replay ps positions).isOk then
+          throw (IO.userError "rotation without the effective property promise")
+        if let .ok published := checkLinkedMove ps pair true then
+          let denied : CheckedSchedule ps _ _ := ⟨pair, published.proof⟩
+          if denied.checkedFor?.isSome || denied.proof.strength == .allOutcomes then
+            throw (IO.userError "installed a rotation without its promise")
+    let move ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, move.proof⟩
+    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+      throw (IO.userError "missing installed all-budget rotation")
+    have _drained := fun w hw d fuel => MachineCheckpoint.transfer (placed.saved.checked.before w hw d fuel)
+
 public def main : IO Unit := do
-  checkProjectedPrefix
+  checkReachedPrefix
+  checkRotation
   let w := HostPremises.ecmascript.specialize World.probe
   have admitted : HostPromise.Worlds [.ecmascript] w := by
     intro p hp
@@ -65,10 +103,10 @@ public def main : IO Unit := do
       let ready := pair.before.ready
       if (ExactProjectedSwap.checkSchedule ready a b (some [0])).isOk ||
           (StableRead.check [] ready a b (some [0])).isOk ||
-          (JointDecision.capture? [] work boundary).isSome then
-        throw (IO.userError "fixture no longer requires property projection")
+          (JointDecision.capture? [] work (Thunk.mk fun _ => some (.ofList [0])) boundary).isSome then
+        throw (IO.userError "accepted property read without the required promise")
       unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
-        throw (IO.userError "original projected exchange missing")
+        throw (IO.userError "missing exchange on original property rows")
       if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
       let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
       let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
