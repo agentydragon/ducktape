@@ -58,8 +58,8 @@ def construct (s : GraphState) (moves : List MoveOperation) (parts : Array Graph
 
 /-- Adapter for the existing exports-first fixed-plan inspection. Its public
 theorems identify the program, placement and installed candidate. -/
-def ofInspection {s : GraphState} {existing moves rows order flag} {a : BatchAttempt s}
-    (seen : s.inspectBatch existing moves rows order flag = .ok a)
+def ofInspection {s : GraphState} {existing moves rows order} {a : BatchAttempt s}
+    (seen : s.inspectBatch existing moves rows order = .ok a)
     (r : CommonValidator.Result s.installed a.candidate) (hit : CommonValidator.check a.pair = .ok r) :
     Step s moves a.parts a.candidate :=
   construct s moves a.parts a.pair (r.exactLayout s.promises) (CommonValidator.readyOfCheck hit)

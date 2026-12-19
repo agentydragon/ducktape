@@ -24,27 +24,26 @@ private def inspect (entry code : String) (moved : List Nat) (back : List String
   let state ← IO.ofExcept (GraphState.init [] entry input)
   let dep := "main/values.mjs"
   let moves : List MoveOperation := [⟨entry, dep, moved, .declared back⟩]
-  for retain in [false, true] do
-    match state.inspectBatch [] moves [(entry,[dep])] .checked retain with
-    | .error r => throw (IO.userError r.reason)
-    | .ok a =>
-      let pair := a.pair
-      unless source pair == src && target pair == moved ++ src.filter (!moved.contains ·) do
-        throw (IO.userError s!"unexpected linked order {source pair} → {target pair}")
-      let old ← observe pair.before
-      let new ← observe pair.after
-      unless old == "10" && new == expected do throw (IO.userError s!"unexpected before: {old} → {new}")
-      if refusal != some "missing source arithmetic budget" then
-        let .error "conflicting schedule" := ScalarSchedule.check pair
-          | throw (IO.userError "expected scalar conflict")
-      match GuardedArithmetic.check pair with
-      | .ok ⟨c⟩ =>
-        have _layout := c.exactLayout []
-        have _checkpoint := c.checkpoint World.probe [] 128
-        unless refusal.isNone do throw (IO.userError "unexpected guarded acceptance")
-      | .error why =>
-        unless refusal == some why do throw (IO.userError s!"unexpected guarded refusal: {why}")
-      IO.println s!"{entry} retain={retain} {target pair} before={old}→{new} {refusal.getD "accepted"}"
+  match state.inspectBatch [] moves [(entry,[dep])] .checked with
+  | .error r => throw (IO.userError r.reason)
+  | .ok a =>
+    let pair := a.pair
+    unless source pair == src && target pair == moved ++ src.filter (!moved.contains ·) do
+      throw (IO.userError s!"unexpected linked order {source pair} → {target pair}")
+    let old ← observe pair.before
+    let new ← observe pair.after
+    unless old == "10" && new == expected do throw (IO.userError s!"unexpected before: {old} → {new}")
+    if refusal != some "missing source arithmetic budget" then
+      let .error "conflicting schedule" := ScalarSchedule.check pair
+        | throw (IO.userError "expected scalar conflict")
+    match GuardedArithmetic.check pair with
+    | .ok ⟨c⟩ =>
+      have _layout := c.exactLayout []
+      have _checkpoint := c.checkpoint World.probe [] 128
+      unless refusal.isNone do throw (IO.userError "unexpected guarded acceptance")
+    | .error why =>
+      unless refusal == some why do throw (IO.userError s!"unexpected guarded refusal: {why}")
+    IO.println s!"{entry} {target pair} before={old}→{new} {refusal.getD "accepted"}"
 
 public def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected fixture directory")

@@ -42,7 +42,7 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
     IO.println s!"{c.entry}/{c.config}: selector refused: {why.refusal.reason}"
   match op : Resolved.Step.batch steps with
   | .batch moves imports ord =>
-    match seen : s.inspectBatch [] moves imports ord false with
+    match seen : s.inspectBatch [] moves imports ord with
     | .error r => throw (IO.userError r.reason)
     | .ok a => do
       let v := PreparedReadback.view s a.parts
@@ -108,7 +108,7 @@ Inspect the fixed pair but never turn that observation into a selected graph. -/
 private def disjointEarly (fixture : System.FilePath) (file : String) : IO Unit := do
   let (_,s,_,steps) ← CorpusBatchFixture.loadWithInput fixture file "unsafe.yaml" [.ecmascript]
   let .batch ms imports ord := Resolved.Step.batch steps | throw (IO.userError "expected batch")
-  let a ← IO.ofExcept ((s.inspectBatch [] ms imports ord false).mapError (·.reason))
+  let a ← IO.ofExcept ((s.inspectBatch [] ms imports ord).mapError (·.reason))
   unless target a.pair == [0,1,4,2,3] do throw (IO.userError "unexpected early request")
   let cert ← IO.ofExcept (CommonValidator.check a.pair)
   have _full := (cert.exactLayout [.ecmascript]).allOutcomes

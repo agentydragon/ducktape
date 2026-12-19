@@ -22,29 +22,28 @@ private def exercise (root : System.FilePath) (file config exported : String)
     (order : List Nat) (old : Float) (new : Option Float) : IO Unit := do
   let (state,.batch ms req ord) ← CorpusBatchFixture.load root file config [.ecmascript]
     | throw (IO.userError "expected authored batch")
-  for retain in [false,true] do
-    let a ← IO.ofExcept ((state.inspectBatch [] ms req ord retain).mapError (·.reason))
-    let p := state.installed
-    let q := a.candidate
-    unless AlignedScalarRows.source a.pair == List.range order.length &&
-        AlignedScalarRows.target a.pair == order do
-      throw (IO.userError s!"unexpected linked schedule in {file}/{config} retain={retain}")
-    let before ← IO.ofExcept (observe a.pair.before exported)
-    let after ← IO.ofExcept (observe a.pair.after exported)
-    unless before == some old && after == new do
-      throw (IO.userError s!"unexpected {exported} in {file}/{config}")
-    let bad := some old != new
-    match CommonValidator.check a.pair with
-    | .ok c =>
-      if bad then throw (IO.userError s!"accepted {file}/{config}")
-      have _full := (c.exactLayout [.ecmascript]).allOutcomes
-      let src ← IO.ofExcept (ScalarStartup.source p [] 128)
-      have _normal := ScalarStartup.transfer src (c.checkpoint _ _ _)
-      for n in [0,1] do
-        let .fuel := beforeJobs ScalarStartup.world [] n p | throw (IO.userError "expected low fuel")
-        let .fuel := beforeJobs ScalarStartup.world [] n q | throw (IO.userError "changed low fuel")
-    | .error why => unless bad && why == "conflicting schedule" do throw (IO.userError why)
-    IO.println s!"{file}/{config} retain={retain} {AlignedScalarRows.target a.pair}: {exported} {repr before}/{repr after}"
+  let a ← IO.ofExcept ((state.inspectBatch [] ms req ord).mapError (·.reason))
+  let p := state.installed
+  let q := a.candidate
+  unless AlignedScalarRows.source a.pair == List.range order.length &&
+      AlignedScalarRows.target a.pair == order do
+    throw (IO.userError s!"unexpected linked schedule in {file}/{config}")
+  let before ← IO.ofExcept (observe a.pair.before exported)
+  let after ← IO.ofExcept (observe a.pair.after exported)
+  unless before == some old && after == new do
+    throw (IO.userError s!"unexpected {exported} in {file}/{config}")
+  let bad := some old != new
+  match CommonValidator.check a.pair with
+  | .ok c =>
+    if bad then throw (IO.userError s!"accepted {file}/{config}")
+    have _full := (c.exactLayout [.ecmascript]).allOutcomes
+    let src ← IO.ofExcept (ScalarStartup.source p [] 128)
+    have _normal := ScalarStartup.transfer src (c.checkpoint _ _ _)
+    for n in [0,1] do
+      let .fuel := beforeJobs ScalarStartup.world [] n p | throw (IO.userError "expected low fuel")
+      let .fuel := beforeJobs ScalarStartup.world [] n q | throw (IO.userError "changed low fuel")
+  | .error why => unless bad && why == "conflicting schedule" do throw (IO.userError why)
+  IO.println s!"{file}/{config} {AlignedScalarRows.target a.pair}: {exported} {repr before}/{repr after}"
 
 public def main (args : List String) : IO Unit := do
   let [calls,arith] := args | throw (IO.userError "expected capture and arithmetic roots")

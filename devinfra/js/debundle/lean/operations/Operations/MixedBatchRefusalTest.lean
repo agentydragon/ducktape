@@ -16,7 +16,7 @@ public def main : IO Unit := do
     for reversed in [false, true] do
       let requests := [(library, if reversed then [right, left] else [left, right])]
       let ordinary := state.apply (.batch moves requests .checked) []
-      let inspected := state.inspectBatch [] moves requests .checked false
+      let inspected := state.inspectBatch [] moves requests .checked
       -- With both faults, inspection stops at exports before it can return
       -- a resumable attempt. Production still reports motion first.
       match exportHidden, reversed, ordinary, inspected with

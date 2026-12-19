@@ -718,7 +718,9 @@ private def keepGoingTest : IO Unit := do
   for unit in [0, 1] do
     let move : MoveOperation := ⟨graph.entry, "kept.mjs", [unit], .exact []⟩
     let stale := { move with target := "stale.mjs" }
-    let ops := [Operation.batch [move, stale] [], .move move, .move stale]
+    let batch := Operation.batch [{ move with importOrder := .declared [] },
+      { stale with importOrder := .declared [] }] [(graph.entry, [move.target, stale.target])]
+    let ops := [batch, .move move, .move stale]
     match run : applyKeepGoing step (graph, #[]) ops with
     | ((next, levels), refused) =>
       have _replay := applyKeepGoing_replay run

@@ -51,7 +51,7 @@ public def main : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry input)
   let pairPath := "main/pair.mjs"
   let middle := "main/middle.mjs"
-  let batch := Operation.batch [⟨entry, pairPath, [0,2], .exact []⟩, ⟨entry, middle, [1], .exact []⟩]
+  let batch := Operation.batch [⟨entry, pairPath, [0,2], .declared []⟩, ⟨entry, middle, [1], .declared []⟩]
     [(entry, [pairPath, middle])]
   let final ← IO.ofExcept ((applyAll (·.apply · []) graph [batch]).mapError toString)
   let d := final.startupDisplay

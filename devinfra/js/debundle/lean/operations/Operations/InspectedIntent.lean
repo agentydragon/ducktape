@@ -38,18 +38,18 @@ def table (rs : Requests) := rs.map fun (name,ls) => (name,some ls,ls)
 def Source.claims {f} (h : Source f) := h.steps.flatMap (·.moves)
 
 structure Agrees {f} (h : Source f) {s : GraphState} (a : BatchAttempt s)
-    (ms : List MoveOperation) (rs : Requests) (order : BatchOrder) (retain : Bool) : Prop where
+    (ms : List MoveOperation) (rs : Requests) (order : BatchOrder) : Prop where
   initialized : GraphState.init [.ecmascript] ScalarTree.entry h.input = .ok s
-  inspected : s.inspectBatch [] ms rs order retain = .ok a
+  inspected : s.inspectBatch [] ms rs order = .ok a
   frozenBatch : Resolved.Step.batch h.steps = .batch ms rs order
   owners : (SelectorCoverage.requestedOwners [h.origin.checked]).eraseDups.Perm (h.claims.map SelectorCoverage.key)
   selections : SelectorReadback.requested [h.origin.checked.chunk] h.claims = .ok (ms.map PlacementIntent.selection)
   members : h.claims.all (SelectorCoverage.membersAgree [h.origin.checked.chunk]) = true
   requests : (observed a.parts).Perm (table (intentions ms rs))
 
-theorem Agrees.parts {f} {h : Source f} {s : GraphState} {a : BatchAttempt s} {ms rs order retain}
-    (ok : Agrees h a ms rs order retain) :
-    s.FromBatchPlan [] ms rs order retain a.parts ∧
+theorem Agrees.parts {f} {h : Source f} {s : GraphState} {a : BatchAttempt s} {ms rs order}
+    (ok : Agrees h a ms rs order) :
+    s.FromBatchPlan [] ms rs order a.parts ∧
     PlacementIntent.Realizes s.before s.widths (s.layout.moves ++ ms) ⟨s.entry,a.parts.toList.flatMap (·.modules)⟩ ∧
     PreservesPublicExports s.before.modules s.installed a.candidate := by
   obtain ⟨built, plan⟩ := GraphState.inspectBatch_parts ok.inspected
@@ -57,10 +57,10 @@ theorem Agrees.parts {f} {h : Source f} {s : GraphState} {a : BatchAttempt s} {m
 
 /-- Join the original selector rows and converted request policy to this
 particular inspection, before any decision about preferred or retry plans. -/
-def check {f} (h : Source f) {s : GraphState} {a : BatchAttempt s} {ms rs order retain}
+def check {f} (h : Source f) {s : GraphState} {a : BatchAttempt s} {ms rs order}
     (init : GraphState.init [.ecmascript] ScalarTree.entry h.input = .ok s)
-    (seen : s.inspectBatch [] ms rs order retain = .ok a) :
-    Except String (PLift (Agrees h a ms rs order retain)) := do
+    (seen : s.inspectBatch [] ms rs order = .ok a) :
+    Except String (PLift (Agrees h a ms rs order)) := do
   let claims := h.claims
   let .isTrue owners := (inferInstance : Decidable
     ((SelectorCoverage.requestedOwners [h.origin.checked]).eraseDups.Perm (claims.map SelectorCoverage.key))) |

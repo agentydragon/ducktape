@@ -162,8 +162,8 @@ private def load (root : System.FilePath) : IO (GraphState × GraphState) := do
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let ops := [Operation.batch [⟨entry, tokens, [0,2,4], .exact []⟩,
-    ⟨entry, slot, [1,3], .exact []⟩] [(entry, [tokens, slot])],
+  let ops := [Operation.batch [⟨entry, tokens, [0,2,4], .declared []⟩,
+    ⟨entry, slot, [1,3], .declared []⟩] [(entry, [tokens, slot])],
     .rename ⟨slot, "write", "publish"⟩]
   let final ← IO.ofExcept ((applyAll (·.apply · []) initial ops).mapError (·.refusal.reason))
   let [part] := final.checked.parts | throw (IO.userError "unexpected input modules")

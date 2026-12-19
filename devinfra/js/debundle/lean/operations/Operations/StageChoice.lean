@@ -15,7 +15,7 @@ structure Bound {s : GraphState} (steps : List Step)
     (run : InstalledStartup.Receipt ps input s (PreparedReadback.view s a.parts) tree w fuel) : Prop where
   nonempty : steps ≠ []
   operation : Step.batch steps = .batch ms rows order
-  seen : s.inspectBatch [] ms rows order false = .ok a
+  seen : s.inspectBatch [] ms rows order = .ok a
   full : a.resume.get = .ok .allOutcomes
   checkpoints : ∀ n, beforeJobs w (PreparedReadback.view s a.parts).startupDisplay n s.installed =
     beforeJobs w (PreparedReadback.view s a.parts).startupDisplay n a.candidate

@@ -41,7 +41,7 @@ private def computedCall (nested : Bool) : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" src.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
-  let move : MoveOperation := ⟨graph.entry, "helper.mjs", [0], .exact []⟩
+  let move : MoveOperation := ⟨graph.entry, "helper.mjs", [0], .declared []⟩
   let ops := [Operation.batch [move] [(graph.entry, [move.target])]]
   let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
   match log : applyKeepGoing step (graph, #[]) ops with
