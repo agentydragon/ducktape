@@ -22,18 +22,18 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 		return page{}, nil
 	}
 	var creation []byte
-	var provider, key string
+	var provider string
 	var mergeAfter, commitAfter, prAfter int64
 	var initialized bool
 	var commentsSince time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key,
+	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider,
 		github_mergeability_after_sequence, github_mergeability_initialized,
 		github_commit_after_sequence, github_pr_state_after_sequence, github_comments_since
 		FROM subscription WHERE id = $1`, r.SubscriptionID).Scan(
-		&creation, &provider, &key, &mergeAfter, &initialized, &commitAfter, &prAfter, &commentsSince); err != nil {
+		&creation, &provider, &mergeAfter, &initialized, &commitAfter, &prAfter, &commentsSince); err != nil {
 		return page{}, err
 	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider, key)
+	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider)
 	if err != nil {
 		return page{}, err
 	}

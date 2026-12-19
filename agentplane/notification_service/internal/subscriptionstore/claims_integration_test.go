@@ -245,9 +245,6 @@ func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 	requireBetween(t, "Since", &first.Failure.Since, before, after)
 	requireBetween(t, "ObservedAt", &first.Failure.ObservedAt, before, after)
 	requireBetween(t, "RetryAt", first.RetryAt, before.Add(90*time.Second), after.Add(90*time.Second))
-	if first.Version != subscription.Version {
-		t.Errorf("a failure changed the version from %d to %d", subscription.Version, first.Version)
-	}
 	// The source is not due before the retry.
 	if due := f.source(t, claim); due != nil {
 		t.Fatalf("subscription %s was due before its retry", due.ID)

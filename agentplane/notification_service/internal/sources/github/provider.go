@@ -157,7 +157,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return err
 	}
 	return p.fanout.Record(ctx, claim, fanout.Recording{
-		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
+		SubscriptionID: due.ID, Generation: due.Generation,
 		Filters: filters, Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
 		Fence: base, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
 	})

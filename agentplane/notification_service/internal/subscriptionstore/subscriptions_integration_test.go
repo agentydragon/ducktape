@@ -36,7 +36,7 @@ func TestRepeatedFollowsOfAWatchKeepOneRowAndItsProgress(t *testing.T) {
 	}
 	wg.Wait()
 	watch := f.get(t, id)
-	if watch.SessionID != ProviderKey(id) || watch.Cancelled || !sourceadapter.SourcesEqual(watch.Source, source) {
+	if !sourceadapter.SourcesEqual(watch.Source, source) {
 		t.Fatalf("watch = %+v", watch)
 	}
 	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE id = $1`, id); got != 1 {

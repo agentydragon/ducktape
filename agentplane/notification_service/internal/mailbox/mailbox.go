@@ -30,10 +30,9 @@ type Event struct {
 	Payload []byte
 }
 
-// Append records the event in the Session's mailbox.
-func Append(ctx context.Context, appender Appender, sessionID string, event Event) error {
+// Append records the event in the mailbox of the Session the Dispatcher routes its subscription to.
+func Append(ctx context.Context, appender Appender, event Event) error {
 	_, err := appender.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
-		SessionId: sessionID,
 		Event: &dispatcherpb.MailboxEvent{
 			Provider: event.Provider, SourceEventKey: event.SourceEventKey,
 			SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload,

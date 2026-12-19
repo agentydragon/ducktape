@@ -221,16 +221,12 @@ def build_dashboard() -> dashboard.Dashboard:
     )
     result.chart(
         17,
-        "Subscriptions and sessions awaiting mailbox retry",
+        "Subscriptions awaiting mailbox retry",
         "short",
-        "Active subscriptions and distinct destination sessions by last refusal. A session can appear under several reasons. "
+        "Active subscriptions by last refusal. "
         "Counts include backoff and use the maximum across replicas reading the same database. "
         "Session closed describes the last append, so a reopened session can remain until the next attempt.",
-        (
-            f"max by (reason) (agentplane_notifications_mailbox_retry_subscriptions{{{_JOB}}})",
-            "Subscriptions · {{reason}}",
-        ),
-        (f"max by (reason) (agentplane_notifications_mailbox_retry_sessions{{{_JOB}}})", "Sessions · {{reason}}"),
+        (f"max by (reason) (agentplane_notifications_mailbox_retry_subscriptions{{{_JOB}}})", "{{reason}}"),
     )
     result.chart(
         18,

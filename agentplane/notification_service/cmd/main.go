@@ -89,7 +89,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.databaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, wakeup.WorkChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}

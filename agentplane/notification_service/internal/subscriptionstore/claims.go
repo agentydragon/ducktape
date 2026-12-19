@@ -29,7 +29,6 @@ var subscriptionLease = lease.Table{Name: "subscription", Key: []string{"id"}, H
 // ErrClaimLost unless the lease is still this worker's.
 type Claim struct {
 	SubscriptionID uuid.UUID
-	SessionID      string
 	// Owner is the execution Identity the subscription was created for.
 	Owner Owner
 	held  lease.Lease
@@ -43,12 +42,12 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 		var found Claim
 		var overdueSeconds float64
 		err := tx.QueryRowContext(ctx, `
-			SELECT id, session_id, owner_identity_name, owner_identity_uid,
+			SELECT id, owner_identity_name, owner_identity_uid,
 				GREATEST(0, EXTRACT(EPOCH FROM now() - next_attempt)) FROM subscription
-			WHERE NOT cancelled AND expires_at > now() AND next_attempt <= now()
+			WHERE expires_at > now() AND next_attempt <= now()
 				AND (claim_until IS NULL OR claim_until <= now())
 			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
-			&found.SubscriptionID, &found.SessionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID, &overdueSeconds,
+			&found.SubscriptionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID, &overdueSeconds,
 		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -126,7 +125,7 @@ func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
 func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
 	return s.nextDeadline(ctx, `
 		SELECT min(greatest(next_attempt, claim_until)) FROM subscription
-		WHERE NOT cancelled AND expires_at > now() AND next_attempt IS NOT NULL`)
+		WHERE expires_at > now() AND next_attempt IS NOT NULL`)
 }
 
 // nextDeadline reads the one deadline query selects, nil when it selects none.
@@ -150,15 +149,15 @@ type DueSubscription struct {
 	Generation int64
 }
 
-// Source returns the claimed subscription if its source is still due, or nil: a subscription cancelled, expired
-// or rescheduled since it was claimed is not.
+// Source returns the claimed subscription if its source is still due, or nil: a subscription expired or
+// rescheduled since it was claimed is not.
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
 	subscription, _, err := watchrow.Scan(s.db.QueryRowContext(ctx, `
 		SELECT `+watchrow.Columns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
-		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
+		WHERE s.id = $1 AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
 		watchrow.Now(), &afterSequence, &generation, &app, &installation, &repository)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -175,18 +174,18 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 }
 
 // SourceFailed records that the subscription's source could not be processed, and defers its next attempt by
-// retryAfter. The failure's start moves only when its kind changes. A subscription that was cancelled, expired
-// or renewed since it was read as source (its version moved) keeps its state.
+// retryAfter. The failure's start moves only when its kind changes. A subscription that expired since it was
+// read as source keeps its state.
 func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
 	var updated bool
 	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		failed := watchrow.Now()
 		result, err := tx.ExecContext(ctx, `
-			UPDATE subscription SET next_attempt = $4,
-				error_since = CASE WHEN error_kind IS DISTINCT FROM $5 THEN $3 ELSE error_since END,
-				error_kind = $5, error = $6, error_observed_at = $3
-			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $7 AND expires_at > $3`,
-			source.ID, claim.SessionID, failed, failed.Add(retryAfter), kind, message, source.Version)
+			UPDATE subscription SET next_attempt = $3,
+				error_since = CASE WHEN error_kind IS DISTINCT FROM $4 THEN $2 ELSE error_since END,
+				error_kind = $4, error = $5, error_observed_at = $2
+			WHERE id = $1 AND expires_at > $2`,
+			source.ID, failed, failed.Add(retryAfter), kind, message)
 		if err != nil {
 			return err
 		}
@@ -209,9 +208,8 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $3
-				WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4 AND generation = $5`,
-			source.ID, claim.SessionID, until, source.Version, source.Generation)
+			`UPDATE subscription SET next_attempt = $2 WHERE id = $1 AND generation = $3`,
+			source.ID, until, source.Generation)
 		if err != nil {
 			return err
 		}

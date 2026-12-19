@@ -37,9 +37,10 @@ func (d *mailboxDispatcher) watch(t *testing.T, source *notificationspb.Source) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := uuid.NewString()
-	d.watches = append(d.watches, &dispatcherpb.ProviderSubscription{SubscriptionId: id, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
-	return id
+	id := uuid.New()
+	d.mailbox.Route(id, testSession)
+	d.watches = append(d.watches, &dispatcherpb.ProviderSubscription{SubscriptionId: id.String(), SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
+	return id.String()
 }
 
 func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.ProviderSubscriptionChange]) error {
@@ -88,7 +89,7 @@ func (d *mailboxDispatcher) DeliverProviderObservation(ctx context.Context, r *d
 	if accepted, _ := d.decisions.Load(id); accepted != true {
 		return nil, status.Error(codes.FailedPrecondition, "unaccepted watch")
 	}
-	_, err := d.mailbox.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{SessionId: testSession, Event: &dispatcherpb.MailboxEvent{Provider: r.Provider, SourceEventKey: r.SourceEventKey, SubscriptionIds: r.SubscriptionIds, Payload: r.Payload}})
+	_, err := d.mailbox.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{Event: &dispatcherpb.MailboxEvent{Provider: r.Provider, SourceEventKey: r.SourceEventKey, SubscriptionIds: r.SubscriptionIds, Payload: r.Payload}})
 	if err != nil {
 		return nil, err
 	}

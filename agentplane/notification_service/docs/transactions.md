@@ -57,7 +57,7 @@ adds any new subscription IDs without duplicating the event.
 
 [GitHub recording](../internal/sources/github/publication/fanout/deliveries.go) has three steps.
 
-1. Prepare the page under the shared GitHub lock. Check the claim, subscription version, grant
+1. Prepare the page under the shared GitHub lock. Check the claim, subscription expiry, grant
    validity and subject generation. A stale page discovered here sends nothing.
 2. Release the transaction and append to the Dispatcher. An append failure leaves the checkpoint
    unchanged, even if earlier entries in the page reached the mailbox.

@@ -53,7 +53,7 @@ func (g *State) CommentSince(ctx context.Context, key CommentRefreshKey, overlap
         coalesce((SELECT min(github_comments_since) FROM subscription
             WHERE github_app_id = $1 AND github_installation_id = $2 AND github_repository_id = $3
                 AND github_subject_kind = $4 AND github_subject_key = $5
-                AND NOT cancelled AND expires_at > now()), now()),
+                AND expires_at > now()), now()),
         last_success_at - make_interval(secs => $7))
         FROM github_comment_refresh WHERE app_id = $1 AND installation_id = $2
         AND repository_id = $3 AND subject_kind = $4 AND subject_key = $5 AND event = $6`,

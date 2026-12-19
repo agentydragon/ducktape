@@ -31,7 +31,7 @@ func (s *Store) recordMailboxRetry(ctx context.Context, provider, message string
 }
 
 // RegisterMailboxRetryMetrics runs before workers start. The counter is local to this replica.
-// The gauges sample the same durable state on each replica, so aggregate them with max.
+// The gauge samples the same durable state on each replica, so aggregate it with max.
 func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registration, error) {
 	retries, err := meter.Int64Counter("agentplane_notifications_mailbox_retries_total",
 		metric.WithDescription("Committed subscription retries after a mailbox refusal by provider and reason"))
@@ -40,11 +40,6 @@ func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registra
 	}
 	subscriptions, err := meter.Int64ObservableGauge("agentplane_notifications_mailbox_retry_subscriptions",
 		metric.WithDescription("Active subscriptions scheduled to retry after a mailbox refusal by last reason"))
-	if err != nil {
-		return nil, err
-	}
-	sessions, err := meter.Int64ObservableGauge("agentplane_notifications_mailbox_retry_sessions",
-		metric.WithDescription("Distinct destination Sessions with mailbox retries by last reason across all providers"))
 	if err != nil {
 		return nil, err
 	}
@@ -58,11 +53,10 @@ func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registra
 		// Emit explicit zeroes on recovery, but never on a failed read.
 		for message, reason := range mailboxReasons {
 			attrs := metric.WithAttributes(attribute.String("reason", reason))
-			observer.ObserveInt64(subscriptions, byMessage[message].subscriptions, attrs)
-			observer.ObserveInt64(sessions, byMessage[message].sessions, attrs)
+			observer.ObserveInt64(subscriptions, byMessage[message], attrs)
 		}
 		return nil
-	}, subscriptions, sessions)
+	}, subscriptions)
 	if err != nil {
 		return nil, err
 	}
@@ -70,27 +64,25 @@ func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registra
 	return registration, nil
 }
 
-type mailboxCounts struct{ subscriptions, sessions int64 }
-
-func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]mailboxCounts, error) {
-	// One read per export. Include retries in backoff, exclude expired or cancelled subscriptions.
+func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]int64, error) {
+	// One read per export. Include retries in backoff, exclude expired subscriptions.
 	rows, err := s.db.QueryContext(ctx, `
-			SELECT error, count(*), count(DISTINCT session_id) FROM subscription
-			WHERE NOT cancelled AND expires_at > now() AND next_attempt IS NOT NULL
+			SELECT error, count(*) FROM subscription
+			WHERE expires_at > now() AND next_attempt IS NOT NULL
 			  AND error_kind = $1 AND error IN ($2, $3, $4)
 			GROUP BY error`, model.FailureProcessingError, model.MailboxSessionClosed, model.MailboxMissing, model.MailboxError)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	byMessage := make(map[string]mailboxCounts)
+	byMessage := make(map[string]int64)
 	for rows.Next() {
 		var message string
-		var c mailboxCounts
-		if err := rows.Scan(&message, &c.subscriptions, &c.sessions); err != nil {
+		var count int64
+		if err := rows.Scan(&message, &count); err != nil {
 			return nil, err
 		}
-		byMessage[message] = c
+		byMessage[message] = count
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

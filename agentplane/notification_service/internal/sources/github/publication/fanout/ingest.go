@@ -27,7 +27,7 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 			}
 			if err := tx.QueryRowContext(ctx, `
 				WITH batch AS (
-					SELECT id FROM subscription WHERE github_app_id = $1 AND NOT cancelled
+					SELECT id FROM subscription WHERE github_app_id = $1
 						AND expires_at > now() AND error IS NULL
 						AND (id > nullif($2, '')::uuid OR $2 = '')
 						AND (claim IS NOT NULL OR next_attempt IS NULL OR next_attempt > now())
