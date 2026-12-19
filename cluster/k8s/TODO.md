@@ -2,6 +2,14 @@
 
 Audit findings deferred for later.
 
+## GitLab Toolbox backup scratch space
+
+- [ ] The Toolbox backup stages each archive in a node-local `emptyDir` (`toolbox-tmp`) on the node's
+      HDD system disk, which also holds `/var/lib/containerd`. On 2026-12-19 it saturated
+      `ovh-ns102453`'s `sda` for hours and stalled container creation there. Consider scheduling the
+      backup on a node whose `emptyDir` storage is SSD, or giving `toolbox-tmp` an SSD-backed volume.
+      Size it from the archive without the registry (`--skip registry` in `cluster/cdk8s/gitlab/app.py`).
+
 ## LiteLLM Crossplane provider pin
 
 - [ ] Replace the pinned `agentydragon/provider-litellm` commit and

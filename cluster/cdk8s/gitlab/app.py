@@ -281,21 +281,11 @@ def _values() -> dict[str, object]:
                         "schedule": "17 5 * * *",
                         "timeZone": "Etc/UTC",
                         "concurrencyPolicy": "Forbid",
-                        "extraArgs": "--maximum-backups 30",
+                        # Registry blobs already live in SeaweedFS; staging them in the node-local scratch
+                        # emptyDir saturates an HDD node for hours. CNPG backs up the registry database.
+                        "extraArgs": "--maximum-backups 30 --skip registry",
                     },
                     "objectStorage": {"backend": "s3", "config": {"secret": BACKUP_S3CFG_SECRET, "key": "config"}},
-                    # Dumps the registry's tag index beside its blobs; the role owns the database.
-                    "registry": {
-                        "database": {
-                            "backupUser": REGISTRY_DATABASE,
-                            "restoreUser": REGISTRY_DATABASE,
-                            "password": {
-                                "secret": REGISTRY_PASSWORD.name,
-                                "backupPasswordKey": "password",
-                                "restorePasswordKey": "password",
-                            },
-                        }
-                    },
                 },
                 # GitLab renders these with `tpl` as YAML text, not a values list.
                 "extraVolumes": (
