@@ -67,7 +67,7 @@ private def reinstalledCalls (input : GraphInput) (initial state : GraphState)
             (fun ns => MachineClient.catchUser (MachineClient.invoke ns "bump" 64 .undef [.bool true])
               (fun _ => MachineClient.read ns "now")),
             (fun ns => MachineClient.read ns "stable")]
-          let sequence := fun ns => steps.mapM (fun action => action ns)
+          let sequence : (Name → Option Addr) → M World.probe (List Val) := fun ns => steps.mapM (fun action => action ns)
           have _trace := MachineClient.installed strict normal src dst member resolved unique sequence
           let .ok [.num 0, .num 1, .num 0] _ := MachineClient.run dst owner.name referenceFuel sequence
             | throw (IO.userError "catch handler did not see the write or snapshot changed")
