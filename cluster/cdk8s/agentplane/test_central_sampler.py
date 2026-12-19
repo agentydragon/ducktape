@@ -169,7 +169,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             "antigravity/ant-messages/gemini-3.5-flash-lite",
         ],
         "chatgpt-sub-gpt6": [
-            "chatgpt-sub/oai-responses/gpt-6.2-astra",
             "chatgpt-sub/oai-responses/gpt-6-luna",
             "chatgpt-sub/oai-responses/gpt-6.2-sol",
             "chatgpt-sub/oai-responses/gpt-6.1-terra",
