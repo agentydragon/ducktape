@@ -67,11 +67,15 @@ exports and normal post-drain states, test the [caller sequence](PLAN.md#after-s
 mutate, throw after a write and reread both aliases from the caught
 state. The remaining checks below are regression references.
 
-**Check the current [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
-and `ordered_alias_test` in this package. The [ordered test](Operations/OrderedAliasTest.lean)
-instantiates [Exact](Operations/FixedLayoutContract.lean) and checks the
-empty versus inert schedule, one-tick cutoff and redirected entry export.
-This exercises the proof interface; the CLI still uses the callers above.
+**Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
+for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
+inert schedules, one-tick cutoff and redirected entry export.
+`ordered_alias_no_recursive_comparison_test` excludes
+`corejs_ordered_run_comparison` transitively from the alias runner.
+Other schedule dependencies still reach `Eval`. Run
+`fixed_layout_contract_axioms_test` for the remaining layout theorems and
+`legacy_holds_axioms_test` for the generic recursive claim, including
+the ordered branch of `MoveProof.holds`.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact
 YAML, flags, first differing observation and emitted owner. Determine

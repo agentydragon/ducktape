@@ -82,8 +82,16 @@ rows at every common display and bound gives `all-outcomes`. Its
 `SameExports` premise compares the selected entries' public name/address
 pairs. A snapshot can start at the same value as a live export and still
 refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
-rejects this substitution and exercises the ordered instance on a split
-with a suspended call.
+rejects this substitution. The suspended-call fixture and the separate
+[FIFO control](Operations/ScalarStartupTest.lean) no longer construct
+`FixedLayout.Exact`. [MachineFamily.orderedFor?](Operations/MachineBeforeJobs.lean)
+requires saved machine evidence and compares the first tick of both
+full schedules. It supplies entry export agreement and pre-drain equality
+in each admitted world at every common display and bound. [MachineStartup.carry](Operations/MachineStartupEvidence.lean)
+then transfers the normal source checkpoint and its FIFO drain at the
+chosen bound. This removes the ordered fixture adapters; the
+[strict startup check](Operations/StartupTransfer.lean) still permits
+a separate transfer at the selected bound.
 
 `published` takes a successful operation log and a supplied checked readback.
 The log preserves resolved name/address pairs for each original module
