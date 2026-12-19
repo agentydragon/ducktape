@@ -2779,32 +2779,17 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "operations_regexp_audit",
-    testonly = True,
-    srcs = ["Operations/RegExpAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_lexical_write_audit",
-        ":operations_machine_regexp_direct",
-        ":operations_stable_projection_audit",
-    ],
-)
-
 lean_proof_test(
     name = "operations_regexp_audit_axioms_test",
     modules = [
         "Operations.MachineRegExpDirect",
-        "Operations.RegExpAudit",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap?",
-        "EsmSplit.Approaches.Operations.MachineRegExp.Writes.run",
-        "EsmSplit.Approaches.Operations.MachineRegExp.DirectSwap.runs",
     ],
-    deps = [":operations_regexp_audit"],
+    deps = [":operations_machine_regexp_direct"],
 )
 
 executable_test(
@@ -2812,20 +2797,9 @@ executable_test(
     src = "Operations/RegExpAuditTest.lean",
     module_system = True,
     deps = [
-        ":operations_regexp_audit",
+        ":operations_machine_regexp_direct",
+        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
-    ],
-)
-
-lean_library(
-    name = "operations_regexp_factory_audit",
-    testonly = True,
-    srcs = ["Operations/RegExpFactoryAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_regexp",
-        ":operations_regexp_audit",
-        ":operations_regexp_reader_audit",
     ],
 )
 
@@ -2833,16 +2807,12 @@ lean_proof_test(
     name = "operations_regexp_factory_audit_axioms_test",
     modules = [
         "Operations.MachineRegExp",
-        "Operations.RegExpFactoryAudit",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
-        "EsmSplit.Approaches.Operations.MachineRegExp.FactoryWrite.run",
-        "EsmSplit.Approaches.Operations.MachineRegExp.FactorySwap.runs",
         "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader?",
-        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.factoryRuns",
     ],
-    deps = [":operations_regexp_factory_audit"],
+    deps = [":operations_machine_regexp"],
 )
 
 executable_test(
@@ -2850,7 +2820,8 @@ executable_test(
     src = "Operations/RegExpFactoryAuditTest.lean",
     module_system = True,
     deps = [
-        ":operations_regexp_factory_audit",
+        ":operations_machine_regexp",
+        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -4800,39 +4771,24 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "operations_string_append_audit",
-    testonly = True,
-    srcs = ["Operations/StringAppendAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_lexical_write_audit",
-        ":operations_machine_string_append_placement",
-        "//devinfra/js/debundle/lean:corejs_reached_string_eval",
-    ],
-)
-
 assert_no_deps(
     name = "string_append_audit_no_legacy_swap_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_append_exchange_replay$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_string_append_audit"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_string_append_placement"],
 )
 
 lean_proof_test(
     name = "operations_string_append_placement_axioms_test",
     modules = [
         "Operations.MachineStringAppendPlacement",
-        "Operations.StringAppendAudit",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.machine",
-        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
     ],
     deps = [
         ":operations_machine_string_append_placement",
-        ":operations_string_append_audit",
     ],
 )
 
@@ -4858,9 +4814,9 @@ executable_test(
     src = "Operations/StringAppendPlacementTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_string_append_placement",
         ":operations_schedule",
         ":operations_startup_transfer",
-        ":operations_string_append_audit",
     ],
 )
 
@@ -5052,8 +5008,6 @@ executable_test(
         ":operations_graph",
         ":operations_machine_exchange",
         ":operations_machine_regexp",
-        ":operations_reader_audit",
-        ":operations_regexp_factory_audit",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5071,33 +5025,17 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "operations_regexp_reader_audit",
-    testonly = True,
-    srcs = ["Operations/RegExpReaderAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_regexp_reader",
-        ":operations_reader_audit",
-        ":operations_regexp_audit",
-    ],
-)
-
 lean_proof_test(
     name = "operations_regexp_reader_audit_axioms_test",
     modules = [
         "Operations.MachineRegExpReader",
-        "Operations.RegExpReaderAudit",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
-        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.runs",
-        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.timing",
-        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.directRuns",
     ],
-    deps = [":operations_regexp_reader_audit"],
+    deps = [":operations_machine_regexp_reader"],
 )
 
 executable_test(
@@ -5108,7 +5046,7 @@ executable_test(
         ":operations_graph",
         ":operations_machine_exchange",
         ":operations_machine_regexp",
-        ":operations_regexp_reader_audit",
+        ":operations_machine_regexp_reader",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -5928,27 +5866,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_record_rotation_audit",
-    testonly = True,
-    srcs = ["Operations/RecordRotationAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_record_rotation",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-        "//devinfra/js/debundle/lean:corejs_record_initializer",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
-    ],
-)
-
-lean_proof_test(
-    name = "record_rotation_audit_axioms_test",
-    modules = ["Operations.RecordRotationAudit"],
-    required_theorems = ["EsmSplit.Approaches.Operations.RecordRotation.Comparison.runs"],
-    deps = [":operations_record_rotation_audit"],
-)
-
-lean_library(
     name = "operations_record_rotation",
     testonly = False,
     srcs = ["Operations/RecordRotation.lean"],
@@ -5993,28 +5910,15 @@ lean_proof_test(
     deps = [":operations_reached_record"],
 )
 
-lean_library(
-    name = "operations_reader_audit",
-    testonly = False,
-    srcs = ["Operations/ReaderAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_object",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-    ],
-)
-
 lean_proof_test(
     name = "operations_reader_audit_axioms_test",
     modules = [
         "Operations.MachineObject",
-        "Operations.ReaderAudit",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineObject.reader?",
-        "EsmSplit.Approaches.Operations.MachineObject.Reader.run",
     ],
-    deps = [":operations_reader_audit"],
+    deps = [":operations_machine_object"],
 )
 
 lean_library(

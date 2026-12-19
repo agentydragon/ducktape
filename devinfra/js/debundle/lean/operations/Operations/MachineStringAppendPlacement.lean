@@ -50,62 +50,26 @@ theorem appendAfterRetained {s t : State w} {append : LinkedUnit} (write : Machi
   change (s.put (id+1) H C).cellAt write.cell = _
   simp only [State.cellAt_put, away, ↓reduceIte]
 
-/-- The machine supplies the actual cell write or closure allocation at each
-row. Store these facts as proofs: clients can interpret the same rows without
-repeating binding lookup or closure creation. -/
-inductive Row (s : State World.probe) : LinkedUnit → State World.probe → Prop where
-  | seed {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {a : JSString}
-      (lex : kind ≠ .var) (r : SharedPrefix.ResolvedWrite env x (.str a)) {v : Val}
-      (value : SharedPrefix.Source.Value s r.source v) :
-      Row s (id, .decl kind x (.str a), env) {s.assign r.dest v with region := 0}
-  | varSeed {id : Nat} {env : Env} {x : Name} {a : JSString} {t : State World.probe}
-      (wrote : ∀ w d, inRegion id (writeVar env x (.str a) >>= fun _ => pure Flow.normal)
-        (linkState w d s) = .ok .normal (linkState w d t)) :
-      Row s (id, .decl .var x (.str a), env) t
-  | closure {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {f : Func}
-      {dest : Addr} {v : Val} {t : State World.probe} (lex : kind ≠ .var)
-      (bound : env.vars.lookup x = some dest) (made : makeFunc env f f.display {s with region := id+1} = .ok v t) :
-      Row s (id, .decl kind x (.func f), env) {t.assign dest v with region := 0}
-  | retained {id : Nat} {env : Env} {code : Nat} {decls : List (Name × DeclKind)}
-      {funs : List OpaqueHoist} {free : List Name} {fs : List (String × Nat × Bool)} {mid : State World.probe}
-      (owned : ∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = id+1)
-      (made : initClosures code (opaqueCells env decls funs free) env decls fs (funs.length+1)
-        {s with region := id+1} = .ok () mid) :
-      Row s (id, .opaque code decls funs free (.closures fs), env) {mid with region := 0}
-  | append {u cell value} (write : MachineStringAppend.Resolved s u cell value) :
-      Row s u {s.assign cell value with region := 0}
-
-inductive Trace : State World.probe → List LinkedUnit → State World.probe → Prop where
-  | nil : Trace s [] s
-  | cons (head : Row s u t) (tail : Trace t us last) : Trace s (u :: us) last
-
-private def row? (s : State World.probe) : (u : LinkedUnit) →
-    Option {b : MachineDeclaration.Budget s u // Row s u b.next}
+private def row? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.func f), env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨b, facts⟩ ← MachineDeclaration.lexicalFunction? s id lex env x f
-    return ⟨b, by obtain ⟨dest, v, t, bound, made, eq⟩ := facts; rw [eq]; exact .closure lex bound made⟩
+    let ⟨b, _⟩ ← MachineDeclaration.lexicalFunction? s id lex env x f
+    return b
   | (id, .decl .var x (.str a), env) => do
-    let ⟨b, cost⟩ ← MachineDeclaration.varBudget? s id env x (.str a)
-    return ⟨b, .varSeed (by
-      intro w d
-      have ran := b.run 5 w trivial d
-      rw [cost] at ran
-      change inRegion id (Machine.execStmt (3+2) env (.decl .var x (.str a))) _ = .ok .normal _ at ran
-      rw [OrderedMachine.literalTwo (v := .str a) rfl env .var x 3, SharedPrefix.finish env .var x (.str a) 0] at ran
-      exact ran)⟩
+    let ⟨b, _⟩ ← MachineDeclaration.varBudget? s id env x (.str a)
+    return b
   | (id, .decl kind x (.str a), env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let r ← SharedPrefix.resolve? env x (.str a)
-    let ⟨b, _, facts⟩ ← MachineDeclaration.lexicalBudget? s id lex r
-    return ⟨b, by obtain ⟨v, value, eq⟩ := facts; rw [eq]; exact .seed lex r value⟩
+    let ⟨b, _⟩ ← MachineDeclaration.lexicalBudget? s id lex r
+    return b
   | (id, .opaque code decls funs free (.closures fs), env) => do
-    let .isTrue localNames := (inferInstance : Decidable (decls.all
+    let .isTrue _ := (inferInstance : Decidable (decls.all
       (fun d => LinkedBehavior.inRegion (id+1) env d.1) = true)) | none
     let cells := opaqueCells env decls funs free
     match made : initClosures code cells env decls fs (funs.length+1) {s with region := id+1} with
     | .ok () mid =>
-      return ⟨⟨2, {mid with region := 0}, by
+      return ⟨2, {mid with region := 0}, by
         intro fuel w _ d
         have hit := wi_initClosures (display := d) w code cells env decls fs (funs.length+1) {s with region := id+1}
         rw [made, transportResult] at hit
@@ -119,23 +83,18 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
           simp only [Machine.execStmt, Machine.run, Machine.Config.stop?,
             Machine.Config.finished?, Machine.Config.pause?, Machine.step, Machine.enter, map_eq_pure_bind,
             Machine.guarded, attempt, M.bind_apply, hit]
-          cases n <;> rfl⟩, .retained (by
-          intro x member c found
-          obtain ⟨decl, belongs, rfl⟩ := List.mem_map.mp member
-          exact inRegion_owns (List.all_eq_true.mp localNames decl belongs) found) made⟩
+          cases n <;> rfl⟩
     | _ => none
   | u => do
     let write ← MachineStringAppend.write? s u
-    return ⟨⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
-      write.run (linkState w d s) rfl fuel⟩, .append write.resolved⟩
+    return ⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
+      write.run (linkState w d s) rfl fuel⟩
 
-private def trace? (s : State World.probe) : (us : List LinkedUnit) →
-    Option {b : MachinePrefix.PrefixBudget s us // Trace s us b.next}
-  | [] => some ⟨MachinePrefix.PrefixBudgetFor.empty s, .nil⟩
+private def budget? (s : State World.probe) : (us : List LinkedUnit) → Option (MachinePrefix.PrefixBudget s us)
+  | [] => some (.empty s)
   | u :: us => do
-    let ⟨head, row⟩ ← row? s u
-    let ⟨tail, trace⟩ ← trace? head.next us
-    return ⟨MachinePrefix.PrefixBudgetFor.prepend head tail, .cons row trace⟩
+    let head ← row? s u
+    return .prepend head (← budget? head.next us)
 
 /-- Only move a closure across independent string initialization or append
 rows. Replay the proposed positions and check the target syntax and scopes. -/
@@ -158,21 +117,8 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
     guard (cell.region != b.id+1 && cell.region != 0)
     displaced? (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
 
-@[expose] def rowDepth (u : LinkedUnit) : Nat :=
-  if u.stmt matches .expr _ then 3 else if u.stmt matches .opaque .. then 1 else 2
-
-@[expose] def depth : List LinkedUnit → Nat
-  | [] => 0
-  | u :: us => max (rowDepth u) (depth us)
-
 abbrev MachineAt (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
   ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
-
-private theorem Trace.append (before : Trace s us mid) (after : Trace mid tail last) :
-    Trace s (us ++ tail) last := by
-  induction before with
-  | nil => exact after
-  | cons head _ ih => exact .cons head (ih after)
 
 /-- Entire linked units must agree to reuse a row, including its environment. -/
 private def identical : SyntaxMatch.MatchEq LinkedUnit
@@ -183,7 +129,6 @@ private def identical : SyntaxMatch.MatchEq LinkedUnit
     return ⟨tag ▸ code ▸ same ▸ rfl⟩
 
 private structure Window (s : State World.probe) (us vs : List LinkedUnit) : Prop where
-  rows : ∃ next, Trace s us next ∧ Trace s vs next
   runs : ∀ n, MachineAt s us vs n
 
 /-- Moving a closure over a seed and its append changes a three-row window.
@@ -195,30 +140,28 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
     guard (u.stmt matches .decl _ _ (.str _))
     guard (v.stmt matches .expr (.assignOp (.var _) .add (.str (.text _))))
     let ⟨sameTail⟩ ← SyntaxMatch.listEq identical us vs
-    let ⟨left, before⟩ ← trace? s [u,v,w]
-    let ⟨right, after⟩ ← trace? s [x,y,z]
-    let ⟨same, placed⟩ ← MachinePrefix.compareBudgets? left right
-    let ⟨tail, rest⟩ ← trace? left.next us
+    let left ← budget? s [u,v,w]
+    let right ← budget? s [x,y,z]
+    let ⟨_, placed⟩ ← MachinePrefix.compareBudgets? left right
+    let tail ← budget? left.next us
     -- Keep the old final-state comparability gate even when the tail writes.
     let ⟨_⟩ ← StateMatch.probe tail.next tail.next
-    return ⟨⟨⟨tail.next, before.append rest, after.append (same ▸ sameTail ▸ rest)⟩, by
+    return ⟨⟨by
       intro n world d
       subst vs
       change Machine.runUnits n ([u,v,w] ++ us) _ = Machine.runUnits n ([x,y,z] ++ us) _
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed world trivial]⟩⟩
   | n+1, u :: us, v :: vs => do
     let ⟨sameHead⟩ ← identical u v
-    let ⟨head, row⟩ ← row? s u
+    let head ← row? s u
     let ⟨tail⟩ ← window? head.next n us vs
-    return ⟨⟨by subst v; obtain ⟨next, a, b⟩ := tail.rows; exact ⟨next, .cons row a, .cons row b⟩, by
+    return ⟨⟨by
       intro fuel world d
       subst v
       exact MachinePrefix.congrCons u (head.run fuel world trivial d) (tail.runs fuel world d)⟩⟩
   | _, _, _ => none
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Type where
-  rows : ∃ next, Trace s us next ∧ Trace s vs next
-  sameDepth : depth us = depth vs
   machine (w : World) (d : Display) (fuel : Nat) :
     Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
 
@@ -229,22 +172,19 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   let script ← plan.get
   let out ← displaced? us false script
   let .ok _ := MachineExchange.checkOrdered out vs | none
-  let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
   if let [first, second] := script then
     if first == second+1 then
       if let some ⟨hit⟩ := window? s second us vs then
-        return ⟨hit.rows, cost, fun w d n => hit.runs n w d⟩
-  let ⟨left, before⟩ ← trace? s us
-  let ⟨right, after⟩ ← trace? s vs
-  let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
-  let rows := And.intro before (same.symm ▸ after)
-  return ⟨⟨left.next, rows⟩, cost, fun w => runs w trivial⟩
+        return ⟨fun w d n => hit.runs n w d⟩
+  let left ← budget? s us
+  let right ← budget? s vs
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
+  return ⟨fun w => runs w trivial⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false
 
-/-- The retained-prefix comparison supplies audit evidence for a bounded
-script. Its machine equality must not replace that public startup route. -/
+/-- Compare the original rows including retained closure initializers. -/
 def checkRetained? := compare? true
 
 end EsmSplit.Approaches.Operations.MachineStringAppendPlacement

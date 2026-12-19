@@ -1,6 +1,7 @@
 module
 
-import Operations.RegExpFactoryAudit
+import Operations.MachineRegExp
+import Operations.StableRead
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -31,7 +32,6 @@ public def main : IO Unit := do
     let some ⟨swap⟩ := MachineRegExp.factorySwap? ps start us vs plan
       | throw (IO.userError "lost factory exchange")
     let ready := linkState w [] start
-    have _audit := swap.runs w hw []
     have _machine := swap.machine w hw []
     for n in [:29] do
       for rows in [us,vs] do

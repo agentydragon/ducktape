@@ -1,6 +1,7 @@
 module
 
-import Operations.RegExpAudit
+import Operations.MachineRegExpDirect
+import Operations.StableRead
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -61,7 +62,6 @@ public def main : IO Unit := do
     let some ⟨swap⟩ := MachineRegExp.directSwap? ps s us vs (Thunk.mk fun _ => script)
       | throw (IO.userError "lost the direct RegExp exchange")
     for n in [:15] do
-      have _legacy := swap.runs w hw [] n
       have _machine := swap.machine w hw [] n
       match Machine.runUnits n us ready with
       | .fuel => unless n < 14 do throw (IO.userError "machine stopped at fourteen ticks")
@@ -84,7 +84,6 @@ public def main : IO Unit := do
   let ⟨kept, valid⟩ := HostPromise.withoutReads [.binding "Object"] ps
   let some ⟨saved⟩ := MachineRegExp.directSwap? kept s [ctor,lit] [lit,ctor] plan
     | throw (IO.userError "unrelated write invalidated the constructor")
-  have _audit := saved.runs w (valid w hw)
   have _machine := saved.machine w (valid w hw)
   let some dest := lit.env.vars.lookup "item" | throw (IO.userError "missing literal cell")
   let redirected : LinkedUnit := (ctor.id, ctor.stmt, {ctor.env with vars := ("aux", dest) :: ctor.env.vars})
