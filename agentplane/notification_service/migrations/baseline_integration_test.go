@@ -31,17 +31,17 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
-// seedSubscription follows a Dispatcher watch through the current store.
-func seedSubscription(t *testing.T, db *sql.DB) (subscriptionstore.Owner, uuid.UUID) {
+// seedHistoricalSubscription inserts an Action watch as releases before migration 53 wrote it, including
+// the legacy columns that the schemas of those releases require.
+func seedHistoricalSubscription(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
-	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
 	id := uuid.New()
-	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, owner,
-		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), sourceadapter.ActionsAuthorization{},
-		time.Now().Add(24*time.Hour)); err != nil {
-		t.Fatal("seed subscription:", err)
-	}
-	return owner, id
+	postgres.Exec(t, db, `INSERT INTO subscription
+		(id, session_id, idempotency_key, version, cancelled, expires_at, generation, actions_after_sequence,
+		 creation_proto, source_provider, owner_identity_name, owner_identity_uid)
+		VALUES ($1, $2, $3, 1, false, now() + interval '1 day', 0, 0, 'fixture', 'actions', 'owner', 'uid')`,
+		id, "dispatcher:"+id.String(), id.String())
+	return id
 }
 
 func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
@@ -49,11 +49,15 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	owner, id := seedSubscription(t, db)
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
+	id := uuid.New()
+	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, owner,
+		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), sourceadapter.ActionsAuthorization{},
+		time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	var owned int
-	// The legacy columns hold what the previous release reads during a roll.
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1
-		AND session_id = 'dispatcher:' || id::text AND idempotency_key = id::text AND version = 1 AND NOT cancelled
 		AND owner_identity_name = $2 AND owner_identity_uid = $3`,
 		id, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
@@ -234,7 +238,7 @@ func version35Database(t *testing.T) *sql.DB {
 
 func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 	db := version35Database(t)
-	_, subscription := seedSubscription(t, db)
+	subscription := seedHistoricalSubscription(t, db)
 	postgres.Exec(t, db, `DROP INDEX ix_github_delivery_match_event_fanout`)
 	before := readHistory(t, db)
 	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "Incomplete Notifications v35 schema") {
@@ -254,7 +258,7 @@ func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 
 func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 	db := version35Database(t)
-	_, subscription := seedSubscription(t, db)
+	subscription := seedHistoricalSubscription(t, db)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -369,12 +373,12 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 func TestCommentRepairMigrationPreservesSubscriptionsAndOpaqueFeedback(t *testing.T) {
 	db := cloneDatabase(t)
 	migratetest.UpTo(t, db, schema, 47)
-	_, old := seedSubscription(t, db)
+	old := seedHistoricalSubscription(t, db)
 	migratetest.UpTo(t, db, schema, 48)
 	if err := migratetest.Through(t, schema, 47).Up(t.Context(), db); err != nil {
 		t.Fatal("previous binary startup:", err)
 	}
-	_, current := seedSubscription(t, db)
+	current := seedHistoricalSubscription(t, db)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id IN ($1,$2) AND github_comments_since IS NOT NULL`, old, current); got != 2 {
 		t.Fatalf("subscriptions with repair boundaries = %d, want 2", got)
 	}

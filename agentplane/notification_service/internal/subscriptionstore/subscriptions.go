@@ -18,7 +18,7 @@ type Owner = watchrow.Owner
 // Follow binds a Dispatcher watch to the existing source worker's checkpoint.
 // Only Dispatcher knows the destination Session. Repeated scans never reset progress.
 func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source sourceadapter.Source, authorization sourceadapter.Authorization, expires time.Time) error {
-	prepared, err := sourceadapter.PrepareSubscription(id, sourceadapter.Subscribe{Source: source, LifetimeDays: 1}, authorization)
+	prepared, err := sourceadapter.PrepareSubscription(sourceadapter.Subscribe{Source: source, LifetimeDays: 1}, authorization)
 	if err != nil {
 		return err
 	}
