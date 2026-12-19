@@ -436,6 +436,7 @@ py_library(
         ":environment_service",
         ":policy_controller",
         ":runner_gateway",
+        ":runtime_gateway",
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
