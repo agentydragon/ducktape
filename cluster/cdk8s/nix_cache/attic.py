@@ -355,6 +355,10 @@ def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -
                                 "--cache=gaffer",
                                 "--public-cache=public",
                                 "--keypair-dir=/secrets/cache-keys",
+                                # Clients skip pushing paths cache.nixos.org already serves. Changing this
+                                # list changes the immutable template, so Flux recreates the Job and it
+                                # updates the caches that already exist.
+                                "--upstream-cache-key-name=cache.nixos.org-1",
                             ],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
