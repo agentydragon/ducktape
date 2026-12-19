@@ -1266,6 +1266,9 @@ flowchart LR
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
+    SAMPLER_CHAINING_LIVE_CHECKS[Unscheduled: live sanity checks of continued API calls]
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
+    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1619,6 +1622,19 @@ recommendation yet. Question for review: which calls must reach Langfuse, with w
 
 **Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
 the gaps.
+
+### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
+
+**Unscheduled (operator request 2026-12-19).** Check chaining against the real direct APIs: the
+OpenAI Responses routes (`store` with `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`, through LiteLLM)
+and the Anthropic Messages routes (`message_threads`). Extend the manual
+`//agentplane/sampler:test_live_provider` and `:test_live_anthropic_provider` targets: a Session's
+second sampling request continues the first (`previous_response_id`, `thread: {type: continue}`),
+including across a tool round trip, and the answer uses context that only the earlier turns hold.
+Fake-provider tests already cover the request shapes; this covers what only the providers decide.
+The ChatGPT WebSocket route is out of scope: the luna canary checks it on staging.
+
+**Exit.** Both manual targets run a continued exchange against the real API and pass.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
