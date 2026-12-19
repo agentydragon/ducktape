@@ -385,8 +385,15 @@ private def captures? (rotated target : List LinkedUnit) (script : List Nat) : O
       guard (name != dst && args.any fun
         | .spreadArg (.var src) => src == name
         | _ => false)
-      let replacement ← peer.env.vars.lookup name
-      let env := {row.env with vars := (name, replacement) :: row.env.vars}
+      -- Align only spread bindings in this declaration for the structural
+      -- comparison. Trace each original environment below, including every
+      -- supplier; the destination and other rows must match unchanged.
+      let mut env := row.env
+      for arg in args do
+        if let .spreadArg (.var src) := arg then
+          guard (src != dst)
+          let replacement ← peer.env.vars.lookup src
+          env := {env with vars := (src, replacement) :: env.vars}
       let _ ← sameUnits? (rotated.set i (row.id, row.stmt, env)) target
       return none
     | _ => none

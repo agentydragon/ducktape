@@ -19,7 +19,7 @@ private def program (xs ys : List Expr) (early reuse : Bool)
   let body := if reuse then body ++ [again] else body
   ⟨"main", [tables, ⟨"main", [⟨"tables", [(name, "input"), (other, "other")]⟩], body, [("copy", "copy")]⟩]⟩
 
-private def check (a b : Program) (allowed : Bool) (joint := true) : IO Unit := do
+private def check (a b : Program) (allowed : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
@@ -33,7 +33,7 @@ private def check (a b : Program) (allowed : Bool) (joint := true) : IO Unit := 
     let proved := published.toOption.any fun r => r.proof.strength == .allOutcomes
     let expected := allowed && native
     unless proved == expected && placed.isSome == expected &&
-        shared.isSome == (expected && joint) do
+        shared.isSome == expected do
       throw (IO.userError (s!"expected={expected}, placed={placed.isSome}, " ++
         s!"shared={shared.isSome}, published={proved}"))
     if (DenseDecision.joint? ps work (some [1]) ⟨exported, empty⟩).isSome then
@@ -54,14 +54,14 @@ public def main : IO Unit := do
       let late := program a ys false true sources
       check late early allowed
       check early late allowed
-  -- Redirect both operands. The joint route handles at most one changed
-  -- binding; the full-row comparison must preserve the contents in either order.
+  -- Redirect both operands. The original schedules must allocate equal
+  -- arrays in either order.
   let both := ["input", "other"]
   for (ys, allowed) in [(a, true), ([.str "b"], false)] do
     let late := program a ys false false both
     let early := program a ys true false both "y"
-    check late early allowed false
-    check early late allowed false
+    check late early allowed
+    check early late allowed
   -- The local operand name changes as well as the resolved address.
   let late := program a a false false ["other"]
   let early := program a a true false ["input"]

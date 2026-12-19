@@ -390,8 +390,7 @@ private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
     (rows : OrderedMachine.ScheduleRows pair) : LinkedRows pair.before pair.after :=
   ⟨rows.before.full, rows.after.full, rows.before.all_eq, rows.after.all_eq⟩
 
-/-- A native spread can become a literal only at sufficient evaluator fuel.
-Keep the machine proof on the original installed rows at every fuel. -/
+/-- Compare dense spreads on the linked declarations at their reached stores. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
     (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
     Option (MachineFamily.Checked p q) := do
@@ -405,11 +404,8 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
   let _ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
   let boundary : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  if let some (machine, _) := DenseDecision.joint? promises work plan.get boundary then
-    return machine
-  let linked := fullSchedules rows
-  let _ ← checkDenseExchangeRows? promises pair.before pair.after plan.get linked
-  (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
+  let (machine, _) ← DenseDecision.joint? promises work plan.get boundary
+  return machine
 
 def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair)

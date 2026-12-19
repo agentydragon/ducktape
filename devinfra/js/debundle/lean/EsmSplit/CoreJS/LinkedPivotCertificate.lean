@@ -1115,26 +1115,6 @@ private def denseExact? (promises : List HostPromise) {source candidate : Progra
       exact exactAtDepth (first w hw display) (second w hw display) (agree w hw display) n)⟩
   else none
 
-/-- Replay the layout script on closed dense declarations without a pivot
-search. Flattened literals are valid only above both projection bounds. -/
-def checkDenseExchangeRows? (promises : List HostPromise) {source candidate : Program}
-    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (plan : Option (List Nat))
-    (rows : LinkedRows before after := .ofLinks before after) :
-    Option (PLift (RowAgreement promises before.ready rows.left rows.right .allOutcomes)) := do
-  let ⟨a, i, ⟨left⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.left
-  let ⟨b, j, ⟨right⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.right
-  -- Dense depth accepts only arrays and scalar literals. A string += row
-  -- cannot pass that check; keep its replay in the general schedule audit.
-  let (_, ⟨trace⟩) ← (ExactProjectedSwap.checkTraceUsing
-    (ExactProjectedSwap.liftRule (fun _ => True) ExactProjectedSwap.discardArray)
-    before.ready (fun _ => none) a b plan).toOption
-  denseExact? promises before after rows (max i j) (by
-    intro w hw display m enough t
-    rw [left w hw display m (Nat.le_trans (Nat.le_max_left _ _) enough),
-      right w hw display m (Nat.le_trans (Nat.le_max_right _ _) enough),
-      ExactProjectedSwap.TraceFor.runs trace w trivial display m])
-
 private theorem projectedHolds {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (rows : LinkedRows before after) (initial : before.ready = after.ready)
