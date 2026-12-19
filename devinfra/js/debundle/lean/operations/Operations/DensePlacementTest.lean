@@ -1,7 +1,8 @@
 module
 
+import Operations.DenseDecision
 import Operations.Graph
-import Operations.DenseAudit
+import Operations.MachineFamily
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -73,10 +74,9 @@ public def main : IO Unit := do
   unless plan == some [4,3,5,4,6,5] do throw (IO.userError "unexpected installed exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let check := fun ps => DenseDecision.joint? ps work plan ⟨exported, empty⟩
-  let some (checkpoint, ⟨checked⟩) := check moved.promises
+  let some (checkpoint, _) := check moved.promises
     | throw (IO.userError "missed the installed dense block")
-  have _audit := checked.holds
-  have _machine := checkpoint.before
+  discard <| IO.ofExcept (checkpoint.branch World.probe [] 128 none)
   if (check []).isSome then throw (IO.userError "accepted without native iteration")
 
   let graph ← copies "ys"
