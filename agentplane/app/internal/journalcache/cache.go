@@ -28,7 +28,7 @@ func Start(ctx context.Context, sampler, history pb.JournalStatsServiceClient) *
 }
 
 func collect(ctx context.Context, name string, client pb.JournalStatsServiceClient, dest *atomic.Pointer[pb.JournalStats]) {
-	ticker := time.NewTicker(5 * time.Minute)
+	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
 	for {
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
