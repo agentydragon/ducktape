@@ -29,7 +29,7 @@ async function runSpec(
   source,
   members,
   flags,
-  { options = [], mode = { kind: "inline_in_entry" }, order = members.map(([owner]) => owner) } = {}
+  { options = [], mode = { kind: "inline_in_entry" }, order = members.map(([owner]) => owner), chunkImports } = {}
 ) {
   const root = path.join(process.env.TEST_TMPDIR, label);
   const modules = path.join(root, "modules");
@@ -46,6 +46,7 @@ module_roots: {library: main}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: ${JSON.stringify(mode)}}
 import_order: {main: ${JSON.stringify(order)}}
+${chunkImports ? `chunk_imports: {main: ${JSON.stringify(chunkImports)}}` : ""}
 `
   );
   for (const [owner, spec] of members) {
@@ -108,7 +109,20 @@ test("pin the declaration that uses an import, not the imported binding", async 
 
 test("a module with no claims cannot import a moved owner", async () => {
   const source = "const a = 5; const b = 9; export const result = a + b;";
-  const attempt = (label, spec) => runSpec(label, source, [pin(pins[0]), ["Empty", spec]], []);
+  const [owner, left] = pin(pins[0]);
+  const attempt = (label, spec) =>
+    runSpec(
+      label,
+      source,
+      [
+        [owner, left + "imports: []\n"],
+        ["Empty", spec],
+      ],
+      [],
+      {
+        chunkImports: [{ module: "left" }],
+      }
+    );
   const refused = await attempt("empty-importer", "imports: [{module: left}]\n");
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reason, /main::empty: cannot apply imports to a module with no claimed units/);

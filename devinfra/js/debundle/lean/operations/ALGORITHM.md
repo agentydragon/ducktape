@@ -1299,20 +1299,21 @@ the child move and the existing modules' rows; [pin](Operations/OrderedDelivery.
 matches the accepted positions against that batch followed by the rename.
 Strict replay applies those operations unchanged before comparing decoded files.
 
-### Independent retries
+### Request order at the two boundaries
 
 An earlier graph check could retry with retained requests and choose by
 strength. The graph no longer does so. To preserve a bare dependency,
 list it explicitly even after its last named use moves.
 
-**Legacy outer choice.** [executePreferred](Operations/SelectorReadback.lean)
-keeps sequential execution and an already ordered ordinary success.
-Otherwise it can check one [sourceOrder?](Operations/Resolved.lean)
-proposal using the same owners and changing inferred requests. Only a
-success matching the initial startup units wins. In the [mixed case](Operations/PreferredAttemptTest.lean)
-the ordinary entry `[side,b,a]` fails and the inferred `[side,a,b]`
-succeeds. An explicit reversed entry still fails. In the target the
-author specifies the desired order up front or gets the conflict.
+**Selector execution.** [execute](Operations/SelectorReadback.lean)
+checks the converted batch once. A second proposal used to replace
+inferred rows after a refusal or a change of startup order. That could
+hide a reversed request order. The [mixed case](Operations/PreferredAttemptTest.lean)
+now declares both empty owner lists and the complete entry row
+`[side,a,b]` even with owner order `[b,a]`. Reversing the entry row to
+`[side,b,a]` reports the scheduling conflict. Explicit partial diagnostics
+can still report individual steps. Conversion of omitted rows and the
+inner graph retry are separate migration work.
 
 ### Inspecting a fixed batch
 
@@ -1380,13 +1381,11 @@ reread tree. The [authored test](Operations/SelectedReceiptTest.lean)
 inspects the resolved moves and effective import rows once, resumes once,
 and uses the inspected pair for the schedule and startup receipt. The
 callback uses the display of the prepared parts; the accepted graph stays
-in the proof. This covers one batch, not the choice between proposals in
-`executePreferred`. A weaker plain success cannot use this shortcut.
+in the proof. A weaker plain success cannot use this shortcut.
 
-The [staging proof](Operations/StageChoiceProof.lean) goes further.
-For a nonempty ordinary batch, rule out a winning alternative: the
-proposal is absent, resolves to the same batch, or fails to produce an
-ordered success. Bind that plain winner to the actual reread tree.
+The [staging proof](Operations/StageChoiceProof.lean) uses
+`execute_picked` to identify the single nonempty selector batch and
+its original steps directly from the tagged winner.
 Its installed program and display are the receipt's. The checkpoint
 equality holds at every fuel in that world; normal startup through
 drain uses the source run at the receipt bound.

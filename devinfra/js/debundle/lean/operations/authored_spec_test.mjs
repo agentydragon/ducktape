@@ -1030,7 +1030,22 @@ import_order: {main: [piece]}
   await assert.rejects(emitted.load(), { code: "ERR_MODULE_NOT_FOUND" });
 });
 
-test("inferred owner imports can enter a retained dependency through its continuation", async () => {
+// Entering the provider first used to trigger a second plan through copy.
+function refusedEarlyRead({ status, verdict, out }, units, imports) {
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /before its initialization \(TDZ\)/);
+  const failure = verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    failure.namedUnits.map(({ id }) => id),
+    units
+  );
+  assert.deepEqual(verdict.batchCheck.request.imports, imports);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+}
+
+test("authored owner imports enter a retained dependency through its continuation", async () => {
   const dir = path.join(tmp, "retained-dependency");
   const owners = path.join(dir, "modules");
   mkdirSync(path.join(owners, "input"), { recursive: true });
@@ -1047,15 +1062,12 @@ test("inferred owner imports can enter a retained dependency through its continu
   `
   );
   writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\ndata.mjs\n");
-  writeFileSync(
-    spec,
-    `main_chunk_id: main
+  const config = `main_chunk_id: main
 module_roots: {input: data}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {data: {kind: inline_in_entry}}
 import_order: {data: [copy]}
-`
-  );
+`;
   function attempt(name, imports) {
     writeFileSync(
       path.join(owners, "input/copy.yaml"),
@@ -1083,16 +1095,31 @@ ${imports}`
     assert.ifError(result.error);
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
-  const inferred = attempt("inferred", "");
-  certified(inferred);
-  for (const base of [dir, inferred.out]) {
+  writeFileSync(spec, config);
+  refusedEarlyRead(attempt("omitted", ""), [3, 4], { "data.mjs": ["data/copy.mjs"] });
+
+  writeFileSync(
+    spec,
+    config +
+      `chunk_imports:
+  main: [{chunk: data, module: copy}, {chunk: data}]
+  data: [{module: copy}]
+`
+  );
+  const authored = attempt("authored", "imports: [{chunk: data}]\n");
+  certified(authored);
+  for (const base of [dir, authored.out]) {
     const api = await import(path.join(base, "entry.mjs"));
     assert.deepEqual(Object.keys(api), ["here", "snapshot", "state"]);
     assert.equal(api.snapshot, api.state);
     assert.equal(api.here(), pathToFileURL(path.join(base, "data.mjs")).href);
   }
-  assert.equal(inferred.verdict.renames[0].module, "data/copy.mjs");
-  assert.equal(inferred.verdict.renames[0].to, "saved");
+  assert.equal(authored.verdict.renames[0].module, "data/copy.mjs");
+  assert.equal(authored.verdict.renames[0].to, "saved");
+  const empty = attempt("explicit-empty", "imports: []\n");
+  assert.equal(empty.status, 1, JSON.stringify(empty.verdict));
+  assert.match(empty.verdict.reason, /missing data\.mjs/);
+  assert.equal(existsSync(empty.out), false);
   const locked = attempt("locked", "imports: [{chunk: main}]\n");
   assert.equal(locked.status, 1, JSON.stringify(locked.verdict));
   assert.match(locked.verdict.reason, /missing data\.mjs/);
@@ -1156,14 +1183,17 @@ import_order: {main: [owner]}
   }
 });
 
-test("a provider continuation reaches the entry's intervals regardless of chunk ID order", async () => {
+test("a provider continuation reaches the entry's named owners regardless of chunk ID order", async () => {
   const dir = path.join(tmp, "provider-order");
   const owners = path.join(dir, "modules");
   const spec = path.join(dir, "config.yaml");
   const entry = path.join(dir, "main.js");
-  const pin = (folder, name) => {
+  const pin = (folder, name, imports) => {
     mkdirSync(path.join(owners, folder), { recursive: true });
-    writeFileSync(path.join(owners, folder, name + ".yaml"), `members: [{selector: {binding: {name: ${name}}}}]\n`);
+    writeFileSync(
+      path.join(owners, folder, name + ".yaml"),
+      `members: [{selector: {binding: {name: ${name}}}}]\n` + (imports === undefined ? "" : `imports: ${imports}\n`)
+    );
   };
   pin("main", "named");
   pin("provider", "copy");
@@ -1182,30 +1212,49 @@ test("a provider continuation reaches the entry's intervals regardless of chunk 
       selectorFlags: ["--chunk", provider + "=data.mjs"],
     });
 
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main, provider: before}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}, before: {kind: inline_in_entry}}
+import_order: {main: [rest, named], before: [copy]}
+`
+  );
+  refusedEarlyRead(split("before", "provider-omitted"), [4, 5], {
+    "data.mjs": ["before/copy.mjs"],
+    "main.js": ["data.mjs", "main/rest.mjs", "main/named.mjs", "main/rest-part-3.mjs"],
+  });
+
+  pin("main", "named", "[{module: a}]");
+  pin("main", "end", "[{module: named}]");
   for (const provider of ["before", "zafter"]) {
+    pin("provider", "copy", `[{chunk: ${provider}}]`);
+    pin("main", "a", `[{chunk: ${provider}}]`);
     writeFileSync(
       spec,
       `main_chunk_id: main
 module_roots: {main: main, provider: ${provider}}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}, ${provider}: {kind: inline_in_entry}}
-import_order: {main: [rest, named], ${provider}: [copy]}
+unassigned_mode: {main: {kind: inline_in_entry}, ${provider}: {kind: inline_in_entry}}
+import_order: {main: [a, named, end], ${provider}: [copy]}
+chunk_imports:
+  main: [{chunk: ${provider}, module: copy}, {chunk: ${provider}}, {module: a}, {module: named}, {module: end}]
+  ${provider}: [{module: copy}]
 `
     );
     const result = split(provider);
     certified(result);
     assert.deepEqual(
       result.verdict.modules.toSorted(),
-      ["data.mjs", "main.js", "main/named.mjs", "main/rest-part-3.mjs", "main/rest.mjs", provider + "/copy.mjs"].sort()
+      ["data.mjs", "main.js", "main/named.mjs", "main/a.mjs", "main/end.mjs", provider + "/copy.mjs"].sort()
     );
     const emitted = await load(result.out, "main.js");
     assert.equal(emitted.end.value, original.end.value);
     assert.equal(emitted.end, (await load(result.out, "data.mjs")).state);
   }
-  // The non-interval form allows an authored request list; it still has to
-  // include the provider that the entry imports.
-  const ordinary = readFileSync(spec, "utf8").replace(", split_intervals: true", "");
-  writeFileSync(spec, ordinary + "chunk_imports: {main: []}\n");
+  // An explicit empty row cannot omit the entry's provider.
+  writeFileSync(spec, readFileSync(spec, "utf8").replace(/^ {2}main: \[.*\]/m, "  main: []"));
   const fixed = split("zafter", "provider-fixed");
   assert.equal(fixed.status, 1, JSON.stringify(fixed.verdict));
   assert.match(fixed.verdict.reason, /imports: missing/);
