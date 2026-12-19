@@ -8,7 +8,7 @@ does, instead of the full context on every call. Route setting; default stays fu
   All staging ChatGPT subscription routes use WebSocket continuation through LLM ingress and
   LiteLLM 1.114.2 ([#26743](https://github.com/agentydragon/ducktape/pull/26743)). A new socket
   starts with the full current context, including when resuming a Session previously served over
-  HTTP. Subsequent eligible calls send only the new items. See [remaining checks](#responses-order).
+  HTTP. Subsequent eligible calls send only the new items. See [staging evidence](#subscription-continuation-on-staging).
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
   routes on staging. Remaining: check the unverified points below.
@@ -123,13 +123,17 @@ Session's generations in order hold the whole prompt. Session, Identity and (ove
 step/attempt attribution are unchanged. Decided (operator, 2026-12-18): new items only, grouped by
 Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full prompts.
 
-### Responses order
+### Subscription continuation on staging
 
-1. Check a tool round trip on each subscription route. Look for `continued` in
-   `sampler_provider_continuations_total`, verify CLIProxyAPI forwards `client_metadata`
-   (the Lite flag), and check Langfuse groups each turn's new items under the Session.
-2. Open: how a WebSocket turn gets step and attempt attribution (DAG
-   `SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
+On 2026-12-19, History showed successful WebSocket continuation across tool calls on
+`chatgpt-sub/oai-responses/gpt-6.3-astra`. A continued request named the preceding
+completed response and omitted 195 input items. Langfuse grouped 45 Astra generations
+under the same Session. Ordered by start time, the first had 132 input items and each
+of the next 44 had one or two. All had usage data and none were marked as errors.
+
+The operator accepted Astra as representative of the shared subscription path.
+This checks Session grouping and incremental input, not the exact headers CLIProxyAPI
+forwards. Step and attempt attribution remains open (`SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
 
 ## Anthropic message threads
 
