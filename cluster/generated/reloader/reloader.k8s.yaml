@@ -1,8 +1,10 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "reloader-reloader", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "50m", "memory": "192Mi"}, "maxAllowed": {"cpu": "1", "memory": "768Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
   labels:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   name: reloader
 spec: {}
 ---
@@ -39,11 +41,11 @@ spec:
       deployment:
         resources:
           limits:
-            cpu: 100m
-            memory: 128Mi
+            cpu: "1"
+            memory: 1Gi
           requests:
-            cpu: 10m
-            memory: 64Mi
+            cpu: 50m
+            memory: 192Mi
       enableHA: false
       ignoreCronJobs: true
       ignoreJobs: true
