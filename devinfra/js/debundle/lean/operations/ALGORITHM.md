@@ -1316,6 +1316,14 @@ author specifies the desired order up front or gets the conflict.
 
 ### Inspecting a fixed batch
 
+A fully declared batch used to discard a construction failure and replay its
+moves serially. This could diagnose a temporary layout even though the authored
+imports describe the final one. The graph planner now validates selections in
+creation order against the current owner of each original file ordinal. It builds
+each touched file once, then checks the declared providers on that graph.
+[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
+and checks the stale owner, duplicate target and omitted provider refusals.
+
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
 once with the current graph, existing paths, moves, import declarations,
 order and retention flag. Planning, order or preparation failures return
@@ -1489,9 +1497,10 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Remove the [outer proposal](#independent-retries)
-and the serial fallback after failed declared planning. A failed
-`checkUnder` route currently leads to further shape-specific checks.
+**Replacement gates.** Remove the [outer proposal](#independent-retries).
+The graph planner selects serial planning only for incomplete declarations,
+before checking any move. Require complete declarations and remove that path.
+A failed `checkUnder` route currently leads to further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 

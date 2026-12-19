@@ -520,26 +520,37 @@ private def GraphPart.move (part : GraphPart) (current : Program) (request : Mov
     | .exact _ => part.declared
   return { part with modules, declared }
 
-/-- `requests`, each moving units out of the part's original module and
-declaring its import list, planned at once. Every other module of the part
-has a declared list, so no move retains earlier requests. `GraphState.planDeclared?`
-checks each selection against the layout it would see in sequential moves.
+/-- File-local selection state. A later request can move a unit again from
+its new owner; no imports or intermediate graph are needed for that lookup. -/
+private structure DeclaredPart where
+  current : Program
+  rows : Std.HashMap Nat (String × CoreJS.Stmt)
+  requests : Array (Nat × MoveOperation) := #[]
 
-For checked batches, `settle` already groups imports in declared order. Skipping
-the stable sort preserves order within each provider and among missing providers,
-so the same missing dependency is reported first. Inferred batches still need
-the provisional order because `inferEdges` reads it before `settle`. -/
-private def GraphPart.moveAll (part : GraphPart) (current : Program) (requests : List MoveOperation)
-    (order : BatchOrder) : Except String GraphPart := do
-  let moved : Std.HashSet FileUnitOrdinal := requests.foldl (fun s r =>
-    s.insertMany (r.units.map FileUnitOrdinal.ofNat)) {}
-  let spec : EsmSplit.ModuleAssignment :=
-    { entry := current.entry
-      modules := (current.modules.map fun m =>
-        (m.name, m.body.filterMap fun (id, _) =>
-          if m.name == part.file.name && moved.contains (FileUnitOrdinal.ofNat id) then none
-          else some id)) ++
-        requests.map fun r => (r.target, r.units) }
+private def DeclaredPart.init (p : Program) : DeclaredPart :=
+  ⟨p, p.modules.foldl (fun rows m =>
+    m.body.foldl (fun rows (id, stmt) => rows.insert id (m.name, stmt)) rows) {}, #[]⟩
+
+private def DeclaredPart.select (draft : DeclaredPart) (part : GraphPart) (k : Nat) (r : MoveOperation) :
+    Except String DeclaredPart := do
+  r.checkUnits (fun id => do
+    let some (owner, stmt) := draft.rows[id]? | throw s!"unknown source unit {id}"
+    unless owner == r.source do throw s!"source unit {id} belongs to `{owner}`, not `{r.source}`"
+    return stmt) part.location (some part.file.nodes) part.absent part.selectionRows
+  let rows := r.units.foldl (fun rows id => rows.modify id fun (_, stmt) => (r.target, stmt)) draft.rows
+  return { draft with rows, requests := draft.requests.push (k, r) }
+
+/-- Generate each module once from its final ownership, preserving file order
+and the authored order of module creation. -/
+private def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) (order : BatchOrder) :
+    Except String GraphPart := do
+  let keep (owner : String) (id : Nat) := (draft.rows[id]?.map Prod.fst) == some owner
+  let requests := draft.requests.toList.map Prod.snd
+  let spec : EsmSplit.ModuleAssignment := {
+    entry := draft.current.entry
+    modules := (draft.current.modules.map fun m =>
+      (m.name, m.body.filterMap fun (id, _) => if keep m.name id then some id else none)) ++
+      requests.map fun r => (r.target, r.units.filter (keep r.target)) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
   let modules ← part.build spec (fun name => (declared[name]?).getD []) (fun _ => false) none
     (deferOrder := decide (order = .checked))
@@ -1292,25 +1303,24 @@ private structure ValidatedMove where
 private def inFile (part : GraphPart) (request : MoveOperation) (why : String) : String :=
   if part.file.name == request.source then why else s!"{part.file.name}: {why}"
 
-/-- Validate a move against a layout before constructing it. The batch planner
-also supplies the targets taken by preceding moves and any local programs
-already converted from these same parts. -/
-private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
-    (existing : List String) (taken : String → Bool) (request : MoveOperation)
-    (currentAt? : Nat → Option Program := fun _ => none) : Except String ValidatedMove := do
+private def GraphState.validateTarget (state : GraphState) (existing : List String)
+    (taken : String → Bool) (request : MoveOperation) : Except String Unit := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target
+
+/-- Validate a single move against the current program. -/
+private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
+    (existing : List String) (taken : String → Bool) (request : MoveOperation) : Except String ValidatedMove := do
+  state.validateTarget existing taken request
   let some (index, part) := (parts.findIdx? (·.modules.any (·.name == request.source))).bind
       (fun index => (parts[index]?).map (index, ·)) |
     throw s!"the operation source `{request.source}` does not name a current module"
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-  let current ← match currentAt? index with
-    | some current => pure current
-    | none => part.current.mapError fun why => s!"{part.file.name}: {why}"
+  let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
   (request.checkSelection current part.location (some part.file.nodes) part.absent part.selectionRows).mapError
     (inFile part request)
   return { part, index, current, units := request.units.map fun unit =>
@@ -1377,59 +1387,64 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
       return { m with imports }
     return { part with modules }
 
-/-- `planAll` in one plan per part, for a batch of moves that each leave
-their part's original module and declare their import list, into parts
-whose modules all have declared lists. Each move's checks run against the
-layout `GraphState.plan` would show it. `none` when the batch does not
-qualify or any check fails; `planAll` then plans move by move, which also
-names a refusal's move. -/
-private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPart)
-    (existing : List String) (moves : List MoveOperation) (order : BatchOrder) :
-    Option (Array GraphPart × List (List GraphUnitId)) := do
-  let mut taken : Std.HashSet String := Std.HashSet.ofList
-    ((state.together parts).modules.map (·.name))
-  let mut moved : Std.HashSet (Nat × FileUnitOrdinal) := {}
-  -- All selections see the same parts until the construction loop below.
-  let mut byPart : Std.HashMap Nat (Program × Array MoveOperation) := {}
-  let mut selected := #[]
-  for request in moves do
-    guard (request.importOrder matches .declared _)
-    let ⟨part, index, current, units⟩ ← (state.validateMove parts existing taken.contains request
-      (fun i => byPart[i]?.map Prod.fst)).toOption
-    guard (request.source == part.file.name)
-    guard (part.modules.all fun m => part.declared.contains m.name)
-    -- The original layout shows every unit-local condition; a unit an earlier
-    -- move of the batch took is no longer in the original module.
-    guard (request.units.all fun unit =>
-      !moved.contains (index, FileUnitOrdinal.ofNat unit))
-    moved := request.units.foldl (fun s unit =>
-      s.insert (index, FileUnitOrdinal.ofNat unit)) moved
-    taken := taken.insert request.target
-    let requests := (byPart.getD index (current, #[])).2
-    byPart := byPart.insert index (current, requests.push request)
-    selected := selected.push units
-  let mut parts := parts
-  for (index, current, requests) in byPart.toList do
-    let part ← parts[index]?
-    parts := parts.set! index (← (part.moveAll current requests.toList order).toOption)
-  return (parts, selected.toList)
-
 private abbrev BatchPlan := Array GraphPart × List (List GraphUnitId)
 
-/-- Apply `moves` to `parts` in order without checking any layout. A planning
-refusal names the position (from 1) of its move. -/
-private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (moves : List MoveOperation) (retainRequests : Bool) (bulk : Option BatchPlan) :
-    Except (Nat × String) BatchPlan := do
-  if let some planned := bulk then
-    return planned
+private def planningError (order : BatchOrder) (k : Nat) (why : String) : Refusal :=
+  let kind := if order = .preserve then "phase" else "move"
+  { reason := s!"{kind} {k}: {why}", implicated := some [k], planned := true }
+
+/-- Select the declared constructor by the input shape alone. Untouched files
+need no declarations for this decision. A bad selection is a final error. -/
+private def fullyDeclared (parts : Array GraphPart) (moves : List MoveOperation) : Bool :=
+  let sources := Std.HashSet.ofList (moves.map (·.source))
+  moves.all (fun r => r.importOrder matches .declared _) &&
+    parts.all fun part => !part.modules.any (fun m => sources.contains m.name) ||
+      part.modules.all (fun m => part.declared.contains m.name)
+
+/-- Validate in authored creation order, then construct each touched file in
+source order. An import list can refer to a target created later in the batch. -/
+private def GraphState.planDeclared (state : GraphState) (parts : Array GraphPart)
+    (existing : List String) (moves : List MoveOperation) (order : BatchOrder) : Except Refusal BatchPlan := do
+  let mut owners : Std.HashMap String GraphPart := {}
+  for part in parts do
+    for m in part.modules do owners := owners.insert m.name part
+  let mut drafts : Std.HashMap String DeclaredPart := {}
+  let mut selected := #[]
+  for (r, i) in moves.zipIdx do
+    let err := planningError order (i + 1)
+    (state.validateTarget existing owners.contains r).mapError err
+    let some part := owners[r.source]? | throw (err s!"the operation source `{r.source}` does not name a current module")
+    if part.standIn then throw (err s!"the operation source `{r.source}` was read as an opaque stand-in")
+    let draft ← match drafts[part.file.name]? with
+      | some d => pure d
+      | none => (part.current.map DeclaredPart.init).mapError fun why => err s!"{part.file.name}: {why}"
+    let next ← (draft.select part (i + 1) r).mapError fun why => err (inFile part r why)
+    drafts := drafts.insert part.file.name next
+    owners := owners.insert r.target part
+    selected := selected.push (r.units.map fun id => GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat id))
+  let result ← parts.mapM fun part => do
+    let some draft := drafts[part.file.name]? | return part
+    (part.finishDeclared draft order).mapError fun why =>
+      { reason := s!"{part.file.name}: {why}", implicated := some (draft.requests.toList.map Prod.fst) : Refusal }
+  return (result, selected.toList)
+
+/-- Non-declared requests on this base still check each move's import contract. -/
+private def GraphState.planSerial (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (moves : List MoveOperation) (retainRequests : Bool) (order : BatchOrder) : Except Refusal BatchPlan := do
   let mut parts := parts
   let mut selected := #[]
   for (request, k) in moves.zipIdx do
-    let (next, units) ← (state.plan parts existing request retainRequests).mapError fun why => (k + 1, why)
+    let (next, units) ← (state.plan parts existing request retainRequests).mapError (planningError order (k + 1))
     parts := next
     selected := selected.push units
   return (parts, selected.toList)
+
+private def GraphState.constructBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (moves : List MoveOperation) (order : BatchOrder) : Bool → Except Refusal BatchPlan :=
+  if fullyDeclared parts moves then
+      let result := state.planDeclared parts existing moves order
+      fun _ => result
+  else fun retainRequests => state.planSerial parts existing moves retainRequests order
 
 /-- Evaluation visits providers first; the globally unique IDs distinguish units
 from different source modules even when their local ordinals coincide. -/
@@ -1520,13 +1535,9 @@ private def GraphState.prepareBatch (state : GraphState) (parts : Array GraphPar
   let fromModule ← state.inferenceSource parts moves imports order
   let declared ← (declare parts imports).mapError Refusal.ofReason
   let requests := if fromModule.isSome then moves.map fun m => { m with importOrder := .declared [] } else moves
-  -- The fully declared path never retains requests. Both attempts start from
-  -- these exact parts and move selections; only serial planning needs the flag.
-  let bulk := state.planDeclared? declared existing requests order
+  let plan := state.constructBatch declared existing requests order
   return fun retainRequests => do
-    let (planned, selected) ← (state.planAll declared existing requests retainRequests bulk).mapError fun (k, why) =>
-      let kind := if order = .preserve then "phase" else "move"
-      { reason := s!"{kind} {k}: {why}", implicated := some [k], planned := true : Refusal }
+    let (planned, selected) ← plan retainRequests
     let orders ← match fromModule with
       | none => pure []
       | some source => state.inferEdges parts source (moves.map (·.target)) planned
@@ -1972,7 +1983,7 @@ private theorem GraphState.plan_sources {state : GraphState} {parts existing req
   cases result
   exact sourceRows_set (validateMove_part (by assumption)) rfl
 
-private theorem mapM_sources {f : GraphPart → Except Refused GraphPart} {parts output : Array GraphPart}
+private theorem mapM_sources {ε : Type} {f : GraphPart → Except ε GraphPart} {parts output : Array GraphPart}
     (done : parts.mapM f = .ok output)
     (same : ∀ p q, f p = .ok q →
       (q.file.name, q.original, q.standIn) = (p.file.name, p.original, p.standIn)) :
@@ -2036,37 +2047,20 @@ private theorem declare_sources {parts result imports} (done : declare parts imp
       simpa [Array.modify, Array.modifyM, Array.set!, Array.setIfInBounds, bound] using same
     · simp [Array.modify, Array.modifyM, bound]
 
-private theorem declaredLoop_sources {α : Type} {xs : List α} {parts result : Array GraphPart}
-    {step : α → Array GraphPart → Option (ForInStep (Array GraphPart))}
-    (done : forIn xs parts step = some result)
-    (one : ∀ x ps r, step x ps = some r → ∃ qs, r = .yield qs ∧ sourceRows qs = sourceRows ps) :
-    sourceRows result = sourceRows parts := by
-  induction xs generalizing parts with
-  | nil => cases done; rfl
-  | cons x xs ih =>
-    simp only [List.forIn_cons, bind, Option.bind_eq_some_iff] at done
-    obtain ⟨r, h, rest⟩ := done
-    obtain ⟨qs, rfl, kept⟩ := one x parts r h
-    exact (ih (parts := qs) rest).trans kept
-
 private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves order planned}
-    (done : state.planDeclared? parts existing moves order = some planned) :
+    (done : state.planDeclared parts existing moves order = .ok planned) :
     sourceRows planned.1 = sourceRows parts := by
-  simp only [GraphState.planDeclared?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at done
-  obtain ⟨_, _, _, loop, rfl⟩ := done
-  refine declaredLoop_sources loop ?_
-  rintro ⟨index, current, requests⟩ ps r h
-  simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
-  obtain ⟨p, found, q, moved, rfl⟩ := h
-  refine ⟨_, rfl, sourceRows_set found ?_⟩
-  simp only [Except.toOption] at moved
-  split at moved <;> try contradiction
-  cases moved
-  rename_i result
-  simp only [GraphPart.moveAll, bind, Except.bind, pure, Except.pure] at result
-  repeat' first | contradiction | split at result
-  cases result
-  rfl
+  simp only [GraphState.planDeclared, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  cases done
+  apply mapM_sources (by assumption)
+  intro p q h
+  split at h
+  · obtain h := of_mapError_ok h
+    simp only [GraphPart.finishDeclared, bind, Except.bind, pure, Except.pure] at h
+    split at h <;> cases h
+    rfl
+  · cases h; rfl
 
 private theorem plannedLoop_sources {α β ε : Type} {xs : List α} {initial final : Array GraphPart × β}
     {step : α → Array GraphPart × β → Except ε (ForInStep (Array GraphPart × β))}
@@ -2083,20 +2077,26 @@ private theorem plannedLoop_sources {α β ε : Type} {xs : List α} {initial fi
       simp only [List.forIn_cons, h, bind, Except.bind] at done
       exact (ih done).trans kept
 
-private theorem GraphState.planAll_sources {state : GraphState} {parts existing moves retain order planned}
-    (done : state.planAll parts existing moves retain (state.planDeclared? parts existing moves order) = .ok planned) :
+private theorem GraphState.planSerial_sources {state : GraphState} {parts existing moves retain order planned}
+    (done : state.planSerial parts existing moves retain order = .ok planned) :
     sourceRows planned.1 = sourceRows parts := by
-  simp only [GraphState.planAll, bind, Except.bind, pure, Except.pure] at done
-  repeat' first | contradiction | split at done
-  · cases done; exact planDeclared_sources (by assumption)
-  · cases done
-    rename_i loop
-    refine plannedLoop_sources loop ?_
-    rintro ⟨request, k⟩ s r h
-    split at h <;> try contradiction
-    cases h
-    rename_i planned
-    exact ⟨_, rfl, plan_sources (of_mapError_ok planned)⟩
+  simp only [GraphState.planSerial, bind, Except.bind, pure, Except.pure] at done
+  split at done <;> try contradiction
+  cases done
+  rename_i loop
+  refine plannedLoop_sources loop ?_
+  rintro ⟨request, k⟩ s r h
+  split at h <;> try contradiction
+  cases h
+  exact ⟨_, rfl, plan_sources (of_mapError_ok (by assumption))⟩
+
+private theorem GraphState.constructBatch_sources {state : GraphState} {parts existing moves retain order planned}
+    (done : state.constructBatch parts existing moves order retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  unfold GraphState.constructBatch at done
+  split at done
+  · exact planDeclared_sources done
+  · exact planSerial_sources done
 
 private theorem GraphState.batch_sources {state next : GraphState} {existing moves imports order}
     (done : state.batch existing moves imports order = .ok next) :
@@ -2112,12 +2112,12 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     have start := declare_sources (of_mapError_ok declared)
     cases prepared
     dsimp only at plan
-    generalize hit : Except.mapError _ (state.planAll _ _ _ _ _) = attempt at plan
+    generalize hit : state.constructBatch _ _ _ _ _ = attempt at plan
     cases attempt with
     | error => contradiction
     | ok result =>
       dsimp only at plan
-      have moved := (planAll_sources (of_mapError_ok hit)).trans start
+      have moved := (constructBatch_sources hit).trans start
       repeat' first | contradiction | split at plan
       all_goals cases plan
       all_goals

@@ -76,9 +76,10 @@ explicit empty lists, side-effect edges and interleaved owners. Replace
 `split_intervals` and inferred helper splits with authored owners and
 their exact requests. Missing is different from `[]` even for a raw move.
 [Resolved](Operations/Resolved.lean) still offers `mixedEntryOrder?`
-through `sourceOrder?`. [Graph](Operations/Graph.lean) now checks each
-move or batch once, without retaining requests for a retry. Remove the
-outer proposal and the fallback from `planDeclared?` to serial planning. Report the failed obligation on the authored graph.
+through `sourceOrder?`. [Graph](Operations/Graph.lean) checks each move
+or batch once. It builds each touched file once for a fully declared batch
+and reports failures directly. Remove the outer proposal and require
+complete rows so that the remaining serial planner can be deleted.
 
 **Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
 entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):

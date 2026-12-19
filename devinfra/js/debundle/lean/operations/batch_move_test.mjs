@@ -172,6 +172,49 @@ test("moving a statement twice preserves its original ordinal and bindings", () 
   }
 });
 
+test("one declared batch forwards an original ordinal through a newly created owner", () => {
+  const source = "forward.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const a = 7; const b = 8; const c = 9; export const result = a + b + c;");
+  const pair = { source, target: "pair.mjs", units: [0, 2], importOrder: [] };
+  const last = { source: pair.target, target: "last.mjs", units: [2], importOrder: [] };
+  const batch = (next, order) => [{ op: "batch", moves: [pair, next], imports: { [source]: order } }];
+  const order = [pair.target, last.target];
+  const { out } = certified("forward-batch", batch(last, order), input);
+  assert.match(readFileSync(path.join(out, last.target), "utf8"), /const c\s*=/);
+  for (const [name, next, reason] of [
+    ["old-owner", { ...last, source }, /source unit 2 belongs to `pair\.mjs`/],
+    ["compact-id", { ...last, units: [1] }, /source unit 1 belongs to `forward\.mjs`/],
+    ["duplicate-target", { ...last, target: pair.target }, /target `pair\.mjs` must be a new module/],
+  ]) {
+    const { status, verdict } = split(name, batch(next, order), input);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.deepEqual(verdict.refusal.implicated, [2]);
+    assert.match(verdict.refusal.reason, reason);
+  }
+  const missing = split("forward-missing", batch(last, [pair.target]), input);
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.match(missing.verdict.refusal.reason, /forward\.mjs: imports: missing last\.mjs \(read by units \[3\]\)/);
+});
+
+test("a malformed selection is diagnosed before constructing the final declared layout", () => {
+  const source = "selection.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "let n = 0; function write() { n = 1; } export { n, write };");
+  const cell = { source, target: "cell.mjs", units: [0], importOrder: [] };
+  // Moving just the cell leaves an invalid imported assignment in the source.
+  // That transient layout is not the input to the next selection.
+  const invalid = { source, target: "writer.mjs", units: [0], importOrder: [] };
+  const { status, verdict } = split(
+    "selection-priority",
+    [{ op: "batch", moves: [cell, invalid], imports: { [source]: ["cell.mjs", "writer.mjs"] } }],
+    input
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.deepEqual(verdict.refusal.implicated, [2]);
+  assert.match(verdict.refusal.reason, /move 2: source unit 0 belongs to `cell\.mjs`/);
+});
+
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {
   const seed = { op: "batch", moves: [moves[0]] };
   const dependent = { op: "batch", moves: [moves[1]] };
