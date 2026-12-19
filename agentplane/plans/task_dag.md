@@ -1580,10 +1580,11 @@ no implementation or rollout is scheduled by this entry.
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
-Codex-style continuation as a route setting. HTTP `previous_response_id` for stored direct API
-routes is implemented; next, opt the direct OpenAI routes in on staging, then WebSocket through LLM
-ingress and LiteLLM for the subscription route. Langfuse
-shows each continued call's new items, grouped by Session (operator, 2026-12-18).
+Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
+on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
+on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
+the canary in a luna Session; `response.interrupt`. Langfuse shows each continued call's new items,
+grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
