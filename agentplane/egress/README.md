@@ -466,8 +466,9 @@ upgrades Goose version 4 after checking for the Identity index. Older decisions 
 older replicas can lack `subject_identity_uid`; [`identity_uid`](SPEC.md#decisions) excludes those
 rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
 
-Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in
-`egress_goose_version`. The proxy migrates before starting its listeners or workers, so a failed migration keeps that Pod unready while previous proxies keep enforcing.
+Staging holds the `egress` database in its CNPG cluster and tracks migrations in `egress_goose_version`.
+The proxy migrates before starting its listeners or workers, so a failed migration keeps that Pod unready
+while previous proxies keep enforcing.
 
 ## Open questions
 
