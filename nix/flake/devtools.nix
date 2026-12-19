@@ -26,15 +26,21 @@ let
   };
   buildBuddyRunnerTools = builtins.attrValues buildBuddyRunnerPackages;
 
-  # All hooks in .pre-commit-config.yaml use this shared Nix tool environment.
-  preCommitPackages = [
+  # Build and CI clients for working in the repository. No hook calls them, so
+  # they stay out of `preCommitPackages` (and `.#precommit`); the dev shell and
+  # the environment images add them beside it.
+  repoBuildClients = [
     buildBuddyRunnerPackages.bb
     ducktapePkgs.bbr
+    buildBuddyRunnerPackages.bazelisk
+  ];
+
+  # All hooks in .pre-commit-config.yaml use this shared Nix tool environment.
+  preCommitPackages = [
     ducktapePkgs.ducktape-git-hooks
     ducktapePkgs.gazelle
     pkgs.pre-commit
     pkgs.python3Packages.pre-commit-hooks
-    buildBuddyRunnerPackages.bazelisk
     pkgs.nixfmt
     pkgs.statix
     ruffLatest
@@ -113,6 +119,7 @@ let
   # remains Python and is exposed separately as `claude-statusline`.
   devToolPackages =
     preCommitPackages
+    ++ repoBuildClients
     ++ devToolsCommon
     ++ [
       ducktapePkgs.claude-hook
@@ -124,6 +131,7 @@ in
     buildBuddyRunnerTools
     localOnlyPackages
     preCommitPackages
+    repoBuildClients
     systemLibs
     devToolPackages
     ;
