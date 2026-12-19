@@ -14,13 +14,13 @@ private def live {s : GraphState} (a : BatchAttempt s) : IO Unit := do
     let .ok () done := Machine.runProgram ScalarStartup.world [] 128 p | throw (IO.userError "startup")
     let .ok (.num 14) _ := readCell cell done | throw (IO.userError "result changed")
 
-private def run (root : System.FilePath) : IO Unit := do
+private def run (root : System.FilePath) (authored : Bool) : IO Unit := do
   let frozen ← ScalarAuthored.load root
   let h ← IO.ofExcept (ScalarAuthored.resolve frozen)
   let intent := InspectedIntent.ofHandoff h
   let some pair := intent.claims.find? (·.owner == "pair") | throw (IO.userError "missing owner")
-  unless !pair.authored && pair.operation.importOrder == .declared [] do
-    throw (IO.userError "omitted module imports did not derive an empty order")
+  unless pair.authored == authored && pair.operation.importOrder == .declared [] do
+    throw (IO.userError "lost the distinction between omitted and explicitly empty imports")
   match init : GraphState.init [.ecmascript] ScalarTree.entry h.input with
   | .error why => throw (IO.userError why)
   | .ok s =>
@@ -45,10 +45,5 @@ private def run (root : System.FilePath) : IO Unit := do
 
 public def main (args : List String) : IO Unit := do
   let [original,explicit] := args | throw (IO.userError "expected two roots")
-  run original
-  let err ← try
-    let _ ← ScalarAuthored.load explicit
-    pure ""
-  catch ex => pure (toString ex)
-  unless err.contains "pair.yaml: imports: an empty list; omit `imports` to derive module imports" do
-    throw (IO.userError s!"unexpected explicit-empty module import result: {err}")
+  run original false
+  run explicit true
