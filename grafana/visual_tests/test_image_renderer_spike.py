@@ -9,7 +9,6 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -40,9 +39,9 @@ class Recording:
 
 @pytest.fixture
 def recording() -> Recording:
-    runfiles = Runfiles.CreateOrRaise()
-    dashboard = json.loads(Path(runfiles.Rlocation(os.environ["GRAFANA_DASHBOARD_RLOCATION"])).read_text())
-    fixture = json.loads(Path(runfiles.Rlocation(os.environ["GRAFANA_FIXTURE_RLOCATION"])).read_text())
+    root = Runfiles.CreateOrRaise().root()
+    dashboard = json.loads((root / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text())
+    fixture = json.loads((root / os.environ["GRAFANA_FIXTURE_RLOCATION"]).read_text())
     validate_fixture(dashboard, fixture)
     if os.environ.get("INJECT_QUERY_ERROR") == "1":
         dashboard["panels"] = [panel for panel in dashboard["panels"] if panel.get("id") == 26]
