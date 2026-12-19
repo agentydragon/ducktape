@@ -83,12 +83,23 @@ def checkStartupAt
     (layout : CheckedSchedule ps p q)
     (_exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (StartupAt ps p q d w referenceFuel)) := do
-  if let some ⟨checked⟩ := layout.checkedFor? then
-    return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
-  let l := layout.pair.before.forWorld w d
-  let r := layout.pair.after.forWorld w d
-  let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
-  return ⟨completed.transfer same⟩
+  match layout.proof with
+  | .ordered saved => completed.orderedAtReference layout.pair saved.machine
+  | .behavioral _ _ plan =>
+    if let some ⟨checked⟩ := plan.checkedFor? layout.pair then
+      return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
+    let l := layout.pair.before.forWorld w d
+    let r := layout.pair.after.forWorld w d
+    let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
+    return ⟨completed.transfer same⟩
+
+/-- At the reference bound, strict ordered startup accepts exactly the
+placements that carry a machine witness. Structural order alone is insufficient. -/
+theorem checkStartupAt_ordered_iff (completed : StartupCompletes ps p d w referenceFuel)
+    (pair : CheckedProbePair p q) (saved : OrderedPlacement p q) :
+    (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl).isOk ↔ saved.machine.isSome := by
+  cases h : saved.machine <;> simp [checkStartupAt, StartupCompletes.orderedAtReference, h,
+    Except.isOk, Except.toBool, pure, Except.pure, throw]
 
 /-- A strict publication also requires an exact placement and a
 completed reference run in the admitted world. -/
