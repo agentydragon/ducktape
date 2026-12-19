@@ -30,6 +30,8 @@ variable "proxmox_talos_version" {
   default     = "v1.12.3"
 }
 
+# NixOS workers' kubelet (nix/nixos/modules/k8s-worker.nix) must not be newer than this minor and
+# at most three minors older. Bump this first, then `apiServerMinor` there.
 variable "kubernetes_version" {
   description = "Kubernetes version"
   type        = string
