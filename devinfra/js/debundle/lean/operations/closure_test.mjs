@@ -48,14 +48,7 @@ function compareClosures(fixture, expectedOutput) {
 test("a forwarded closure reads the live marker after the exact swap", async () => {
   const source = (body) =>
     `function pass(fn) { ${body} } export const marker = 42; export const reader = pass(() => marker);`;
-  const move = (body) => {
-    const { entry, operation, out } = stageMove(source(body), [0, 2]);
-    writeFileSync(
-      operation,
-      JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [0, 2], importOrder: ["entry.mjs"] }])
-    );
-    return { entry, operation, out };
-  };
+  const move = (body) => stageMove(source(body), [0, 2], movedReadingEntry);
   const { entry, operation, out } = move("return fn;");
   certify(entry, operation, out);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
