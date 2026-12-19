@@ -294,8 +294,7 @@ the throw. Both cases lack a budget for the update.
 
 `forPlan` takes readiness and coverage proofs from the caller. It adds
 no runtime pair check and establishes neither premise for a particular
-plan. This rule does not change the production validator or clear the
-six migration blockers.
+plan. The [common entry](#choosing-one-scan) checks the complete plan in tests.
 
 **Advancing an enabled arithmetic slot (test only).** Record a checked
 singleton budget for each slot in source order. The initial state and each
@@ -786,8 +785,8 @@ pairs. At a closed cut enabling a read, earlier writers of its cell have
 run and later writers have not. The caller still supplies the initial
 invariant, preservation on normal steps and equal results for enabled
 inversions. The [two-slot test](Operations/ArithmeticCutsTest.lean) discharges
-these obligations for occurrences 2 and 5 after the prefix `0134`. This
-local comparison leaves the six whole-layout blockers above open.
+these obligations for occurrences 2 and 5 after the prefix `0134`. The
+[staging test](Operations/PreferredStageTest.lean) exercises whole layouts.
 
 **Reached calls (test only).** At a checked cut, [call effects](Operations/ReachedCallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
@@ -825,31 +824,22 @@ The local exchange law and scan evidence then give both cuts. The
 
 #### Choosing one scan
 
-In a [private staging test](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback),
-`CommonValidator.check` aligned the linked rows and checked their keys.
-In the source prefix before the unchanged suffix, the first declaration
-of the form `const x = f();` selected the call proof. Otherwise the checker
-used the arithmetic proof. It scanned the chosen effects once and required that
-proof to finish on the validated plan. All six layouts passed after
-readback, with the legacy selector still choosing each attempt.
-
-This choice lost [three scalar controls](ENGINEERING_LOG.md#2026-12-18-three-scalar-controls-lost-and-recovered).
-For example, swapping two literals after a fixed host call needed an
-arithmetic budget for a call neither literal crossed. The successor
-classifies inversions **before** the frontier scan:
+[CommonEntry](Operations/CommonEntry.lean) aligns the linked rows, then
+classifies inversions **before** the frontier scan. Choosing a guarded
+proof first lost [three scalar controls](ENGINEERING_LOG.md#2026-12-18-three-scalar-controls-lost-and-recovered):
+even a fixed call could require an arithmetic budget.
 
 1. If only literal writes cross, use the full scalar order. Opaque rows
    must separate the same slots on both sides, even if their positions match.
 2. If removing inert rows makes that condition hold, check the original
    machine starts and validate the active order. Lift the result back to
    the full programs, including zero and one tick.
-3. Otherwise use the guarded call or arithmetic proof on the full order.
-   Combining inert projection with guarded exchanges is still unsupported.
+3. Otherwise use the full order. In the prefix before the common suffix,
+   the first named nullary call initializer selects the call proof.
+   If there is none, use the arithmetic proof.
 
-This chooses one index and effect summary. A failed scan or proof ends
-the check; never retry with another view. The successor has separate
-focused tests. Recheck staging, refusals and cost together before closing
-the [migration gates](PLAN.md#stage-m).
+The chosen proof must finish on that scan. A failure ends this attempt;
+it cannot try a different view. A retained request is a separate attempt.
 
 **Diagnostic order.** Preserve the first failure the caller reports.
 In the [legacy check](#one-layout-attempt), motion can fail before
@@ -1115,17 +1105,21 @@ The [retained-request tests](retained_requests_test.mjs) exercise distinct
 failures on both attempts. Only the selected transition can advance the
 operation log. Startup and physical readback still check the final layout.
 
-For [differential migration](PLAN.md#stage-m), keep the existing checks
-on every attempt. Compare both validators on each prepared pair before
-retry selection. Starting from an accepted log would hide refusals.
-Record earlier preparation failures too. A matching verdict on one
-attempt says nothing about which retry wins.
+### Independent retries
 
-The authored receipt still takes placement, installation and export
-evidence from the accepted log. To check a candidate independently,
-use that attempt's parts to check the emitted owners and executable
-slots. Prove that decoding and reinstalling those files yields the
-candidate from `beforeMotion`, without assuming `applyAll` succeeded.
+Share preparation, including a lazy retained plan and link, but let each
+validator decide which attempts to force. After a plain `allOutcomes`
+success, stop. Otherwise respect preserve mode and suppress a retained
+plan with equal evaluation order. Keep the plain success on a tie;
+retention must rescue a refusal or improve strength. Preserve both
+diagnostics on dual refusal. Separately, `executePreferred` keeps an
+ordinary success with the current startup order. Only an ordered proposal
+can displace the original result.
+
+The [differential tests](ENGINEERING_LOG.md#2026-12-18-retry-selection)
+show why following only the legacy path misses changes in selection.
+Record preparation failures and compare the reached branches, winning
+parts and first diagnostic at both decisions.
 
 ### Inspecting a fixed batch
 
@@ -1200,6 +1194,14 @@ callback uses the display of the prepared parts; the accepted graph stays
 in the proof. This covers one batch, not the choice between proposals in
 `executePreferred`. A weaker plain success cannot use this shortcut.
 
+The [staging proof](Operations/StageChoiceProof.lean) goes further.
+For a nonempty ordinary batch, rule out a winning alternative: the
+proposal is absent, resolves to the same batch, or fails to produce an
+ordered success. Bind that plain winner to the actual reread tree.
+Its installed program and display are the receipt's. The checkpoint
+equality holds at every fuel in that world; normal startup through
+drain uses the source run at the receipt bound.
+
 In the [retained request test](Operations/RetainedSelectionTest.lean),
 the plain attempt runs `key` before `table`. On the probe host at five
 ticks the machine runs out of fuel there, while the source and retained
@@ -1208,6 +1210,19 @@ reach that lookup in all three programs, but only the plain attempt has
 initialized `key`. This rules out an unconditional checkpoint equality
 for the plain attempt. The probe lacks the `[.ecmascript]` promise, and
 the selector still chooses the retained `allOutcomes` attempt.
+
+**Promise domain.** [CommonValidator.Result](Operations/CommonValidator.lean)
+requires exactness for every promise list and checkpoints in every world.
+Moving `const key = true` ahead of a read of `Object.defineProperty`
+initializes `key` before an unanswered lookup on the probe host. That
+rules out the universal result. The [same plain attempt](ENGINEERING_LOG.md#2026-12-18-retry-selection)
+already has an exact legacy proof under `[.ecmascript]`.
+
+Use the graph's effective `s.promises` for both cuts: prove evaluator
+`allOutcomes` and machine checkpoint equality for every admitted world,
+display and fuel. Discharge each host read from those promises. Keep a
+barrier when a premise is missing. Restricting a universal certificate
+after the scan cannot recover a plain attempt the scan already refused.
 
 ### Existing proof routes
 
