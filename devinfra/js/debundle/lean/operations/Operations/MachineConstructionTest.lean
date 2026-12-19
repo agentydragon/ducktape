@@ -157,6 +157,8 @@ public def main : IO Unit := do
   let single := "var item = new Array('2'); export {aux, item};"
   let regexp := "var item = new RegExp('tag'); export {aux, item};"
   checkPlacement "var aux = new RegExp('x'); var item = /tag/; export {aux, item};" 1 (some 14) (directExchange := true)
+  checkPlacement "const item = /tag/; const aux = new RegExp('x'); export {aux, item};" 1 (some 14) (directExchange := true)
+  checkPlacement "let aux = new RegExp('x'); const item = /tag/; export {aux, item};" 1 (some 14) (directExchange := true)
   checkPlacement (reader ++ direct ++ marker) 2 (some 14)
   checkPlacement (factory ++ reader ++ "var aux = build(box.read()); " ++ marker) 3 none
   checkPlacement ("function build(s) { box.seen = box.read(); return new RegExp(s); } " ++

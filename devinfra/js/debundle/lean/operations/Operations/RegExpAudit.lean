@@ -40,10 +40,10 @@ theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit na
     unitStep fuel unit (linkState w d s) =
       if fuel < (if native then 4 else 2) then .fuel else .ok .normal (linkState w d t) := by
   cases step with
-  | @put id env x e data native dest a old mid source bound made live =>
+  | @put id env x e data native dest a kind mid source bound made target =>
     have linked := wi_alloc (display := d) w (regexpObject data) {s with region := id+1}
     rw [made, transportResult] at linked
-    have wrote := SharedPrefix.writeLive (s := linkState w d mid) (old := old) bound live (.obj a)
+
     match fuel with
     | 0 => cases native <;> rfl
     | n+1 =>
@@ -54,13 +54,20 @@ theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit na
       by_cases low : n < (if native then 3 else 1)
       · rw [ite_eq_left low] at value
         rw [ite_eq_left (cost.mpr low)]
-        simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
+        cases kind <;> simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
           inRegion_result, execStmt, M.bind_apply, value]
       · rw [ite_eq_right low] at value
         rw [ite_eq_right (mt cost.mp low)]
-        simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
-          inRegion_result, execStmt, M.bind_apply, value, wrote]
-        rfl
+        cases target with
+        | @mutable old live =>
+          have wrote := SharedPrefix.writeLive (s := linkState w d mid) (old := old) bound live (.obj a)
+          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
+            inRegion_result, execStmt, M.bind_apply, value, wrote]
+          rfl
+        | constant _ | localLet _ =>
+          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
+            inRegion_result, execStmt, M.bind_apply, value, initVar, bound]
+          rfl
 
 /-- One constructor and one literal require four ticks in either order. -/
 theorem Writes.run {us : List LinkedUnit} (steps : Writes ps s us t)

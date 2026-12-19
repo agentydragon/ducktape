@@ -224,7 +224,7 @@ def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
       Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s))) := do
   guard (us.any fun u => match u.stmt with
     | .decl .var _ (.call (.var _) [.str _]) => true
-    | .decl .var _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
+    | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
     | _ => false)
   let left ← budget? ps s us
   let right ← budget? ps s vs

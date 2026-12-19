@@ -36,15 +36,15 @@ inductive Source (ps : List HostPromise) : Expr → RegExpData → Bool → Prop
       Source ps (.new (.prim (.globalRef "RegExp") []) [.str text]) data true
 
 /-- One allocation in the row's own region followed by the write
-to the actual linked var cell. Retain the state between the two. -/
+to the actual linked cell. Retain the state between the two. -/
 inductive Write (ps : List HostPromise) (s : State World.probe) :
     LinkedUnit → Bool → State World.probe → Prop where
   | put {id : Nat} {env : Env} {x : Name} {e : Expr} {data : RegExpData} {native : Bool}
-      {dest a : Addr} {old : Val} {t : State World.probe}
+      {dest a : Addr} {kind : DeclKind} {t : State World.probe}
       (source : Source ps e data native) (bound : env.vars.lookup x = some dest)
       (made : alloc (regexpObject data) {s with region := id+1} = .ok a t)
-      (live : t.cellAt dest = some ⟨some old, true⟩) :
-      Write ps s (id, .decl .var x e, env) native {t.assign dest (.obj a) with region := 0}
+      (target : MachineLiteralBudget.Destination t dest kind) :
+      Write ps s (id, .decl kind x e, env) native {t.assign dest (.obj a) with region := 0}
 
 structure Direct (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) where
   budget : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u
@@ -52,19 +52,23 @@ structure Direct (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit
   write : Write ps s u native budget.next
 
 private def allocation? (ps : List HostPromise) (s : State World.probe) (id : Nat)
-    (env : Env) (x : Name) (e : Expr) (data : RegExpData) (cost : Nat)
+    (env : Env) (kind : DeclKind) (x : Name) (e : Expr) (data : RegExpData) (cost : Nat)
     {native : Bool} (source : Source ps e data native)
     (step : ∀ {w : World}, HostPromise.Worlds ps w → ∀ {r t : State w} {a : Addr},
       alloc (regexpObject data) r = .ok a t → ∀ k n,
         Machine.run (n+cost) (.expr env e, k) r = Machine.run (n+1) (.ret (.val (.obj a)), k) t) :
-    Option (Direct ps s (id, .decl .var x e, env)) := do
+    Option (Direct ps s (id, .decl kind x e, env)) := do
   let some dest := (env.vars.lookup x).attach | none
   match made : alloc (regexpObject data) {s with region := id+1} with
   | .ok a t =>
-    match live : t.cellAt dest.val with
-    | some ⟨some old, true⟩ =>
-      return ⟨MachineLiteralBudget.allocated dest.property made live cost step, native, .put source dest.property made live⟩
-    | _ => none
+    let target? : Option (PLift (MachineLiteralBudget.Destination t dest.val kind)) :=
+      match kind, live : t.cellAt dest.val with
+      | .var, some ⟨some _, true⟩ => some ⟨.mutable live⟩
+      | .const, some ⟨none, false⟩ => some ⟨.constant live⟩
+      | .let_, some ⟨none, true⟩ => some ⟨.localLet live⟩
+      | _, _ => none
+    let ⟨target⟩ ← target?
+    return ⟨MachineLiteralBudget.allocated dest.property made target cost step, native, .put source dest.property made target⟩
   | _ => none
 
 abbrev NativeRead (ps : List HostPromise) :=
@@ -82,16 +86,16 @@ theorem nativeRead_after_write (ps : List HostPromise) {written : List HostRef}
 constructor. A literal never looks up the global binding. -/
 def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
     (u : LinkedUnit) → Option (Direct ps s u)
-  | (id, .decl .var x (.regexp data), env) =>
-    allocation? ps s id env x (.regexp data) data 2 (.literal data) (by
+  | (id, .decl kind x (.regexp data), env) =>
+    allocation? ps s id env kind x (.regexp data) data 2 (.literal data) (by
       intro w _ r t a made k n
       exact MachineLiteralBudget.regexp made env k n)
-  | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
+  | (id, .decl kind x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
     | .ok data => do
       let ⟨read⟩ ← native.get
-      allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
+      allocation? ps s id env kind x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
         (.native read h) (by
           intro w hw r t a made k n
           exact constructed (read w hw) h made env k n)
@@ -139,7 +143,7 @@ private def pair? (ps : List HostPromise) (native : NativeRead ps)
 /-- Keep the locality and region bounds of the projected independence
 rule. The machine additionally checks each allocation and live write. -/
 def owned (s : State World.probe) : LinkedUnit → Bool
-  | (id, .decl .var x _, env) =>
+  | (id, .decl _ x _, env) =>
     id+1 < s.heap.size && id+1 < s.cells.size &&
       (env.vars.lookup x).any (fun dest => dest.region == id+1)
   | _ => false
