@@ -149,6 +149,7 @@ enum Service {
   SERVICE_POLICY_CONTROLLER = 13 [(spiffe_path) = "policy-controller"];
   SERVICE_CENTRAL_SAMPLER = 14 [(spiffe_path) = "central-sampler"];
   SERVICE_CROSSPLANE_PROVIDER_AGENTPLANE = 15 [(spiffe_path) = "crossplane-provider-agentplane"];
+  // Test-only: system tests read runtime-proxy state under this identity. No production Certificate carries it.
   SERVICE_SYSTEM_TEST_RUNTIME_PROXY_READER = 16 [(spiffe_path) = "system-test-runtime-proxy-reader"];
 }
 ```
@@ -256,6 +257,7 @@ service's expand step below, together with its peers.
 | Every peer has a `Transport`                                                   | `required` on each `transport` field. This is the S1 fix: no peer can be missing its transport.                                      |
 | URL scheme agrees with the arm                                                 | CEL on each URL peer: `has(this.transport.plaintext) ? this.url.startsWith('http://') : this.url.startsWith('https://')`             |
 | `mutual_tls` needs a `ServiceIdentity`                                         | Go: `servicetransport` refuses at startup (decision 6)                                                                               |
+| `plaintext` only to loopback in production settings                            | Go: `servicetransport` refuses a non-loopback host (decision 9)                                                                      |
 | Self identity matches the certificate                                          | Go, at `Open`                                                                                                                        |
 | Peer server identity                                                           | Go: the dialing call site passes it                                                                                                  |
 | Caller allowlists name known services                                          | `repeated Service`, `defined_only`, `not_in: [0]`, `unique`                                                                          |
@@ -497,6 +499,34 @@ The pattern is the same for each:
 
 `PolicyServicePeer` becomes a plain `ServicePeer`. Its `policy_service.caller_svid` and `policy_service.server_uri`
 rules go.
+
+Policy Controller's caller-keyed maps can't take enum keys, so they become repeated messages with a uniqueness rule
+(decision 10):
+
+```proto
+message ClaimOwner {
+  agentplane.net.transport.Service service = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  ClaimOwnerKind kind = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+}
+message WorkloadReaderScope {
+  agentplane.net.transport.Service service = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  repeated string namespaces = 2;
+}
+
+// Replace claim_owner_kinds = 20 and workload_reader_scopes = 21 through the usual roll.
+repeated ClaimOwner claim_owners_by_service = 22;
+repeated WorkloadReaderScope workload_reader_scopes_by_service = 23;
+option (buf.validate.message).cel = {
+  id: "settings.claim_owner_unique"
+  expression: "this.claim_owners_by_service.map(o, o.service).unique()"
+};
+option (buf.validate.message).cel = {
+  id: "settings.workload_reader_scope_unique"
+  expression: "this.workload_reader_scopes_by_service.map(s, s.service).unique()"
+};
+```
+
+The new field names are placeholders: the old names can't be reused until step 3 reserves them.
 
 **Out of scope:** the Sandbox side. These are the Environment Runtime's `peertls.Security`/`TLS`, the egress sidecar's
 routes, and `ingress.svid.server_uri`. Their readers ship in Sandbox images, so each roll also waits for old Sandboxes
