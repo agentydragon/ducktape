@@ -6,6 +6,7 @@ load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":materialize.bzl", "lean_debundle")
+load(":proof_with_private_imports.bzl", "proof_module_test_lib")
 
 package(
     default_testonly = True,
@@ -3270,14 +3271,29 @@ executable_test(
     ],
 )
 
-executable_test(
-    name = "mixed_batch_refusal_test",
-    src = "Operations/MixedBatchRefusalTest.lean",
+lean_library(
+    name = "operations_mixed_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/MixedBatchFixture.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+executable_test(
+    name = "mixed_batch_refusal_test",
+    src = "Operations/MixedBatchRefusalTest.lean",
+    module_system = True,
+    deps = [":operations_mixed_batch_fixture"],
+)
+
+executable_test(
+    name = "motion_boundary_test",
+    src = "Operations/MotionBoundaryTest.lean",
+    module_system = True,
+    deps = [":operations_mixed_batch_fixture"],
 )
 
 executable_test(
@@ -3355,6 +3371,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphState.FromBatchPlan",
         "EsmSplit.Approaches.Operations.GraphState.apply_batch_installation",
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_erase",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
@@ -12447,6 +12464,36 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_reached_call_interval",
+    testonly = True,
+    srcs = ["Operations/ReachedCallInterval.lean"],
+    module_system = True,
+    deps = [
+        ":operations_call_interval",
+        ":operations_common_validator",
+        ":operations_reached_peers",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_interval_axioms_test",
+    modules = ["Operations.ReachedCallInterval"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ReachedCallInterval.prepareAt"],
+    deps = [":operations_reached_call_interval"],
+)
+
+executable_test(
+    name = "reached_call_interval_test",
+    src = "Operations/ReachedCallIntervalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_literal_view",
+        ":operations_reached_call_interval",
+    ],
+)
+
+lean_library(
     name = "operations_literal_view",
     testonly = True,
     srcs = ["Operations/LiteralView.lean"],
@@ -12622,6 +12669,71 @@ js_test(
 )
 
 lean_library(
+    name = "operations_common_arithmetic",
+    testonly = True,
+    srcs = ["Operations/CommonArithmetic.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_validator",
+        ":operations_guarded_arithmetic",
+    ],
+)
+
+lean_library(
+    name = "operations_barrier_tail",
+    testonly = True,
+    srcs = ["Operations/BarrierTail.lean"],
+    module_system = True,
+    deps = [":operations_projected_schedule"],
+)
+
+lean_library(
+    name = "operations_common_prefix",
+    testonly = True,
+    srcs = ["Operations/CommonPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_barrier_tail",
+        ":operations_common_arithmetic",
+    ],
+)
+
+lean_proof_test(
+    name = "common_prefix_axioms_test",
+    modules = ["Operations.CommonPrefix"],
+    required_theorems = ["EsmSplit.Approaches.Operations.CommonValidator.arithmeticPrefix"],
+    deps = [":operations_common_prefix"],
+)
+
+lean_proof_test(
+    name = "common_arithmetic_axioms_test",
+    modules = ["Operations.CommonArithmetic"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonValidator.arithmetic",
+        "EsmSplit.Approaches.Operations.CommonValidator.slotRow_eq",
+    ],
+    deps = [":operations_common_arithmetic"],
+)
+
+lean_proof_test(
+    name = "barrier_tail_axioms_test",
+    modules = ["Operations.BarrierTail"],
+    required_theorems = ["EsmSplit.Approaches.Operations.BarrierTail.cuts"],
+    deps = [":operations_barrier_tail"],
+)
+
+executable_test(
+    name = "barrier_tail_test",
+    src = "Operations/BarrierTailTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_common_prefix",
+        ":operations_literal_view",
+    ],
+)
+
+lean_library(
     name = "operations_seeded_schedule",
     testonly = True,
     srcs = ["Operations/SeededSchedule.lean"],
@@ -12685,6 +12797,38 @@ executable_test(
         ":operations_aligned_scalar_fixture",
         ":operations_projected_suffix",
         ":operations_scalar_frames",
+    ],
+)
+
+proof_module_test_lib(
+    name = "operations_batch_inspected_proof",
+    testonly = True,
+    src = "Operations/BatchInspectedProof.lean",
+    module = "Operations.BatchInspectedProof",
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_move",
+    ],
+)
+
+lean_proof_test(
+    name = "batch_inspected_axioms_test",
+    modules = ["Operations.BatchInspectedProof"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.inspected_offers",
+        "EsmSplit.Approaches.Operations.BatchSelection.inspected_decision",
+    ],
+    deps = [":operations_batch_inspected_proof"],
+)
+
+executable_test(
+    name = "retained_selection_test",
+    src = "Operations/RetainedSelectionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_batch_selection",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 

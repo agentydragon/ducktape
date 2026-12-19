@@ -2,6 +2,7 @@ package subscriptions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -97,6 +98,19 @@ func TestOwnerAndLostReceipt(t *testing.T) {
 	}
 	if len(r.requests) != 3 || !proto.Equal(r.requests[1], r.requests[2]) || r.requests[1].SourceEventKey != request+":2" || r.requests[0].SourceEventKey != request+":1" {
 		t.Fatalf("unexpected replay %v", r.requests)
+	}
+	for i, want := range []string{"decision_pending", "denied"} {
+		got := r.requests[i]
+		if got.Provider != "actions" || len(got.SubscriptionIds) != 1 || got.SubscriptionIds[0] != watch.SubscriptionId {
+			t.Fatalf("misrouted event %d: %v", i+1, got)
+		}
+		var payload struct {
+			Sequence int64  `json:"sequence"`
+			State    string `json:"state"`
+		}
+		if err := json.Unmarshal(got.Payload, &payload); err != nil || payload.Sequence != int64(i+1) || payload.State != want {
+			t.Fatalf("replayed event %d: %s, err=%v", i+1, got.Payload, err)
+		}
 	}
 }
 

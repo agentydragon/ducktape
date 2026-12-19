@@ -814,6 +814,15 @@ row runs or the last peer passes, no inversion remains. The tail may throw:
 in the [writer test](Operations/CallIntervalTest.lean), moving the writer
 across a snapshot changes its value from 0 to 1 despite the same throw.
 
+[ReachedCallInterval.prepareAt](Operations/ReachedCallInterval.lean)
+takes the dense source slot of a nullary call. It uses the prepared lookup
+to save each prefix step and its effects. After the common scan, it checks
+that this call moved earlier. At each crossed peer it checks the call in
+that peer's input state and compares its effects with the scheduled ones.
+The local exchange law and scan evidence then give both cuts. The
+[sparse test](Operations/ReachedCallIntervalTest.lean) moves occurrence
+105 from slot 5 past two markers. Only the reader can also cross the snapshot.
+
 #### Choosing one scan
 
 In a [private staging test](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback),
@@ -1120,10 +1129,23 @@ candidate from `beforeMotion`, without assuming `applyAll` succeeded.
 
 ### Inspecting a fixed batch
 
-To compare a schedule check with a refusal, call `GraphState.inspectBatch`
-with the same current graph, existing paths, moves, import declarations,
-order and retention flag. It uses the batch planner, order guard and
-`beforeMotion` above. It checks the entry cells on the resulting linked
+For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
+once with the current graph, existing paths, moves, import declarations,
+order and retention flag. Planning, order or preparation failures return
+the original refusal without a pair. Otherwise run the comparison on
+`attempt.pair` and force `attempt.resume.get` for the ordinary verdict.
+`observeBeforeMotion_erase` proves that this gives exactly `batchVerdict`
+for the supplied flag, including the entire refusal on every failure path.
+Neither flag tells the observer which attempt a selector would choose.
+
+In the [boundary test](Operations/MotionBoundaryTest.lean), reversing
+two reads changes which one can throw first. Moving a helper can also
+expose the library's private `hidden` binding. The observer sees the extra
+export on the same links even when resuming reports the motion failure
+first. No second plan is needed.
+
+Use `GraphState.inspectBatch` when the comparison needs export proofs.
+It shares the same preparation and checks the entry cells on the resulting linked
 pair and then the other original exports independently of motion. If both
 exports and motion fail, inspection can report an export mismatch while
 production reports the motion refusal first. Only successful inspection

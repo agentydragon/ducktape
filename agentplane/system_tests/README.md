@@ -42,6 +42,7 @@ SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
+| `//agentplane/system_tests/suites/mcp:test_gateway_budget`             | Service withdrawal through executor retry exhaustion  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
 | `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Session instructions            |
@@ -100,6 +101,38 @@ For current test names and arguments, inspect the suite modules, such as
 entrypoints; helper unit tests live beside their implementation. Use the [deployment
 README](deployment/README.md) for stack behavior and the [VM Sandboxes guide](deployment/README.md#vm-sandboxes)
 for VM image layout and lifecycle.
+
+## What needs a running cluster?
+
+Use the [test tiers](../docs/test_tiers.md) for new cases. In the scripted Pod suites,
+keep a cluster case only for the part of the contract that crosses these boundaries:
+
+- [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, update
+  policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
+  between two distinct Sandbox identities. The preset case checks suspension removes
+  the Pod. Credential renewal, instruction compaction, shared context and idle resume
+  exercise replacement; the binding case checks the live workload's lifecycle authority.
+- [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
+  exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
+  and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)
+  checks mounts across Pod replacement and volume retention across deletion.
+- [Workload reader](suites/test_workload_reader_roll.py) rolls a deployed reader during a
+  Session. [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
+- [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
+  watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
+  new incarnation. Ordinary admission belongs to
+  [TestOnlyRunnerAdmissionRecordsAdmission](../session_dispatcher/internal/store/store_integration_test.go).
+- [Actions](scenarios/mcp.py): use the launcher grant from a Pod and the linked OAuth
+  service through the workload CLI. Keep a subscribe/read/ack round trip there;
+  [TestSubscriptionLifecycle](../session_dispatcher/dispatcher/subscriptions_integration_test.go)
+  owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
+  checks ordered Action events, routing and recovery across workers.
+- [Central sampler](scenarios/central_sampler.py): replace the executor Pod or the sampler Pod
+  while the other stays fixed. [Gateway and History](scenarios/gateway_recovery.py) withdraw
+  ready Service endpoints, kill the serving process or lose the native executor during the
+  outage. Keep the prolonged outage to verify model-visible settlement through the restored
+  Service. Test retries and forbidden dispatch directly in
+  [TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession](../sampler/internal/executor/transport/transport_test.go).
 
 ## Behavior-specific anchors
 
@@ -203,7 +236,8 @@ creator scope across Identities.
 
 ## Dispatcher queue and replicas
 
-The queue case leaves a stopped Sandbox unchanged. The replica case scales Sessions to two and
+Both failover cases first check that a queued command leaves a stopped Sandbox unchanged.
+The pre-admission case scales Sessions to two and
 waits for the second Pod to be ready before deleting the initial Pod by UID. It reads the durable
 queued command and its eventual admission through the second Pod. Both ready replicas must see
 the outcome of a later Sandbox deletion. Opted-in app and Notification submissions share a wake generation ([`dispatcher.py`](scenarios/dispatcher.py)).

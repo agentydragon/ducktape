@@ -1304,19 +1304,6 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`K3S_CASE_PLACEMENT` — finish the scenario inventory.** Record the concrete Kubernetes
-  operation each remaining cluster case proves. Prioritize high-cost cases from
-  `CI_CRITICAL_PATH` when available. Separate Action replay, Dispatcher admission and retry
-  budget semantics from workload identity, Pod replacement and Service routing. Move portable
-  assertions to host fixtures, preserving denial and recovery coverage; compare Pod starts
-  and suite times before and after.
-- **`SESSION_FAILURE_MATRIX` — prove recovery at Session boundaries.** Map existing tests
-  before filling gaps. Cover Dispatcher loss between admission and reply, Gateway loss during
-  execution, sampler restart with a pending tool, History outage and catch-up, replacement
-  after suspension, and interruption racing notification delivery. Inject faults deterministically
-  on the host where possible. Require durable settlement or an explicit unknown outcome,
-  no replay of side effects, retained History and acceptance of the next input. Link each row
-  to a passing test or a concrete unresolved defect.
 - **`RUNTIME_GATEWAY_SIGNAL_CHECK` — verify staging signals.** Deployment prerequisite:
   Flux has synchronized the [Gateway dashboard](https://github.com/agentydragon/ducktape/pull/26478).
   Verify the live queries against actual replica labels and compare freshness, reconnects,

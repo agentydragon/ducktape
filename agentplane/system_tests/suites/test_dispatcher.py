@@ -19,12 +19,11 @@ def crictl_command(deployment: Stack) -> tuple[str, ...]:
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize("replica_failover", [False, True], ids=["queue", "replicas"])
-async def test_deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-    crictl_command: tuple[str, ...], cluster: Cluster, replica_failover: bool
+async def test_peer_recovers_queued_command_before_runtime_starts(
+    crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, replica_failover
+        crictl_command, cluster, crash_mid_delivery=False
     )
 
 
@@ -33,7 +32,7 @@ async def test_replica_dies_after_runtime_admission_and_peer_recovers_session(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, replica_failover=False, crash_mid_delivery=True
+        crictl_command, cluster, crash_mid_delivery=True
     )
 
 

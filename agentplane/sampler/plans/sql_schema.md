@@ -16,11 +16,12 @@ signed blocks, opaque reasoning and source identity.
 1. **Bound restores first.** Compare cold reads before and after repeated compaction with equal
    active contexts and increasing archived history. Count rows and payload bytes fetched, lock
    duration and WAL. Check empty tails, damaged boundaries, retries, restart and historical replay.
-2. **Remove avoidable reads independently.** Process handle snapshots now select only the ID,
-   status, TTY flag, exit code and model session ID. The query still includes exited handles with
-   unread output; output stays on the keyed process read path. No index was added. Inspect the
-   query plan before considering one because the existing blocking-process index excludes those
-   handles.
+2. **Remove avoidable reads independently.** Process handle snapshots select only the ID,
+   status, TTY flag, exit code and model session ID; output stays on the keyed process read path.
+   Migration 0068 indexes the snapshot's filter, which scanned the whole `sampler_process` table
+   and caused most of the sampler's block reads by Dec 18. After it rolls, confirm with `EXPLAIN`
+   on staging that the snapshot uses `sampler_process_snapshot_idx` and that sequential scans of
+   `sampler_process` stop climbing.
 
 ## Retire compatibility storage
 
