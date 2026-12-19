@@ -27,10 +27,12 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [answer]
+chunk_imports: {main: [{module: answer}]}
 """
     )
     (modules / "main" / "answer.yaml").write_text(
-        """members:
+        """imports: []
+members:
   - name: answer
     selector:
       binding: { name: answer, kind: variable_declarator }
@@ -94,7 +96,7 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
         (["modules/main/answer.yml"], "expected a .yaml selector"),
         (["modules-other/main/answer.yaml"], "outside modules root"),
         (["modules/main/answer.yaml", "modules/main2/answer.yaml"], "outside configured module_roots"),
-        ([], "no declared selector modules"),
+        ([], "import_order names a missing selector module"),
     ],
 )
 def test_rejects_unconsumed_selectors(

@@ -39,11 +39,13 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [answer]
+chunk_imports: {main: [{module: answer}]}
 `
   );
   writeFileSync(
     path.join(modules, "main", "answer.yaml"),
-    `members:
+    `imports: []
+members:
   - name: answer
     selector:
       binding: { name: answer, kind: variable_declarator }

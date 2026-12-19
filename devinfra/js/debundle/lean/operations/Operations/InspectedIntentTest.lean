@@ -16,10 +16,14 @@ private def live {s : GraphState} (a : BatchAttempt s) : IO Unit := do
 
 private def run (root : System.FilePath) (authored : Bool) : IO Unit := do
   let frozen ← ScalarAuthored.load root
+  unless authored do
+    let .error why := ScalarAuthored.resolve frozen | throw (IO.userError "accepted omitted imports")
+    unless why.contains "main::pair: missing imports" do throw (IO.userError why)
+    return
   let h ← IO.ofExcept (ScalarAuthored.resolve frozen)
   let intent := InspectedIntent.ofHandoff h
   let some pair := intent.claims.find? (·.owner == "pair") | throw (IO.userError "missing owner")
-  unless pair.authored == authored && pair.operation.importOrder == .declared [] do
+  unless pair.operation.importOrder == .declared [] do
     throw (IO.userError "lost the distinction between omitted and explicitly empty imports")
   match init : GraphState.init [.ecmascript] ScalarTree.entry h.input with
   | .error why => throw (IO.userError why)
