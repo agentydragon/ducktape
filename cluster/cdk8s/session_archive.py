@@ -83,8 +83,8 @@ def _database(chart: Chart) -> None:
             "cnpg.io/skipWalArchiving": "enabled",
         },
         profile=cluster.OVH_PIRAEUS_HDD,
-        size="100Gi",
-        resize_in_use_volumes=False,
+        # The archive grew about 1.3 GiB/day through 2026-12; the volume sits in one node's HDD pool.
+        size="250Gi",
         instances=1,
         # The default 5s replication timeouts disconnect the HDD standby during
         # observed multi-second storage and network stalls.
