@@ -12197,3 +12197,44 @@ js_test(
         "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
     },
 )
+
+lean_library(
+    name = "operations_seeded_schedule",
+    testonly = True,
+    srcs = ["Operations/SeededSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_indexed_copy_suffix",
+        ":operations_linked_seed_copies",
+        ":operations_literal_chain",
+    ],
+)
+
+lean_proof_test(
+    name = "seeded_schedule_axioms_test",
+    modules = ["Operations.SeededSchedule"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SeededSchedule.certifyPair",
+        "EsmSplit.Approaches.Operations.SeededSchedule.check",
+        "EsmSplit.Approaches.Operations.SeededSchedule.post_linkState",
+    ],
+    deps = [":operations_seeded_schedule"],
+)
+
+executable_test(
+    name = "seeded_schedule_test",
+    src = "Operations/SeededScheduleTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_seeded_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_read_once_world",
+    ],
+)
+
+executable_test(
+    name = "seeded_schedule_diagnostic_test",
+    src = "Operations/SeededScheduleDiagnosticTest.lean",
+    module_system = True,
+    deps = [":operations_seeded_schedule"],
+)
