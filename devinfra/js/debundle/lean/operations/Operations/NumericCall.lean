@@ -12,46 +12,44 @@ namespace EsmSplit.Approaches.Operations.NumericCall
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- Count evaluator depth separately from transitions. A conditional would
-need the reached branch, so leave it to a different rule. -/
-@[expose] def depth? : Expr → Option Nat
-  | .binary _ a b => do return max (← depth? a) (← depth? b) + 1
-  | .cond .. => none
-  | _ => some 1
+/-- Leave conditional returns to a rule that checks the reached branch. -/
+private def straight : Expr → Bool
+  | .binary _ a b => straight a && straight b
+  | .cond .. => false
+  | _ => true
 
 /-- Only an initialized, mutable number supports this direct increment.
 Resolve the target after entry, where a parameter may shadow an outer name. -/
 inductive Update (s : State World.probe) (inner : Env) (body : Expr) :
-    List Stmt → State World.probe → Nat → Nat → Prop where
-  | none : Update s inner body [.ret body] s 0 0
+    List Stmt → State World.probe → Nat → Prop where
+  | none : Update s inner body [.ret body] s 0
   | add {x cell old} (delta : Float) (bound : inner.vars.lookup x = some cell)
       (live : s.cellAt cell = some ⟨some (.num old), true⟩) :
       Update s inner body [.expr (.assignOp (.var x) .add (.num delta)), .ret body]
-        (s.assign cell (.num (old + delta))) 9 1
+        (s.assign cell (.num (old + delta))) 9
 
 private structure Updated (s : State World.probe) (inner : Env) (stmts : List Stmt) where
   body : Expr
   post : State World.probe
   steps : Nat
-  levels : Nat
-  update : Update s inner body stmts post steps levels
+  update : Update s inner body stmts post steps
 
 private def update? (s : State World.probe) (inner : Env) :
     (stmts : List Stmt) → Option (Updated s inner stmts)
-  | [.ret body] => some ⟨body, s, 0, 0, .none⟩
+  | [.ret body] => some ⟨body, s, 0, .none⟩
   | [.expr (.assignOp (.var x) .add (.num delta)), .ret body] => do
     let ⟨cell, bound⟩ ← (inner.vars.lookup x).attach
     match live : s.cellAt cell with
     | some ⟨some (.num old), true⟩ =>
-      return ⟨body, s.assign cell (.num (old + delta)), 9, 1, .add delta bound live⟩
+      return ⟨body, s.assign cell (.num (old + delta)), 9, .add delta bound live⟩
     | _ => none
   | _ => none
 
 /-- A return checked against the actual parameter bindings, including any
 shadowing of outer names. No intrinsic or host assumptions are available. -/
 inductive Saved (s : State World.probe) (callee : Val) (arg : Float) :
-    Val → State World.probe → Nat → Nat → Prop where
-  | ret {a o label self params stmts body site closed inner initial post steps levels cells cost depth value}
+    Val → State World.probe → Nat → Prop where
+  | ret {a o label self params stmts body site closed inner initial post steps cells cost value}
       (target : callee = .obj a)
       (found : s.objAt a = some o) (plain : o.proxy = none)
       (code : o.code = some (.closure (.mk label .normal self params stmts site) closed []))
@@ -60,18 +58,16 @@ inductive Saved (s : State World.probe) (callee : Val) (arg : Float) :
       (hn : (freeStmts stmts).contains newTargetName = false)
       (entered : enterFunction (.mk label .normal self params stmts site)
         closed .undef [.num arg] .undef s = .ok inner initial)
-      (update : Update initial inner body stmts post steps levels)
-      (read : MachineProjection.Derivation [] post inner body value cells cost)
-      (height : depth? body = some depth) :
-      Saved s callee arg value post (steps + cost + 6) (levels + depth + 3)
+      (update : Update initial inner body stmts post steps)
+      (read : MachineProjection.Derivation [] post inner body value cells cost) :
+      Saved s callee arg value post (steps + cost + 6)
 
 structure Checked (s : State World.probe) (callee : Val) (arg : Float) where
   value : Val
   post : State World.probe
   machineCost : Nat
-  evalCost : Nat
   minimum : 3 ≤ machineCost
-  saved : Saved s callee arg value post machineCost evalCost
+  saved : Saved s callee arg value post machineCost
 
 def check? (s : State World.probe) (callee : Val) (arg : Float) :
     Option (Checked s callee arg) := match callee with
@@ -94,17 +90,17 @@ def check? (s : State World.probe) (callee : Val) (arg : Float) :
       | .ok inner initial =>
         let u ← update? initial inner stmts
         let result ← MachineProjection.intrinsic? [] u.post inner u.body
-        let ⟨depth, height⟩ ← (depth? u.body).attach
-        return ⟨result.value, u.post, u.steps + result.cost + 6, u.levels + depth + 3, by omega,
-          .ret rfl found plain code shape ha hn entered u.update result.derivation height⟩
+        guard (straight u.body)
+        return ⟨result.value, u.post, u.steps + result.cost + 6, by omega,
+          .ret rfl found plain code shape ha hn entered u.update result.derivation⟩
       | _ => none
     | _, _ => none
   | _ => none
 
 variable {s : State World.probe} {callee : Val} {arg : Float}
 
-private theorem Update.machine {initial inner body stmts post steps levels}
-    (u : Update initial inner body stmts post steps levels) (w : World) (d : Display) (n : Nat) :
+private theorem Update.machine {initial inner body stmts post steps}
+    (u : Update initial inner body stmts post steps) (w : World) (d : Display) (n : Nat) :
     Machine.run (n + steps + 2) (.stmts inner stmts, []) (linkState w d initial) =
       Machine.run n (.expr inner body, [.retStmt, .stmtsRest inner []]) (linkState w d post) := by
   cases u with
@@ -119,10 +115,10 @@ private theorem Update.machine {initial inner body stmts post steps levels}
 theorem Checked.machine (h : Checked s callee arg) (w : World) (d : Display) (k : Nat) :
     Machine.call k callee .undef [.num arg] (linkState w d s) =
       if k < h.machineCost then .fuel else .ok h.value (linkState w d h.post) := by
-  obtain ⟨v, post, mc, ec, _, saved⟩ := h
+  obtain ⟨v, post, mc, _, saved⟩ := h
   cases saved with
-  | @ret a o label self params stmts body site closed inner initial post steps levels cells cost depth value
-      target found plain code arity ha hn entered update read height =>
+  | @ret a o label self params stmts body site closed inner initial post steps cells cost value
+      target found plain code arity ha hn entered update read =>
     subst callee
     have entry := FunctionEntry.enter_from_probe w d arity ha hn
       (by cases update <;> rfl) (by cases update <;> rfl) (by cases update <;> rfl) entered

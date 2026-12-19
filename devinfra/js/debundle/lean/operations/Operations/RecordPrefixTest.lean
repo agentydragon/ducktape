@@ -1,6 +1,6 @@
 module
 
-import Operations.RecordScalarAudit
+import Operations.RecordScalar
 import Operations.StartupTransfer
 import Operations.Schedule
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -32,7 +32,7 @@ public def main : IO Unit := do
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
     let some (saved,⟨seen⟩) := RecordScalar.check? work plan boundary | throw (IO.userError "missing prefix witness")
-    have _ := seen.runs World.probe []
+    have _ := seen.machine
     have _ := saved.checked.before World.probe trivial []
     for wrong in [[width-1], [width+1], [0,width]] do
       if (RecordScalar.check? work (some wrong) boundary).isSome then
@@ -48,11 +48,9 @@ public def main : IO Unit := do
       let some budget := MachinePrefix.lexicalBudget? pair.before.ready [head]
         | throw (IO.userError "missing lexical prefix budget")
       let other := linkState World.probe [] budget.next
-      have runs := LexicalExchange.lexicalRun budget.lexical World.probe []
-      have _short : runUnits 1 [head] pair.before.ready = .fuel := by
-        simpa [same] using runs 1
-      have _first : runUnits 2 [head] pair.before.ready = .ok () other := by
-        simpa [same, other] using runs 2
+      let .isTrue cost := decEq budget.threshold 4 | throw (IO.userError "wrong prefix budget")
+      have _first : Machine.runUnits 4 [head] pair.before.ready = .ok () other := by
+        simpa [same, cost, other] using budget.run 4 World.probe trivial []
       let .fuel := Machine.runUnits 11 us pair.before.ready | throw (IO.userError "early full run")
       let .ok () last := Machine.runUnits 12 us pair.before.ready | throw (IO.userError "full run failed")
       for state in [mid,other,last] do

@@ -40,7 +40,6 @@ structure Checked (s : State World.probe) (callee : Val) where
 @[expose] def Checked.value (c : Checked s f) : Val := .num c.result
 @[expose] def Checked.post (c : Checked s f) := s.assign c.cell (.num (c.old + c.delta))
 @[expose] def Checked.machineCost (_ : Checked s f) := 16
-@[expose] def Checked.evalCost (_ : Checked s f) := 5
 
 def check? (s : State World.probe) : (f : Val) → Option (Checked s f)
   | .obj a => do

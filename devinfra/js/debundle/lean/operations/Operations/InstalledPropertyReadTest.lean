@@ -1,8 +1,7 @@
 module
 
 import Operations.GraphRealization
-import Operations.JointPlacement
-import Operations.PropertyReadAudit
+import Operations.PropertyRead
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -64,8 +63,8 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
     unless machine.isSome == expected && joint.isSome == expected &&
         current.isSome == expected && originalCheck.isOk == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
-    if let some (placement, ⟨facts⟩) := current then
-      have _audit := placement.extendRuns facts.runs
+    if let some (placement, _) := current then
+      have _drained := fun w hw d n => MachineCheckpoint.transfer (placement.checked.before w hw d n)
       pure ()
     -- Refusing the exact exchange may still allow a weaker pivot proof.
     let published ← IO.ofExcept (checkLinkedMove ps layout.pair true)

@@ -8,11 +8,9 @@ namespace EsmSplit.Approaches.Operations.JointPlacement
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- The checked suffix and first transition can be reused for the evaluator
-proof without repeating either check. -/
+/-- Retain the machine certificate for the checked pair and world domain. -/
 structure Saved (worlds : World → Prop) (work : MachineFamily.Prepared p q) : Type where
   boundary : MachineFamily.Boundary work.pair
-  prefixLift : MachineFamily.PrefixLift work
   checked : MachineFamily.CheckedFor worlds p q
 
 /-- Lift the prefix for these worlds to the full machine schedules. -/
@@ -22,7 +20,7 @@ def finishMachineFor (worlds : World → Prop) (work : MachineFamily.Prepared p 
     Option (Saved worlds work) := do
   let boundary ← saved.get
   let ⟨proof⟩ ← (MachineFamily.checkedLift work (some boundary)).toOption
-  return ⟨boundary.down, proof, proof.lift worlds machine⟩
+  return ⟨boundary.down, proof.lift worlds machine⟩
 
 end EsmSplit.Approaches.Operations.JointPlacement
 

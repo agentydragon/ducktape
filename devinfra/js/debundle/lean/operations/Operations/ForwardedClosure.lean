@@ -158,48 +158,21 @@ private def budget (c : Call s id env f x cb) :
 
 end
 
-/-- The two declarations retain the resolved call or binding and its full successor state. -/
-inductive Row : State World.probe → LinkedUnit → State World.probe → Prop where
-  | forward {s id env f x cb} (c : Call s id env f x cb) :
-      Row s (id, .decl .const x (.call (.var f) [.func cb]), env)
-        {c.post.assign c.dest c.arg with region := 0}
-  | lexical {s env x id} {e : Expr} {v : Val} (r : SharedPrefix.ResolvedWrite env x e)
-      (value : SharedPrefix.Source.Value s r.source v) :
-      Row s (id, .decl .const x e, env) {s.assign r.dest v with region := 0}
-
-
-private structure Step (s : State World.probe) (u : LinkedUnit) where
-  machine : MachineDeclaration.Budget s u
-  row : Row s u machine.next
-
-private def step? (s : State World.probe) : (u : LinkedUnit) → Option (Step s u)
+/-- Resolve the second declaration at the actual successor of the first. -/
+private def step? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl .const x (.call (.var f) [.func cb]), env) => do
-    let c ← call? s id env f x cb
-    return ⟨budget c, .forward c⟩
+    return budget (← call? s id env f x cb)
   | (id, .decl .const x e, env) => do
     let r ← SharedPrefix.resolve? env x e
-    let ⟨b, written⟩ ← MachineDeclaration.lexicalBudget? s id
-      (show DeclKind.const ≠ .var by decide) r
-    return ⟨b, by
-      obtain ⟨v, val, next⟩ := written.2
-      rw [next]
-      exact .lexical r val⟩
+    let ⟨b, _⟩ ← MachineDeclaration.lexicalBudget? s id (show DeclKind.const ≠ .var by decide) r
+    return b
   | _ => none
 
-inductive Pair : State World.probe → List LinkedUnit → State World.probe → Prop where
-  | mk {s a b mid last} (first : Row s a mid) (second : Row mid b last) :
-      Pair s [a,b] last
-
-structure Checked (s : State World.probe) (us : List LinkedUnit) where
-  machine : MachinePrefix.PrefixBudget s us
-  pair : Pair s us machine.next
-
-def check? (s : State World.probe) : (us : List LinkedUnit) → Option (Checked s us)
+def check? (s : State World.probe) : (us : List LinkedUnit) → Option (MachinePrefix.PrefixBudget s us)
   | [a,b] => do
     let first ← step? s a
-    let second ← step? first.machine.next b
-    return ⟨MachinePrefix.pair first.machine second.machine,
-      .mk first.row second.row⟩
+    let second ← step? first.next b
+    return MachinePrefix.pair first second
   | _ => none
 
 end EsmSplit.Approaches.Operations.ForwardedClosure

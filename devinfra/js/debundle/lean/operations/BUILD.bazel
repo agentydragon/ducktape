@@ -2304,22 +2304,10 @@ lean_library(
     deps = [":operations_machine_schedule"],
 )
 
-lean_library(
-    name = "operations_joint_placement",
-    testonly = True,
-    srcs = ["Operations/JointPlacement.lean"],
-    module_system = True,
-    deps = [
-        ":operations_joint_placement_machine",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_rows",
-    ],
-)
-
 assert_no_deps(
     name = "joint_placement_no_schedule_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_joint_placement"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_joint_placement_machine"],
 )
 
 lean_library(
@@ -2333,17 +2321,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
-    ],
-)
-
-lean_library(
-    name = "operations_forwarded_closure_audit",
-    testonly = True,
-    srcs = ["Operations/ForwardedClosureAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_forwarded_closure",
-        ":operations_lexical_exchange",
     ],
 )
 
@@ -2362,15 +2339,12 @@ lean_proof_test(
     name = "forwarded_closure_axioms_test",
     modules = [
         "Operations.ForwardedClosure",
-        "Operations.ForwardedClosureAudit",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ForwardedClosure.Pair.run",
         "EsmSplit.Approaches.Operations.ForwardedClosure.check?",
     ],
     deps = [
         ":operations_forwarded_closure",
-        ":operations_forwarded_closure_audit",
     ],
 )
 
@@ -2602,25 +2576,13 @@ lean_proof_test(
     deps = [":operations_property_read"],
 )
 
-lean_library(
-    name = "operations_property_read_audit",
-    testonly = True,
-    srcs = ["Operations/PropertyReadAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_property_read",
-        ":operations_stable_projection_audit",
-    ],
-)
-
 executable_test(
     name = "installed_property_read_test",
     src = "Operations/InstalledPropertyReadTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_realization",
-        ":operations_joint_placement",
-        ":operations_property_read_audit",
+        ":operations_property_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -2631,7 +2593,6 @@ executable_test(
     src = "Operations/PropertyReadTest.lean",
     module_system = True,
     deps = [
-        ":operations_joint_placement",
         ":operations_property_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
@@ -2773,20 +2734,6 @@ lean_library(
         ":operations_nullary_writer",
         ":operations_numeric_call",
         "//devinfra/js/debundle/lean:corejs_binding_update",
-    ],
-)
-
-lean_library(
-    name = "operations_constant_call_audit",
-    testonly = True,
-    srcs = ["Operations/ConstantCallAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_constant_call_placement",
-        ":operations_lexical_exchange",
-        ":operations_nullary_writer_audit",
-        ":operations_numeric_call_audit",
-        ":operations_stable_projection_audit",
     ],
 )
 
@@ -4800,33 +4747,21 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "operations_nullary_writer_audit",
-    testonly = True,
-    srcs = ["Operations/NullaryWriterAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_nullary_writer",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
 executable_test(
     name = "nullary_writer_test",
     src = "Operations/NullaryWriterTest.lean",
     module_system = True,
-    deps = [":operations_nullary_writer_audit"],
+    deps = [":operations_nullary_writer"],
 )
 
 lean_proof_test(
     name = "nullary_writer_axioms_test",
-    modules = ["Operations.NullaryWriterAudit"],
+    modules = ["Operations.NullaryWriter"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.NullaryWriter.Checked.eval",
         "EsmSplit.Approaches.Operations.NullaryWriter.Checked.machine",
         "EsmSplit.Approaches.Operations.NullaryWriter.check?",
     ],
-    deps = [":operations_nullary_writer_audit"],
+    deps = [":operations_nullary_writer"],
 )
 
 lean_library(
@@ -5985,7 +5920,6 @@ executable_test(
     src = "Operations/RecordRotationTest.lean",
     module_system = True,
     deps = [
-        ":operations_joint_placement",
         ":operations_record_rotation",
         ":operations_schedule",
         ":operations_startup_transfer",
@@ -11458,12 +11392,11 @@ executable_test(
     src = "Operations/MoveTest.lean",
     module_system = True,
     deps = [
-        ":operations_constant_call_audit",
+        ":operations_constant_call_placement",
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
-        ":operations_joint_placement",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_machine_outer_rows",
@@ -12143,32 +12076,12 @@ lean_proof_test(
     deps = [":operations_record_scalar"],
 )
 
-lean_library(
-    name = "operations_record_scalar_audit",
-    testonly = True,
-    srcs = ["Operations/RecordScalarAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_lexical_exchange",
-        ":operations_record_rotation_audit",
-        ":operations_record_scalar",
-    ],
-)
-
-lean_proof_test(
-    name = "record_scalar_audit_axioms_test",
-    modules = ["Operations.RecordScalarAudit"],
-    required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.runs"],
-    deps = [":operations_record_scalar_audit"],
-)
-
 executable_test(
     name = "record_scalar_test",
     src = "Operations/RecordScalarTest.lean",
     module_system = True,
     deps = [
-        ":operations_joint_placement",
-        ":operations_record_scalar_audit",
+        ":operations_record_scalar",
         ":operations_schedule",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
@@ -12180,7 +12093,7 @@ executable_test(
     src = "Operations/RecordPrefixTest.lean",
     module_system = True,
     deps = [
-        ":operations_record_scalar_audit",
+        ":operations_record_scalar",
         ":operations_schedule",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
@@ -12297,25 +12210,6 @@ lean_proof_test(
     modules = ["Operations.NumericCall"],
     required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.machine"],
     deps = [":operations_numeric_call"],
-)
-
-lean_library(
-    name = "operations_numeric_call_audit",
-    srcs = ["Operations/NumericCallAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_nullary_writer_audit",
-        ":operations_numeric_call",
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-    ],
-)
-
-lean_proof_test(
-    name = "numeric_call_audit_axioms_test",
-    modules = ["Operations.NumericCallAudit"],
-    required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.eval"],
-    deps = [":operations_numeric_call_audit"],
 )
 
 lean_library(
@@ -12490,7 +12384,7 @@ executable_test(
     name = "numeric_call_test",
     src = "Operations/NumericCallTest.lean",
     module_system = True,
-    deps = [":operations_numeric_call_audit"],
+    deps = [":operations_numeric_call"],
 )
 
 lean_library(

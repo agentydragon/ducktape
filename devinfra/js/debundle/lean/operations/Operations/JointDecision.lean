@@ -92,7 +92,7 @@ def forwarded? (work : MachineFamily.Prepared p q)
     let _ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
     let l ← ForwardedClosure.check? work.pair.before.ready work.left
     let r ← ForwardedClosure.check? work.pair.before.ready work.right
-    let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? l.machine r.machine
+    let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? l r
     return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
       (fun w _ d n => machine w trivial d (n+2))
   | _ => none

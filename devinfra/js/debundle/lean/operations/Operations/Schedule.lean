@@ -271,7 +271,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
-  if let some (saved, _) := ConstantCallPlacement.check? work savedBoundary then
+  if let some saved := ConstantCallPlacement.check? work savedBoundary then
     return .ofMachinePlacement swap saved
   if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
