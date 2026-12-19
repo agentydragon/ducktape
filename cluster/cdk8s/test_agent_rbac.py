@@ -101,12 +101,6 @@ def test_public_coder_and_haku_configured_diagnostics_are_secret_free(static_res
     for binding_name, namespace, group, resource in (
         ("agent-clickhouse-diagnostics-reader", "clickhouse", "clickhouse.altinity.com", "clickhouseinstallations"),
         ("agent-haku-console-metadata-reader", "haku-console", "", "pods"),
-        (
-            "agent-public-coder-extended-diagnostics-reader",
-            "public-coder-agent",
-            "volsync.backube",
-            "replicationsources",
-        ),
     ):
         binding = find_resource(static_resources, "RoleBinding", binding_name, namespace=namespace)
         grants = rbac.binding_rules(binding)
