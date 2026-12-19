@@ -960,11 +960,10 @@ after the move. [The factory test](Operations/RegExpFactoryAuditTest.lean)
 shows why equal budgets alone do not suffice: a missing destination
 can alias the parameter allocated during the call.
 
-**Proof substitutions (test only).** [Adjacent replay](Operations/StableRead.lean)
-can use a promised property or RegExp substitution to prove a crossing,
-including a read in the preceding rows. Only the proof sees the substitutes.
-The next position, any refusal and the final row comparison use the original
-statements and captures. [The constructor test](Operations/RegExpAuditTest.lean)
+**Promised reads.** [Capture scripts](Operations/MachineCapture.lean)
+resolve each descriptor at the reached state and advance the original
+rows. The terminal check compares statements and captures.
+[The constructor test](Operations/RegExpAuditTest.lean)
 rejects a target that replaces the constructor with its padded literal even
 when the requested swap is valid.
 

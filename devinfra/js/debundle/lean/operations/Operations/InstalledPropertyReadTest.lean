@@ -1,6 +1,6 @@
 module
 
-import Operations.StableRead
+import Operations.MachineCapture
 import Operations.GraphRealization
 import Operations.PropertyRead
 import Operations.StartupTransfer
@@ -40,7 +40,7 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
   let us := rows.before.units
   let vs := rows.after.units
-  let plan := ExactProjectedSwap.scriptFor us vs
+  let plan := ExchangeScript.scriptFor us vs
   unless plan == some [0] do throw (IO.userError "missing installed property exchange")
   let markerFirst := if readFirst then work.left.reverse else work.left
   let [marker, (_, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
@@ -58,11 +58,11 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
     let current := PropertyRead.check? ps work boundary
-    let originalCheck := StableRead.check ps layout.pair.before.ready us vs plan
+    let script := plan.bind (MachineCapture.script? ps layout.pair.before.ready us vs)
     let machine := MachineCapture.compare? ps layout.pair.before.ready work.left work.right
     let joint := JointDecision.capture? ps work (Thunk.mk fun _ => plan.map ExchangeScript.Plan.ofList) boundary
     unless machine.isSome == expected && joint.isSome == expected &&
-        current.isSome == expected && originalCheck.isOk == expected do
+        current.isSome == expected && script.isSome == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
     if let some (placement, _) := current then
       have _drained := fun w hw d n => MachineCheckpoint.transfer (placement.checked.before w hw d n)

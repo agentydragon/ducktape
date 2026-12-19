@@ -1,6 +1,5 @@
 module
 
-import Operations.StableRead
 import Operations.Graph
 import Operations.MachineRegExpReader
 import Operations.StartupTransfer
@@ -33,8 +32,6 @@ public def main : IO Unit := do
     throw (IO.userError "unexpected reader exchange")
   let s := original.link.ready
   let ps := moved.promises
-  unless (StableRead.check ps s us vs script).isOk do
-    throw (IO.userError "the projected checker refused the installed direct reader")
   unless (MachineRegExp.compare? ps s work.left work.right).isSome do
     throw (IO.userError "lost the conditional machine placement")
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
@@ -46,13 +43,13 @@ public def main : IO Unit := do
   have _machine := swap.machine w hw
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (check filtered s).isSome then throw (IO.userError "accepted an overwritten constructor")
-  let .error refusal := StableRead.check filtered s us vs script
-    | throw (IO.userError "projected step recovered an overwritten constructor")
+  let .error refusal := MachineExchange.checkStepsFor (LinkedExchange.step? s) work.left work.right script
+    | throw (IO.userError "unconditional replay recovered the constructor")
   unless refusal.units == [ctor.id, lit.id] do
     throw (IO.userError "stale reader failed outside the constructor exchange")
   let ⟨kept, _⟩ := HostPromise.withoutReads [.binding "Object"] ps
-  let .ok (.raw _) := StableRead.check kept s us vs script
-    | throw (IO.userError "unrelated write prevented the projected reader exchange")
+  unless (check kept s).isSome do
+    throw (IO.userError "unrelated write prevented the reader exchange")
   let some dest := ctor.env.vars.lookup "aux" | throw (IO.userError "missing constructor destination")
   let cells := s.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   if (check ps {s with cells}).isSome then throw (IO.userError "accepted a read-only constructor destination")

@@ -1,10 +1,9 @@
 module
 
-import Operations.StableRead
+import Operations.LinkedExchange
 import Operations.RecordRotation
 import Operations.StartupTransfer
 import Operations.Schedule
-import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -105,9 +104,9 @@ public def main : IO Unit := do
     let plan := some expected
     let l := pair.before.forWorld w []
     let r := pair.after.forWorld w []
-    let raw := (ExactProjectedSwap.checkSchedule pair.before.ready a b plan).isOk
-    let exact := (StableRead.check [.ecmascript] pair.before.ready a b plan).isOk
-    let missing := (StableRead.check [] pair.before.ready a b plan).isOk
+    let raw := (MachineExchange.checkStepsFor (LinkedExchange.step? pair.before.ready) a b plan).isOk
+    let exact := (RecordRotation.compare? [.ecmascript] pair.before.ready work.left work.right).isSome
+    let missing := (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome
     let unpromised := (checkLinkedMove [] pair true).toOption.any (·.proof.strength == .allOutcomes)
     let low := (scheduleBefore? [.ecmascript] l r 3 (some layout) .empty).isSome
     let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
