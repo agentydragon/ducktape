@@ -54,6 +54,8 @@ def _values() -> dict[str, object]:
             # If Loki ingest or stored size becomes a problem, strip the object in Alloy for the
             # export-stdout stream, or ask upstream for an option to omit it.
             "fieldFilters": '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}',
+            # TODO: raise the memory request. Agents used about 273 MiB each on 9 nodes (`kubectl top`,
+            # 2026-12-18), so 128Mi under-reserves for the scheduler. Pick the value from a busy day.
             "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}},
         },
         "export": {
