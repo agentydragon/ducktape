@@ -174,7 +174,6 @@ def _samples() -> str:
             for replica in ("a", "b"):
                 gauges = f'{labels},instance="{replica}"'
                 sample("agentplane_notifications_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
-                sample("agentplane_notifications_mailbox_retry_sessions", count, gauges, gauge=True)
     return "\n".join([*lines, "# EOF", ""])
 
 
@@ -197,8 +196,6 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "failed_precondition",
             "github · session_closed",
             "actions · no_mailbox",
-            "Subscriptions · session_closed",
-            "Sessions · no_mailbox",
             "Pending receipts",
             "Queue head age",
             "Enqueued",
@@ -239,6 +236,9 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
         await expect(
             installation_decisions.get_by_role("button", name="pull_request_review_comment", exact=True)
         ).to_be_visible()
+        mailbox_retry = page.get_by_test_id("data-testid Panel header Subscriptions awaiting mailbox retry")
+        for reason in ("session_closed", "no_mailbox"):
+            await expect(mailbox_retry.get_by_role("button", name=reason, exact=True)).to_be_visible()
         refresh_work = page.get_by_test_id("data-testid Panel header Pull request refresh work outstanding")
         await expect(refresh_work.get_by_role("button", name="pull_request_review_comment", exact=True)).to_be_visible()
         for legend in ("Predicted wake", "No predicted wake"):

@@ -51,8 +51,11 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	}
 	owner, id := seedSubscription(t, db)
 	var owned int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1 AND session_id = $2 AND owner_identity_name = $3 AND owner_identity_uid = $4`,
-		id, subscriptionstore.ProviderKey(id), owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
+	// The legacy columns hold what the previous release reads during a roll.
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1
+		AND session_id = 'dispatcher:' || id::text AND idempotency_key = id::text AND version = 1 AND NOT cancelled
+		AND owner_identity_name = $2 AND owner_identity_uid = $3`,
+		id, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 36)

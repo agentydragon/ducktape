@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
 
@@ -15,7 +16,7 @@ type Fake struct {
 	mu       sync.Mutex
 	appended []*dispatcherpb.AppendMailboxEventRequest
 	err      error
-	// sessions maps a Dispatcher watch's scheduling key to its destination Session, which only the Dispatcher knows.
+	// sessions maps a Dispatcher watch to its destination Session, which only the Dispatcher knows.
 	sessions map[string]string
 	// AfterAppend, if set, runs after each accepted append, as if something the source depends on changed while it
 	// was appending a page.
@@ -49,24 +50,24 @@ func (f *Fake) Fail(err error) {
 	f.err = err
 }
 
-// Route delivers what is appended under the scheduling key to the Session's mailbox, as the Dispatcher does for the
-// watch it assigned under that key. An unrouted key is its own mailbox.
-func (f *Fake) Route(key, sessionID string) {
+// Route delivers what is appended for the subscription to the Session's mailbox, as the Dispatcher does for the
+// watch it assigned. An unrouted subscription is its own mailbox.
+func (f *Fake) Route(subscriptionID uuid.UUID, sessionID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.sessions == nil {
 		f.sessions = map[string]string{}
 	}
-	f.sessions[key] = sessionID
+	f.sessions[subscriptionID.String()] = sessionID
 }
 
-func (f *Fake) session(key string) string {
+func (f *Fake) session(subscriptionID string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if session, ok := f.sessions[key]; ok {
+	if session, ok := f.sessions[subscriptionID]; ok {
 		return session
 	}
-	return key
+	return subscriptionID
 }
 
 // Entry is what the Session Dispatcher stores for the appends of one event: the first payload, and every
@@ -78,13 +79,14 @@ type Entry struct {
 }
 
 // Entries are the appended events as the Dispatcher stores them: an append of a key already stored adds its
-// subscriptions to the entry and stores nothing new.
+// subscriptions to the entry and stores nothing new. Each append names one subscription, as
+// mailbox.Observations requires.
 func (f *Fake) Entries() []Entry {
 	var entries []Entry
 	index := map[[3]string]int{}
 	for _, request := range f.Requests() {
 		event := request.GetEvent()
-		key := [3]string{f.session(request.GetSessionId()), event.GetProvider(), event.GetSourceEventKey()}
+		key := [3]string{f.session(event.GetSubscriptionIds()[0]), event.GetProvider(), event.GetSourceEventKey()}
 		i, seen := index[key]
 		if !seen {
 			i = len(entries)

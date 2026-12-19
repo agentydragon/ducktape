@@ -219,7 +219,7 @@ func (h *harness) follow(source githubmodel.Source) subscriptionstore.Subscripti
 		sourceadapter.GitHubAuthorization{Access: access}, time.Now().Add(7*24*time.Hour)); err != nil {
 		h.t.Fatal(err)
 	}
-	h.mailbox.Route(subscriptionstore.ProviderKey(id), testSession)
+	h.mailbox.Route(id, testSession)
 	return h.subscription(id)
 }
 

@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProviderSubscription only reports Dispatcher watches. A legacy row or an
-// assignment not yet followed by this replica has no status to report.
+// ProviderSubscription reports a followed Dispatcher watch. An assignment not
+// yet followed has no status to report.
 func (s *Store) ProviderSubscription(ctx context.Context, id uuid.UUID) (*Subscription, error) {
 	var result *Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceStatus, func(tx transaction.Tx) error {
-		sub, _, err := watchrow.Scan(tx.QueryRowContext(ctx, `SELECT `+watchrow.Columns+` FROM subscription s WHERE s.id=$1 AND s.session_id=$2`, id, ProviderKey(id)), watchrow.Now())
+		sub, _, err := watchrow.Scan(tx.QueryRowContext(ctx, `SELECT `+watchrow.Columns+` FROM subscription s WHERE s.id=$1`, id), watchrow.Now())
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

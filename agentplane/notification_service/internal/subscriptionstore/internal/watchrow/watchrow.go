@@ -19,18 +19,12 @@ import (
 // Subscription is a subscription as it is read back.
 type Subscription struct {
 	ID uuid.UUID
-	// SessionID is the Session whose mailbox the subscription's events are appended to.
-	SessionID string
 	// SourceProvider is the stored provider discriminator used to route source work.
 	SourceProvider string
 	Source         sourceadapter.Source
-	IdempotencyKey string
-	// Version changes whenever the subscription does.
-	Version       int64
-	Cancelled     bool
-	ExpiresAt     time.Time
-	LastSuccessAt *time.Time
-	Failure       *model.SourceFailure
+	ExpiresAt      time.Time
+	LastSuccessAt  *time.Time
+	Failure        *model.SourceFailure
 	// RetryAt is when the service will retry the current failure of an active subscription.
 	RetryAt *time.Time
 	// NextSourceCheckAt is when the source is next reconciled, if scheduled.
@@ -41,8 +35,7 @@ type Subscription struct {
 	SourceStatus sourceadapter.SubscriptionStatus
 }
 
-const Columns = `s.id, s.session_id, s.creation_proto, s.source_provider,
-	s.idempotency_key, s.version, s.cancelled, s.expires_at,
+const Columns = `s.id, s.creation_proto, s.source_provider, s.expires_at,
 	s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt`
 
 type rowScanner interface{ Scan(...any) error }
@@ -56,13 +49,12 @@ func Scan(row rowScanner, viewedAt time.Time, extra ...any) (Subscription, sourc
 	var message, kind sql.NullString
 	var lastSuccess, since, observed, nextAttempt sql.NullTime
 	if err := row.Scan(append([]any{
-		&subscription.ID, &subscription.SessionID, &creationProto, &sourceProvider, &subscription.IdempotencyKey,
-		&subscription.Version, &subscription.Cancelled, &subscription.ExpiresAt, &lastSuccess, &message, &kind,
+		&subscription.ID, &creationProto, &sourceProvider, &subscription.ExpiresAt, &lastSuccess, &message, &kind,
 		&since, &observed, &nextAttempt,
 	}, extra...)...); err != nil {
 		return Subscription{}, sourceadapter.Subscribe{}, err
 	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscription.ID, creationProto, sourceProvider, subscription.IdempotencyKey)
+	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscription.ID, creationProto, sourceProvider)
 	if err != nil {
 		return Subscription{}, sourceadapter.Subscribe{}, err
 	}
@@ -84,7 +76,7 @@ func Scan(row rowScanner, viewedAt time.Time, extra ...any) (Subscription, sourc
 		subscription.Failure = &model.SourceFailure{
 			Kind: parsed, Message: message.String, Since: since.Time.UTC(), ObservedAt: observed.Time.UTC(),
 		}
-		if nextAttempt.Valid && !subscription.Cancelled && subscription.ExpiresAt.After(viewedAt) {
+		if nextAttempt.Valid && subscription.ExpiresAt.After(viewedAt) {
 			subscription.RetryAt = UTC(nextAttempt.Time)
 		}
 	}
@@ -116,16 +108,23 @@ type Owner struct {
 	Identity model.Identity
 }
 
-func LockSession(ctx context.Context, tx transaction.Tx, sessionID string) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription-session/"+sessionID)
+// LockWatch serializes Follows of one watch. The key is the one the previous release takes, so the lock
+// also holds between the two releases during a roll.
+func LockWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription-session/dispatcher:"+id.String())
 	return err
 }
 
-func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, body sourceadapter.Subscribe, prepared sourceadapter.PreparedSubscription, written, expires time.Time) error {
+func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, prepared sourceadapter.PreparedSubscription, written, expires time.Time) error {
 	binding, err := prepared.BindTx(ctx, tx)
 	if err != nil {
 		return err
 	}
+	// CLEANUP(added 2026-12-19): session_id, idempotency_key, version, cancelled and creation_proto's
+	//   session_id are written only for the previous release, which still reads them during a roll.
+	//   (2) Once this release runs on every replica: stop writing them, and drop NOT NULL and the
+	//   (session_id, idempotency_key) unique constraint in a migration. (3) One release after (2) is
+	//   fully rolled out: drop the columns and subscription_session_owner_idx, and reserve the proto field.
 	if _, err := tx.ExecContext(ctx, `
 			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
 				version, actions_after_sequence,
@@ -134,7 +133,7 @@ func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, b
 				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
 				owner_identity_name, owner_identity_uid)
 			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
-		id, body.SessionID, body.IdempotencyKey, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
+		id, "dispatcher:"+id.String(), id.String(), prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
 		binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 		binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
 		binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expires, written,

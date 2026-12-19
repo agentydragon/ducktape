@@ -217,7 +217,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 		t.Fatal(err)
 	}
 	sessionID := g.sessionForLabel(label)
-	g.mailbox.Route(subscriptionstore.ProviderKey(id), sessionID)
+	g.mailbox.Route(id, sessionID)
 	return githubSubscription{ID: id, SessionID: sessionID, Source: source, Subject: subject}
 }
 
@@ -328,8 +328,8 @@ type githubStep struct {
 func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep {
 	t.Helper()
 	ctx := t.Context()
-	var version, generation int64
-	if err := g.db.QueryRowContext(ctx, `SELECT version, generation FROM subscription WHERE id = $1`, sub.ID).Scan(&version, &generation); err != nil {
+	var generation int64
+	if err := g.db.QueryRowContext(ctx, `SELECT generation FROM subscription WHERE id = $1`, sub.ID).Scan(&generation); err != nil {
 		t.Fatal(err)
 	}
 	base := g.validate(t, g.access())
@@ -347,7 +347,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 		t.Fatal(err)
 	}
 	return githubStep{Recording{
-		SubscriptionID: sub.ID, Version: version, Generation: generation, Filters: filters, Matched: matched,
+		SubscriptionID: sub.ID, Generation: generation, Filters: filters, Matched: matched,
 		More: len(matched) == DeliveryPageSize, Fence: base, Subject: sub.Subject,
 		SubjectGeneration: subject.Generation, RetryAt: subject.RetryAt,
 	}}

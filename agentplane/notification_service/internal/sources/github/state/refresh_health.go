@@ -19,7 +19,7 @@ type RefreshHealth struct {
 // lease or the ingress lock. The caller decodes the subscription and applies
 // the same event selection as reconciliation.
 func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
-	selected func(uuid.UUID, []byte, string) (map[githubmodel.EventName]bool, error),
+	selected func(uuid.UUID, []byte) (map[githubmodel.EventName]bool, error),
 ) (map[string]RefreshHealth, error) {
 	rows, err := g.db.QueryContext(ctx, prRefreshSnapshot, appID)
 	if err != nil {
@@ -32,12 +32,11 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 		var at time.Time
 		var id uuid.UUID
 		var creation []byte
-		var idempotencyKey string
 		access := AccessKey{AppID: appID}
 		subject := SubjectKey{Kind: "pull_request"}
 		var grant, pr, checks, statuses, reviews, conversation, inline refreshRow
 		dest := []any{
-			&at, &id, &creation, &idempotencyKey, &access.InstallationID, &access.RepositoryID, &subject.Key,
+			&at, &id, &creation, &access.InstallationID, &access.RepositoryID, &subject.Key,
 			&grant.validUntil, &grant.validatedInstallationGeneration, &grant.installationGeneration,
 		}
 		for _, row := range []*refreshRow{&grant, &pr, &checks, &statuses, &reviews, &conversation, &inline} {
@@ -46,7 +45,7 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("scan GitHub PR refresh snapshot: %w", err)
 		}
-		events, err := selected(id, creation, idempotencyKey)
+		events, err := selected(id, creation)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +96,7 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 // One row per subscription. Every join includes the shared row's full key.
 // Missing optional rows must survive the join to count as awaiting first success.
 const prRefreshSnapshot = `
-SELECT statement_timestamp(), s.id, s.creation_proto, s.idempotency_key, s.installation_id, s.repository_id, s.subject_key,
+SELECT statement_timestamp(), s.id, s.creation_proto, s.installation_id, s.repository_id, s.subject_key,
     a.valid_until, a.validated_installation_generation, i.generation,
     a.last_success_at, a.error, a.next_attempt, a.claim_until,
     p.last_success_at, p.error, p.next_attempt, p.claim_until,
@@ -107,11 +106,11 @@ SELECT statement_timestamp(), s.id, s.creation_proto, s.idempotency_key, s.insta
     m.last_success_at, m.error, m.next_attempt, m.claim_until,
     l.last_success_at, l.error, l.next_attempt, l.claim_until
 FROM (
-    SELECT id, creation_proto, idempotency_key, github_app_id AS app_id, github_installation_id AS installation_id,
+    SELECT id, creation_proto, github_app_id AS app_id, github_installation_id AS installation_id,
         github_repository_id AS repository_id, github_subject_kind AS subject_kind, github_subject_key AS subject_key
     FROM subscription
     WHERE source_provider = 'github' AND github_subject_kind = 'pull_request' AND github_app_id = $1
-        AND NOT cancelled AND expires_at > statement_timestamp()
+        AND expires_at > statement_timestamp()
 ) s
 JOIN github_installation i USING (app_id, installation_id)
 LEFT JOIN github_repository_access a USING (app_id, installation_id, repository_id)

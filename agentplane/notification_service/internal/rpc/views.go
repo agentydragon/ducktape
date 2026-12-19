@@ -15,7 +15,6 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -215,7 +214,9 @@ func githubStatusView(status *githubstate.Status) (*notificationspb.GitHubStatus
 	return view, nil
 }
 
-func subscriptionView(subscription subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
+// providerStatusView holds the diagnostics Dispatcher accepts from a provider. Dispatcher owns the Session,
+// lifecycle and expiry fields.
+func providerStatusView(subscription subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
 	source, err := sourceView(subscription.Source)
 	if err != nil {
 		return nil, err
@@ -236,20 +237,9 @@ func subscriptionView(subscription subscriptionstore.Subscription) (*notificatio
 		return nil, fmt.Errorf("subscription %s: unknown source status %T", subscription.ID, status)
 	}
 	return &notificationspb.Subscription{
-		Id: subscription.ID.String(), SessionId: subscription.SessionID, Source: source,
-		IdempotencyKey: proto.String(subscription.IdempotencyKey), Version: proto.Int64(subscription.Version), Cancelled: subscription.Cancelled,
-		ExpiresAt: timestamppb.New(subscription.ExpiresAt), LastSuccessAt: seen.lastSuccessAt,
+		Id: subscription.ID.String(), Source: source, LastSuccessAt: seen.lastSuccessAt,
 		ErrorKind: seen.errorKind, Error: seen.errorMessage, ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,
 		RetryAt: timestamp(subscription.RetryAt), Github: github,
-		NextSourceCheckAt: timestamp(subscription.NextSourceCheckAt), Expired: subscription.Expired,
+		NextSourceCheckAt: timestamp(subscription.NextSourceCheckAt),
 	}, nil
-}
-
-func providerStatusView(sub subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
-	view, err := subscriptionView(sub)
-	if err != nil {
-		return nil, err
-	}
-	view.SessionId, view.IdempotencyKey, view.Version, view.ExpiresAt = "", nil, nil, nil
-	return view, nil
 }

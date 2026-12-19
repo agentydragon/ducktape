@@ -266,11 +266,11 @@ func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTh
 	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
 }
 
-func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
+func TestExpiryDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	h := newHarness(t)
 	sub := h.subscribe(t)
 	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
-		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1", sub.ID); err != nil {
+		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1", sub.ID); err != nil {
 			t.Fatal(err)
 		}
 		return &sources.ProviderError{Kind: model.FailureUnavailable, Message: "source unavailable"}
@@ -281,6 +281,6 @@ func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	}
 	h.requireNoSourceDue(t)
 	if retries := logs.Records(t, "msg", "notification source retry"); len(retries) != 0 {
-		t.Fatalf("cancelled subscription announced a retry: %v", retries)
+		t.Fatalf("expired subscription announced a retry: %v", retries)
 	}
 }
