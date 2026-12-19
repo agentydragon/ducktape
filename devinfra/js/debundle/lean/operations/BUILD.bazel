@@ -2440,6 +2440,40 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_arithmetic_frame",
+    testonly = True,
+    srcs = ["Operations/ArithmeticFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_audit",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_frame_axioms_test",
+    modules = ["Operations.ArithmeticFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.ofTrace",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.recipe",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.replay",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.written",
+        "EsmSplit.Approaches.Operations.ArithmeticFrame.Replay.unchanged",
+    ],
+    deps = [":operations_arithmetic_frame"],
+)
+
+executable_test(
+    name = "arithmetic_frame_test",
+    src = "Operations/ArithmeticFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_frame",
+    ],
+)
+
+lean_library(
     name = "operations_joint_decision",
     testonly = False,
     srcs = ["Operations/JointDecision.lean"],

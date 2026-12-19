@@ -250,6 +250,27 @@ function entry, captured reads at invocation, getters, conversion hooks,
 allocation, host actions and pending jobs or make the row a barrier.
 Creating a closure need not execute its body.
 
+**One arithmetic row (test only).** [ArithmeticPlacement.singleton?](Operations/ArithmeticPlacement.lean)
+checks one lexical declaration using the existing prefix checker.
+Only a checked budget gives meaning to the [frame](Operations/ArithmeticFrame.lean).
+An empty operand list alone says nothing about unsupported syntax.
+
+For `const posted = (balance = fee + 5)`, read `fee` and write the
+same value to `balance`, then `posted`. Keep the ordered list even when
+addresses coincide. Replay requires equal binding records at every
+operand and destination. Matching operands alone misses a read-only
+assignment target. A changed declaration destination also fails the guard,
+even if the declaration could overwrite it. This sufficient condition
+does not characterize every safe replay.
+
+The recipe fixes the value before choosing another state. Replay applies
+the same writes to that state, restores region zero and preserves cells
+outside the writes. Both evaluator depth and machine threshold match the
+original budget. The transport proof erases. Computing a budget, resolving
+addresses and checking binding equality still cost work at runtime.
+This law alone proves neither that two rows can cross nor that a schedule
+scan has linear cost.
+
 [ScalarFrames](Operations/ScalarFrames.lean) proves a test-only case for
 linked `let` and `const` declarations with primitive literal initializers.
 Resolving the name gives an address `(region, index)`. The initializer reads
