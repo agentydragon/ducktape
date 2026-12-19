@@ -257,7 +257,7 @@ Each runner incarnation has one Secret, issued by the Policy Controller for the 
 workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
 through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
-annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
+annotations. Staging uses the SVID hop; TLS mode never falls back to token mode.
 
 Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Runtime Gateway
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,

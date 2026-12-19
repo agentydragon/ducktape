@@ -1,6 +1,6 @@
 # ADR: settle streamed deltas out of stored history
 
-- **Status:** Accepted (operator, 2026-10-10 PDT) and implemented; on in testing and staging
+- **Status:** Accepted (operator, 2026-10-10 PDT) and implemented; on in staging
 - **Scope:** the History Service's raw log (`session_event`); the runner journal is unchanged
 - **Mechanism:** [History Service § Delta settlement](../history_service/README.md#delta-settlement)
 
