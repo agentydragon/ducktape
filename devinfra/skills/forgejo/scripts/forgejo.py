@@ -17,7 +17,7 @@ Subcommands:
   ignores `limit`, returning the whole list under `workflow_runs` (slice client-side).
 - `logs` — one job's step logs, driven through the web UI endpoints (answers "why did this
   run fail?"). Discovers the current UI endpoint shape from the run page instead of
-  hardcoding REST-like IDs, since this deployment has no REST log-download route. A run
+  hardcoding REST-like IDs, since Forgejo has no REST log-download route. A run
   with several jobs needs `--job`: the page opens on job 0, which is rarely the failing one.
 - `rerun` — re-run a whole run or one job through the run page's re-run route, since the
   REST API has no rerun endpoint either. The job list, the `{job}` route index (list
@@ -49,8 +49,6 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-DEFAULT_FORGEJO_URL = "https://git.allegedly.works"
-
 
 def credentials(forgejo_url: str, user: str | None, password: str | None) -> tuple[str, str]:
     """Explicit flags/env win; otherwise the `~/.netrc` entry for the Forgejo host.
@@ -74,7 +72,9 @@ def credentials(forgejo_url: str, user: str | None, password: str | None) -> tup
 
 
 def _configure_credentials(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--forgejo-url", default=os.environ.get("FORGEJO_URL", DEFAULT_FORGEJO_URL))
+    parser.add_argument(
+        "--forgejo-url", default=os.environ.get("FORGEJO_URL"), help="Forgejo instance base URL (or set FORGEJO_URL)"
+    )
     parser.add_argument("--user", default=os.environ.get("FORGEJO_USER"), help="Forgejo username (else ~/.netrc)")
     parser.add_argument(
         "--password",
@@ -159,8 +159,8 @@ def summarize(tasks: list[Task], max_seconds: float) -> tuple[list[JobStats], in
 
 def fetch_tasks(forgejo_url: str, owner: str, repo: str, auth: tuple[str, str]) -> list[dict]:
     url = f"{forgejo_url.rstrip('/')}/api/v1/repos/{owner}/{repo}/actions/tasks"
-    # The endpoint ignores `limit` and serialises the whole task history: 3.4 MB in ~90 s
-    # on haku/haku-state (2026-09), so the read needs minutes, not the default seconds.
+    # The endpoint ignores `limit` and serialises the whole task history: a large repo
+    # measured 3.4 MB in ~90 s (2026-09), so the read needs minutes, not the default seconds.
     with httpx.Client(timeout=httpx.Timeout(10.0, read=300.0)) as client:
         resp = client.get(url, auth=auth, headers={"Accept": "application/json"})
         resp.raise_for_status()
@@ -216,7 +216,7 @@ def _response_text(response: httpx.Response) -> str:
 def login(forgejo_url: str, username: str, password: str, timeout: float) -> httpx.Client:
     """A client holding the web session cookie.
 
-    The form carries no `_csrf` field on this deployment (Forgejo 15), so the login is one
+    The form carries no `_csrf` field on Forgejo 15, so the login is one
     POST. A failed login answers 200 with the form again, so success is "left the login
     page", not "no HTTP error".
     """
@@ -530,6 +530,8 @@ def main(argv: list[str] | None = None) -> None:
     _configure_logs(subparsers.add_parser("logs", help="fetch a run's step logs from the web UI"))
     _configure_rerun(subparsers.add_parser("rerun", help="re-run a run or one of its jobs via the web UI route"))
     args = parser.parse_args(argv)
+    if not args.forgejo_url:
+        parser.error("--forgejo-url is required, or set FORGEJO_URL")
     func: Callable[[argparse.Namespace], None] = args.func
     func(args)
 
