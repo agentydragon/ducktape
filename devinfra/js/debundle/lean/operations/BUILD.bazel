@@ -12273,6 +12273,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reached_peers",
+    testonly = True,
+    srcs = ["Operations/ReachedPeers.lean"],
+    module_system = True,
+    deps = [":operations_reached_call_guard"],
+)
+
+lean_proof_test(
+    name = "reached_peers_axioms_test",
+    modules = ["Operations.ReachedPeers"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReachedPeers.swap",
+        "EsmSplit.Approaches.Operations.ReachedPeers.frame?",
+        "EsmSplit.Approaches.Operations.ReachedPeers.call?",
+    ],
+    deps = [":operations_reached_peers"],
+)
+
+executable_test(
+    name = "reached_peers_test",
+    src = "Operations/ReachedPeersTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_reached_peers",
+    ],
+)
+
+lean_library(
     name = "operations_arithmetic_scan",
     testonly = True,
     srcs = ["Operations/ArithmeticScan.lean"],
