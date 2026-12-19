@@ -34,26 +34,21 @@ const generatedGaps = process.argv.includes("--generated-known-gaps");
 // `CASES=path` runs another file of cases with the same shape; a relative path is from this script's directory. Without
 // it, `node run.mjs` takes `cases.mjs` and `cases_general.mjs` beside it. A generated module may export
 // `generateCases(seed)` and `requiredFamilies`. A case without `premises` of its own gets those of its file.
-const knownGaps = {
-  "./debug/general_known_gaps/cases.mjs": "intrinsic summaries",
-  "../translation/debug/generator_findings/cases.mjs": "P3",
-};
 if ((auditGaps || generatedGaps) && (process.env.CASES || permutations || (auditGaps && generatedGaps)))
   throw new Error("select one known-gap audit and use its own cases and reorders");
 const caseFiles = auditGaps
-  ? Object.keys(knownGaps)
+  ? ["../translation/debug/generator_findings/cases.mjs"]
   : generatedGaps
     ? ["../translation/testing/gen/implicit_calls.mjs"]
     : process.env.CASES
       ? [process.env.CASES]
       : ["./cases.mjs", "./cases_general.mjs"];
 const modules = await Promise.all(caseFiles.map((f) => import(pathToFileURL(path.resolve(here, f)).href)));
-const cases = modules.flatMap((m, i) => {
+const cases = modules.flatMap((m) => {
   const generated = m.generateCases ? m.generateCases(caseSeed) : m.cases;
   return generated.map((c) => ({
     ...c,
     premises: c.premises ?? m.premises,
-    knownGap: auditGaps ? knownGaps[caseFiles[i]] : undefined,
   }));
 });
 const requiredFamilies = Object.assign({}, ...modules.map((m) => m.requiredFamilies ?? {}));
@@ -149,7 +144,7 @@ const reorder = (c, bundleJson, lines, order) => {
 
 let failures = 0;
 const observedFamilies = new Set();
-const observedGaps = new Map();
+let observedGaps = 0;
 const observedGapFamilies = new Map();
 let caseCount = 0;
 for (const [n, raw] of cases.entries()) {
@@ -191,35 +186,33 @@ for (const [n, raw] of cases.entries()) {
       `${c.name}: unexpected original Node exit ${original.status}`
     );
   for (const r of c.reorders ?? []) {
-    const gap = c.knownGap ?? (generatedGaps ? r.knownGap : undefined);
+    const p3Gap = auditGaps || (generatedGaps && r.knownGap === "P3");
     const res = reorder(c, bundle, lines, r.order);
-    const expectedWrongAccept = gap && res.verdict === "accepted";
+    const expectedWrongAccept = p3Gap && res.verdict === "accepted";
     const differs = !sameNodeOutput(res.node, original);
     const problems = [];
-    if ((gap || generatedGaps) && (original.status !== 0 || res.node.status !== 0))
+    if ((auditGaps || generatedGaps || (golden && r.stdoutDiffers)) && (original.status !== 0 || res.node.status !== 0))
       problems.push("the two Node runs must complete");
     if (differs !== (r.behavior === "differs"))
       problems.push(`Node ${differs ? "differs" : "agrees"}, the case says ${r.behavior}`);
     if (r.stdoutDiffers && res.node.stdout === original.stdout) problems.push("Node stdout did not differ");
-    if (gap) {
+    if (p3Gap) {
       if (original.stdout === res.node.stdout) problems.push("known gap requires different Node output");
-      if (c.knownGap && !expectedWrongAccept)
+      if (auditGaps && !expectedWrongAccept)
         problems.push(`known gap no longer accepted (${res.verdict}); move to a regression test`);
-      if (gap === "P3") {
-        const defaultPremises = premisesOf({ premises: { ...c.premises, noWorldHooks: false } }, n + cases.length);
-        const control = reorder({ ...c, premisesFile: defaultPremises }, bundle, lines, r.order);
-        if (control.verdict === "accepted") problems.push("WRONG ACCEPT with P3 off");
-      }
+      const defaultPremises = premisesOf({ premises: { ...c.premises, noWorldHooks: false } }, n + cases.length);
+      const control = reorder({ ...c, premisesFile: defaultPremises }, bundle, lines, r.order);
+      if (control.verdict === "accepted") problems.push("WRONG ACCEPT with P3 off");
     } else if (differs && res.verdict === "accepted") problems.push("WRONG ACCEPT");
     if (r.accepted && res.verdict !== "accepted") problems.push(`wanted accepted, got ${res.verdict}`);
     if (problems.length) failures++;
     else if (expectedWrongAccept) {
-      observedGaps.set(gap, (observedGaps.get(gap) ?? 0) + 1);
+      observedGaps++;
       if (c.family) observedGapFamilies.set(c.family, (observedGapFamilies.get(c.family) ?? 0) + 1);
     }
     if (differs && c.family) observedFamilies.add(c.family);
     console.log(
-      `  ${problems.length ? "FAIL" : expectedWrongAccept ? `XFAIL (${gap})` : "pass"}  [${r.order}] ${res.verdict}; Node ${differs ? "differs" : "agrees"}${problems.length ? ` (${problems.join("; ")})` : ""}`
+      `  ${problems.length ? "FAIL" : expectedWrongAccept ? "XFAIL (P3)" : "pass"}  [${r.order}] ${res.verdict}; Node ${differs ? "differs" : "agrees"}${problems.length ? ` (${problems.join("; ")})` : ""}`
     );
   }
   // a bundle that throws in Node is outside premise P4: its permutations would differ by the error's file and line
@@ -255,7 +248,7 @@ if (failures || missingFamilies.length) {
   const missing = missingFamilies.length ? `; no observable differing reorder for: ${missingFamilies.join(", ")}` : "";
   throw new Error(`${failures} cases gave the wrong classification${missing}`);
 }
-for (const [category, count] of observedGaps) console.log(`${count} expected wrong accepts (${category})`);
+if (observedGaps) console.log(`${observedGaps} expected wrong accepts (P3)`);
 if (generatedGaps) {
   for (const [family, count] of observedGapFamilies)
     console.log(`${family}: ${count}/${familyCounts.get(family)} divergent reorders accepted`);

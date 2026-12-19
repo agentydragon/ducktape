@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_test")
 
 # Include first-party runfile helpers as lint sources.
 js_library(
@@ -10,10 +11,7 @@ js_library(
 
 eslint_test(
     name = "eslint_test",
-    srcs = [
-        ":lint_sources",
-        "//devinfra/js/debundle/lean/effects/debug/general_known_gaps:cases",
-    ],
+    srcs = [":lint_sources"],
 )
 
 # The golden cases of the effect analysis: what each unit of a small bundle touches, and Node's verdict on reorders.
@@ -50,10 +48,7 @@ js_test(
     name = "effects_known_gaps_test",
     size = "medium",
     args = ["--known-gaps"],
-    data = _RUNNER_DATA + [
-        "//devinfra/js/debundle/lean/effects/debug/general_known_gaps:cases",
-        "//devinfra/js/debundle/lean/translation/debug/generator_findings:cases",
-    ],
+    data = _RUNNER_DATA + ["//devinfra/js/debundle/lean/translation/debug/generator_findings:cases"],
     entry_point = "run.mjs",
     env = _EFFECTS_CASES_ENV,
 )
@@ -149,4 +144,17 @@ js_test(
         _EFFECTS_CASES_ENV,
         CASES = "./skipped_patches.mjs",
     ),
+)
+
+py_test(
+    name = "console_inspection_browser_test",
+    srcs = ["console_inspection_browser_test.py"],
+    deps = [
+        "//:conftest",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )
