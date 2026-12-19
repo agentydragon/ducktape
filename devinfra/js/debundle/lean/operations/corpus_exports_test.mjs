@@ -43,7 +43,10 @@ test("an exported writer's mutation survives its throw in the fixed split", asyn
   async function observe(file) {
     const api = await import(pathToFileURL(file).href);
     const { read, write, writeThenThrow } = api;
-    const state = () => [read(), api.count, api.alias, api.snapshot];
+    const state = () => {
+      assert.strictEqual(api.read, read);
+      return [read(), api.count, api.alias, api.snapshot];
+    };
     const trace = [state()];
     assert.equal(write(2), 2);
     trace.push(state());
