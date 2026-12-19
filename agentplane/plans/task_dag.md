@@ -1306,15 +1306,44 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — verify staging signals.** Deployment prerequisite:
-  Flux has synchronized the [Gateway dashboard](https://github.com/agentydragon/ducktape/pull/26478).
-  Verify the live queries against actual replica labels and compare freshness, reconnects,
-  connection counts and rejection reasons with Pod readiness. Distinguish an absent scrape,
-  a replica awaiting its first snapshot and zero traffic. Record expected idle behavior.
-- **`RUNTIME_GATEWAY_ALERTS` — actionable Gateway alerts.** Requires
-  `RUNTIME_GATEWAY_SIGNAL_CHECK`. Use observed baselines and the configured freshness deadline
-  to distinguish sustained routing loss from ordinary rolls. Test firing and recovery with
-  synthetic inputs, and link each alert to concrete diagnostic and recovery steps.
+- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — confirm ingestion.** Once Flux has synced the
+  [dashboard](https://github.com/agentydragon/ducktape/pull/26478), verify recent staging
+  samples for each ready Gateway replica. Distinguish absent series from idle traffic.
+  Close on confirmed signal delivery.
+
+### Session navigation and operator recovery
+
+- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** A backtrace over
+  5.3 million events exposed only summary and raw cursor pages in the
+  [direct CLI](../cli/internal/history/history.go). A 10,000-entry request returned
+  INVALID_ARGUMENT; a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
+  worked at that cursor. Surface supported limits and make forward progress across
+  variable-sized pages, with an explicit error for one oversized entry. Exercise compact
+  turn navigation on a long synthetic Session with tool output, removed ranges and
+  settlements. Find operator requests and replies without scanning every delta or
+  confusing automated inbox notices with user instructions. Preserve read authority.
+- **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
+  [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
+  the [Dispatcher](../session_dispatcher/dispatcher/attach.go) still needs the original
+  HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
+  how to mount the right store and which destinations are compatible. Cover two ready
+  hosts with different stores and no matching host. Keep native conversation IDs private.
+- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
+  destination B after BeginHandoff, both before and after sealed History transfer.
+  [The handoff](../session_dispatcher/internal/store/terminal.go) pins B for this generation;
+  [close and archive](../session_dispatcher/internal/store/admission.go) reject unfinished
+  transfers. Surface the pinned destination and phase after reload, allow safe same-target
+  retry, and define recovery for permanently deleted B before permitting any retarget.
+  Verify one History writer, unchanged retained events and no duplicate queued delivery.
+- **`RETAINED_VOLUME_UI` — inspect and release retained storage.** Extend the
+  [creation form's inventory](../app/frontend/sandboxes/list.tsx) with a discoverable
+  operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
+  and deletion state. Link dependent Sessions. An unattached volume can still be the
+  only copy of a detached Session's continuation. Resolve those references authoritatively
+  before exposing [DeleteVolume](../environments/internal/service/volumes.go), which
+  deletes the PVC. Require explicit confirmation and server-side protection against
+  attachment races, unresolved dependencies and replaced claims. Show pending deletion,
+  refresh and safe retry; verify denied access and preservation of unrelated volumes.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 

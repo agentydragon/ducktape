@@ -6,7 +6,7 @@ Session Dispatcher gRPC contract; the stable `sessions` Service maps port `8080`
 shared TLS listener. The credential-holding Sandbox relay reaches that same listener through
 central-proxy CONNECT and presents its Runner SVID. Dispatcher methods retain their caller rules,
 exact service grants and typed delegation policy. EnvironmentService has its own listener. The worker
-delivers through the Environments Runtime proxy once the exact Sandbox is ready, with a
+delivers through the standalone Runtime Gateway once the exact Sandbox is ready, with a
 per-Session PostgreSQL delivery lease.
 
 The queue, replica and wake probes run in the `test_dispatcher` system test, described in the
