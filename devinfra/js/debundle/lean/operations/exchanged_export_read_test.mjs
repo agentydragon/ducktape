@@ -328,6 +328,7 @@ for (const completion of ["return", "throw"]) {
   });
 }
 
+const aliasMove = { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] };
 const callMove = { ...graphReadbackTraceMove, units: [0, 1, 3] };
 for (const [layout, prefix, operand, move] of [
   [
@@ -336,7 +337,8 @@ for (const [layout, prefix, operand, move] of [
     "tag`x`",
     { source: "entry.mjs", target: "tag.mjs", units: [0, 1], importOrder: [] },
   ],
-  ["alias", "", "7", { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] }],
+  ["alias", "", "7", aliasMove],
+  ["live-alias", "", "7", aliasMove],
   ["exchange", "const left = 5; const right = 2;", "left + right", graphReadbackTraceMove],
   [
     "call",
@@ -352,6 +354,8 @@ for (const [layout, prefix, operand, move] of [
       const operations = path.join(root, "operations.json");
       const out = path.join(root, "out");
       const expected = reject ? 38 : 49;
+      const alias = layout === "alias" || layout === "live-alias";
+      const seedKind = layout === "live-alias" ? "var" : "const";
       writeFileSync(
         entry,
         `
@@ -368,11 +372,11 @@ for (const [layout, prefix, operand, move] of [
       }
       async function other() { return ${expected + 1}; }
       export const result = start();
-      ${layout === "alias" ? "export var seed = 40; export const spare = 5; export const late = seed;" : "export const late = 40;"}
+      ${alias ? `export ${seedKind} seed = 40; export const spare = 5; export const late = seed;` : "export const late = 40;"}
       export const twin = ${expected};
       export const decoy = other();`
       );
-      const owner = layout === "alias" ? move.target : "entry.mjs";
+      const owner = alias ? move.target : "entry.mjs";
       writeFileSync(
         operations,
         JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
@@ -400,7 +404,7 @@ for (const [layout, prefix, operand, move] of [
       assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
-        if (layout === "alias") {
+        if (alias) {
           assert.equal(api.late, 40);
           assert.equal(api.spare, 5);
         }
