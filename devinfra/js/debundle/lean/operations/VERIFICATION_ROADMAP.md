@@ -98,8 +98,8 @@ path and its fixtures before removing the superseded controls:
   without promotion from the same readback used on success. Check the
   CLI, deployment and fixture consumers actually call the shared code.
 - Audit production, proofs and tests after deleting `Eval`. Check erased
-  traces against the same machine. Replace the current guard's positive
-  check for recursive bodies with absence checks on dependencies and IR.
+  traces against the same machine. The CLI guard tolerates absent runners;
+  verify their absence across dependencies and IR as well.
 
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
@@ -186,8 +186,8 @@ alone could miss.
 - [Common entry](Operations/CommonEntryTest.lean): run `common_entry_test`
   and `common_entry_axioms_test` for sparse IDs, aliases, original machine
   starts and unchanged tails. [`common_layouts_test`](Operations/CommonLayoutsTest.lean)
-  resolves the authored capture and arithmetic batches under both retention
-  settings. Check linked orders, preservation of the snapshot and refusal
+  resolves the authored capture and arithmetic batches. Check linked
+  orders, preservation of the snapshot and refusal
   on 0 to 1, 10 to 15 or an early reference error. These controls exercise
   the inspected pair before staging.
 
