@@ -29,6 +29,8 @@ invoke code, enqueue a job or inspect an earlier suspended activation. -/
 structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
+  resolved : ∃ kind x e, u.stmt = .decl kind x e ∧ kind ≠ .var ∧
+    u.env.vars.lookup x = some cell ∧ e.literalValue? = some value
   primitive : ∀ a, value ≠ .obj a
   budget : ∀ (w : World) n (s : State w),
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s =
@@ -52,7 +54,7 @@ def writeWith? : (u : LinkedUnit) → (lookup : Name → Option Addr) →
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let some v := e.literalValue?.attach | none
     let some dest := (lookup x).attach | none
-    return ⟨dest.val, v.val, literalPrimitive v.property, fun _ n s =>
+    return ⟨dest.val, v.val, ⟨kind, x, e, rfl, lex, (exactLookup x).symm.trans dest.property, v.property⟩, literalPrimitive v.property, fun _ n s =>
       SharedPrefix.literalWrite (s := s) (id := id) lex
         ((exactLookup x).symm.trans dest.property) v.property n⟩
   | _, _, _ => none

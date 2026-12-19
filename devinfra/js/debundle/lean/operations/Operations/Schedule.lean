@@ -262,6 +262,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
       (planFor promises work plan (some ⟨saved.boundary⟩))
   if let some placed := JointDecision.aggregates? work compact savedBoundary then
     return .ofMachinePlacement swap placed
+  if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
+      return .ofMachinePlacement swap ⟨saved, .segment order⟩
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩

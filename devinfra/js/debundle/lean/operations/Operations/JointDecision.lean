@@ -5,6 +5,7 @@ public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.MachineRegExpDispatch
 public import Operations.MachineStringAppendPlacement
+public import Operations.StaticSegment
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.MachineCapture
@@ -20,6 +21,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- What the checker learned about the original prefixes. Keep the world
 condition on the capture whose descriptor was resolved in that world. -/
 inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
+  | segment (order : MachineExchange.Segment work.left work.right) : Prefix work (fun _ => True)
   | constant (rows : ConstantCallPlacement.Exchange work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | factory {ps : List HostPromise}
@@ -138,13 +140,28 @@ def forwarded? (work : MachineFamily.Prepared p q)
     return ⟨saved, .forwarded (by simpa only [cut, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append] using ordered.same) l.pair (same.symm ▸ r.pair)⟩
   | _ => none
 
+/-- At zero ticks an empty schedule returns immediately; every nonempty one
+exhausts before its first statement. The machine comparison already
+distinguishes these cases. -/
+private theorem sameEmpty {us vs : List LinkedUnit} {s : State w}
+    (same : Machine.runUnits 0 us s = Machine.runUnits 0 vs s) : us.isEmpty = vs.isEmpty := by
+  cases us with
+  | nil =>
+    cases vs with
+    | nil => rfl
+    | cons v vs => obtain ⟨_, _, _⟩ := v; cases (show Res.ok () s = .fuel from same)
+  | cons u us =>
+    cases vs with
+    | nil => obtain ⟨_, _, _⟩ := u; cases (show Res.fuel = .ok () s from same)
+    | cons => rfl
+
 def lexical? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (fun _ => True) work) := do
   let left ← MachinePrefix.lexicalBudget? work.pair.before.ready work.left
   let right ← MachinePrefix.lexicalBudget? work.pair.before.ready work.right
   let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
-  let .isTrue empty := (inferInstance : Decidable (work.left.isEmpty = work.right.isEmpty)) | none
+  have empty := sameEmpty (machine World.probe trivial [] 0)
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d n => machine w trivial d (n+2))
   return ⟨saved, .lexical left.lexical (same.symm ▸ right.lexical) empty⟩
