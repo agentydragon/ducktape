@@ -66,6 +66,14 @@ block, loop initializer or `for…of` binding it checks scope entry in
 the statement's region at the linked probe state. Success exhausts the
 tick before the body, initializer or source expression runs.
 
+The [caught allocation control](Operations/CaughtAllocationTest.lean) compares the
+installed schedules in the probe world at an empty display. Exhaustion at 28
+ticks and equal pre-drain states at 29 cover every budget by machine monotonicity.
+The rethrow leaves different heaps. Production still consumes recursive schedule
+equality in [the exchange callback](../EsmSplit/CoreJS/ExactProjectedSwap.lean).
+Migrate that callback and its schedule consumers before removing the recursive
+completion and projection proofs. The probe does not cover every admitted world.
+
 <a id="stage-r"></a>
 
 **R · One authored graph · Open.** Require complete ordered rows for

@@ -136,13 +136,10 @@ theorem Reads.declarationBudget {id dest} {kind : DeclKind} {name : Name}
     (live : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) (fuel : Nat) :
     CoreJS.inRegion id (Machine.execStmt fuel env (.decl kind name a)) s =
       if fuel < i + 3 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
-  have run := declBoundary bound live read
-  by_cases low : fuel < i + 3
-  · rw [ite_eq_left low]
-    have small := run 0
-    rw [ite_eq_left rfl] at small
-    exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
-  · rw [ite_eq_right low, show fuel = fuel - (i+2) + 1 + i + 1 by omega, run, ite_eq_right (by omega)]
+  apply Suspending.resultAtBoundary (k := i+2)
+    (fun le => Suspending.unitStep_le le id env (.decl kind name a) s)
+  · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using declBoundary bound live read 0
+  · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using declBoundary bound live read 1
 
 /-- Lexical initialization needs a linked cell. Assignment to a hoisted
 var reads that cell, so it must already contain a writable binding. -/
