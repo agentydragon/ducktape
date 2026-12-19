@@ -411,13 +411,13 @@ http_file(
     urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
 )
 
-# Match gateway_api_version in cluster/terraform/main/cilium.tf. Cilium 1.19 requires
-# the experimental channel for TLSRoute v1alpha2.
+# Match gateway_api_version in cluster/terraform/main/cilium.tf. Keep the experimental
+# channel (TLSRoute v1alpha2 beside v1; see the comment there).
 http_file(
     name = "gateway_api_httproute_crd",
     downloaded_file_path = "gateway.networking.k8s.io_httproutes.yaml",
-    sha256 = "9012253cf248583189ff74426140556fafa38b66dc57553fd79f9ae34b2eee9f",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_httproutes.yaml"],
+    sha256 = "a3615d380381a768edbca2cfec067c037afa82e86bc9b1e29a0b84c8a28d76b3",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_httproutes.yaml"],
 )
 
 # Match the ExternalDNS app version in cluster/cdk8s/external_dns.py.
@@ -439,15 +439,15 @@ http_file(
 http_file(
     name = "gateway_api_gateway_crd",
     downloaded_file_path = "gateway.networking.k8s.io_gateways.yaml",
-    sha256 = "ecb21e3a23757108e74399c49365864f5e0d87c694679d63e4c34c7ccf579e2a",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_gateways.yaml"],
+    sha256 = "97092d53c4f61a9d1754f608ad1dc85566e197facb35d629132ff08954bd4422",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_gateways.yaml"],
 )
 
 http_file(
     name = "gateway_api_tlsroute_crd",
     downloaded_file_path = "gateway.networking.k8s.io_tlsroutes.yaml",
-    sha256 = "6a74bbe019916d1b53ec270634185aec2eeee1a4e100d6029a53f63ae448f77c",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_tlsroutes.yaml"],
+    sha256 = "c7fcddb73966fc83ad7001eff8bb910d8a640c7c1f280254e88b93541fc9a82b",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_tlsroutes.yaml"],
 )
 
 # Upstream publishes one bundle; the bindings BUILD extracts each needed CRD. Match

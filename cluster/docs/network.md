@@ -189,7 +189,7 @@ nodes remain unverified until they reconnect.
 
 Cilium's per-endpoint policy audit mode does not survive an agent restart. A
 host policy selected during an agent restart may therefore be enforced before
-its audit is complete. See the [Cilium host firewall guide](https://docs.cilium.io/en/v1.19/security/host-firewall/)
+its audit is complete. See the [Cilium host firewall guide](https://docs.cilium.io/en/v1.20/security/host-firewall/)
 for policy auditing and emergency recovery. Do not reintroduce Talos ingress
 rules without resolving the own-node Gateway failure documented in
 <lessons_learned/2026_09_25_own_node_gateway_ct_invalid.md>.
