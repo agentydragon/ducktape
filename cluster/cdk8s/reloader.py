@@ -8,11 +8,19 @@ from cdk8s import App, Chart
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.namespaces import Vpa
+from cluster.cdk8s.namespaces import Vpa, VpaProfile
+from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 
 NAME = "reloader"
 NAMESPACE = "reloader"
 OUTPUT_DIR = f"{GENERATED_ROOT}/reloader"
+_CONTAINER = "reloader-reloader"
+# It caches every Secret and ConfigMap in the cluster (~80 MiB in 2026-12) and ran out of a
+# 128Mi/100m budget. VPA sizes requests between these bounds; the limits below stay fixed.
+_CPU_FLOOR = "50m"
+_MEMORY_FLOOR = "192Mi"
+_CPU_CEILING = "1"
+_MEMORY_CEILING = "768Mi"
 
 
 def _values() -> dict[str, object]:
@@ -64,8 +72,10 @@ def _values() -> dict[str, object]:
             "reloadStrategy": "annotations",
             "deployment": {
                 "resources": {
-                    "limits": {"cpu": "100m", "memory": "128Mi"},
-                    "requests": {"cpu": "10m", "memory": "64Mi"},
+                    # The chart derives GOMAXPROCS and GOMEMLIMIT from these limits, which VPA
+                    # (RequestsOnly) never changes. Keep the memory limit above the VPA ceiling.
+                    "limits": {"cpu": _CPU_CEILING, "memory": "1Gi"},
+                    "requests": {"cpu": _CPU_FLOOR, "memory": _MEMORY_FLOOR},
                 }
             },
         }
@@ -74,7 +84,24 @@ def _values() -> dict[str, object]:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND)
+    namespaces.namespace(
+        chart,
+        "namespace",
+        name=NAMESPACE,
+        vpa=VpaProfile(
+            Vpa.INITIAL,
+            (
+                ContainerPolicy.cpu_and_memory_requests_only(
+                    _CONTAINER,
+                    cpu_floor=_CPU_FLOOR,
+                    memory_floor=_MEMORY_FLOOR,
+                    cpu_ceiling=_CPU_CEILING,
+                    memory_ceiling=_MEMORY_CEILING,
+                ),
+                ContainerPolicy(controlled_values=ControlledValues.REQUESTS_ONLY, mode="Off"),
+            ),
+        ),
+    )
     helm_release(
         chart,
         NAME,
