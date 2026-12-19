@@ -1624,16 +1624,23 @@ private def PreparedLayout.resume {state : GraphState} (prep : PreparedLayout st
   let layout ← prep.finish.mapError (batchRefusal order selected .other)
   return { state with parts := prep.parts, layout }
 
+/-- Both inspection points share planning, the order guard and the installed link. -/
+private def GraphState.prepareInspection (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (imports : List (String × List String)) (order : BatchOrder) (retain : Bool) :
+    Except Refusal (PreparedLayout state × List (List GraphUnitId)) := do
+  let (parts, selected) ← state.planBatch state.parts existing moves imports order retain
+  state.checkBatchOrder order parts
+  let prep ← (state.beforeMotion parts moves).mapError (batchRefusal order selected .other)
+  return (prep, selected)
+
 /-- Inspect exactly one plan. The flag is a planning input, not a claim that
 the batch selector would try or choose this plan. Compare exports independently
 so a schedule refusal does not hide a change to a public cell. -/
 def GraphState.inspectBatch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) (order : BatchOrder) (retainRequests : Bool) :
     Except Refusal (BatchAttempt state) := do
-  let (parts, selected) ← state.planBatch state.parts existing moves imports order retainRequests
-  state.checkBatchOrder order parts
+  let (prep, selected) ← state.prepareInspection existing moves imports order retainRequests
   let explain := batchRefusal order selected .other
-  let prep ← (state.beforeMotion parts moves).mapError explain
   let pair := prep.pair
   if matched : exportsMatchFrom pair.before pair.after then
     let entry := pair.sameExports matched
@@ -1657,6 +1664,49 @@ private theorem PreparedLayout.resume_eq {state : GraphState} {parts moves order
   simp only [PreparedLayout.resume, GraphState.checkBatch, GraphState.check, ordered, prepared,
     bind, Except.bind, same]
 
+/-- Test observation of one settled batch, before either motion or exports
+has been checked. The continuation checks this same preparation. -/
+structure MotionAttempt (state : GraphState) where
+  private mk ::
+  candidate : Program
+  pair : CheckedProbePair state.installed candidate
+  resume : Thunk (Except Refusal Strength)
+
+/-- Stop immediately after the actual link. The flag specifies one plan, so
+there is no retry selection and observing does not run the continuation. -/
+def GraphState.observeBeforeMotion (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (imports : List (String × List String)) (order : BatchOrder) (retain : Bool) :
+    Except Refusal (MotionAttempt state) := do
+  let (prep, selected) ← state.prepareInspection existing moves imports order retain
+  return ⟨prep.candidate, prep.pair,
+    Thunk.mk fun _ => (prep.resume order selected).map (·.layout.strength)⟩
+
+/-- Discarding the observation preserves the entire verdict, including early
+refusals and the priority of motion over exports in a prepared layout. -/
+theorem GraphState.observeBeforeMotion_erase (state : GraphState) (existing : List String)
+    (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) (retain : Bool) :
+    ((state.observeBeforeMotion existing moves imports order retain).bind fun a => a.resume.get) =
+      state.batchVerdict existing moves imports order retain := by
+  cases plan : state.planBatch state.parts existing moves imports order retain with
+  | error => simp [GraphState.observeBeforeMotion, GraphState.prepareInspection, GraphState.batchVerdict, plan, bind, Except.bind]
+  | ok p =>
+    obtain ⟨parts, selected⟩ := p
+    cases ordered : state.checkBatchOrder order parts with
+    | error =>
+      simp [GraphState.observeBeforeMotion, GraphState.prepareInspection, GraphState.batchVerdict, GraphState.checkBatch,
+        plan, ordered, bind, Except.bind, Except.map]
+    | ok u =>
+      cases u
+      cases prepared : state.beforeMotion parts moves with
+      | error =>
+        simp [GraphState.observeBeforeMotion, GraphState.prepareInspection, GraphState.batchVerdict, GraphState.checkBatch, GraphState.check,
+          plan, ordered, prepared, bind, Except.bind, Except.mapError, Except.map]
+      | ok prep =>
+        simp only [GraphState.observeBeforeMotion, GraphState.prepareInspection, GraphState.batchVerdict, plan, ordered, prepared,
+          bind, Except.bind, Except.mapError, pure, Except.pure]
+        exact congrArg (fun r : Except Refusal GraphState => r.map (·.layout.strength))
+          (prep.resume_eq ordered prepared)
+
 /-- These are the settled parts for the supplied request flag. Selection
 of a winning attempt is a separate question. -/
 def GraphState.FromBatchPlan (state : GraphState) (existing : List String) (moves : List MoveOperation)
@@ -1671,19 +1721,19 @@ private theorem GraphState.inspectBatch_spec {state : GraphState} {existing move
     attempt.program = ⟨state.entry, attempt.parts.toList.flatMap (·.modules)⟩ ∧
     state.FromBatchPlan existing moves imports order retain attempt.parts := by
   cases plan : state.planBatch state.parts existing moves imports order retain with
-  | error => simp [GraphState.inspectBatch, plan, bind, Except.bind] at ok
+  | error => simp [GraphState.inspectBatch, GraphState.prepareInspection, plan, bind, Except.bind] at ok
   | ok p =>
     obtain ⟨parts, selected⟩ := p
     cases ordered : state.checkBatchOrder order parts with
-    | error => simp [GraphState.inspectBatch, plan, ordered, bind, Except.bind] at ok
+    | error => simp [GraphState.inspectBatch, GraphState.prepareInspection, plan, ordered, bind, Except.bind] at ok
     | ok u =>
       cases u
       cases prepared : state.beforeMotion parts moves with
-      | error => simp [GraphState.inspectBatch, plan, ordered, prepared, bind, Except.bind, Except.mapError] at ok
+      | error => simp [GraphState.inspectBatch, GraphState.prepareInspection, plan, ordered, prepared, bind, Except.bind, Except.mapError] at ok
       | ok prep =>
         obtain ⟨installed, placed, requested, partEq, program⟩ := beforeMotion_checked prepared
         rw [requested] at placed
-        simp only [GraphState.inspectBatch, plan, ordered, prepared, bind, Except.bind,
+        simp only [GraphState.inspectBatch, GraphState.prepareInspection, plan, ordered, prepared, bind, Except.bind,
           Except.mapError, pure, Except.pure] at ok
         repeat' first | contradiction | split at ok
         cases ok

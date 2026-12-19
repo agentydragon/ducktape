@@ -3270,14 +3270,29 @@ executable_test(
     ],
 )
 
-executable_test(
-    name = "mixed_batch_refusal_test",
-    src = "Operations/MixedBatchRefusalTest.lean",
+lean_library(
+    name = "operations_mixed_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/MixedBatchFixture.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+executable_test(
+    name = "mixed_batch_refusal_test",
+    src = "Operations/MixedBatchRefusalTest.lean",
+    module_system = True,
+    deps = [":operations_mixed_batch_fixture"],
+)
+
+executable_test(
+    name = "motion_boundary_test",
+    src = "Operations/MotionBoundaryTest.lean",
+    module_system = True,
+    deps = [":operations_mixed_batch_fixture"],
 )
 
 executable_test(
@@ -3355,6 +3370,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphState.FromBatchPlan",
         "EsmSplit.Approaches.Operations.GraphState.apply_batch_installation",
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_erase",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
