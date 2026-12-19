@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -28,4 +32,37 @@ test("refuse a split that initializes the counter before the default snapshot", 
   assert.equal(api.default, undefined);
   assert.equal(api.current, 0);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});
+
+test("an exported writer's mutation survives its throw in the fixed split", async () => {
+  const source = path.join(import.meta.dirname, "fixtures/cli/exports_live_throw/entry.mjs");
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "live-throw-"));
+  const out = path.join(root, "out");
+  execFileSync(process.env.GRAPH_REALIZATION, ["live-throw", source, out, path.join(root, "work")]);
+
+  async function observe(file) {
+    const api = await import(pathToFileURL(file).href);
+    const { read, write, writeThenThrow } = api;
+    const state = () => [read(), api.count, api.alias, api.snapshot];
+    const trace = [state()];
+    assert.equal(write(2), 2);
+    trace.push(state());
+    for (const value of [5, 9]) {
+      assert.throws(
+        () => writeThenThrow(value),
+        (error) => error === 7
+      );
+      trace.push(state());
+    }
+    return trace;
+  }
+
+  const original = await observe(source);
+  assert.deepEqual(original, [
+    [0, 0, 0, 0],
+    [2, 2, 2, 0],
+    [5, 5, 5, 0],
+    [9, 9, 9, 0],
+  ]);
+  assert.deepEqual(await observe(path.join(out, "entry.mjs")), original);
 });

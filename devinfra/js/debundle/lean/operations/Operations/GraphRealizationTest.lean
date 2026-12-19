@@ -1,5 +1,6 @@
 module
 
+import Operations.LiveThrowFixture
 import Operations.GraphRealization
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -343,5 +344,11 @@ private def suite (root : System.FilePath) : IO Unit := do
 
 end EsmSplit.Approaches.Operations.GraphRealization
 
-public def main : IO Unit :=
-  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite
+public def main (args : List String) : IO Unit := do
+  match args with
+  | [] => IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite
+  | ["live-throw", source, out, work] =>
+    let result ← EsmSplit.Approaches.Operations.LiveThrowFixture.stage source out work
+      EsmSplit.Approaches.Operations.LiveThrowFixture.observe
+    IO.ofExcept result
+  | _ => throw (IO.userError "expected no arguments or live-throw SOURCE OUT WORK")
