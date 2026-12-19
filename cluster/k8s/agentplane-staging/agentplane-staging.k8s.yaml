@@ -6295,7 +6295,8 @@ data:
         "spiffe": {
           "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
         }
-      }
+      },
+      "journal_code_mode_frames": false
     }
 immutable: false
 ---

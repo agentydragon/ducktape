@@ -166,6 +166,11 @@ message Settings {
   bool context_source_writes = 28;
   // Write APB v1 zstd blocks after all replicas can read them.
   bool event_block_v2_writes = 29;
+  // Journal every frame exchanged with the Code Mode host as a `javascript` boundary record.
+  // Off records none; cell, tool and executor evidence is unaffected. Each `session/execute`
+  // frame repeats the whole tool catalog (~0.8 MiB with staging's Actions), so turning this on
+  // makes these frames the largest item in both the Sampler and History journals.
+  bool journal_code_mode_frames = 89 [(buf.validate.field).required = true];
   int32 history_export_page_entries = 30 [
     default = 16,
     (buf.validate.field).int32 = {

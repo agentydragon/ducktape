@@ -361,6 +361,24 @@ On recurrence, retain the evidence, instrument or reproduce the database wait an
 supports. Preserve the owner fence, durable notification evidence and fail-closed treatment of
 unrecorded or uncertain effects; no longer test timeout and no automatic replay of executor effects.
 
+### `CODE_MODE_FRAME_EVIDENCE` — reconsider keeping Code Mode host frames
+
+**Frozen (operator, 2026-12-19 12:16 UTC: "add a flag as to whether these code mode packets should
+be journaled at all, turn it off, and rewrite journals and history to get rid of those. And leave a
+to-do to reconsider what to do with those if we ever in the future care again with the warning that
+it's not trivial data"). Trigger:** a Code Mode host bug or audit needs the frames the host sent and
+received.
+
+Staging runs with [`journal_code_mode_frames`](../sampler/README.md#code-mode-host-frames) off, and
+the stored frames are rewritten away. **Warning: this is not trivial data.** Each `session/execute`
+frame carries the whole tool catalog (~0.8 MiB with staging's Actions on 2026-12-19); the frames had
+reached ~69 GiB, 38% of each PostgreSQL instance
+([census](../debug/2026_11_25_staging_storage.md#inside-postgresql-december-19)). Before turning
+the setting back on, store each distinct catalog once per Session journal and record only its
+SHA-256 digest in each frame. That removes ~62% of each journal in the December 19 sample and keeps
+History's copy self-contained. Interning in `sampler_content` or a shared table would not reach
+History, whose digests would then point at nothing.
+
 ### `CENTRAL_SAMPLER_RELIABILITY_FOLLOWUP` — investigate instability observed in normal use
 
 Deferred by the operator on 2026-10-31. Revisit only if normal use still exposes sampler or JS/exec

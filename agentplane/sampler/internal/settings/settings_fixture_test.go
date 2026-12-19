@@ -30,6 +30,7 @@ func fixtureConfig() *samplerconfig.Settings {
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
+		JournalCodeModeFrames: proto.Bool(false),
 	}
 }
 

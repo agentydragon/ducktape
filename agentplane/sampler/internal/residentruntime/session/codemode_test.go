@@ -295,7 +295,7 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 	manager, peers := newFakeCodeModeManager(t)
 	atStamp := make(chan struct{})
 	allowStamp := make(chan struct{})
-	journal := blockingStampJournal{codeJournal: codeJournal{store: store, owner: owner}, atStamp: atStamp, allowStamp: allowStamp}
+	journal := blockingStampJournal{codeJournal: codeJournal{store: store, owner: owner, frames: true}, atStamp: atStamp, allowStamp: allowStamp}
 	t.Cleanup(func() {
 		select {
 		case <-allowStamp:
@@ -1111,7 +1111,7 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
-	return NewCodeModeHost(manager, nil, nil), peers, directory
+	return NewCodeModeHost(manager, nil, nil, true), peers, directory
 }
 
 func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
@@ -1142,6 +1142,55 @@ func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	conversation, err := store.Read(ctx, owner)
 	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
 		t.Fatalf("expected complete turn after one advance: %v", err)
+	}
+}
+
+func TestCodeModeFramesAreJournaledOnlyWhenEnabled(t *testing.T) {
+	for _, frames := range []bool{true, false} {
+		t.Run(fmt.Sprintf("frames=%t", frames), func(t *testing.T) {
+			ctx := t.Context()
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+			admitProviderCommand(t, store, owner, session.ID, "turn", false)
+			manager, peers := newFakeCodeModeManager(t)
+			manager.store, manager.journalFrames = store, frames
+			code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer code.Detach(ctx)
+			if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
+				t.Fatal(err)
+			}
+			settings := fixtureSettings()
+			settings.Models[session.Model] = settings.Models["test-model"]
+			runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+			serveToolContinuation(t, runtime, true)
+			peer := peers()[0]
+			if _, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+				completeFakeExecution(t, peer, id)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			boundaries := map[string]int{}
+			for after := uint64(0); ; {
+				entries, err := store.Events(ctx, session.ID, after, 256)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(entries) == 0 {
+					break
+				}
+				for _, entry := range entries {
+					if boundary := entry.GetEvent().GetBoundaryRecord(); boundary != nil {
+						boundaries[boundary.GetBoundary()]++
+					}
+					after = entry.GetCursor()
+				}
+			}
+			if (boundaries["javascript"] > 0) != frames || boundaries["cell"] == 0 {
+				t.Fatalf("frames=%t boundary records=%v", frames, boundaries)
+			}
+		})
 	}
 }
 

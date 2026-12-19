@@ -101,6 +101,7 @@ class CentralSampler(Construct):
                 tls=workload_tls.service_client_tls(GATEWAY_RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
             ),
             max_live_sessions=props.max_live_sessions,
+            journal_code_mode_frames=props.journal_code_mode_frames,
             context_source_writes=props.context_source_writes or None,
             event_block_v2_writes=props.event_block_v2_writes or None,
             history_export_page_entries=props.history_export_page_entries,
