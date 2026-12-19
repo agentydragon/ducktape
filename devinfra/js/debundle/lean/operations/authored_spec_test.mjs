@@ -279,7 +279,8 @@ members:
   );
   writeFileSync(
     path.join(owners, "main/mid.yaml"),
-    `members:
+    `imports: []
+members:
   - selector: {binding: {name: tag, kind: variable_declarator}}
   - selector: {binding: {name: make, kind: variable_declarator}}
 `
@@ -318,7 +319,7 @@ test("a side-effect import orders two registrations before their getters run", a
      export function replace(x) { late = x; other = x + 1; }`
   );
   const owner = (name, text) => writeFileSync(path.join(owners, "main", name + ".yaml"), text);
-  owner("helper", "members: [{selector: {binding: {name: install}}}]\n");
+  owner("helper", "imports: []\nmembers: [{selector: {binding: {name: install}}}]\n");
   owner(
     "root",
     `imports: [{module: helper}, {module: external}, {module: body}]
@@ -374,6 +375,7 @@ module_roots: {input: main}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [left, right]}
+chunk_imports: {main: [{module: left}, {module: right}]}
 `
   );
   for (const name of ["missing", "right.yml", "wrong.yaml", "right.yaml"]) {
@@ -382,12 +384,12 @@ import_order: {main: [left, right]}
     mkdirSync(path.join(dir, "input"), { recursive: true });
     writeFileSync(
       path.join(dir, "input/left.yaml"),
-      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+      "imports: []\nsource_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
     );
     if (name !== "missing") {
       writeFileSync(
         path.join(dir, "input", name),
-        "members:\n  - name: second\n    selector: {binding: {name: b, kind: variable_declarator}}\n"
+        "imports: []\nmembers:\n  - name: second\n    selector: {binding: {name: b, kind: variable_declarator}}\n"
       );
     }
     const args = [
@@ -437,12 +439,13 @@ module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [right]}
+chunk_imports: {main: [{module: right}]}
 `
   );
   writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
   writeFileSync(
     path.join(owners, "main/right.yaml"),
-    "members:\n  - name: right\n    selector: {binding: {name: right, kind: variable_declarator}}\n"
+    "imports: []\nmembers:\n  - name: right\n    selector: {binding: {name: right, kind: variable_declarator}}\n"
   );
   const log = path.join(root, "request.json");
   writeFileSync(log, JSON.stringify([{ source: "main.js", target: "right.mjs", units: [1] }]));
@@ -958,13 +961,16 @@ inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 `;
   for (const [index, name] of ["part.yml", "part.YML", "part.Yaml", "part.yaml"].entries()) {
-    writeFileSync(spec, settings + (name === "part.yaml" ? "import_order: {main: [part]}\n" : ""));
+    writeFileSync(
+      spec,
+      settings + (name === "part.yaml" ? "import_order: {main: [part]}\nchunk_imports: {main: [{module: part}]}\n" : "")
+    );
     const dir = path.join(root, String(index));
     const out = path.join(dir, "out");
     mkdirSync(path.join(dir, "input"), { recursive: true });
     writeFileSync(
       path.join(dir, "input", name),
-      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+      "imports: []\nsource_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
     );
     const result = spawnSync(
       process.env.OPERATIONS,
@@ -998,11 +1004,12 @@ test("authored targets cannot capture a deferred resource", async () => {
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [piece]}
+chunk_imports: {main: [{module: piece}]}
 `
   );
   writeFileSync(
     path.join(root, "piece.yaml"),
-    "members:\n  - selector:\n      binding: {name: value, kind: variable_declarator}\n"
+    "imports: []\nmembers:\n  - selector:\n      binding: {name: value, kind: variable_declarator}\n"
   );
   const entry = path.join(dir, "entry.mjs");
   writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\n");
@@ -1139,13 +1146,15 @@ test("an authored rename can reuse a vacated name unless a nested binding captur
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [owner]}
+chunk_imports: {main: [{module: owner}]}
 `
   );
   function split(label, vacate, reader) {
     writeFileSync(entry, `const x = 2; const z = 7; export function pick${reader}\n`);
     writeFileSync(
       path.join(owners, "owner.yaml"),
-      `members:
+      `imports: []
+members:
   - {${vacate ? "name: y, " : ""}selector: {binding: {name: x}}}
   - {name: x, selector: {binding: {name: z}}}
   - {selector: {binding: {name: pick}}}
