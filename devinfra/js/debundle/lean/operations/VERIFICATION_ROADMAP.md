@@ -92,9 +92,17 @@ alone could miss.
   initialization across a barrier and a changed first machine tick.
   Check both families of cuts on the same guarded plan with sparse IDs.
 
+- [Installed machine receipt](Operations/InstalledMachineTest.lean): run
+  `installed_machine_test` and `installed_exact_no_eval_test`. Transfer a
+  completed source startup across an inert move with a live export.
+  Check the receipt and graph adapter with `installed_exact_axioms_test`,
+  `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
+  The graph still imports legacy schedules. Check their separate bridge
+  with `installed_exact_test` and `installed_exact_legacy_axioms_test`.
+
 - [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
   `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,
-  `literal_view_axioms_test` and `installed_exact_axioms_test` audits.
+  `literal_view_axioms_test` and `installed_exact_legacy_axioms_test` audits.
   Check both batch layouts in an admitted world and the different key
   stores on an unanswered Object read. Refuse a missing promise and
   a crossing outside the first two slots.

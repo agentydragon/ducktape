@@ -1,6 +1,6 @@
 module
 
-public import Operations.InstalledExact
+public import Operations.InstalledExactLegacy
 public import Operations.CommonEntry
 
 public section

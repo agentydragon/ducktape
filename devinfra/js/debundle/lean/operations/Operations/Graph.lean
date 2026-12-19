@@ -5,6 +5,7 @@ public import Operations.ScheduleReport
 public import Operations.Move
 public import Operations.LiteralWriterRoute
 public import Operations.PlacementIntent
+public import Operations.PublicExports
 public import Operations.Rename
 import Operations.ImportProviders
 public import EsmSplit.CoreJS.EntryExports
@@ -637,15 +638,6 @@ structure CheckedGraph where
   program : Program
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
-
-/-- In the linked graph, each original module's public names resolve to its
-original live cells, including when a generated module now owns a cell. -/
-@[expose] def PreservesPublicExports (originals : List CoreJS.Module) (source candidate : Program) : Prop :=
-  ∀ {w : World} {display : Display} (before : CheckedLink source w display)
-    (after : CheckedLink candidate w display) (original : CoreJS.Module),
-    original ∈ originals →
-    ∀ cells, EntryExports.resolve original.name before.linked = .ok cells →
-      ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ cells.Perm published
 
 private theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
     (a b : CheckedLink p w display) : a.linked = b.linked := by

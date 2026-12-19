@@ -1,6 +1,6 @@
 module
 
-import Operations.InstalledExact
+import Operations.InstalledExactLegacy
 import Operations.LiteralView
 import Operations.StartupTransfer
 import NativeJs.Input
