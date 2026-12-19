@@ -116,12 +116,6 @@
       "filename": "forensic_surgeon.skill"
     },
     {
-      "name": "forgejo",
-      "pkg": "skill-forgejo",
-      "target": "//devinfra/skills/forgejo:forgejo_skill",
-      "filename": "forgejo.skill"
-    },
-    {
       "name": "freecad",
       "pkg": "skill-freecad",
       "target": "//skills/freecad:freecad_skill",
