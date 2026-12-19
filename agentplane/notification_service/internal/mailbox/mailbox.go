@@ -55,9 +55,6 @@ func (o Observations) AppendMailboxEvent(ctx context.Context, r *dispatcherpb.Ap
 	if len(e.GetSubscriptionIds()) != 1 {
 		return nil, errors.New("expected one matching subscription")
 	}
-	if r.SessionId != "dispatcher:"+e.SubscriptionIds[0] {
-		return nil, errors.New("legacy watch has retired")
-	}
 	deliveries, err := (notificationprovider.Client{Dispatcher: o.Client}).Deliver(ctx, &dispatcherpb.DeliverProviderObservationRequest{
 		Provider: e.GetProvider(), SourceEventKey: e.GetSourceEventKey(), SubscriptionIds: e.GetSubscriptionIds(), Payload: e.GetPayload(),
 	}, opts...)
