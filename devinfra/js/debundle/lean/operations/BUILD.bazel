@@ -4420,7 +4420,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineScopeCall.lean"],
     module_system = True,
-    deps = [":operations_machine_arguments"],
+    deps = [
+        ":operations_machine_arguments",
+        "//devinfra/js/debundle/lean:corejs_machine_argument_frame",
+    ],
 )
 
 lean_proof_test(
@@ -13012,6 +13015,7 @@ lean_library(
         ":operations_reached_record",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_machine_argument_frame",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
