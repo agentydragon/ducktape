@@ -5,9 +5,10 @@ does, instead of the full context on every call. Route setting; default stays fu
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
-  The WebSocket transport (`responses.transport`) runs through LLM ingress and LiteLLM 1.114.2, and
-  continues on the `chatgpt-sub/oai-responses/gpt-6-luna` canary on staging (2026-12-19). Remaining:
-  [the order below](#responses-order).
+  All staging ChatGPT subscription routes use WebSocket continuation through LLM ingress and
+  LiteLLM 1.114.2 ([#26743](https://github.com/agentydragon/ducktape/pull/26743)). A new socket
+  starts with the full current context, including when resuming a Session previously served over
+  HTTP. Subsequent eligible calls send only the new items. See [remaining checks](#responses-order).
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
   routes on staging. Remaining: check the unverified points below.
@@ -124,9 +125,9 @@ Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full
 
 ### Responses order
 
-1. Verify the luna canary in a luna Session: `sampler_provider_continuations_total` shows
-   `continued` for the route, CLIProxyAPI forwards `client_metadata` (the Lite flag), and Langfuse
-   shows each turn's new items under the Session.
+1. Check a tool round trip on each subscription route. Look for `continued` in
+   `sampler_provider_continuations_total`, verify CLIProxyAPI forwards `client_metadata`
+   (the Lite flag), and check Langfuse groups each turn's new items under the Session.
 2. Open: how a WebSocket turn gets step and attempt attribution (DAG
    `SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
 

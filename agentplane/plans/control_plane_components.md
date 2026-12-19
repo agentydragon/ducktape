@@ -233,8 +233,9 @@ type Routes interface { // in-process authority, consulted by delivery
 The [Runtime assignment API](../environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
 EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
 authenticates its own Runtime connections. Migration-only observation reports and route
-comparisons have been removed. The diagram's observation path is a target for the
-[lifecycle handoff](control_plane_rollout.md#2-extract-the-runtime-gateway).
+comparisons have been removed. In staging the controller binds the workload directly,
+then consumes [ongoing observations from the gateway](../environments/runtimegateway/SPEC.md#controller-lifecycle)
+for that binding.
 Never send traffic to replica B on the strength of replica A's connection.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.

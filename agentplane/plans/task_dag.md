@@ -44,7 +44,8 @@ child Sessions. See the [release decisions](#release-decisions) before dispatch.
 
 Today [three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session) have
 separate duties. Sessions owns admission, delivery and automatic wake. Environments owns Sandbox
-lifecycle and binding authority. The Runtime Gateway serves HarnessHost and Executor calls.
+lifecycle and binding authority. The Runtime Gateway serves HarnessHost, Executor and
+controller lifecycle calls and streams ongoing observations.
 The [target deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
 combines dispatch, management and Kubernetes reconciliation while separating Runtime access.
 It does not require completing that migration before independent harness recovery work.
@@ -1262,7 +1263,7 @@ flowchart LR
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: retarget or close the standard-mode route check]
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
-    SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
+    SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
@@ -1611,11 +1612,10 @@ no implementation or rollout is scheduled by this entry.
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
-Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
-on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
-on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
-the canary in a luna Session. Langfuse shows each continued call's new items,
-grouped by Session (operator, 2026-12-18).
+The staging sampler ConfigMap (2026-12-19) selects stored HTTP continuation for direct
+OpenAI and WebSocket continuation for every ChatGPT subscription route. Verify the
+[subscription path](../sampler/plans/incremental_input.md#responses-order) through
+CLIProxyAPI and Langfuse. The direct API checks are tracked under `SAMPLER_CHAINING_LIVE_CHECKS`.
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
@@ -1678,8 +1678,8 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 `message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
 effort change. They check that every sampling request after the first continues the response before
 it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
-effort control goes among a continued request's new messages. The ChatGPT WebSocket route is out of
-scope: the luna canary checks it on staging.
+effort control goes among a continued request's new messages. Subscription WebSocket checks belong to
+`SAMPLER_OPENAI_INCREMENTAL_INPUT`.
 
 **Exit.** Both manual targets pass against the real APIs.
 
@@ -4670,18 +4670,21 @@ the log. Verify the History Service and Electric reconnect with no data movement
 
 Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for its own
 mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
-rehearsal can overlap; the order below is for transferring authority.
+rehearsal can overlap; the order below is for transferring authority. Staging ConfigMaps
+and Service selectors on 2026-12-19 show the embedded API enabled with management traffic
+still routed to standalone Environments.
 
-| Outcome           | State / prerequisite                | Exit evidence                                                                                                                      |
-| ----------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `CP_BACKEND`      | Backend interfaces extracted        | [Steps 6–9](control_plane_components.md#implementation-order): verify parity before transferring writes                            |
-| `CP_READINGS`     | Host attribution extracted          | Preserve batch Mimir and guest readings during management handoff                                                                  |
-| `CP_OBSERVATIONS` | Migration comparisons retired       | Controller still binds the workload; verify fenced observer succession before transfer                                             |
-| `CP_GATEWAY`      | HarnessHost and Executor switched   | [Lifecycle and observer handoff](control_plane_rollout.md#2-extract-the-runtime-gateway), including quiescence through leader loss |
-| `CP_PREPARE`      | Before management switch            | Combined binary passes admission tests and read-only comparisons                                                                   |
-| `CP_MANAGEMENT`   | After `CP_GATEWAY` and `CP_PREPARE` | Both APIs on existing stores; one reconciler adopts workloads without replacement                                                  |
-| `CP_DATABASE`     | Switch after `CP_MANAGEMENT`        | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                              |
-| `CP_RETIRE`       | After `CP_DATABASE`                 | Restore verified and unused compatibility paths retired                                                                            |
+| Outcome             | State / prerequisite                       | Exit evidence                                                                                                          |
+| ------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `CP_BACKEND`        | Backend interfaces extracted               | [Steps 6–9](control_plane_components.md#implementation-order): verify parity before transferring writes                |
+| `CP_READINGS`       | Host attribution extracted                 | Preserve batch Mimir and guest readings during management handoff                                                      |
+| `CP_OBSERVATIONS`   | Migration comparisons retired              | Controller still binds the workload; verify fenced observer succession before transfer                                 |
+| `CP_GATEWAY`        | Lifecycle forwarding configured            | [Verify drains and observation handoff](control_plane_rollout.md#2-extract-the-runtime-gateway), including leader loss |
+| `CP_PREPARE`        | Shadow and API-only deployments configured | Admission tests and read-only comparisons pass; both TLS listeners gate readiness                                      |
+| `CP_MANAGEMENT`     | After `CP_GATEWAY` and `CP_PREPARE`        | Management traffic reaches Sessions; wake, authorization and watch reconnects work on existing stores                  |
+| `CP_RECONCILIATION` | After `CP_MANAGEMENT`                      | Fence the old writer; one elected reconciler adopts workloads without replacement                                      |
+| `CP_DATABASE`       | Switch after `CP_RECONCILIATION`           | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                  |
+| `CP_RETIRE`         | After `CP_DATABASE`                        | Restore verified and unused compatibility paths retired                                                                |
 
 ### Existing Go layout work
 

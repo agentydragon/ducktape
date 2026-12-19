@@ -34,14 +34,12 @@ Keep the existing controller as sole writer.
 
 ## 2. Extract the Runtime gateway
 
-HarnessHost and Executor already use the [standalone gateway](../environments/runtimegateway/SPEC.md),
-which watches [Runtime assignments](../environments/internal/service/SPEC.md#runtime-assignments).
+Staging enables `lifecycle_gateway_target` alongside HarnessHost and Executor. The controller
+still binds the workload and owns diagnostics. The [standalone gateway](../environments/runtimegateway/SPEC.md#controller-lifecycle)
+handles Quiesce, PrepareSuspend, ResumeAdmission and ongoing observations. To roll back,
+remove the target and roll the controller before reverting the gateway.
 
-**Lifecycle and observation handoff.** The [gateway lifecycle protocol](../environments/runtimegateway/SPEC.md#controller-lifecycle)
-moves Quiesce, checkpoint admission and ongoing observations together. Environments keeps
-diagnostics and binding authority. Roll out the new gateway and Environments binaries before
-enabling `lifecycle_gateway_target`. Confirm successful fresh observations and held Executor
-operations during a drain. Rehearse leader loss, a lost reply, withdrawal, wake during idle
+Confirm fresh observations and held Executor operations during a drain. Rehearse leader loss, a lost reply, withdrawal, wake during idle
 quiescence and checkpoint restore before retiring the compatibility path. Inventory reports
 are never shutdown receipts.
 
@@ -79,21 +77,19 @@ handover.
 
 ## 3. Prepare the combined control plane
 
-Embed Environment management and its Kubernetes backend in the Sessions binary. Keep
-both database connections and migration histories independent. Inventory required API
-verbs and scope grants to workload namespaces wherever possible. Before granting writes,
+**Staging, 2026-12-19.** Sessions is configured to serve the Environment API
+([`embed_environment_api_only`](https://github.com/agentydragon/ducktape/pull/26741)).
+The `environments` Service still selects the standalone deployment, which retains the
+reconciliation election. Keep both database connections and migration histories independent.
+
+Inventory required API verbs and scope grants to workload namespaces wherever possible. Before granting writes,
 test admission denials for unauthorized ServiceAccounts, Secret mounts and privileged
 workloads alongside positive tests for approved Pod and virtualization templates.
 
-Run the new reconciler read-only. Compare intended actions against live resources,
-finalizers, UID pins and teardown deadlines. Require zero unintended replacements.
-
-**Dispatcher modes (opt-in).** The staging canary runs the Sessions image with
-`--environment-shadow-only` and a dedicated ServiceAccount. Before enabling the
-Deployment, verify the image includes this flag and the reader grant Job completed.
-Only the observer receives the SELECT-only Environments URL. It has no Dispatcher
-database credential or RPC listener. It scans immediately and waits a minute between
-scans. Inspect the `environment-shadow` logs for complete scans, failed observations,
+The isolated `--environment-shadow-only` Deployment runs read-only comparisons with
+its own ServiceAccount and SELECT-only Environments URL. It has no Dispatcher database
+credential or RPC listener. Require zero unintended replacements.
+Inspect the `environment-shadow` logs for complete scans, failed observations,
 incarnation changes, and proposed replacements. Compare revisions with the elected
 writer; reads are not atomic. Investigate teardown finalizers and deadlines separately.
 Roll back by removing the canary Deployment before revoking its access.
@@ -113,9 +109,11 @@ migrations still use separate databases. The Runtime Gateway remains standalone.
 
 ## 4. Transfer management and reconciliation separately
 
-Roll compatible replicas with surge capacity and preserve Dispatcher leases. Move management
-Service traffic first; drain watches via tested snapshot and reconnect, keeping compatibility
-listeners for pinned clients. Verify wake, lifecycle observations and authorization.
+Before moving the `environments` Service, require readiness on both Sessions TLS
+listeners and check wake, authorization and watch reconnects against the embedded API.
+Preserve Dispatcher leases and surge capacity. Keep the standalone listener available
+for pinned clients and rollback. After switching traffic, verify watch snapshots,
+wake and lifecycle observations. Revert the Service selector to roll back traffic.
 
 Transfer reconciliation under a shared election. Drain issued writes and fence the old
 writer before enabling its successor; election alone cannot cancel an issued request.
