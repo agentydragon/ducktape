@@ -148,6 +148,10 @@ spec:
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
                 - spiffe://agentplane/session-dispatcher
+                - --second-target
+                - 127.0.0.1:8082
+                - --second-server-uri
+                - spiffe://agentplane/sandbox-controller
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -416,14 +420,6 @@ data:
                 - low
                 - medium
                 - high
-            - model: chatgpt-sub/oai-responses/gpt-6.2-astra
-              display_name: GPT-6.2 Astra — ChatGPT
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-                - xhigh
-                - max
             - model: chatgpt-sub/oai-responses/gpt-6-luna
               display_name: GPT-6 Luna — ChatGPT
               reasoning_efforts:
@@ -529,7 +525,6 @@ data:
               default_reasoning_effort: high
           harnesses:
             HARNESS_CENTRAL_SAMPLER:
-              - chatgpt-sub/oai-responses/gpt-6.2-astra
               - chatgpt-sub/oai-responses/gpt-6-luna
               - chatgpt-sub/oai-responses/gpt-6.2-sol
               - chatgpt-sub/oai-responses/gpt-6.1-terra
@@ -555,7 +550,6 @@ data:
               - antigravity/ant-messages/gemini-3.5-flash-lite
               - antigravity/ant-messages/gemini-3.8-flash-high
             HARNESS_CODEX:
-              - chatgpt-sub/oai-responses/gpt-6.2-astra
               - chatgpt-sub/oai-responses/gpt-6-luna
               - chatgpt-sub/oai-responses/gpt-6.2-sol
               - chatgpt-sub/oai-responses/gpt-6.1-terra

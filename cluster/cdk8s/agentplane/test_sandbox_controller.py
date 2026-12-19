@@ -365,8 +365,9 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert proxy.runner_security.mtls.cert_file == f"{mount['mountPath']}/tls.crt"
 
 
+@pytest.mark.parametrize("embedded", [False, True])
 def test_environment_receiver_network_reachability_matches_enabled_callers(
-    staging_manifests: list[dict[str, Any]],
+    embedded: bool, staging_manifests: list[dict[str, Any]]
 ) -> None:
     receiver = environment_service.environments_service(staging.ENV.namespace)
     callers = [
@@ -384,6 +385,8 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         or staging.ENV.actions.sessions is not None
     ):
         callers.append(actions.service(staging.ENV.namespace).pods)
+    if embedded:
+        receiver = replace(receiver, pods=runner_gateway.sessions_service(staging.ENV.namespace).pods)
     policies = [doc["spec"] for doc in staging_manifests if doc["kind"] == "CiliumNetworkPolicy"]
     # Cilium unions the separate platform-route and workload policies. Check both ends
     # of each permitted connection, including the namespace.

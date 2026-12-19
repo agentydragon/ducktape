@@ -49,8 +49,8 @@ class TlsGrpcHealth:
     # Servers that distinguish process health from readiness register a separate service.
     liveness_service: str | None = None
 
-    def readiness(self) -> Probe:
-        return self._probe(initial_delay_seconds=3, period_seconds=10)
+    def readiness(self, *, additional: TlsGrpcHealth | None = None) -> Probe:
+        return self._probe(initial_delay_seconds=3, period_seconds=10, additional=additional)
 
     def liveness(self, *, initial_delay_seconds: int = 20) -> Probe:
         return self._probe(
@@ -70,6 +70,7 @@ class TlsGrpcHealth:
         *,
         initial_delay_seconds: int,
         period_seconds: int,
+        additional: TlsGrpcHealth | None = None,
         service: str | None = None,
         failure_threshold: int | None = None,
     ) -> Probe:
@@ -82,6 +83,12 @@ class TlsGrpcHealth:
             "--server-uri",
             self.server_uri,
         ]
+        if additional is not None:
+            if additional.ca_file != self.ca_file:
+                raise ValueError("both readiness listeners must share trust roots")
+            command.extend(
+                ("--second-target", f"127.0.0.1:{additional.port}", "--second-server-uri", additional.server_uri)
+            )
         if service is not None:
             command.extend(("--service", service))
         return Probe.from_command(
