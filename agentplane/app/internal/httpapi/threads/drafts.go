@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -30,7 +29,7 @@ func draftAccountKey(operator threadstore.Operator) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (h *Handler) ListDraftThreads(ctx context.Context, _ *emptypb.Empty) (*apppb.DraftThreads, error) {
+func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThreadsRequest) (*apppb.ListDraftThreadsResponse, error) {
 	operator, err := verifiedOperator(ctx)
 	if err != nil {
 		return nil, err
@@ -39,7 +38,7 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *emptypb.Empty) (*appp
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Could not list draft presence")
 	}
-	result := &apppb.DraftThreads{AccountKey: draftAccountKey(operator)}
+	result := &apppb.ListDraftThreadsResponse{AccountKey: draftAccountKey(operator)}
 	for _, id := range ids {
 		if _, err := h.requireSession(ctx, id); err != nil {
 			switch status.Code(err) {
@@ -54,7 +53,7 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *emptypb.Empty) (*appp
 	return result, nil
 }
 
-func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadDrafts, error) {
+func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThreadDraftsRequest) (*apppb.ListThreadDraftsResponse, error) {
 	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
@@ -63,7 +62,7 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMet
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Could not list drafts")
 	}
-	response := &apppb.ThreadDrafts{AccountKey: draftAccountKey(scope.Operator)}
+	response := &apppb.ListThreadDraftsResponse{AccountKey: draftAccountKey(scope.Operator)}
 	for _, d := range drafts {
 		response.Drafts = append(response.Drafts, &apppb.ThreadDraft{
 			RevisionId: d.RevisionID.String(), Text: d.Text, UpdatedAt: timestamppb.New(d.UpdatedAt),
