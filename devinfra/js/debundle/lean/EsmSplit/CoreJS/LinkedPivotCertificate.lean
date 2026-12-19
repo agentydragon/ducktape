@@ -1224,7 +1224,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
 /-- Compare the linked initial states and entry exports before checking the unit order. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (rows : LinkedRows before after) (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (rows : LinkedRows before after) (recordPivots : Std.HashSet Nat)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
@@ -1255,9 +1255,6 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
     ⟨.allOutcomes, sameExports, initial, promises, fun _ hw => hw, .exactRuns (fun w _ => runs w)⟩
   if let some ⟨same⟩ := sameUnits? sourceUnits candidateUnits then
     return finishExact fun _ _ n => congrFun (runUnits_same n same) _
-  if exactProjectedSwap then
-    if let some ⟨runs⟩ := ExactProjectedSwap.check recordPivots before.ready sourceUnits candidateUnits then
-      return finishExact runs
   match checkRuns promises before.ready incoming sourceUnits candidateUnits with
   | .ok ⟨stops, ⟨middle⟩⟩ =>
     return finishProjected before after rows initial sameExports sourceUnits candidateUnits 0
@@ -1282,6 +1279,9 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
+    -- A projection can erase a free variable. Check the original bindings
+    -- by unit ID before substituting either side of a proposed reordering.
+    unless (unmatchedUnitIds sourceUnits candidateUnits).isEmpty do throw why
     let crossings := PrefixProjection.crossingIds sourceUnits candidateUnits
     let receivers (units : List LinkedUnit) := PrefixProjection.receiverFacts before.ready incoming units crossings
     let ⟨emitLeft, beforeBound, ⟨left⟩⟩ :=
@@ -1343,7 +1343,7 @@ Drop host reads contradicted by visible source writes before checking the
 schedule. A proof using fewer assumptions still holds under the supplied contract. -/
 def checkLinkedRows (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (recordPivots : Std.HashSet Nat)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
@@ -1352,30 +1352,30 @@ def checkLinkedRows (promises : List HostPromise) {source candidate : Program}
     Except StructuralRefusal (PreparedResult promises rows) := do
   let written := writtenReads promises rows.left
   if written.isEmpty then
-    return ← checkSchedulesWith promises before after rows recordPivots exactProjectedSwap incoming initial
+    return ← checkSchedulesWith promises before after rows recordPivots incoming initial
   let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
-  let result ← checkSchedulesWith kept before after rows recordPivots exactProjectedSwap incoming initial
+  let result ← checkSchedulesWith kept before after rows recordPivots incoming initial
   return ⟨result.strength, result.exports, result.certificate.mono valid⟩
 
 def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (recordPivots : Std.HashSet Nat)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
       Thunk.mk fun _ => StateMatch.probe before.ready after.ready)
     (rows : LinkedRows before after := .ofLinks before after) :
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
-  let result ← checkLinkedRows promises before after recordPivots exactProjectedSwap incoming initial rows
+  let result ← checkLinkedRows promises before after recordPivots incoming initial rows
   return ⟨result.strength, result.exports, result.certificate.holds⟩
 
 /-- Link both programs and check their schedules. Call `checkLinkedSchedules`
 directly if the caller already has both checked links. -/
 def checkStructuralSchedule (promises : List HostPromise) (source candidate : Program)
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
+    (recordPivots : Std.HashSet Nat) :
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
   let before ← (checkLink source).mapError fun why => .unclassified ("original linker: " ++ why)
   let after ← (checkLink candidate).mapError fun why => .unclassified ("candidate linker: " ++ why)
-  checkLinkedSchedules promises before after recordPivots exactProjectedSwap
+  checkLinkedSchedules promises before after recordPivots
 
 end CoreJS.LinkedBehavior

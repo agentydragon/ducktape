@@ -4862,7 +4862,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.ExactProjectedSwap",
     ],
     required_theorems = [
-        "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.AliasLocal.runs",
         "CoreJS.ExactProjectedSwap.aliasLocal?",
         "CoreJS.ExactProjectedSwap.AliasPair.runs",
