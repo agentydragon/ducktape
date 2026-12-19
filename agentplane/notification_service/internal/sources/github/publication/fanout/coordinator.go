@@ -20,6 +20,7 @@ type Coordinator struct {
 	mailbox        mailbox.Appender
 	publication    publication.Adapter
 	receiptMetrics *receiptMetrics
+	passMetrics    *passMetrics
 }
 
 func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender, publisher publication.Adapter) *Coordinator {

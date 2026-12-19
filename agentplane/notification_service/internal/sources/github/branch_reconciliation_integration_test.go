@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -184,7 +185,7 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	due := h.next(claim)
 	retryAt := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due)).Until
-	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt, subscriptionstore.DueLeaseDeferral); err != nil {
 		t.Fatal(err)
 	}
 	if entries := h.entries(); len(entries) != 1 {

@@ -104,6 +104,10 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 		), updated AS (
 			UPDATE subscription s SET generation = s.generation + woken.wake::int,
 				next_attempt = CASE WHEN s.error IS NOT NULL THEN s.next_attempt ELSE least(s.next_attempt, $5) END,
+				due_reason = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
+					THEN 'wake' ELSE s.due_reason END,
+				due_reason_at = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)
+					THEN $5 ELSE s.due_reason_at END,
 				github_shadow_candidate = CASE WHEN $4 IN ('shadow', 'targeted')
 					THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
 			FROM woken WHERE s.id = woken.id AND (woken.wake

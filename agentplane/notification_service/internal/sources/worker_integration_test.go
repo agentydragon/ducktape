@@ -41,7 +41,7 @@ func (p *fakeProvider) Process(ctx context.Context, claim subscriptionstore.Clai
 	if handle != nil {
 		return handle(ctx, claim, due)
 	}
-	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour)}
+	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour), Reason: subscriptionstore.DueLeaseDeferral}
 }
 
 func (p *fakeProvider) on(handle func(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error) {
@@ -180,7 +180,7 @@ func TestADeferredSourceShowsNoFailureAndWaitsForItsTime(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	until := time.Now().Add(2 * time.Hour).Truncate(time.Microsecond)
-	h.actions.returns(&sources.ProviderDeferred{Until: until})
+	h.actions.returns(&sources.ProviderDeferred{Until: until, Reason: subscriptionstore.DueLeaseDeferral})
 
 	worked, err := h.worker.ProcessOne(t.Context())
 	if err != nil || !worked {

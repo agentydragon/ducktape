@@ -17,7 +17,8 @@ func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time
 		AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
 		AND (last_success_at IS NULL OR last_success_at <= $1)
 		ORDER BY last_success_at NULLS FIRST, id LIMIT 100 FOR UPDATE SKIP LOCKED
-	) UPDATE subscription SET next_attempt = now() FROM due WHERE subscription.id = due.id`, cutoff)
+	) UPDATE subscription SET next_attempt = now(), due_reason = 'repair', due_reason_at = now()
+	FROM due WHERE subscription.id = due.id`, cutoff)
 }
 
 // ScheduleIdlePullRequests seeds a bounded page of active subscriptions left idle by older
@@ -29,8 +30,9 @@ func (c *Coordinator) ScheduleIdlePullRequests(ctx context.Context, appID int64,
 			AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
 			AND (claim_until IS NULL OR claim_until <= now())
 		ORDER BY last_success_at NULLS FIRST, id LIMIT 100 FOR UPDATE SKIP LOCKED
-	) UPDATE subscription SET next_attempt = now() + make_interval(secs => random() * $2)
-	FROM idle WHERE subscription.id = idle.id`, appID, interval.Seconds())
+	), spread AS (SELECT id, now() + make_interval(secs => random() * $2) AS at FROM idle)
+	UPDATE subscription SET next_attempt = spread.at, due_reason = 'repair', due_reason_at = spread.at
+	FROM spread WHERE subscription.id = spread.id`, appID, interval.Seconds())
 }
 
 // Keep each page and its worker wakeup in one transaction. Empty maintenance

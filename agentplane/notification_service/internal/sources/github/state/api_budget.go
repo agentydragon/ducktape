@@ -144,3 +144,12 @@ func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installati
 	}
 	return admitted.Sub(since.Time), nil
 }
+
+// PRAPIBudgetLag is how far the App's furthest installation budget clock runs ahead of now, zero when none does.
+func (g *State) PRAPIBudgetLag(ctx context.Context, appID int64) (time.Duration, error) {
+	var seconds float64
+	err := g.db.QueryRowContext(ctx, `
+		SELECT greatest(0, coalesce(extract(epoch FROM max(request_clock) - clock_timestamp()), 0))
+		FROM github_pr_api_budget WHERE app_id = $1`, appID).Scan(&seconds)
+	return time.Duration(seconds * float64(time.Second)), err
+}

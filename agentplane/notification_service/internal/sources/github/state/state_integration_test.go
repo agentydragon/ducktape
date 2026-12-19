@@ -513,7 +513,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
 	at := time.Now().UTC()
 	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
 	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
-	_, err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
+	err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
 	requireDeferred(t, err)
 	postgres.Exec(t, g.db, `UPDATE github_comment_refresh SET last_success_at = now() WHERE event='issue_comment'`)
 	g.invalidateInstallation(t)
@@ -521,7 +521,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
         AND last_success_at IS NOT NULL AND next_attempt <= now() AND claim IS NULL`); got != 1 {
 		t.Fatal("installation change must revoke the lease and schedule a read without losing the comment cursor")
 	}
-	_, err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
+	err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
 	requireDeferred(t, err)
 	if n := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event`); n != 0 {
 		t.Fatalf("stale refreshes stored %d comments", n)

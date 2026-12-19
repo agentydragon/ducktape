@@ -137,7 +137,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 	var failure *ProviderError
 	switch {
 	case errors.As(processErr, &deferred):
-		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until)
+		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until, deferred.Reason)
 	case errors.As(processErr, &failure):
 		return true, w.recordFailure(ctx, *claim, *due, failure)
 	default:

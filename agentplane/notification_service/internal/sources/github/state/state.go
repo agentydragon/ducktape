@@ -123,6 +123,10 @@ type RefreshLease struct {
 	// Highest committed receipt still pending before the API read, never a receipt
 	// that arrived while the request was running. Only polled entities inherit it.
 	pendingThrough int64
+	// What a repair read is measured against: whether any receipt was still unapplied when the read was claimed,
+	// and whether the row had never been read successfully.
+	receiptsQueued bool
+	firstRefresh   bool
 }
 
 func needsReceiptBoundary(key RefreshKey) bool {
@@ -155,6 +159,9 @@ type RefreshDeferredError struct {
 }
 
 func (e *RefreshDeferredError) Error() string { return "GitHub shared refresh deferred" }
+
+// BudgetDenial says the PR API budget, not another worker's lease, deferred the refresh.
+func (e *RefreshDeferredError) BudgetDenial() bool { return e.budgetInstallation != nil }
 
 // refreshRow is the state both kinds of shared row keep.
 type refreshRow struct {
@@ -371,7 +378,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		acquired = &RefreshLease{
 			Key: key, held: held, Generation: row.generation, waits: row.waits,
-			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA,
+			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA, firstRefresh: !row.lastSuccessAt.Valid,
 		}
 		if _, ok := key.(AccessKey); ok {
 			acquired.InstallationGeneration = &row.installationGeneration
@@ -381,8 +388,13 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		// Receipt positions are allocated in commit order. A snapshot of the queue
 		// tail suffices because applied receipts cannot be applied again.
+		var tail int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&tail); err != nil {
+			return err
+		}
+		acquired.receiptsQueued = tail > 0
 		if needsReceiptBoundary(key) {
-			return tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&acquired.pendingThrough)
+			acquired.pendingThrough = tail
 		}
 		return nil
 	})

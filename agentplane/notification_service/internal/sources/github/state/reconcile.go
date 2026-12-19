@@ -23,6 +23,8 @@ type SubjectState struct {
 	LastSuccessAt *time.Time
 	// RetryAt is an explicit pending follow-up, such as mergeability settling or a failed refresh.
 	RetryAt *time.Time
+	// RetryAfterFailure says RetryAt retries a failed refresh rather than waiting for mergeability.
+	RetryAfterFailure bool
 	// Closed is true when the subject is a pull request last seen merged or closed.
 	Closed bool
 }
@@ -39,6 +41,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	}
 	if row.nextAttempt.Valid {
 		state.RetryAt = utc(row.nextAttempt.Time)
+		state.RetryAfterFailure = row.errorMessage.Valid
 	}
 	if key.Kind != "pull_request" {
 		return state, nil

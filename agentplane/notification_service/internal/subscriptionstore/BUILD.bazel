@@ -6,11 +6,13 @@ go_library(
     name = "subscriptionstore",
     srcs = [
         "claims.go",
+        "due_reason.go",
         "mailbox_metrics.go",
         "source_schedule.go",
         "status.go",
         "store.go",
         "subscriptions.go",
+        "watch_metrics.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore",
     deps = [
@@ -34,6 +36,7 @@ go_test(
     srcs = [
         "claims_integration_test.go",
         "creation_contract_integration_test.go",
+        "due_reason_integration_test.go",
         "integration_testmain_test.go",
         "mailbox_metrics_integration_test.go",
         "subscriptions_integration_test.go",

@@ -78,7 +78,7 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if retryAt.Before(before.Add(120*time.Second)) || retryAt.After(time.Now().Add(120*time.Second)) {
 		t.Fatalf("retry at %v, want 120s after the limit", retryAt)
 	}
-	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt, subscriptionstore.DueBudgetDeferral); err != nil {
 		t.Fatal(err)
 	}
 
@@ -357,7 +357,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 		claim := h.claim()
 		due := h.next(claim)
 		deferred := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due))
-		if err := h.store.SourceDeferred(t.Context(), claim, due, deferred.Until); err != nil {
+		if err := h.store.SourceDeferred(t.Context(), claim, due, deferred.Until, deferred.Reason); err != nil {
 			t.Fatal(err)
 		}
 	}
