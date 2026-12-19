@@ -352,6 +352,12 @@ seed initialization throws `ReferenceError` without writing either destination.
 Making `y` read-only after initialization also breaks the premise: both orders
 throw `TypeError`, but only the order starting with `x` updates it.
 
+[LiteralChain](Operations/LiteralChain.lean) computes the state after a
+test-only prefix of linked literal writes. Writes run in order, even to
+the same cell. An empty prefix preserves the state at zero fuel. Otherwise
+each row needs two evaluator ticks or four machine ticks. Check the copy
+guards on the resulting state; recognizing the prefix alone proves no guard.
+
 [IndexedCopySuffix](Operations/IndexedCopySuffix.lean) lifts the pair law
 to a test-only schedule of guarded copies. The caller supplies `Ready` at
 the start of the suffix: every row can copy the same immutable seed.

@@ -11833,6 +11833,44 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_literal_chain",
+    testonly = True,
+    srcs = ["Operations/LiteralChain.lean"],
+    module_system = True,
+    deps = [":operations_scalar_frames"],
+)
+
+assert_no_deps(
+    name = "literal_chain_imports_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_guarded_seed$",
+        "//devinfra/js/debundle/lean/operations:operations_guarded_seed_pair$",
+        "//devinfra/js/debundle/lean/operations:operations_linked_seed_copies$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_literal_chain"],
+)
+
+lean_proof_test(
+    name = "literal_chain_axioms_test",
+    modules = ["Operations.LiteralChain"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralChain.evaluator",
+        "EsmSplit.Approaches.Operations.LiteralChain.machine",
+    ],
+    deps = [":operations_literal_chain"],
+)
+
+executable_test(
+    name = "literal_chain_test",
+    src = "Operations/LiteralChainTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_linked_seed_copies",
+        ":operations_literal_chain",
+    ],
+)
+
+lean_library(
     name = "operations_scalar_frames",
     testonly = True,
     srcs = ["Operations/ScalarFrames.lean"],
