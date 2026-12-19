@@ -1199,6 +1199,26 @@ combines [file checks](../EsmSplit/ModuleFiles.lean),
 pieces of evidence. The proposed scan and its composition proof are
 not established by these routes.
 
+For one inspected batch, index the semantic receipt by the **installed
+baseline and candidate**. Prove evaluator equality for admitted worlds,
+machine equality before jobs at the same display and fuel, and preservation
+of the original modules' public bindings. Entry export identity alone does
+not cover an extra export from another module. The test-only
+[installed exact bridge](Operations/InstalledExact.lean) transfers a
+completed source startup using these facts. For an existing `CheckedSchedule`
+caller, retain the two probe links' ready-state equality from alignment:
+the exact evaluator rows then supply `.linked` behavior evidence, and an
+**unconditional**, all-fuel checkpoint supplies the saved machine proof.
+Neither adapter needs an exchange script. A changed active occurrence order
+rules out the ordered route even when the result and export address agree.
+
+Keep the selection and publication gates separate. A fixed plan's receipt
+does not choose a retry or produce a new graph. The raw placement concerns
+the original graph and the accumulated requests; reinstallation must identify
+its candidate. Strict readback still needs the independently decoded program,
+that installation equality, and a normal source run at the final display.
+Two equal throws satisfy exactness but cannot certify normal startup.
+
 **Replacement gates.** Follow the [proof DAG](PLAN.md#current-priorities). Fix the contract first.
 Develop representation and effect laws in parallel, then connect both
 to validation. Feed the same checked rows into startup and readback.
