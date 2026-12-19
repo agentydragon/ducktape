@@ -168,21 +168,6 @@
           }
       ) artifactSpecs;
 
-      # Each skill ships as its own `skill-<name>` release artifact. Assemble the
-      # per-skill `.skill` zips (each already rooted under `<name>/`) into one flat
-      # directory of `<name>/` subdirs. Registry: skills/skills_registry.json.
-      skillsUnpacked =
-        let
-          registry = builtins.fromJSON (builtins.readFile ./skills/skills_registry.json);
-          skills = builtins.filter (
-            skill: (skill.nix or true) && builtins.hasAttr "skill-${skill.name}" artifacts
-          ) registry.skills;
-        in
-        pkgs.runCommand "skills" { nativeBuildInputs = [ pkgs.libarchive ]; } (
-          "mkdir $out\n"
-          + pkgs.lib.concatMapStringsSep "\n" (s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out") skills
-        );
-
       # Gotcha: overriding Codex in either set makes CI compile it (nix-wheel-check.yml).
       pkgsUnstable = import nixpkgs-unstable {
         inherit system;
@@ -219,7 +204,6 @@
         };
         nixGLPackages = nixGL.packages.${system};
         ducktape-artifacts = artifacts;
-        skills-tar = skillsUnpacked;
         sharedSkillsArgs = {
           inherit (pkgs)
             lib
@@ -228,7 +212,8 @@
             pkgs
             siderolabs-docs
             ;
-          skills-tar = skillsUnpacked;
+          # Flat `<name>/` dirs assembled from the pinned skill archives.
+          skills-tar = "${ducktapePkgs.skills}/share/claude-hooks/skills";
         };
       };
 

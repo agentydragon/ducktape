@@ -17,6 +17,12 @@ py_library(
 )
 
 py_library(
+    name = "skills_registry",
+    srcs = ["skills_registry.py"],
+    visibility = ["//devinfra/ci:__pkg__"],
+)
+
+py_library(
     name = "frontmatter_validation",
     srcs = ["frontmatter_validation.py"],
     visibility = ["//skills/testing:__pkg__"],

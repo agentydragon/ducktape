@@ -154,9 +154,11 @@ From the workflow scenarios, derive the tool inventory:
    - `Field(description=...)` for every non-obvious parameter
    - `model_validator` for cross-field constraints
 
-3. **Define output schemas**. Use discriminated unions for results:
-   `{kind: "ok", ...} | {kind: "error", error: str}`. Always include
-   names alongside IDs. Keep responses compact. claude.ai rejects an
+3. **Define output schemas**. Raise on failure and let the server
+   boundary (FastMCP's handler) turn it into an `isError` result
+   (`STYLE.md` § Exceptions); batch tools report per-item outcomes
+   inside an object. Always include names alongside IDs. Keep responses
+   compact. claude.ai rejects an
    `outputSchema` whose top level is not `type: object` (a top-level
    `oneOf`/`anyOf`/`allOf` fails), and one bad tool drops the whole
    `tools/list` (anthropics/claude-ai-mcp#400). Keep the top level an object

@@ -34,17 +34,17 @@ def test_skill_artifacts_include_only_nix_enabled_skills() -> None:
         json.dumps(
             {
                 "skills": [
-                    {"pkg": "default", "filename": "default.skill"},
-                    {"pkg": "enabled", "filename": "enabled.skill", "nix": True},
-                    {"pkg": "disabled", "filename": "disabled.skill", "nix": False},
+                    {"name": "default", "target": "//fake:default_skill"},
+                    {"name": "enabled", "target": "//fake:enabled_skill", "nix": True},
+                    {"name": "disabled", "target": "//fake:disabled_skill", "nix": False},
                 ]
             }
         ),
     )
 
     assert [(item.pkg, item.filename, item.release_tag_prefix) for item in projected] == [
-        ("default", "default.skill", "default"),
-        ("enabled", "enabled.skill", "enabled"),
+        ("skill-default", "default.skill", "skill-default"),
+        ("skill-enabled", "enabled.skill", "skill-enabled"),
     ]
 
 

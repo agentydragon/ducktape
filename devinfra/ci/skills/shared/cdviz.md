@@ -32,6 +32,9 @@ The stored `workflow_job` keeps `head_sha`, `run_id`, `run_attempt`, `conclusion
 `created_at`/`started_at`/`completed_at`, `runner_name`, `labels` and `steps`.
 `workflow_run` keeps `event`, `head_sha` and `pull_requests`, which GitHub leaves
 empty for fork heads. Views `cdviz.pipelinerun`/`cdviz.taskrun` normalize runs/jobs.
+**Gotcha:** the lint gate's job name is `Lint and syntax checks` from 2026-12-05
+(#22133); earlier events record it as `Pre-commit checks`. Windows spanning the
+rename need both names.
 The webhook does not subscribe to `check_run`, `check_suite` or `status` events, so
 the live BuildBuddy commit status and its early-red clock are absent.
 
@@ -69,7 +72,7 @@ with j as (
   from cdviz.cdevents_lake
   where timestamp >= '2026-11-20' and timestamp < '2026-11-27' and predicate = 'finished'
     and payload #>> '{customData,github,workflow_job,name}'
-        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Pre-commit checks'))
+        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks', 'Pre-commit checks'))
 select n, count(*), percentile_disc(array[0.5, 0.9, 0.99]) within group (order by extract(epoch from i - c))
 from j group by n;
 ```
@@ -91,7 +94,7 @@ with j as (
   from cdviz.cdevents_lake
   where timestamp >= '2026-11-20' and timestamp < '2026-11-27' and predicate = 'finished'
     and payload #>> '{customData,github,workflow_job,name}'
-        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Pre-commit checks'))
+        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks', 'Pre-commit checks'))
 select f.job, count(distinct f.sha) failed_heads,
        count(distinct f.sha) filter (where exists (
          select 1 from j s where s.sha = f.sha and s.job = f.job

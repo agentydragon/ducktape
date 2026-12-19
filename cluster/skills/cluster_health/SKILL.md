@@ -41,9 +41,8 @@ Run checks in parallel where possible.
   condition is not paging. Do not treat silenced maintenance alerts as healthy
   without checking the silence reason, creator, matcher, and expiry.
 
-Prefer the connected Haku Kubernetes tools for Kubernetes object reads. For the live Alertmanager API,
-use the least-invasive available path: Kubernetes service proxy if exposed by the
-MCP server, otherwise the `Bash(kubectl ...)` escape hatch outside the sandbox for
+For the live Alertmanager API, use the least-invasive available path: a Kubernetes
+service-proxy Action if one exists, otherwise the `Bash(kubectl ...)` escape hatch outside the sandbox for
 a short `kubectl port-forward` or an ephemeral curl pod in `claude-sandbox`.
 The in-cluster service is typically
 `http://monitoring-alertmanager.monitoring.svc.cluster.local:9093`; query
@@ -56,12 +55,8 @@ The in-cluster service is typically
 - Recent OOMKill and Eviction events
 - Failed jobs
 
-**Important**: When checking restart counts, always check if restarts are _recent_.
-The `kubectl get pods` output shows restart count AND time since last restart, e.g.
-`1256 (41h ago)`. A high total count accumulated over many days means nothing if
-the last restart was days ago. Focus on pods where restarts are happening _now_
-(last restart within the last hour or so). Check the pod's AGE and the "(Xh ago)"
-suffix to determine recency.
+**Gotcha**: a high restart total such as `1256 (41h ago)` means nothing if the last
+restart was days ago. Flag only pods whose last restart is within about the last hour.
 
 ### Node Health
 
@@ -83,24 +78,16 @@ suffix to determine recency.
 
 ## Investigation
 
-When any check reveals an error (unhealthy CNPG cluster, CrashLoopBackOff pod,
-failed HelmRelease, stuck Terraform, etc.), don't just report the status — dig into
-the cause before moving on:
+When any check reveals an error, dig into the cause before moving on (logs incl.
+`--previous`, describe, events) and report the root cause or best hypothesis, not
+just "pod is failing."
 
-- Pod failures: check logs, previous container logs (`--previous`), describe output
-  (events, conditions, scheduling failures)
-- CNPG issues: check operator logs in `cnpg-system`, individual instance logs, cluster
-  events
-- Flux/Helm failures: check the controller logs, the kustomization/helmrelease events
+- CNPG issues: the operator runs in `cnpg-system`.
+- Flux history, slow or miswired reconciles: the `flux_reconcile_audit` skill.
 - Alertmanager alerts: trace each firing alert to the owning PrometheusRule and
-  underlying Kubernetes object; use `generatorURL` or Prometheus/Mimir queries
-  when needed, then classify it as active breakage, stale/wedged alert state,
-  expected maintenance, or already-resolved-but-not-yet-cleared
-- Node problems: check node describe, kubelet conditions, recent events on the node
-- Image pull failures: check if the source registry is reachable, if the image tag
-  exists, if pull secrets are configured
-
-Include the root cause (or best hypothesis) in the report, not just "pod is failing."
+  underlying Kubernetes object (`generatorURL` or Mimir queries), then classify it
+  as active breakage, stale/wedged alert state, expected maintenance, or
+  already-resolved-but-not-yet-cleared.
 
 ### Image Pull Failures
 

@@ -106,32 +106,14 @@ All tests must fail loudly — no swallowed exceptions. A broken recipe → a re
 
 ## Bazel wiring
 
-```starlark
-# examples/BUILD.bazel
-py_library(name = "my_recipe", srcs = ["my_recipe.py"], deps = [...])
-
-py_test(
-    name = "test_my_recipe",
-    srcs = ["test_my_recipe.py"],
-    data = ["golden.png", "//skills/myskill/conda:tool_binary"],
-    deps = [":my_recipe", "//skills/myskill:conftest", "@pypi//pytest_bazel", ...],
-)
-```
-
-Every `py_test` must include a `pytest_bazel.main()` entry point — without it Bazel
-exits 0 without running any tests (see AGENTS.md):
-
-```python
-import pytest_bazel
-# ... tests ...
-if __name__ == "__main__":
-    pytest_bazel.main()
-```
+Run `gazelle` to generate each recipe's `py_library` and `py_test`; add goldens and tool
+binaries to the test's `data` by hand. Tests need `pytest_bazel.main()` (<AGENTS.md> § Testing).
+Example: `skills/freecad/examples/bracket/BUILD.bazel`.
 
 **Packaging recipes from a subpackage**: `skill_package`'s simple `srcs=` form supports
 only same-package files, so a cross-package source such as
-`//skills/myskill/examples:my_recipe.py` fails the build. Use `contents=` with
-`skill_mapping(prefix=...)` instead (the freecad pattern):
+`//skills/myskill/examples:my_recipe.py` fails the build. Export the file from its package
+(`exports_files`) and use `contents=` with `skill_mapping(prefix=...)` (the freecad pattern):
 
 ```starlark
 # myskill/BUILD.bazel — when recipes live in examples/
@@ -157,7 +139,7 @@ skill_package(name = "myskill", srcs = ["SKILL.md"])
 ```
 
 `skill_package` emits the `:myskill_skill` (`.skill` zip) and `:myskill_files`
-targets. To ship the skill, add an entry to `skills/skills_registry.json`.
+targets. To ship it, follow <skills/README.md> § Adding a skill.
 
 ## Process: upgrading an existing skill
 

@@ -18,8 +18,8 @@ restrictions with **verifiable proofs of correctness**.
 Read these before starting — they define `match_file_restriction` semantics and
 contain labeled positive/negative examples of correct restriction assignments:
 
-- @props/specimens/docs/format_spec.md (section "Match File Restriction")
-- @props/specimens/docs/only_matchable_labels.md (labeled examples with reasoning)
+- `props/specimens/docs/format_spec.md` § "Match File Restriction"
+- `props/specimens/docs/only_matchable_labels.md` (labeled examples with reasoning)
 
 The **validation test** from `only_matchable_labels.md` is the key correctness
 criterion: "Can you produce a valid critique phrasing that accurately describes

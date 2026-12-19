@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import json
 from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote
@@ -11,6 +10,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from devinfra.bazel.workspace import get_build_workspace_directory
+from skills.skills_registry import parse_skills
 
 REPO = "agentydragon/ducktape"
 RELEASE_DOWNLOAD_BASE = f"https://github.com/{REPO}/releases/download"
@@ -73,8 +73,7 @@ def _skill_artifacts(registry_json: str) -> list[Artifact]:
     `<name>.skill` asset. Nix-enabled skills also get a `skill-<name>` pin in
     artifact-pins.json.
     """
-    registry = json.loads(registry_json)
-    return [Artifact(pkg=s["pkg"], filename=s["filename"]) for s in registry["skills"] if s.get("nix", True)]
+    return [Artifact(pkg=s.pkg, filename=s.filename) for s in parse_skills(registry_json) if s.nix]
 
 
 def _release_artifacts(artifact_targets_json: str) -> list[Artifact]:
