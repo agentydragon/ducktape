@@ -2,7 +2,9 @@ module
 
 public import Operations.MachineExchange
 public import Operations.MachineObject
+public import Operations.MachineRegion
 public import Operations.MachineScopeCheck
+public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.MachineCallIsolation
 
@@ -18,24 +20,131 @@ def safe (r : Nat) (u : LinkedUnit) : Bool :=
   u.id + 1 != r && (u.env.capture u.stmt.free).nodes.all (outsideRegion r) &&
     MachineScope.supported u.stmt
 
-private theorem returned {w : World} {cell : Addr} {u : LinkedUnit} {s t : State w} {f : Flow}
-    (nz : cell.region ≠ 0) (closed : Access [] (Outside cell.region) s)
-    (ok : safe cell.region u) (n : Nat)
-    (run : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
-    Access [] (Outside cell.region) t ∧ t.cellAt cell = s.cellAt cell ∧ t.region = 0 := by
+/-- A statement whose captures avoid the private region frames its whole
+store, including on abrupt exits and during reentrant machine calls. -/
+theorem statementFrame {w : World} {r : Nat} {u : LinkedUnit}
+    (nz : r ≠ 0) (ok : safe r u) (n : Nat) :
+    ReachFrame (fun _ => True) r (fun _ => False) [] (Outside r) (FlowSafe (Outside r))
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
   simp only [safe, Bool.and_eq_true, bne_iff_ne, List.all_eq_true] at ok
   let e := u.env.capture u.stmt.free
   have scope := MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n
-  have env : Env.Safe (Outside cell.region) e := fun node mem =>
+  have env : Env.Safe (Outside r) e := fun node mem =>
     (outsideRegion_iff _ _).mp (ok.1.2 node mem)
   have frame := ((outsideRowFrames w nz (n+2)).execute [] (by simp)
     (.stmt e u.stmt, []) ⟨env, savedRoots_nil⟩).bind fun _ h => h.flow_frame
   change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
   unfold e at frame
   rw [scope] at frame
+  exact frame
+
+/-- Replacing a region outside the request and checkpoint roots preserves
+the visible graph, including every queued reaction and microtask error. -/
+theorem visiblePut {w : World} {s : State w} {r : Nat}
+    (closed : Access [] (Outside r) s) (roots : CheckpointRoots (Outside r) s)
+    (heap : Array Obj) (cells : Array Binding) :
+    VisibleFrame (Outside r) s (s.put r heap cells) := by
+  refine ⟨rfl, rfl, rfl, rfl, closed.handed, roots.queued, roots.errors, closed.closed, ?_, ?_⟩
+  · intro a outside
+    rw [State.objAt_put, if_neg (show a.region ≠ r from outside)]
+  · intro a outside
+    rw [State.cellAt_put, if_neg (show a.region ≠ r from outside.1)]
+
+open CoreJS.LinkedBehavior.JobObservation
+
+/-- Compare abrupt exits of a linked statement and its replay after a
+private allocation. The exit value and all checkpoint roots must be safe
+in the original execution; the replay requires no second reachability check. -/
+theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
+    (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
+    (heap : Array Obj) (cells : Array Binding)
+    (roots : (Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1}).StateOutcome
+      (CheckpointRoots (Outside r))) (exit : Exit) (obs : Snapshot w) :
+    let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
+    Observes (Res.abruptAs (run s)) exit obs ↔
+      Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
+  have frame := statementFrame (w := w) nz ok n
+  have access := closed.withRegion (u.id+1)
+  have active : Runs (fun _ => True) r (u.id+1) := by
+    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+    exact ⟨ok.1.1, trivial⟩
+  have graph := frame.accessible _ access active
+  have atRow := frame.framesAt _ access active
+  dsimp only
+  rw [atRow.inRegion_replace, inRegion_result]
+  cases h : Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1} with
+  | throw v t =>
+    rw [h] at graph roots
+    have same := (visiblePut graph.2 roots heap cells).snapshot_eq graph.1
+    simp only [Res.put, Res.abruptAs, Observes, same]
+  | unknown why t =>
+    rw [h] at graph roots
+    have same := (visiblePut graph roots heap cells).snapshot_eq
+      (show SafeVal (Outside r) .undef by simp [SafeVal, Val.nodes])
+    simp only [Res.put, Res.abruptAs, Observes, same]
+  | _ => rfl
+
+/-- A normal return must keep the entire state. An allocating initializer
+local to its own row can move to either side of the framed statement. -/
+theorem normalSwap {w : World} {u v : LinkedUnit} {n : Nat}
+    (ok : safe (v.id+1) u)
+    (loc : Local (v.id+1) (fun _ => False) (Machine.execStmt (n+2) v.env v.stmt : M w Flow)) :
+    let run := fun (row : LinkedUnit) => inRegion row.id (Machine.execStmt (n+2) row.env row.stmt : M w Flow)
+    let closed := Access [] (Outside (v.id+1)) (W := w)
+    CommuteOn closed (run u) (run v) ∧ CommuteOn closed (run v) (run u) := by
+  have frame := statementFrame (w := w) (Nat.succ_ne_zero _) ok n
+  have away : u.id+1 ≠ v.id+1 := by
+    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+    exact ok.1.1
+  have atRow : ∀ s : State w, Access [] (Outside (v.id+1)) s →
+      FramesAt (v.id+1) (fun _ => False) (Machine.execStmt (n+2) u.env u.stmt)
+        {s with region := u.id+1} :=
+    fun _ access => frame.framesAt _ (access.withRegion _) ⟨away, trivial⟩
+  exact ⟨frame_local_inRegion_commuteOn loc atRow, local_frame_inRegion_commuteOn loc atRow⟩
+
+def literalFields? (r : Nat) (env : Env) : (ps : List PropDef) →
+    Option (PLift (∀ w, MachineRegion.Fields w r (fun _ => False) env ps))
+  | [] => some ⟨fun _ => MachineRegion.Fields.nil⟩
+  | .init k e :: ps => do
+    let ⟨_,key⟩ ← k.literalValue?.attach
+    let ⟨_,value⟩ ← e.literalValue?.attach
+    let ⟨rest⟩ ← literalFields? r env ps
+    return ⟨fun w => MachineRegion.Fields.init (MachineRegion.Operand.literal key)
+      (MachineRegion.Operand.literal value) (rest w)⟩
+  | _ => none
+
+/-- A literal or a record of literal fields can allocate and initialize
+its own binding without reading a peer's cells. -/
+def ownDeclaration? : (u : LinkedUnit) →
+    Option (PLift (∀ w n, Local (u.id+1) (fun _ => False)
+      (Machine.execStmt n u.env u.stmt : M w Flow)))
+  | (i, .decl k x e, env) => do
+    if own : LinkedBehavior.inRegion (i+1) env x then
+      let operand : Option (PLift (∀ w, MachineRegion.Operand w (i+1) (fun _ => False) env e)) := do
+        match shape : e with
+        | .obj ps =>
+          let ⟨fields⟩ ← literalFields? (i+1) env ps
+          return ⟨fun w => shape ▸ MachineRegion.Operand.record (fields w)⟩
+        | _ =>
+          let ⟨_,lit⟩ ← e.literalValue?.attach
+          return ⟨fun _ => MachineRegion.Operand.literal lit⟩
+      let ⟨rhs⟩ ← operand
+      return ⟨fun w => MachineRegion.declaration (rhs w) (fun _ hit => inRegion_owns own hit) k⟩
+    else none
+  | _ => none
+
+private theorem returned {w : World} {cell : Addr} {u : LinkedUnit} {s t : State w} {f : Flow}
+    (nz : cell.region ≠ 0) (closed : Access [] (Outside cell.region) s)
+    (ok : safe cell.region u) (n : Nat)
+    (run : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
+    Access [] (Outside cell.region) t ∧ t.cellAt cell = s.cellAt cell ∧ t.region = 0 := by
+  have frame := statementFrame (w := w) nz ok n
+  have outside : u.id+1 ≠ cell.region := by
+    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+    exact ok.1.1
   obtain ⟨v, ran, rfl⟩ := inRegion_ok_state run
   have access := closed.withRegion (u.id+1)
-  have active : Runs (fun _ => True) cell.region (u.id+1) := ⟨ok.1.1, trivial⟩
+  have active : Runs (fun _ => True) cell.region (u.id+1) := ⟨outside, trivial⟩
   have graph := frame.accessible _ access active
   have keep := ((frame.framesAt _ access active).replayAssign cell .undef).2
   rw [ran] at graph keep

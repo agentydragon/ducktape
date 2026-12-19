@@ -5469,7 +5469,9 @@ lean_library(
     deps = [
         ":operations_machine_exchange",
         ":operations_machine_object",
+        ":operations_machine_region",
         ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_checkpoint_roots",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_structure",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
     ],
@@ -5479,6 +5481,10 @@ lean_proof_test(
     name = "machine_private_reset_axioms_test",
     modules = ["Operations.MachinePrivateReset"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.statementFrame",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.visiblePut",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.observePut",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.normalSwap",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.nullaryShort",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.reached",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.pair?",
@@ -11816,6 +11822,7 @@ executable_test(
     src = "Operations/ReachedFieldsTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_private_reset",
         ":operations_record_rotation",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
