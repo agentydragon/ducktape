@@ -1418,46 +1418,6 @@ theorem ConstantCallPair.runs {ready pre a b} (pair : ConstantCallPair ready pre
   | forward cert => exact cert.runs
   | backward cert => exact fun w d n => (cert.runs w d n).symm
 
-/-- A discarded Number exhausts at zero or one tick. At larger bounds it
-returns normally and only resets the statement region. The peer's own
-GetValue may throw; keep that outcome and its state unchanged. -/
-private theorem discardNumber {ready : State World.probe} (pre : List LinkedUnit)
-    (id : Nat) (v : Float) (env : Env) (peer : LinkedUnit)
-    (short : ∀ w n (s : State w), n < 2 → unitStep n peer s = .fuel) :
-    EqualRuns ready (pre ++ [(id, .expr (.num v), env), peer])
-      (pre ++ [peer, (id, .expr (.num v), env)]) := by
-  intro w d n
-  rw [runUnits_append, runUnits_append]
-  apply congrFun (M.bind_congr rfl ?_)
-  intro _
-  funext s
-  match n with
-  | 0 => exact swapFuelUnits (by rfl) (short w 0 s (by decide))
-  | 1 => exact swapFuelUnits (by rfl) (short w 1 s (by decide))
-  | n+2 =>
-    obtain ⟨j, st, scope⟩ := peer
-    have skip (t : State w) : unitStep (n+2) (id, .expr (.num v), env) t =
-        .ok .normal {t with region := 0} := rfl
-    simp only [runUnits_cons_apply, skip]
-    change (match runUnit (n+2) scope j st s with
-      | .ok _ t => runUnits (n+2) [] t
-      | .throw e t => .throw e t | .unknown why t => .unknown why t
-      | .fuel => .fuel | .violated why => .violated why) = _
-    cases h : runUnit (n+2) scope j st s with
-    | ok f t =>
-      simp only [unitStep, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, h]
-      exact congrArg (Res.ok ()) (runUnit_region_zero h)
-    | _ => simp only [unitStep, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, h]
-
-private def discardNumber? (ready : State World.probe) (pre : List LinkedUnit) :
-    (a b : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a])))
-  | (id, .expr (.num v), env), (_, .expr (.num _), _)
-  | (id, .expr (.num v), env), (_, .decl .const _ _, _) =>
-    some ⟨discardNumber pre id v env _ (by
-      intro w n s low
-      match n with | 0 | 1 => rfl | n+2 => omega)⟩
-  | _, _ => none
-
 /-- Retain the selected certificate at its original place in replay. -/
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
@@ -1469,9 +1429,7 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     (partner : AliasLocalPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
-  use (discardNumber? ready pre a b <|>
-    ((discardNumber? ready pre b a).map fun ⟨rev⟩ => ⟨fun w d n => (rev w d n).symm⟩) <|>
-    checkLocalSwap ready pre a b <|>
+  use (checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b <|>
     checkMemberArrays ready pre a b) <|>
     ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>

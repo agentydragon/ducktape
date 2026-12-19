@@ -39,10 +39,10 @@ def lexical? (ready : State World.probe) (pre : List LinkedUnit) :
       exact same⟩
   | _, _ => none
 
-/-- A discarded allocation or locally caught call may cross another
+/-- A discarded expression or locally caught call may cross another
 row only if the complete prefixes agree, including heap, cells and
 the first completing budget. -/
-def allocation? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+def discarded? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
   -- Only the dense placement checker has the native iteration promise.
   let ⟨runs⟩ ← MachinePrefix.compare? ready (pre ++ [a,b]) (pre ++ [b,a]) false
@@ -58,8 +58,10 @@ needs isolation, not the ordinary writable-destination check. -/
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) :=
   match a.stmt, b.stmt with
+  | .expr (.num _), .expr (.num _)
+  | .expr (.num _), .decl .const _ _ | .decl .const _ _, .expr (.num _)
   | .expr (.call (.func _) []), _ | _, .expr (.call (.func _) [])
-  | .expr (.arr _), _ | _, .expr (.arr _) => allocation? ready pre a b
+  | .expr (.arr _), _ | _, .expr (.arr _) => discarded? ready pre a b
   | .decl .var _ .undef, .decl _ _ (.call ..)
   | .decl _ _ (.call ..), .decl .var _ .undef => do
     let ⟨pair⟩ ← MachinePrivateReset.pair? ready pre a b

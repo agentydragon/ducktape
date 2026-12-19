@@ -1696,6 +1696,11 @@ checks the same obligations in reverse order. The [test](Operations/PropertyRead
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
 
+For `7; const box = {};`, the [move test](Operations/MoveTest.lean)
+requires the first completion at six ticks. The discarded number and
+allocation cross only after comparing both machine prefixes. Replacing
+the number with `throw 7` exposes the different heaps.
+
 [Local catch](Operations/CaughtAllocationTest.lean) moves a call that
 catches and returns its own value past `catalog` and the array
 `[catalog.active.label]`. Compare the original prefixes including the

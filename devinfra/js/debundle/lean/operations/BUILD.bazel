@@ -11901,7 +11901,7 @@ lean_proof_test(
         "Operations.MachinePrefix",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.LinkedExchange.allocation?",
+        "EsmSplit.Approaches.Operations.LinkedExchange.discarded?",
         "EsmSplit.Approaches.Operations.LinkedExchange.lexical?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",
