@@ -63,7 +63,7 @@ from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-_SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
+SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
 
 CONFIG_FILE_ENV = "AGENTPLANE_SESSIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL"
@@ -352,7 +352,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         "runner-gateway",
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
-        sessions_image=_SESSIONS_IMAGE,
+        sessions_image=SESSIONS_IMAGE,
         handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
         dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
