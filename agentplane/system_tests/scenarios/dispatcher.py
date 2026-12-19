@@ -1065,6 +1065,7 @@ async def controller_handoff(cluster: Cluster) -> None:
             with attempt:
                 lease = await cluster.get_object("lease", "agentplane-sandbox-controller")
                 owner = lease["spec"].get("holderIdentity", "")
+                assert isinstance(owner, str)
                 assert owner.startswith(prefix + "-")
                 assert owner != previous
                 return owner
