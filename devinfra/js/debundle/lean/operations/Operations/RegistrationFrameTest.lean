@@ -4,7 +4,7 @@ import Operations.StartupTransfer
 import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
-import Operations.MachineRegistrationReadback
+import Operations.RegistrationReadback
 import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
@@ -39,8 +39,8 @@ private def splitWriter (source : String) : IO Program := do
   let file ← IO.ofExcept (GraphModule.fromAST "main.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
-  let move : MoveOperation := ⟨file.name, "writer.mjs", [0, 1], .exact []⟩
-  let split ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
+  let move : MoveOperation := ⟨file.name, "writer.mjs", [0, 1], .declared []⟩
+  let split ← IO.ofExcept ((graph.apply (.batch [move] [(file.name, ["writer.mjs"])]) []).mapError (·.reason))
   return split.layout.installed
 
 private def exampleSplit (decl rhs : String) : IO Program :=
@@ -70,22 +70,23 @@ private def localThrow : IO Unit := do
     let machine ← IO.ofExcept (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit))
       [] 86 call.1 proof.cell)
     unless machine.err == .str "failed" do throw (IO.userError "caught the wrong writer exception")
-    let .isTrue away := (inferInstance : Decidable (live ≠ proof.cell)) | throw (IO.userError "public flag")
     if write : machine.early.cellAt live = some ⟨some (.bool true), true⟩ then
-      have transferred := (machine.publicCell away).symm.trans write
-      match target : EntryExports.resolve q.entry pair.after.linked with
-      | .error why => throw (IO.userError why)
-      | .ok rows =>
-        for name in ["live", "alias"] do
-          let .isTrue source := (inferInstance : Decidable ((name, live) ∈ cells))
-            | throw (IO.userError "missing source writer alias")
-          have _src : MachineRegistrationWrite p [] 100 p.entry name live (.bool true) (.error machine.err) machine.early :=
-            ⟨⟨pair.before, cells, resolved, source⟩, machine.programs.1, write⟩
-          let .isTrue found := (inferInstance : Decidable ((name, live) ∈ rows))
-            | throw (IO.userError "lost the public writer alias")
-          have _dst : MachineRegistrationWrite q [] 100 q.entry name live (.bool true) (.error machine.err) machine.late :=
-            ⟨⟨pair.after, rows, target, found⟩, machine.programs.2, transferred⟩
-          pure ()
+      have relation : ∀ xs, exports World.probe p = some xs → Corresponds xs
+          (Machine.runProgram World.probe [] 100 p) (Machine.runProgram World.probe [] 100 q) := by
+        intro xs hx
+        rw [machine.programs.1, machine.programs.2]
+        refine ⟨[(proof.cell, .bool true)], ?_, ?_⟩
+        · intro row mem
+          obtain rfl := List.mem_singleton.mp mem
+          exact proof.hidden _ _ hx
+        · exact congrArg (Res.throw machine.err) machine.replay
+      for name in ["live", "alias"] do
+        let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
+          | throw (IO.userError "missing source writer alias")
+        have source : RegistrationWrite p [] 100 p.entry name live (.bool true) (.error machine.err) machine.early :=
+          ⟨⟨pair.before, cells, resolved, found⟩, machine.programs.1, write⟩
+        have _transferred := Corresponds.entryWrite proof.exports pair.after relation source
+        pure ()
       if (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit)) [] 86 call.1 live).isOk then
         throw (IO.userError "treated a public write as the private flag difference")
     else throw (IO.userError "throwing writer did not update live")
@@ -194,8 +195,8 @@ private def stage (layout : LayoutCase) : IO (GraphInput × GraphState) := do
     | .literal => ([1, 2], [0, 3, 4, 5])
     | .reset => ([0, 1], [2, 3, 5])
   let moves : List MoveOperation := [
-    ⟨entry, "writer.mjs", writer, .exact []⟩,
-    ⟨entry, "callback.mjs", callback, .exact ["writer.mjs"]⟩]
+    ⟨entry, "writer.mjs", writer, .declared []⟩,
+    ⟨entry, "callback.mjs", callback, .declared ["writer.mjs"]⟩]
   let batch := Operation.batch moves [(entry, ["writer.mjs", "callback.mjs"])]
   let moved ← IO.ofExcept ((initial.apply batch []).mapError (·.reason))
   return (input, moved)
@@ -219,8 +220,8 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         | throw (IO.userError "missing public cell")
       let display := state.startupDisplay
       let verify (transfer : ∀ {outcome final},
-          MachineRegistrationWrite state.installed display 100 original.name "live" live (.bool true) outcome final →
-          MachineRegistrationWrite state.layout.installed display 100 original.name "live" live (.bool true) outcome final) :
+          RegistrationWrite state.installed display 100 original.name "live" live (.bool true) outcome final →
+          RegistrationWrite state.layout.installed display 100 original.name "live" live (.bool true) outcome final) :
           IO Unit := do
         let check (outcome : Except Val Unit) (final : State world)
             (run : Machine.runProgram world display 100 state.installed = (match outcome with
@@ -240,12 +241,10 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
           check (.error (.str "failed")) final run
         | _ => throw (IO.userError "unexpected registration outcome")
       match layout, state.layout.proof with
-      | .ordered, .ordered saved =>
-        let some ⟨same⟩ := saved.before? pair 100
-          | throw (IO.userError "missing ordered machine evidence at registration")
-        verify (checked.certified.checkpointRegistrationWrite pair.after member (same world display))
-      | .literal, .behavioral .allOutcomes _ (.machine schedule) =>
-        verify (checked.certified.machineRegistrationWrite pair.after member (schedule.run world display 100))
+      | .ordered, .ordered _ | .literal, .behavioral .allOutcomes _ (.machine _) =>
+        let layout : CheckedSchedule _ _ _ := ⟨pair, state.layout.proof⟩
+        let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-budget write transfer")
+        verify (checked.certified.registrationWrite family pair.after member allowed)
       | .reset, .behavioral .allOutcomes _ _ =>
         -- The reset crosses the call, so transfer at this reply's world and budget.
         let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
