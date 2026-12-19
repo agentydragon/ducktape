@@ -279,8 +279,8 @@ inductive Certificate (ready : State World.probe) (pre : List LinkedUnit) :
 
 def certificate? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
     Option (PLift (Certificate ready pre u v))
-  | pre, (i, .decl .const result (.call (.var f) []), env),
-      (j, .decl .const label (.str marker), other) => do
+  | pre, (_, .decl .const result (.call (.var f) []), env),
+      (_, .decl .const label (.str _), other) => do
     let ⟨src, srcLookup⟩ ← (env.vars.lookup f).attach
     let ⟨dst, dstLookup⟩ ← (env.vars.lookup result).attach
     let ⟨mark, markLookup⟩ ← (other.vars.lookup label).attach
