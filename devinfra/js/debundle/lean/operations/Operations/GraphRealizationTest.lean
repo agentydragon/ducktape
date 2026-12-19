@@ -286,9 +286,8 @@ private def retainedReader (root : System.FilePath) : IO Unit := do
 
 /-- Moving the whole lexical block before an inert declaration preserves normal
 startup. Entering that block allocates a local, so the full-head purity check
-alone cannot certify one tick. The linked region check supplies that bound. -/
-private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit := do
-  let block := if two then "{ let a = 1; let b = 2; }" else "{ let local = 1; }"
+alone cannot certify one tick. Successful scope entry supplies that bound. -/
+private def orderedFirstTick (root : System.FilePath) (name block : String) : IO Unit := do
   let input ← IO.ofExcept (add {} entry ("export var idle; " ++ block))
   let target := "block.mjs"
   let ops := [Operation.batch [⟨entry, target, [1], .declared []⟩] [(entry, [target])] .checked]
@@ -311,7 +310,6 @@ private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit :
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
       unless saved.machine.isSome do throw (IO.userError "missing saved ordered machine evidence")
-      let name := if two then "two-let" else "first-tick"
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       let output ← IO.ofExcept ((checked.down.strict start accepted).output)
       let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
@@ -333,8 +331,9 @@ private def orderedFirstTick (root : System.FilePath) (two := false) : IO Unit :
         unless state.jobs.isEmpty do throw (IO.userError "reference startup left pending jobs")
 
 private def suite (root : System.FilePath) : IO Unit := do
-  orderedFirstTick root
-  orderedFirstTick root true
+  orderedFirstTick root "first-tick" "{ let local = 1; }"
+  orderedFirstTick root "two-let" "{ let a = 1; let b = 2; }"
+  orderedFirstTick root "mixed" "{ let a = 1; 0; }"
   test root
   retainedReader root
   nested root "nested" ""

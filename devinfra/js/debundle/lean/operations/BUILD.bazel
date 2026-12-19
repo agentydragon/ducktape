@@ -4609,7 +4609,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.before",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.beforeLinked",
-        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lexicalBlock_one",
+        "EsmSplit.Approaches.Operations.OrderedMachine.blockOne_from_probe",
         "EsmSplit.Approaches.Operations.OrderedMachine.exhaustsOne?",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.schedule",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",

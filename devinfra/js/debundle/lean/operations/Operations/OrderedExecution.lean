@@ -466,73 +466,60 @@ theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbe
   simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
-/-- Only declarations with one lexical name; their initializers are not
-evaluated while entering the block. -/
-def plainLexical : Stmt → Bool
-  | .decl .let_ _ _ | .decl .const _ _ => true
-  | _ => false
+private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss : List Stmt) :
+    WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
+  have cells (bs : List (CoreJS.Name × CoreJS.Binding)) : WorldIndependent w d (newCells bs) (newCells bs) := by
+    induction bs with
+    | nil => exact wi_pure _ _
+    | cons b _ ih =>
+      exact (wi_newCell w b.2).bind fun a => ih.bind fun frame => wi_pure _ ((b.1, a) :: frame)
+  have declared (bs : List (CoreJS.Name × CoreJS.Binding)) :
+      WorldIndependent w d (declare env bs) (declare env bs) := by
+    unfold declare
+    exact (cells bs).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }
+  have functions (inner : Env) (fs : List Func) : WorldIndependent w d
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f))
+      (fs.forM fun f => do initVar inner f.name (← makeFunc inner f)) := by
+    induction fs with
+    | nil => exact wi_pure _ _
+    | cons f fs ih =>
+      exact ((wi_makeFunc w inner f).bind fun v => wi_initSelf w inner true f.name v).bind fun _ => ih
+  unfold enterBlock
+  exact (declared _).bind fun inner => (functions inner (funDecls ss)).bind fun _ => wi_pure w inner
 
-private theorem noFunctions_of_plainLexicals (body : List Stmt) (plain : body.all plainLexical = true) :
-    funDecls body = [] := by
-  induction body with
-  | nil => rfl
-  | cons st ss ih =>
-    obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp plain
-    have rest := ih tail
-    cases st <;> simp_all [plainLexical, funDecls]
-
-private theorem allocateFrame (bs : List (Name × Binding)) (s : State w) (inside : s.region < s.cells.size) :
-    ∃ frame t, newCells bs s = .ok frame t := by
-  induction bs generalizing s with
-  | nil => exact ⟨[], s, rfl⟩
-  | cons pair rest ih =>
-    obtain ⟨x, binding⟩ := pair
-    let cells := s.cells[s.region]'inside
-    let next := { s with cells := s.cells.set! s.region (cells.push binding) }
-    let addr : Addr := ⟨s.region, cells.size⟩
-    have head : newCell binding s = .ok addr next := by
-      simp only [newCell, Array.getElem?_eq_getElem inside]
-      rfl
-    obtain ⟨frame, t, allocated⟩ := ih next (by simpa [next, Array.set!] using inside)
-    refine ⟨(x, addr) :: frame, t, ?_⟩
-    rw [newCells, M.bind_apply, head]
-    change (newCells rest >>= fun frame => pure ((x, addr) :: frame)) next = _
-    rw [M.bind_apply, allocated] <;> rfl
-
-/-- Entering a plain lexical declaration list allocates its frame in the
-statement's region. No initializer or following row runs at this bound. -/
-theorem runUnits_lexicalBlock_one (w : World) (s : State w) (env : Env) (id : Nat)
-    (body : List Stmt) (plain : body.all plainLexical = true)
-    (rest : List LinkedUnit) (region : id + 1 < s.cells.size) :
-    Machine.runUnits 1 ((id, .block body, env) :: rest) s = .fuel := by
-  let start := { s with region := id + 1 }
-  obtain ⟨frame, next, allocated⟩ := allocateFrame
-    ((lexDecls body).map fun (x, m) => (x, { value := none, mutable := m })) start region
-  have enter : enterBlock env body start = .ok { env with vars := frame ++ env.vars } next := by
-    simp only [enterBlock, noFunctions_of_plainLexicals body plain, declare, M.bind_apply, allocated]
+/-- Reuse one successful probe entry in the statement region. The body is
+arbitrary: the first step enters its scope but does not run its statements. -/
+theorem blockOne_from_probe (ready : State World.probe) (id : Nat) (ss : List Stmt) (env : Env)
+    {inner next} (entered : enterBlock env ss { ready with region := id + 1 } = .ok inner next)
+    (rest : List LinkedUnit) (w : World) (d : Display) :
+    Machine.runUnits 1 ((id, .block ss, env) :: rest) (linkState w d ready) = .fuel := by
+  let start := { linkState w d ready with region := id + 1 }
+  have enter : enterBlock env ss start = .ok inner (linkState w d next) := by
+    change enterBlock env ss (linkState w d { ready with region := id + 1 }) = _
+    rw [blockEntry_from_probe w d env ss _, entered]
     rfl
   rw [Machine.runUnits, M.bind_apply, inRegion_result]
-  have stopped : Machine.execStmt 1 env (.block body) start = .fuel := by
+  have stopped : Machine.execStmt 1 env (.block ss) start = .fuel := by
     simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
       Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
       Functor.map, bind, pure, enter]
     rfl
   rw [stopped]
 
-/-- Sufficient evidence that a nonempty full schedule exhausts its first
-tick at a state with the given number of cell regions. -/
-def exhaustsOne? (rows : List LinkedUnit) (regions : Nat) :
-    Option (PLift (∀ w (s : State w), s.cells.size = regions → Machine.runUnits 1 rows s = .fuel)) :=
+/-- Check the full head at its own linked start. Successful block entry
+allocates the frame but does not run any statement in the block. -/
+def exhaustsOne? (rows : List LinkedUnit) (ready : State World.probe) :
+    Option (PLift (∀ w d, Machine.runUnits 1 rows (linkState w d ready) = .fuel)) :=
   match rows with
   | [] => none
   | u :: rest =>
     if pureHead : pureStart (u :: rest) then
-      some ⟨fun _ s _ => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) s⟩
+      some ⟨fun w d => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) (linkState w d ready)⟩
     else match u with
       | (id, .block body, env) =>
-        if ok : body.all plainLexical = true ∧ id + 1 < regions then
-          some ⟨fun w s size => runUnits_lexicalBlock_one w s env id body ok.1 rest (by simpa only [size] using ok.2)⟩
-        else none
+        match entered : enterBlock env body { ready with region := id + 1 } with
+        | .ok _ _ => some ⟨blockOne_from_probe ready id body env entered rest⟩
+        | _ => none
       | _ => none
 
 /-- Preserve matching first actions (including a common pause); otherwise
@@ -540,8 +527,8 @@ each full head must independently exhaust fuel at its own linked state. -/
 def linkedStart (pair : CheckedProbePair p q) : Bool :=
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
-  sameStart us vs || ((exhaustsOne? us pair.before.ready.cells.size).isSome &&
-    (exhaustsOne? vs pair.after.ready.cells.size).isSome)
+  sameStart us vs || ((exhaustsOne? us pair.before.ready).isSome &&
+    (exhaustsOne? vs pair.after.ready).isSome)
 
 theorem Evidence.beforeLinked {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
     (fuel : Nat) (safe : fuel = 1 → linkedStart pair = true) :
@@ -555,7 +542,7 @@ theorem Evidence.beforeLinked {p q : Program} (ev : Evidence p q) (pair : Checke
       obtain ⟨⟨right⟩, _⟩ := Option.isSome_iff_exists.mp r
       intro w d
       simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d]
-      exact (left w _ rfl).trans (right w _ rfl).symm
+      exact (left w d).trans (right w d).symm
   · exact ev.before pair fuel (fun h => (one h).elim)
 
 /-- The saved ordered proof compares checkpoints from two ticks on.

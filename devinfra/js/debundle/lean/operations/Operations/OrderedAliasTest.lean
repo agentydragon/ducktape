@@ -200,12 +200,22 @@ public def main (args : List String) : IO Unit := do
     let link ← IO.ofExcept (checkLink (Program.single [.block body]))
     let [u] := unitsOf link.linked | throw (IO.userError "expected one lexical block")
     let missing := { link.ready with cells := #[] }
-    if (OrderedMachine.exhaustsOne? [u] missing.cells.size).isSome then
+    if (OrderedMachine.exhaustsOne? [u] missing).isSome then
       throw (IO.userError "certified a block whose region is missing")
     let .unknown (.model "model: no such region") _ := Machine.runUnits 1 [u] missing |
       throw (IO.userError "missing region did not stop lexical allocation")
-    unless (OrderedMachine.exhaustsOne? [u] link.ready.cells.size).isSome do
+    unless (OrderedMachine.exhaustsOne? [u] link.ready).isSome do
       throw (IO.userError "valid region did not certify lexical block entry")
+  -- Hoisting a function also allocates on the heap. A cell region alone
+  -- does not establish success for this block.
+  let body := [Stmt.funDecl (.mk (.fixed "f") .normal false [] [] none)]
+  let linked ← IO.ofExcept (checkLink (Program.single [.block body]))
+  let rows := unitsOf linked.linked
+  let missingHeap := { linked.ready with heap := #[] }
+  if (OrderedMachine.exhaustsOne? rows missingHeap).isSome then
+    throw (IO.userError "certified failed function allocation on block entry")
+  let .unknown .. := Machine.runUnits 1 rows missingHeap |
+    throw (IO.userError "expected allocation to stop in the missing heap region")
   tinyBounds
   bareRead
   let file :: flags := args | throw (IO.userError "expected an entry file")
