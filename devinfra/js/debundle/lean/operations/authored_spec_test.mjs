@@ -1030,6 +1030,21 @@ import_order: {main: [piece]}
   await assert.rejects(emitted.load(), { code: "ERR_MODULE_NOT_FOUND" });
 });
 
+// Entering the provider first used to trigger a second plan through copy.
+function refusedEarlyRead({ status, verdict, out }, units, imports) {
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /before its initialization \(TDZ\)/);
+  const failure = verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    failure.namedUnits.map(({ id }) => id),
+    units
+  );
+  assert.deepEqual(verdict.batchCheck.request.imports, imports);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+}
+
 test("authored owner imports enter a retained dependency through its continuation", async () => {
   const dir = path.join(tmp, "retained-dependency");
   const owners = path.join(dir, "modules");
@@ -1047,18 +1062,12 @@ test("authored owner imports enter a retained dependency through its continuatio
   `
   );
   writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\ndata.mjs\n");
-  writeFileSync(
-    spec,
-    `main_chunk_id: main
+  const config = `main_chunk_id: main
 module_roots: {input: data}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {data: {kind: inline_in_entry}}
 import_order: {data: [copy]}
-chunk_imports:
-  main: [{chunk: data, module: copy}, {chunk: data}]
-  data: [{module: copy}]
-`
-  );
+`;
   function attempt(name, imports) {
     writeFileSync(
       path.join(owners, "input/copy.yaml"),
@@ -1086,6 +1095,17 @@ ${imports}`
     assert.ifError(result.error);
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
+  writeFileSync(spec, config);
+  refusedEarlyRead(attempt("omitted", ""), [3, 4], { "data.mjs": ["data/copy.mjs"] });
+
+  writeFileSync(
+    spec,
+    config +
+      `chunk_imports:
+  main: [{chunk: data, module: copy}, {chunk: data}]
+  data: [{module: copy}]
+`
+  );
   const authored = attempt("authored", "imports: [{chunk: data}]\n");
   certified(authored);
   for (const base of [dir, authored.out]) {
@@ -1172,11 +1192,11 @@ test("a provider continuation reaches the entry's named owners regardless of chu
     mkdirSync(path.join(owners, folder), { recursive: true });
     writeFileSync(
       path.join(owners, folder, name + ".yaml"),
-      `members: [{selector: {binding: {name: ${name}}}}]\nimports: ${imports}\n`
+      `members: [{selector: {binding: {name: ${name}}}}]\n` + (imports === undefined ? "" : `imports: ${imports}\n`)
     );
   };
-  pin("main", "named", "[{module: a}]");
-  pin("main", "end", "[{module: named}]");
+  pin("main", "named");
+  pin("provider", "copy");
   writeFileSync(path.join(dir, "js-files.txt"), "main.js\ndata.mjs\n");
   writeFileSync(path.join(dir, "data.mjs"), "const state = {value: 42}; export const copy = state; export {state};");
   writeFileSync(entry, 'import {copy} from "./data.mjs"; const a = copy; const named = a; export const end = named;');
@@ -1192,6 +1212,22 @@ test("a provider continuation reaches the entry's named owners regardless of chu
       selectorFlags: ["--chunk", provider + "=data.mjs"],
     });
 
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main, provider: before}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}, before: {kind: inline_in_entry}}
+import_order: {main: [rest, named], before: [copy]}
+`
+  );
+  refusedEarlyRead(split("before", "provider-omitted"), [4, 5], {
+    "data.mjs": ["before/copy.mjs"],
+    "main.js": ["data.mjs", "main/rest.mjs", "main/named.mjs", "main/rest-part-3.mjs"],
+  });
+
+  pin("main", "named", "[{module: a}]");
+  pin("main", "end", "[{module: named}]");
   for (const provider of ["before", "zafter"]) {
     pin("provider", "copy", `[{chunk: ${provider}}]`);
     pin("main", "a", `[{chunk: ${provider}}]`);
