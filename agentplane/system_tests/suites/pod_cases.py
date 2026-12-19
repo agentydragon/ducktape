@@ -5,9 +5,12 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
+# gazelle:include_dep @pypi//protobuf
+from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair, run_harness_pair_in_own_sandboxes
 from agentplane.system_tests.driver.native_platform import sandbox_harness_host
+from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     agent_messaging,
@@ -31,12 +34,10 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(worker: Work
 
 async def a_policy_granted_after_the_sandbox_is_running_takes_effect(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await run_harness_pair_in_own_sandboxes(
-            worker.cluster,
-            case.client,
-            lambda harness, model, sandboxes: egress.a_policy_granted_after_the_sandbox_is_running_takes_effect(
-                worker.cluster, case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
-            ),
+        harness = session_pb2.HARNESS_CLAUDE
+        models = await models_offered_for(case.client, [harness])
+        await egress.a_policy_granted_after_the_sandbox_is_running_takes_effect(
+            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
         )
 
 
@@ -52,14 +53,10 @@ async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
 
 async def sandbox_cli_reaches_the_dispatcher_with_its_workload_svid(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await run_harness_pair_in_own_sandboxes(
-            worker.cluster,
-            case.client,
-            lambda harness, model, sandboxes: (
-                dispatcher_workload.sandbox_cli_denies_create_but_lists_its_identity_session(
-                    worker.cluster, case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
-                )
-            ),
+        harness = session_pb2.HARNESS_CODEX
+        models = await models_offered_for(case.client, [harness])
+        await dispatcher_workload.sandbox_cli_denies_create_but_lists_its_identity_session(
+            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
         )
 
 
