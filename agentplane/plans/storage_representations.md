@@ -232,10 +232,19 @@ and removed all five completed HTTP maintenance Jobs and their five Pods.
 The shared Job name was free at 18:30. Keep the [journal guard](../journalmaintenance/README.md)
 and its monitor access. This cleanup did not issue journal protection or remove entries.
 
-[The guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) supersedes
-the earlier draft. Each migration must lock its table and abort on any remaining row.
-After rollout, verify that both tables are absent, digests still replay, exports catch up
-and a Session continues.
+**Staging rollout, December 19 UTC.** Both replicas of each service ran `7783b31`
+with [the guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) by
+18:50. The caught-up replica confirmed Sampler migration 0071 and History migration 00037
+had run and both detached tables were absent. History returned the same digest-only
+event at its original cursor before and after rollout. Keep rollback images compatible
+with typed recipe routes and capture-free operation.
+
+At 18:53, all 164 Sampler Sessions exported through their opening cursors within a
+six-second observation. Two advanced during that interval, leaving 60 newer events
+to export. No idle Session was behind. An existing Session applied a new command
+after rollout. This check establishes export progress. The
+[exact journal comparison](task_dag.md#sampler_journal_audit--verify-exported-prefixes)
+remains separate.
 
 #### Check space after HTTP pruning
 
@@ -897,8 +906,8 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Verify the [guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) on staging
-   and [measure space reuse](task_dag.md#http_body_vacuum--check-postgresql-space-reuse-after-pruning).
+1. [Measure space reuse](task_dag.md#http_body_vacuum--check-postgresql-space-reuse-after-pruning)
+   after the remaining rewrites.
    Review redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
