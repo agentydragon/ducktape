@@ -1235,6 +1235,26 @@ the exact evaluator rows then supply `.linked` behavior evidence, and an
 Neither adapter needs an exchange script. A changed active occurrence order
 rules out the ordered route even when the result and export address agree.
 
+**Promised worlds (test only).** Reading `Object.defineProperty` before
+`const key = true` can stop on an unanswered host reference. Swapping the
+rows leaves `key` initialized at that stop, so the unconditional checkpoint
+cannot hold. [ResultFor](Operations/CommonValidator.lean) fixes the batch's
+promises before validation. Both evaluator and machine proofs require
+membership in that same family of worlds at every display and fuel.
+An unconditional result restricts to any such family.
+
+The [leading capture check](Operations/AdmittedCaptureCut.lean) reads the
+first two source slots through the aligned occurrence map. Each declaration
+must pass its descriptor and destination checks in the linked ready state.
+The selected view scans their footprints once, with every later row a
+barrier. While both declarations are enabled, no row has run. Their pair
+law therefore applies at the original start. Failure ends this check.
+
+Use `InstalledExact.ofResultFor` with the inspected public exports. The
+deployment must still admit the promises and complete source startup at
+the requested display and bound. This proof supplies neither an
+unconditional saved machine route nor a decision to retain requests.
+
 Keep the selection and publication gates separate. A fixed plan's receipt
 does not choose a retry or produce a new graph. The raw placement concerns
 the original graph and the accumulated requests; reinstallation must identify
