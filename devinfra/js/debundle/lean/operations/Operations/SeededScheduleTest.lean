@@ -16,15 +16,15 @@ private def exampleProgram (rev wrong : Bool) : Program :=
     ⟨x, [⟨"init", [(src, "alias")]⟩], [(id, .decl .var x (.var "alias"))], [(x, x)]⟩
   ⟨"entry", [entry, init, reader "x" 3, reader "y" 6, reader "z" 1]⟩
 
-private def observe (run : Nat → Program → Res World.probe Unit) (cost : Nat) : IO Unit := do
+private def observe : IO Unit := do
   for rev in [false, true] do
     let p := exampleProgram rev false
     let .ok mods _ := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
     let ids := (unitsOf mods).map (·.id)
     unless ids == (if rev then [7, 4, 1, 3, 6] else [7, 4, 3, 6, 1]) do throw (IO.userError "wrong schedule")
-    for n in [:cost] do
-      let .fuel := run n p | throw (IO.userError "completed early")
-    let .ok () t := run cost p | throw (IO.userError "threshold")
+    for n in [:4] do
+      let .fuel := Machine.runProgram World.probe [] n p | throw (IO.userError "completed early")
+    let .ok () t := Machine.runProgram World.probe [] 4 p | throw (IO.userError "threshold")
     let cells ← IO.ofExcept (EntryExports.resolve p.entry mods)
     for x in ["x", "y", "z"] do
       let some a := cells.lookup x | throw (IO.userError "missing export")
@@ -67,5 +67,4 @@ public def main : IO Unit := do
   let .error "candidate prefix" :=
       SeededSchedule.check (LinkedSeedCopies.program false false) (LinkedSeedCopies.program false true) [] 0
     | throw (IO.userError "cycle reached the copy phase")
-  observe (runProgram World.probe []) 2
-  observe (Machine.runProgram World.probe []) 4
+  observe

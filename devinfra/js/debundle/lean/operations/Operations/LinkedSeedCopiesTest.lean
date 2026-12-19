@@ -11,7 +11,7 @@ private def differentSource (rev : Bool) : Program :=
   { p with modules := p.modules.map fun m =>
       if m.name == "right" then { m with body := [(2, .decl .var "y" (.var "y"))] } else m }
 
-private def check (w : World) (d : Display) (run : Nat → Program → Res w Unit) (cost : Nat) : IO Unit := do
+private def check (w : World) (d : Display) : IO Unit := do
   for rev in [false, true] do
     let prog := program rev false
     let .ok mods ready := link prog (initialState w prog.regions d) | throw (IO.userError "link")
@@ -22,9 +22,9 @@ private def check (w : World) (d : Display) (run : Nat → Program → Res w Uni
       throw (IO.userError "wrong entry exports")
     let ids := (unitsOf mods).map (·.id)
     unless ids == (if rev then [0, 2, 1] else [0, 1, 2]) do throw (IO.userError "orders")
-    for fuel in [:cost] do
-      let .fuel := run fuel prog | throw (IO.userError "early normal")
-    let .ok () t := run cost prog | throw (IO.userError "no normal")
+    for fuel in [:4] do
+      let .fuel := Machine.runProgram w d fuel prog | throw (IO.userError "early normal")
+    let .ok () t := Machine.runProgram w d 4 prog | throw (IO.userError "no normal")
     unless t.display == d do throw (IO.userError "lost common display")
     for (c, m) in [(1, false), (2, true), (3, true)] do
       unless t.cellAt ⟨c, 0⟩ == some ⟨some (.bool true), m⟩ do throw (IO.userError "wrong final value")
@@ -34,7 +34,7 @@ private def check (w : World) (d : Display) (run : Nat → Program → Res w Uni
     | throw (IO.userError "cycle failed to link")
   unless (unitsOf mods).map (·.id) == [1, 0, 2] && ready.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ do
     throw (IO.userError "cycle must put the left reader before the uninitialized seed's producer")
-  let .throw (.error .reference _) t := run 24 late | throw (IO.userError "cycle failed to throw")
+  let .throw (.error .reference _) t := Machine.runProgram w d 24 late | throw (IO.userError "cycle failed to throw")
   unless t.cellAt ⟨1, 0⟩ == some ⟨none, false⟩ && t.cellAt ⟨2, 0⟩ == some ⟨some .undef, true⟩ &&
       t.cellAt ⟨3, 0⟩ == some ⟨some .undef, true⟩ do throw (IO.userError "TDZ wrote a destination")
 
@@ -46,7 +46,7 @@ private def startup (d : Display) : IO Unit := do
   have observed : ({} : HostPremises).Satisfied readOnceWorld := by simp [HostPremises.Satisfied]
   -- Matching exhaustion at the checkpoint cannot supply a normal source run.
   for prog in [p, q] do
-    let .ok () _ := runProgram readOnceWorld d 3 prog | throw (IO.userError "expected evaluator success")
+    let .fuel := Machine.runProgram readOnceWorld d 3 prog | throw (IO.userError "completed before the last tick")
     let .fuel := beforeJobs readOnceWorld d 3 prog | throw (IO.userError "expected pre-drain exhaustion")
     let .error "machine evaluation exhausted" := MachineStartup.produce [] prog d 3 observed |
       throw (IO.userError "exhaustion counted as normal startup")
@@ -71,5 +71,4 @@ public def main : IO Unit := do
   let w := readOnceWorld
   let d : Display := [(⟨0, "s"⟩, "sharedSeed")]
   startup d
-  check w d (runProgram w d) 2
-  check w d (Machine.runProgram w d) 4
+  check w d

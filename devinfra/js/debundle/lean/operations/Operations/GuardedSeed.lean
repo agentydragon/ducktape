@@ -2,7 +2,6 @@ module
 
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.Eval
 
 @[expose] public section
 
@@ -62,24 +61,6 @@ private theorem read (g : Guard r s v) (id : Nat) :
   simp only [readVar, r.source, M.bind_apply, getState, cell]
   rfl
 
-theorem evaluator (g : Guard r s v) (id n : Nat) :
-    runUnits n [unit id env x seed] s =
-      if n < 2 then .fuel else .ok () {s.assign r.dest v with region := 0} := by
-  match n with
-  | 0 | 1 => rfl
-  | k+2 =>
-    obtain ⟨old, live⟩ := g.writable
-    let start := {s with region := id+1}
-    have cell : start.cellAt r.dest = some ⟨some old, true⟩ := live
-    have hit : evalExpr (k+1) env (.var seed) start = .ok v start := read r g id
-    have step : execStmt (k+2) env (.decl .var x (.var seed)) start =
-        .ok .normal (start.assign r.dest v) := by
-      simp only [execStmt, M.bind_apply, hit, SharedPrefix.writeLive r.target cell]
-      rfl
-    dsimp only [start] at step
-    simp only [runUnits, runUnit, M.bind_apply, inRegion_result, step]
-    rfl
-
 theorem machine (g : Guard r s v) (id n : Nat) :
     Machine.runUnits n [unit id env x seed] s =
       if n < 4 then .fuel else .ok () {s.assign r.dest v with region := 0} := by
@@ -102,12 +83,11 @@ theorem machine (g : Guard r s v) (id n : Nat) :
 
 /-- Every other binding, including the immutable seed, survives a normal row. -/
 theorem frame (g : Guard r s v) (id n : Nat)
-    (hit : runUnits n [unit id env x seed] s = .ok () t ∨
-      Machine.runUnits n [unit id env x seed] s = .ok () t)
+    (hit : Machine.runUnits n [unit id env x seed] s = .ok () t)
     (a : Addr) (other : a ≠ r.dest) : t.cellAt a = s.cellAt a := by
-  rw [evaluator r g, machine r g] at hit
-  rcases hit with h | h <;> split at h <;> try contradiction
-  all_goals cases h; exact s.cellAt_assign_other r.dest v a other
+  rw [machine r g] at hit
+  split at hit <;> cases hit
+  exact s.cellAt_assign_other r.dest v a other
 
 end EsmSplit.Approaches.Operations.GuardedSeed
 

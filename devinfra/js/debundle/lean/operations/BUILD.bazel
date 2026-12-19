@@ -12269,7 +12269,6 @@ lean_proof_test(
     modules = ["Operations.LinkedSeedCopies"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.checkpoint",
-        "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.evaluator",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.machine",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.startup",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.certify",
@@ -12303,7 +12302,6 @@ lean_proof_test(
     name = "guarded_seed_pair_axioms_test",
     modules = ["Operations.GuardedSeedPair"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.GuardedSeedPair.evaluator",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.machine",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.preserve",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.preserveNormal",
@@ -12327,7 +12325,6 @@ lean_library(
     deps = [
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
-        "//devinfra/js/debundle/lean:corejs_eval",
     ],
 )
 
@@ -12338,7 +12335,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GuardedSeed.Guard.distinct",
         "EsmSplit.Approaches.Operations.GuardedSeed.Guard.forWorld",
         "EsmSplit.Approaches.Operations.GuardedSeed.Guard.ofBindings",
-        "EsmSplit.Approaches.Operations.GuardedSeed.evaluator",
         "EsmSplit.Approaches.Operations.GuardedSeed.frame",
         "EsmSplit.Approaches.Operations.GuardedSeed.machine",
     ],
@@ -12374,7 +12370,6 @@ lean_proof_test(
     name = "literal_chain_axioms_test",
     modules = ["Operations.LiteralChain"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.LiteralChain.evaluator",
         "EsmSplit.Approaches.Operations.LiteralChain.machine",
     ],
     deps = [":operations_literal_chain"],
@@ -12608,7 +12603,6 @@ lean_proof_test(
     name = "indexed_copy_suffix_axioms_test",
     modules = ["Operations.IndexedCopySuffix"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.IndexedCopySuffix.evaluator",
         "EsmSplit.Approaches.Operations.IndexedCopySuffix.machine",
     ],
     deps = [":operations_indexed_copy_suffix"],
