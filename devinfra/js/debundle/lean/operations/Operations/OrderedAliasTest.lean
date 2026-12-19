@@ -67,6 +67,8 @@ private def opaqueCutoff : IO Unit := do
   let .unknown (.model "a registered symbol crosses the opaque host boundary") _ :=
       Machine.runUnits 1 [symbol] link.ready
     | throw (IO.userError "missed the symbol receiver stop at one tick")
+  if (OrderedMachine.exhaustsOne? [symbol] link.ready).isSome then
+    throw (IO.userError "certified fuel exhaustion on a receiver stop")
 
 -- With only one tick an await statement can stop before the inert
 -- declaration would return. The same filtered schedule is not enough.
@@ -109,6 +111,8 @@ private def tinyBounds : IO Unit := do
       | throw (IO.userError "a nonempty schedule ran without fuel")
   let .unknown .. := Machine.runProgram World.probe [] 1 p
     | throw (IO.userError "expected the top-level pause to stop")
+  if (OrderedMachine.exhaustsOne? (unitsOf pair.before.linked) pair.before.ready).isSome then
+    throw (IO.userError "certified fuel exhaustion on a pause")
   let .fuel := Machine.runProgram World.probe [] 1 q
     | throw (IO.userError "inert row did not consume the tick")
   let .unknown .. := Machine.runProgram World.probe [] 2 q
@@ -191,21 +195,52 @@ private def exportCell : IO Unit := do
     | throw (IO.userError "a snapshot replaced the live entry export")
   unless refusal.reason.contains "entry exports" do throw (IO.userError refusal.reason)
 
+/-- The plain move makes the loop initializer the first action. The saved
+ordered placement must cover one tick as well as full startup. -/
+private def movedLoop : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "export var idle; for (let a = 1; false; ) {}")
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let s ← IO.ofExcept (GraphState.init [] file.name input)
+  let op := Operation.batch [⟨file.name, "loop.mjs", [1], .declared []⟩]
+    [(file.name, ["loop.mjs"])] .checked
+  let next ← IO.ofExcept ((s.apply op []).mapError (·.reason))
+  let .ordered saved := next.layout.proof | throw (IO.userError "expected ordered loop move")
+  let pair : CheckedProbePair next.installed next.layout.installed :=
+    ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
+  let before := unitsOf pair.before.linked
+  let after := unitsOf pair.after.linked
+  unless before.map (·.id) == [0, 1] && after.map (·.id) == [1, 0] &&
+      !OrderedMachine.sameStart before after do throw (IO.userError "expected different first actions")
+  let some ⟨family⟩ := MachineFamily.orderedFor? [] pair saved |
+    throw (IO.userError "missing all-bound loop evidence")
+  have _runs (w : World) (hw : HostPromise.Worlds [] w) (d : Display) (n : Nat) :
+      Machine.runProgram w d n next.installed = Machine.runProgram w d n next.layout.installed :=
+    MachineCheckpoint.transfer (family.before w hw d n)
+  for p in [next.installed, next.layout.installed] do
+    let .fuel := Machine.runProgram World.probe [] 1 p | throw (IO.userError "unexpected first tick")
+    let .ok () _ := Machine.runProgram World.probe [] 128 p | throw (IO.userError "loop startup failed")
+
 public def main (args : List String) : IO Unit := do
+  movedLoop
   exportCell
   emptyAtZero
   opaqueCutoff
   -- A missing allocation region is a model stop, not an exhausted tick.
-  for body in [[Stmt.decl .let_ "x" (.num 1)], [.decl .const "x" (.num 1), .decl .let_ "y" (.num 2)]] do
-    let link ← IO.ofExcept (checkLink (Program.single [.block body]))
-    let [u] := unitsOf link.linked | throw (IO.userError "expected one lexical block")
+  let binding := Stmt.decl .let_ "x" (.num 1)
+  for head in [Stmt.block [binding], .block [.decl .const "x" (.num 1), .decl .let_ "y" (.num 2)],
+               .loop [binding] (.bool false) .undef (.block []) false,
+               .forOf .const (.name "x") (.var "unread") (.block [])] do
+    let link ← IO.ofExcept (checkLink (Program.single [head]))
+    let [u] := unitsOf link.linked | throw (IO.userError "expected one scoped head")
     let missing := { link.ready with cells := #[] }
     if (OrderedMachine.exhaustsOne? [u] missing).isSome then
-      throw (IO.userError "certified a block whose region is missing")
+      throw (IO.userError "certified scope entry with a missing region")
     let .unknown (.model "model: no such region") _ := Machine.runUnits 1 [u] missing |
       throw (IO.userError "missing region did not stop lexical allocation")
     unless (OrderedMachine.exhaustsOne? [u] link.ready).isSome do
-      throw (IO.userError "valid region did not certify lexical block entry")
+      throw (IO.userError "valid region did not certify scope entry")
+    let .fuel := Machine.runUnits 1 [u] link.ready | throw (IO.userError "scope entry ran its continuation")
   -- Hoisting a function also allocates on the heap. A cell region alone
   -- does not establish success for this block.
   let body := [Stmt.funDecl (.mk (.fixed "f") .normal false [] [] none)]
