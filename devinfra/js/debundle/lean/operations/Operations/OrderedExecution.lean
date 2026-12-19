@@ -4,7 +4,7 @@ public import Operations.MachineCheckpoint
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.OrderedRows
@@ -43,11 +43,7 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
       Machine.execStmt (n + 8) env' (.decl .const x (.call (.var f) [])) :=
   OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
-/-- A primitive literal returns to the pending frames in one tick. -/
-theorem literalStep {e : Expr} {v : Val} (hit : e.literalValue? = some v)
-    (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run (n+1) (.expr env e, k) : M w Ret) = Machine.run n (.ret (.val v), k) := by
-  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+export CoreJS.Machine (literalStep)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
 theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)

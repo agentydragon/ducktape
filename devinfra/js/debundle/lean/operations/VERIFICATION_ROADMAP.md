@@ -125,6 +125,10 @@ all-bound family. Keep the missing-region controls for each scope form
 and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
 `ordered_alias_no_recursive_comparison_test` excludes
 `corejs_ordered_run_comparison` transitively from the alias runner.
+Run `machine_literal_consumers_no_eval_literal_test` to check the machine
+literal consumers for imports of the old evaluator lemma. Exercise field
+order and its two-tick cutoff with `operations_machine_class_static_test`,
+and the throw, captured callback and TDZ controls with `private_throw_pivot_test`.
 Other schedule dependencies still reach `Eval`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
 `legacy_holds_axioms_test` for the generic recursive claim, including

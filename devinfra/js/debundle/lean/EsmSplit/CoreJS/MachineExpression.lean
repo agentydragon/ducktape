@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 public section
 
@@ -13,6 +14,12 @@ own transitions and pass the resulting state to the continuation. The
 remaining budget can be zero. -/
 @[expose] def Evaluates (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) (t : State w) : Prop :=
   ∀ k n, run (n + cost) (.expr env a, k) s = run n (.ret (.val v), k) t
+
+/-- A primitive literal returns to the pending frames in one tick. -/
+theorem literalStep {e : Expr} {v : Val} (hit : e.literalValue? = some v)
+    (env : Env) (k : List Frame) (n : Nat) :
+    (run (n+1) (.expr env e, k) : M w Ret) = run n (.ret (.val v), k) := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
 
 theorem resumeValue {m : M w Val} (hit : m s = .ok v t) (k : List Frame) (n : Nat) :
     ((Next.over k <$> guarded (do give (.val (← m)))) >>= run n) s =

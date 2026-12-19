@@ -1197,7 +1197,10 @@ lean_library(
     name = "corejs_machine_expression",
     srcs = ["EsmSplit/CoreJS/MachineExpression.lean"],
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [
+        ":corejs_machine",
+        ":corejs_primitive_literal",
+    ],
 )
 
 lean_proof_test(
@@ -1211,6 +1214,7 @@ lean_proof_test(
         "CoreJS.Machine.Evaluates.member",
         "CoreJS.Machine.Evaluates.named",
         "CoreJS.Machine.Evaluates.operands",
+        "CoreJS.Machine.literalStep",
         "CoreJS.Machine.resumeValue",
     ],
     deps = [":corejs_machine_expression"],
