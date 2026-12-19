@@ -1,73 +1,60 @@
 # `tmp_pack_*` inflation in wyrm2's ducktape clone
 
-Status: open (2026-12-19). Config deliberately unchanged: `maintenance.auto` is still git's
-default. Policy for the clone lives in `devinfra/git/clone_config.sh`; linked worktrees share its
-config.
+Status: root cause found and repaired on wyrm2 (2026-12-19 02:30 PST); verify no new files
+appear. Config was never changed: `maintenance.auto` is still git's default. Per-clone policy
+lives in `devinfra/git/clone_config.sh`; linked worktrees share its config.
 
 ## Symptom
 
 - `~/code/ducktape/.git/objects/pack/tmp_pack_*`: complete, mode `0444`, ~286 MiB each. They show
   up as `garbage` in `git count-objects -v` (`size-garbage` is in KiB).
-- 151 files / 40.5 GiB on 2026-12-18 (root partition 99% full). Deleted those older than 30 min;
-  regrew to 44 files / ~12 GiB within hours, 45 by 2026-12-19 01:48 PST.
-- Bursts 20–60 s apart during heavy agent activity: 2026-12-18 23:15–23:25, 23:48–23:49,
-  23:57–00:07 PST.
-- Each file is a different pack with ~801K objects (801,249 → 801,708 over time). The repo has
-  785,178 reachable objects (`git rev-list --objects --all | wc -l`): each is about a whole-repo
-  repack, not a fetch.
+- 151 files / 40.5 GiB on 2026-12-18 (root partition 99% full); regrew to 51 files / 14 GiB
+  within hours.
+- Bursts 20–60 s apart during heavy agent activity.
+- Each file is a different pack with ~801K objects; the repo has ~785K reachable objects, so each
+  is about a whole-repo repack, not a fetch.
 
-## Observed once (2026-12-19 01:47:49 PST)
+## Root cause
 
-A `/proc` watcher caught, in an agent worktree (`…/agents/2026_12_19/meter_layout/wt`):
+A zero-byte loose object, `.git/objects/99/5650e5ce…`, dated 2026-12-12 22:43 (root partition
+nearly full). A worktree index (`.git/worktrees/tree1`, an agent staging a test file at that
+minute) still referenced it.
 
-```text
-git maintenance run --auto --quiet --detach          parent: systemd --user
-└─ git repack -d -l -q --cruft --cruft-expiration=2.weeks.ago --write-midx
-   └─ git pack-objects --local --quiet --delta-base-offset --honor-pack-keep
-        <clone>/.git/objects/pack/.tmp-<pid>-pack --keep-true-parents --non-empty
-        --all --reflog --indexed-objects
-```
+`git maintenance run --auto --detach` (started after `commit`/`fetch` in any worktree) runs
+`git repack -d -l --cruft --cruft-expiration=2.weeks.ago --write-midx`, whose `pack-objects` uses
+`--all --reflog --indexed-objects`. It wrote the whole pack, then aborted reading the empty object
+(`fatal: loose object … is corrupt`, exit 128, ~19 s). Git does not remove the finished temp pack,
+so every maintenance run left one. Detached maintenance discards stderr, so nothing showed it.
 
-Tetragon exits for those PIDs: `pack-objects` and `repack` `status=128`, `maintenance` `status=1`,
-about 19 s after start. A new `tmp_pack_*` appeared at 01:48:11.
+## How it was found
 
-## Hypothesis (not proven)
+- `/proc` watcher (poll `git` processes with `maintenance|repack|pack-objects|index-pack`, log
+  command line, `cwd`, parent chain every ~0.25 s): caught the chain `maintenance` → `repack` →
+  `pack-objects` in an agent worktree, 22 s before a new file appeared.
+- Tetragon exit events in Loki (90-day retention; `kubectl -n loki port-forward svc/loki-read
+31000:3100`): ``{namespace="tetragon",container="export-stdout",node_name="wyrm2"} |= "process_exit"
+|~ `"binary":"[^"]*/git"` ``. They carry binary, parent, `cwd`, `status`, `signal`; `process.arguments`
+  is stripped on purpose (`fieldFilters` in `cluster/cdk8s/tetragon.py`: command lines can hold
+  tokens). They showed `pack-objects` exiting 128, not signal kills.
+- The same repack run by hand, with stderr visible, printed the error.
 
-Git runs `maintenance run --auto --detach` after `commit`/`fetch` in any worktree. All worktrees
-share one object store, so any agent command can start a full-repo `pack-objects`. It finishes
-writing the pack, hits a fatal error (128), and git leaves the temp file.
+## Repair
 
-Unknown:
+1. Delete the empty object file; the repack then failed with `unable to read <id>`, naming the
+   index that references it: scan `.git/index` and `.git/worktrees/*/index` for the id's 20 bytes.
+2. Recreate it from the file on disk when `git hash-object <file>` equals the id:
+   `git hash-object -w <file>`. This adds one object and leaves the worktree alone.
+3. Rerun the repack (exit 0: 17 packs → 2). Delete the temp files:
+   `find .git/objects/pack -name 'tmp_pack_*' -mmin +5 -delete` (check that no `git repack` or
+   `pack-objects` is running).
+4. `git fsck --connectivity-only` printed only stale commit-graph errors (the repack pruned
+   unreachable commits that the commit-graph still listed). `git commit-graph write --reachable
+--changed-paths` fixed it: `fsck` then exits 0.
 
-- The fatal error: detached maintenance discards stderr.
-- Why a repack is due each time: no `gc.*`/`maintenance.*` config, ~2.7K loose objects, 16 packs.
-- Why agentplane workspace repos (`/state/workspaces/*`) run the same chain and succeed.
-- Whether a manual `git maintenance run`/`gc` fails the same way.
+## Open
 
-## Ruled out
-
-- Failed fetches: fetches in the agent transcripts succeeded, and a small fetch does not write
-  800K objects.
-- Signal kills: Tetragon shows only `SIGPIPE`/`SIGTERM` on `git`, no `SIGKILL`.
-- Disk full: the files kept appearing with 140 GB free.
-- Concurrent repack race: weakened. `git maintenance run` should hold a lock (not verified).
-- Most `status=128` `git` exits: ordinary errors such as `git show origin/devel:<missing path>`.
-
-## How to investigate
-
-- Live: poll `/proc/*/cmdline` every ~0.25 s for `git` with `maintenance|repack|pack-objects|
-index-pack`; log the command line, `cwd` and parent chain. This is the only source of arguments.
-- History: Tetragon exec/exit events in Loki (90-day retention).
-  `kubectl -n loki port-forward svc/loki-read 31000:3100`, then query
-  ``{namespace="tetragon",container="export-stdout",node_name="wyrm2"} |= "process_exit" |~ `"binary":"[^"]*/git"` ``.
-  Events carry binary, parent, `cwd`, `status`, `signal`. `process.arguments` is stripped on
-  purpose (`fieldFilters` in `cluster/cdk8s/tetragon.py`: command lines can hold tokens).
-- Per file: header object count and the last 20 bytes (pack checksum) distinguish repacks.
-
-## Cleanup and options (not applied)
-
-- Safe cleanup: `find .git/objects/pack -name 'tmp_pack_*' -mmin +30 -delete`.
-- Next probe: run the same `git repack -d -l --cruft --cruft-expiration=2.weeks.ago --write-midx`
-  once by hand to read the error (writes ~286 MiB, may leave one more file).
-- Options: set `maintenance.auto=false` through `ducktape-clone-config` and run maintenance from a
-  locked scheduled timer, or disable it entirely. Not decided.
+- A zero-byte loose object can recur whenever the root partition fills: it makes every later
+  repack fail and leaves a ~286 MiB temp pack per run. Find one with
+  `find .git/objects -type f -size 0`.
+- Whether to enforce a maintenance policy (`maintenance.auto=false` plus a scheduled, locked run)
+  through `ducktape-clone-config`. Not decided.
