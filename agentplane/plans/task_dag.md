@@ -1266,6 +1266,8 @@ flowchart LR
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
+    LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
+    LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
     SAMPLER_CHAINING_LIVE_CHECKS[Unscheduled: live sanity checks of continued API calls]
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
@@ -1623,6 +1625,20 @@ recommendation yet. Question for review: which calls must reach Langfuse, with w
 
 **Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
 the gaps.
+
+### `LITELLM_WS_FRAME_METADATA` — upstream per-frame metadata for LiteLLM WebSocket turns
+
+**Unscheduled, maybe later (operator, 2026-12-19).** LiteLLM logs each Responses WebSocket turn with a
+copy of the connection's logging object (`litellm_core_utils/litellm_logging.py` `copy_for_new_call`),
+so a `response.create` frame's `metadata` never reaches the turn's exported attributes and a WebSocket
+generation carries its Session but not its step or attempt
+([plan](../sampler/plans/incremental_input.md#websocket-path)). Propose upstream, as a LiteLLM issue or
+PR, that a frame's `metadata` merges into its turn's logging metadata; then the Sampler sends the step
+and attempt in each frame. The upstream post leaves the project, so it waits for the operator's go.
+
+**Exit.** A LiteLLM release we run merges frame metadata into turn logging and a luna generation in
+Langfuse names its step and attempt, or upstream declined and the reason is recorded under
+`SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
 
 ### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
 
