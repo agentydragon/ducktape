@@ -31,28 +31,16 @@ def split (src dst : List Nat) : Split src dst := by
 
 /-- Equality of complete results at the original linked start, including
 abrupt outcomes and the state carrying any pending jobs. -/
-structure Runs (row : Nat → LinkedUnit) (start : State World.probe) (src dst : List Nat) : Prop where
-  eval : ∀ w d n, runUnits n (src.map row) (linkState w d start) =
-    runUnits n (dst.map row) (linkState w d start)
-  machine : ∀ w d n, Machine.runUnits n (src.map row) (linkState w d start) =
+abbrev Runs (row : Nat → LinkedUnit) (start : State World.probe) (src dst : List Nat) : Prop :=
+  ∀ w d n, Machine.runUnits n (src.map row) (linkState w d start) =
     Machine.runUnits n (dst.map row) (linkState w d start)
-
-private theorem appendRun {w : World} (run : List LinkedUnit → M w Unit)
-    (append : ∀ xs ys, run (xs ++ ys) = (run xs >>= fun _ => run ys))
-    (s : State w) {xs ys : List LinkedUnit} (same : run xs s = run ys s) (tail : List LinkedUnit) :
-    run (xs ++ tail) s = run (ys ++ tail) s := by
-  rw [append, append, M.bind_apply, M.bind_apply, same]
 
 theorem Split.extend {src dst row start} (cut : Split src dst)
     (pre : Runs row start cut.left cut.right) : Runs row start src dst := by
   obtain ⟨left,right,tail,rfl,rfl⟩ := cut
-  constructor
-  · intro w d n
-    simp only [List.map_append]
-    exact appendRun _ (OrderedRows.append _ (execStmt n) (fun _ _ => rfl) rfl) _ (pre.eval w d n) _
-  · intro w d n
-    simp only [List.map_append]
-    exact appendRun _ (OrderedRows.append _ (Machine.execStmt n) (fun _ _ => rfl) rfl) _ (pre.machine w d n) _
+  intro w d n
+  have append := OrderedRows.append (Machine.runUnits n (W := w)) (Machine.execStmt n) (fun _ _ => rfl) rfl
+  rw [List.map_append, List.map_append, append, append, M.bind_apply, M.bind_apply, pre w d n]
 
 end EsmSplit.Approaches.Operations.ProjectedSuffix
 end

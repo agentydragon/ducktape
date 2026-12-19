@@ -1,9 +1,8 @@
 module
 
 public import Std.Data.HashMap.Lemmas
-public import Operations.FixedLayoutContract
 public import Operations.OrderedExecution
-public import EsmSplit.CoreJS.CapturedRun
+public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
@@ -138,9 +137,6 @@ def sideWithScope? (actual : List LinkedUnit) (row : Nat → LinkedUnit)
 def side? (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Option (PLift (Side actual row)) :=
   sideWithScope? actual row ⟨fun id => scopeShape (row id).stmt, fun _ => rfl⟩
 
-theorem Side.eval {us row} (side : Side us row) (n : Nat) :
-    (runUnits n us : M w Unit) = runUnits n ((ids us).map row) := runUnits_same n side.units
-
 theorem Side.machine {us row} (side : Side us row) (n : Nat) (s : State w) :
     Machine.runUnits n us s = Machine.runUnits n ((ids us).map row) s := by
   apply OrderedMachine.runUnits_from_two _ _ n (fun _ => side.start)
@@ -247,26 +243,6 @@ def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair))
     let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
     return ⟨⟨trivial, left, perm⟩⟩
   return ⟨h.aligned⟩
-
-private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
-    actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=
-  Res.ok.inj (actual.equation.symm.trans (link_from_probe probe w d))
-
-/-- Supply the exchange on the one row function at the original bound. Transport
-from each true link first, so row scopes need only agree on the relevant cells. -/
-def exactLayout {ps p q} {pair : CheckedProbePair p q} (a : Alignment pair)
-    (exchange : ∀ w, HostPromise.Worlds ps w → ∀ d n,
-      let s := linkState w d pair.before.ready
-      runUnits n ((source pair).map (row pair)) s = runUnits n ((target pair).map (row pair)) s) :
-    FixedLayout.Exact ps p q where
-  pair := pair
-  exports := a.exports
-  rows := by
-    intro w hw d n l r
-    obtain ⟨ls, lr⟩ := linked pair.before l
-    obtain ⟨rs, rr⟩ := linked pair.after r
-    rw [ls, rs, lr, rr, ← a.ready]
-    exact (congrFun (a.left.eval n) _).trans ((exchange w hw d n).trans (congrFun (a.right.eval n) _).symm)
 
 theorem checkpoint {p q} {pair : CheckedProbePair p q} (a : Alignment pair) (w : World) (d : Display) (n : Nat)
     (exchange : let s := linkState w d pair.before.ready

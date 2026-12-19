@@ -6589,10 +6589,19 @@ lean_library(
     srcs = ["Operations/AlignedScalarRows.lean"],
     module_system = True,
     deps = [
-        ":operations_fixed_layout_contract",
         ":operations_ordered_execution",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
+        "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+assert_no_deps(
+    name = "aligned_scalar_rows_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_aligned_scalar_rows",
+        "//devinfra/js/debundle/lean/operations:operations_linked_seed_copies",
+        "//devinfra/js/debundle/lean/operations:operations_projected_suffix",
     ],
 )
 
@@ -6605,10 +6614,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.AlignedScalarRows.shapeIndex_find",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.PreparedScope.all_eq",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.sourceSide",
-        "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.eval",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.machine",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.checkpoint",
-        "EsmSplit.Approaches.Operations.AlignedScalarRows.exactLayout",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.inertScope",
     ],
     deps = [":operations_aligned_scalar_rows"],
@@ -6621,6 +6628,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_aligned_scalar_rows",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -12684,10 +12692,12 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_aligned_scalar_rows",
+        ":operations_fixed_layout_contract",
         ":operations_projected_schedule",
         ":operations_scalar_frames_audit",
         ":operations_scalar_key",
         ":operations_schedule_index",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
@@ -12696,6 +12706,7 @@ lean_proof_test(
     name = "scalar_schedule_axioms_test",
     modules = ["Operations.ScalarSchedule"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
         "EsmSplit.Approaches.Operations.ScalarSchedule.projectSlots",
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
@@ -13319,7 +13330,7 @@ executable_test(
     deps = [
         ":operations_aligned_scalar_fixture",
         ":operations_projected_suffix",
-        ":operations_scalar_frames_audit",
+        ":operations_scalar_frames",
     ],
 )
 

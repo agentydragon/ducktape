@@ -2,7 +2,7 @@ module
 
 import Operations.AlignedScalarFixture
 import Operations.ProjectedSuffix
-import Operations.ScalarFramesAudit
+import Operations.ScalarFrames
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows
 
@@ -28,7 +28,7 @@ private def swapped (row : Nat → LinkedUnit) (s : State World.probe) :
       if ne : x.cell ≠ y.cell then
         return ⟨by
           obtain ⟨rfl,rfl⟩ := h
-          exact ⟨fun _ _ n => x.evaluator y ne n _, fun _ _ n => x.machine y ne n _⟩⟩
+          exact fun _ _ n => x.machine y ne n _⟩
       else none
     else none
   | _, _ => none
@@ -46,11 +46,10 @@ public def main : IO Unit := do
   unless cut.tail == [0,29] do throw (IO.userError "wrong common tail")
   let some ⟨pre⟩ := swapped (row pair) pair.before.ready cut.left cut.right |
     throw (IO.userError "expected independent literal writes")
-  have both := cut.extend pre
-  let _ := (exactLayout (ps := []) aligned (fun w _ d n => both.eval w d n)).allOutcomes
-  have _ := checkpoint aligned scheduler [] 128 (both.machine _ _ _)
+  have same (w d n) := checkpoint aligned w d n (cut.extend pre w d n)
+  have _all (w d n) := MachineCheckpoint.transfer (same w d n)
   for actual in [p,q] do
-    for run in [runProgram, beforeJobs] do
+    for run in [Machine.runProgram, beforeJobs] do
       let .throw (.str "done") s := run scheduler [] 128 actual
         | throw (IO.userError "expected throw from identical suffix")
       let [.microtask (.obj _)] := s.jobs.toList

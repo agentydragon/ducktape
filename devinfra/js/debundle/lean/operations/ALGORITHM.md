@@ -346,7 +346,9 @@ the two sides share the test for a supported or inert statement. All
 other statements require structurally equal environments, even for names
 the statement does not use. `PreparedScope.all_eq` proves that each side
 gets the same verdict as `supportedScope`. The first-tick check still
-runs separately.
+runs separately. Alignment transfers machine results to the linked
+checkpoint. The [scalar schedule](Operations/ScalarSchedule.lean)
+still adapts the aligned rows for the recursive layout audit.
 
 [The scalar fixture](Operations/AlignedScalarRowsTest.lean)
 changes the order from `0 1 2 3` to `0 2 1 3` and returns 14 on both
@@ -468,10 +470,10 @@ owes the source trace and coverage for its actual plan.
 linked `let` and `const` declarations with primitive literal initializers.
 Resolving the name gives an address `(region, index)`. The initializer reads
 no cells and updates at most that cell. Its normal exit restores region 0
-and preserves every other cell. The evaluator needs two ticks per row and
-the machine needs four. Each runner gives both rows the same bound: below
-its threshold either order exhausts fuel, and at or above it both orders
-produce the same state when the full addresses differ.
+and preserves every other cell. Both orders use the same machine budget.
+Below four ticks they exhaust fuel. At four or more they produce the same
+state when the full addresses differ. The [layout audit](Operations/ScalarFramesAudit.lean)
+derives the recursive result from the same resolved writes.
 
 Lookup alone proves neither that storage exists nor that a write is
 permitted. CoreJS initialization updates an existing slot, leaves a missing
@@ -731,8 +733,8 @@ the pre-drain equation. The validator builds neither a swap list nor
 the dependency graph.
 
 [ProjectedSuffix](Operations/ProjectedSuffix.lean) splits off consecutive
-matching occurrence IDs from the end of the two aligned schedules. Each
-runner uses its original fuel bound for both the prefix and the tail.
+matching occurrence IDs from the end of the two aligned schedules. The
+machine uses the original budget for both the prefix and the tail.
 After equal prefix results, the same tail can enqueue a callback and
 throw without needing a motion proof. The [test](Operations/ProjectedSuffixTest.lean)
 keeps an unchanged enqueue in the prefix when a later pair swaps.
