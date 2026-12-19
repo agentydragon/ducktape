@@ -8,6 +8,61 @@ _NS = 'namespace="agentplane-staging"'
 _BACKUP_BUCKET = 'namespace="seaweedfs",bucket="agentplane-staging-db-backups"'
 
 
+def _family_rate(database: str, counter: str) -> str:
+    samples = f'cnpg_sampler_wal_family_{counter}_total{{{_NS},datname="{database}"}}[5m]'
+    # Eviction can remove just one statement from an aggregate. Treating the
+    # remainder as a counter that restarted at zero manufactures a WAL spike.
+    return f"(rate({samples}) unless resets({samples}) > 0)"
+
+
+def _family_panels(result: AgentplaneDashboard, first: int, service: str, database: str) -> None:
+    wal = _family_rate(database, "bytes")
+    images = _family_rate(database, "fpi")
+    calls = _family_rate(database, "calls")
+    rows = _family_rate(database, "rows")
+    attribution = (
+        f"Top-level statements in {database}, grouped by the first write target or known writer function. "
+        "A statement spanning multiple tables counts once. Other includes reads and unrecognized SQL. "
+        "Five-minute windows with a counter decrease are omitted for the affected series."
+    )
+    result.chart(
+        first,
+        f"{service} · WAL by family",
+        "Bps",
+        attribution,
+        (f"max by (family) ({wal})", "{{family}}"),
+        color_by_name=True,
+        stacked=True,
+    )
+    result.chart(
+        first + 1,
+        f"{service} · full-page images by family",
+        "suffix: FPIs/s",
+        attribution,
+        (f"max by (family) ({images})", "{{family}}"),
+        color_by_name=True,
+        stacked=True,
+    )
+    # Divide on each Pod before selecting one ratio across a primary change.
+    result.chart(
+        first + 2,
+        f"{service} · WAL per statement call",
+        "bytes",
+        "WAL bytes divided by executions, including calls that affected no rows. " + attribution,
+        (f"max by (family) ({wal} / ({calls} > 0))", "{{family}}"),
+        color_by_name=True,
+    )
+    result.chart(
+        first + 3,
+        f"{service} · WAL per reported row",
+        "bytes",
+        "PostgreSQL counts rows returned or affected by the top-level command. "
+        "Nested writes can change more rows. Families with zero reported rows are omitted. " + attribution,
+        (f"max by (family) ({wal} / ({rows} > 0))", "{{family}}"),
+        color_by_name=True,
+    )
+
+
 def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
         "PostgreSQL",
@@ -128,4 +183,32 @@ def build_dashboard() -> dashboard.Dashboard:
         (f"sum by (datname) (cnpg_backends_total{{{_NS}}})", "{{datname}}"),
         stacked=True,
     )
+    result.chart(
+        10,
+        "Statement statistics · discontinuities over 5 min",
+        "short",
+        "Eviction cycles and global resets of pg_stat_statements across all databases. "
+        "A family WAL counter can fall when a statement disappears. Smaller losses can be masked by new writes.",
+        (f"max(increase(cnpg_sampler_wal_statements_deallocations_total{{{_NS}}}[5m]))", "Eviction cycles"),
+        (f"max(changes(cnpg_sampler_wal_statements_reset_timestamp_seconds{{{_NS}}}[5m]))", "Global resets"),
+        (
+            f"sum(max by (datname, family) (resets(cnpg_sampler_wal_family_bytes_total{{{_NS}}}[5m])))",
+            "Family WAL decreases",
+        ),
+    )
+    result.chart(
+        11,
+        "Notifications · transactions by operation",
+        "suffix: tx/s",
+        "Application transaction rate across all outcomes, including read-only work. "
+        "Compare timing with WAL below. PostgreSQL can group the same SQL across several application operations.",
+        (
+            'sum by (operation) (rate(agentplane_notifications_transactions_total{job="agentplane/notifications"}[5m]))',
+            "{{operation}}",
+        ),
+        stacked=True,
+    )
+    _family_panels(result, 12, "Notifications", "notifications")
+    _family_panels(result, 16, "Sampler", "central_sampler")
+    _family_panels(result, 20, "History", "sandbox_service")
     return result.build()

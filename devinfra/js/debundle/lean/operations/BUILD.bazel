@@ -3296,6 +3296,46 @@ executable_test(
     deps = [":operations_mixed_batch_fixture"],
 )
 
+lean_library(
+    name = "operations_paired_comparison",
+    testonly = True,
+    srcs = ["Operations/PairedComparison.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_graph",
+    ],
+)
+
+lean_proof_test(
+    name = "paired_comparison_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.PairedComparison",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_erase",
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_parts",
+        "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_placement",
+        "EsmSplit.Approaches.Operations.PairedComparison.certify",
+        "EsmSplit.Approaches.Operations.PairedComparison.certify_motion",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_paired_comparison",
+    ],
+)
+
+executable_test(
+    name = "paired_comparison_test",
+    src = "Operations/PairedComparisonTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_mixed_batch_fixture",
+        ":operations_paired_comparison",
+    ],
+)
+
 executable_test(
     name = "batch_attempt_test",
     src = "Operations/BatchAttemptTest.lean",
@@ -12828,6 +12868,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_batch_selection",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

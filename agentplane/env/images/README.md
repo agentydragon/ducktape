@@ -60,8 +60,9 @@ The state PVC is mounted before this move, and a collision fails closed without 
 
 `nix build .#environment-tools-image` builds the `environment-tools` container every staging Pod Sandbox
 runs. It reuses this runner, both harnesses, and the sandbox substrate, adding `preCommitPackages`
-from the shared flake tool definitions and the repo-configured Gazelle. This includes `bb`, `bbr`,
-Bazelisk, pre-commit and the pinned formatters without duplicating their package/version list.
+and `repoBuildClients` from the shared flake tool definitions, plus the repo-configured Gazelle.
+This includes `bb`, `bbr`, Bazelisk, pre-commit and the pinned formatters without duplicating their
+package/version list.
 Tools arrive without changing the runner executable or the internal service-account and
 network-policy identities, so it stays the environment's one Pod execution environment.
 

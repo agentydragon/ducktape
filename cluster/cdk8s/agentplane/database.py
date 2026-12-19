@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+import yaml
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
@@ -35,6 +36,7 @@ from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, rol
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
+from cluster.cdk8s.config_format import yaml_config
 
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
@@ -165,12 +167,16 @@ class Db(Construct):
 
         custom_queries = None
         if env.central_sampler is not None:
-            query_file = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/agentplane/sampler_wal_metrics.yaml"
+            query_dir = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/agentplane"
+            queries = yaml.safe_load((query_dir / "sampler_wal_metrics.yaml").read_text())
+            queries["sampler_wal_family"]["query"] = (query_dir / "wal_family.sql").read_text()
             k8s.KubeConfigMap(
                 self,
                 "sampler-wal-metrics-queries",
-                metadata=k8s.ObjectMeta(name=_SAMPLER_WAL_METRICS_CONFIG_MAP, namespace=env.namespace),
-                data={"queries": query_file.read_text(encoding="utf-8")},
+                metadata=k8s.ObjectMeta(
+                    name=_SAMPLER_WAL_METRICS_CONFIG_MAP, namespace=env.namespace, labels={"cnpg.io/reload": "true"}
+                ),
+                data={"queries": yaml_config(queries)},
             )
             # Preserve CNPG's standard query ConfigMap while adding the
             # Agentplane-specific queries only to this Cluster.

@@ -1144,7 +1144,21 @@ expose the library's private `hidden` binding. The observer sees the extra
 export on the same links even when resuming reports the motion failure
 first. No second plan is needed.
 
-Use `GraphState.inspectBatch` when the comparison needs export proofs.
+The [paired test](Operations/PairedComparisonTest.lean) checks both retention
+settings. [`PairedComparison.certify`](Operations/PairedComparison.lean) runs
+the common schedule check on the observed pair before forcing the export
+check from the same preparation. With the reads in order, the schedule
+passes but the extra `hidden` export still blocks certification. With both
+faults the common checker reports `conflicting schedule` first.
+
+The certificate compares `s.installed` with `a.candidate` for the entry
+and the original modules in `s.before.modules`. `observeBeforeMotion_parts`
+identifies the plan for this flag. `observeBeforeMotion_placement` proves
+that installing `s.templates` on `a.program` yields that candidate and that
+the program realizes `s.layout.moves ++ moves`. This compares against the
+installed baseline; it does not prove a transition from the current layout.
+
+Use `GraphState.inspectBatch` when exports should be checked first.
 It shares the same preparation and checks the entry cells on the resulting linked
 pair and then the other original exports independently of motion. If both
 exports and motion fail, inspection can report an export mismatch while
@@ -1185,6 +1199,15 @@ and uses the inspected pair for the schedule and startup receipt. The
 callback uses the display of the prepared parts; the accepted graph stays
 in the proof. This covers one batch, not the choice between proposals in
 `executePreferred`. A weaker plain success cannot use this shortcut.
+
+In the [retained request test](Operations/RetainedSelectionTest.lean),
+the plain attempt runs `key` before `table`. On the probe host at five
+ticks the machine runs out of fuel there, while the source and retained
+attempt stop at the unanswered `WeakMap` lookup. At 128 ticks both runners
+reach that lookup in all three programs, but only the plain attempt has
+initialized `key`. This rules out an unconditional checkpoint equality
+for the plain attempt. The probe lacks the `[.ecmascript]` promise, and
+the selector still chooses the retained `allOutcomes` attempt.
 
 ### Existing proof routes
 

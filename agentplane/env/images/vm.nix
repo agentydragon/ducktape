@@ -6,6 +6,7 @@
   pkgs,
   pkgsUnstable,
   preCommitPackages,
+  repoBuildClients,
   firecrackerGuest ? false,
   ...
 }:
@@ -461,6 +462,7 @@ in
   environment.systemPackages =
     import ./tools.nix pkgs
     ++ preCommitPackages
+    ++ repoBuildClients
     ++ (with pkgs; [
       bashInteractive
       e2fsprogs

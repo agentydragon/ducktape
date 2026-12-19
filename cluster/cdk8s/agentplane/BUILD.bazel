@@ -134,11 +134,15 @@ py_library(
 py_library(
     name = "database",
     srcs = ["database.py"],
-    data = ["sampler_wal_metrics.yaml"],
+    data = [
+        "sampler_wal_metrics.yaml",
+        "wal_family.sql",
+    ],
     deps = [
         ":database_reader",
         ":environment",
         ":service_database",
+        "//cluster/cdk8s:config_format",
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/cnpg:role_credentials",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
@@ -147,6 +151,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
 )
@@ -189,6 +194,26 @@ py_test(
         "@pypi//psycopg",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_wal_family",
+    size = "medium",
+    srcs = ["test_wal_family.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:manifests",
+        "//testing:postgres_fixtures",
+        "//util:db_url",
+        "@pypi//psycopg",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
     ],
 )
 
