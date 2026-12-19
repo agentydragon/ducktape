@@ -15,6 +15,8 @@ type Fake struct {
 	mu       sync.Mutex
 	appended []*dispatcherpb.AppendMailboxEventRequest
 	err      error
+	// sessions maps a Dispatcher watch's scheduling key to its destination Session, which only the Dispatcher knows.
+	sessions map[string]string
 	// AfterAppend, if set, runs after each accepted append, as if something the source depends on changed while it
 	// was appending a page.
 	AfterAppend func()
@@ -47,6 +49,26 @@ func (f *Fake) Fail(err error) {
 	f.err = err
 }
 
+// Route delivers what is appended under the scheduling key to the Session's mailbox, as the Dispatcher does for the
+// watch it assigned under that key. An unrouted key is its own mailbox.
+func (f *Fake) Route(key, sessionID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sessions == nil {
+		f.sessions = map[string]string{}
+	}
+	f.sessions[key] = sessionID
+}
+
+func (f *Fake) session(key string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if session, ok := f.sessions[key]; ok {
+		return session
+	}
+	return key
+}
+
 // Entry is what the Session Dispatcher stores for the appends of one event: the first payload, and every
 // subscription that appended it.
 type Entry struct {
@@ -62,7 +84,7 @@ func (f *Fake) Entries() []Entry {
 	index := map[[3]string]int{}
 	for _, request := range f.Requests() {
 		event := request.GetEvent()
-		key := [3]string{request.GetSessionId(), event.GetProvider(), event.GetSourceEventKey()}
+		key := [3]string{f.session(request.GetSessionId()), event.GetProvider(), event.GetSourceEventKey()}
 		i, seen := index[key]
 		if !seen {
 			i = len(entries)

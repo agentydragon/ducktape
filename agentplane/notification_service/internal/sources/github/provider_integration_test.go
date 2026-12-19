@@ -42,14 +42,14 @@ func TestOverlappingSubscriptionsShareOneEntryAndStopWhenAccessIsRevoked(t *test
 	h := newHarness(t)
 	// Before the subscriptions: not a historical replay.
 	h.ingest("issue_comment", comment(7))
-	first := h.follow(pullRequestSource(7), "follow")
-	second := h.follow(pullRequestSource(7), "overlap")
+	first := h.follow(pullRequestSource(7))
+	second := h.follow(pullRequestSource(7))
 	h.ingest("issue_comment", comment(8))
 	h.ingest("issue_comment", comment(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want the one comment on pull request 7 after the subscriptions", len(entries))
 	}
@@ -60,13 +60,13 @@ func TestOverlappingSubscriptionsShareOneEntryAndStopWhenAccessIsRevoked(t *test
 	h.world.update(func(w *world) { w.revoked = true })
 	h.ingest("installation", installationEvent("suspend"))
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
-	after := h.entries(first.SessionID)
+	after := h.entries()
 	requireEqual(t, after, entries)
 }
 
 func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	h.ingest("issue_comment", comment(7))
 	h.world.update(func(w *world) { w.limited = true })
 	claim := h.claim()
@@ -90,7 +90,7 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if access.Failure == nil || access.Failure.Kind != model.FailureRateLimited || access.RetryAt == nil || !access.RetryAt.Equal(retryAt) {
 		t.Fatalf("access = %+v, want a rate limit retried at %v", access, retryAt)
 	}
-	if entries := h.entries(subscription.SessionID); len(entries) != 0 {
+	if entries := h.entries(); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want nothing", entries)
 	}
 
@@ -113,15 +113,15 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if view.Failure != nil || view.LastSuccessAt == nil || !view.SourceStatus.(sourceadapter.GitHubStatus).Status.Access[0].CurrentlyValid {
 		t.Fatalf("subscription = %+v, want it recovered", view)
 	}
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	requireEqual(t, payloads(t, entries), []any{asJSON(t, commentNotification(7)), asJSON(t, commentNotification(7))})
 }
 
 func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
 	h := newHarness(t)
-	first := h.follow(pullRequestSource(7), "follow")
-	second := h.follow(pullRequestSource(7), "overlap")
-	h.follow(pullRequestSource(8), "another")
+	first := h.follow(pullRequestSource(7))
+	second := h.follow(pullRequestSource(7))
+	h.follow(pullRequestSource(8))
 	h.fake.Forget()
 	claim := h.claim()
 	h.reconcileAll(claim)
@@ -145,7 +145,7 @@ func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
 	if h.fake.Total() != requests {
 		t.Errorf("%d requests after a restart, want none", h.fake.Total()-requests)
 	}
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want 1", len(entries))
 	}
@@ -154,14 +154,14 @@ func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
 
 func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil,
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":null,"head":{"sha":"`+fixture.SHA+`","repo":{"id":200,"full_name":"fork/repo"}}}`)
 	h.ingest("issue_comment", comment(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
+	if entries := h.entries(); len(entries) != 1 {
 		t.Fatalf("%d entries with mergeability unknown, want the webhook delivered", len(entries))
 	}
 	subject, err := githubstate.NewSubjectKey(baseRepository, githubmodel.PullRequestSubject{Number: 7})
@@ -179,7 +179,7 @@ func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) 
 
 func TestUnknownMergeabilitySettlingStopsUntilThePeriodicRepair(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	pullRequestPath := "/repos/owner/repo/pulls/7"
 	authorizationReads := h.fake.Count(pullRequestPath)
 	h.fake.Respond(pullRequestPath, http.StatusOK, nil,
@@ -224,12 +224,12 @@ func TestUnknownMergeabilitySettlingStopsUntilThePeriodicRepair(t *testing.T) {
 func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 	h := newHarness(t)
 	source := pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventMergeabilityChanged})
-	subscription := h.follow(source, "follow")
+	h.follow(source)
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil,
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":200,"full_name":"fork/repo"}}}`)
 	h.reconcileAll(h.claim())
 
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want the initial conflict observation", len(entries))
 	}
@@ -260,14 +260,14 @@ func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t *testing.T) {
 	h := newHarness(t)
 	source := pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventMergeabilityChanged})
-	subscription := h.follow(source, "follow")
+	subscription := h.follow(source)
 	pullRequestPath := "/repos/owner/repo/pulls/7"
 	commitPath := "/repos/owner/repo/git/commits/" + fixture.MergeCommitSHA
 	h.fake.Respond(pullRequestPath, http.StatusOK, nil,
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	initialEntries := h.entries(subscription.SessionID)
+	initialEntries := h.entries()
 	if len(initialEntries) != 1 {
 		t.Fatalf("%d entries after the initial conflict, want its transition", len(initialEntries))
 	}
@@ -298,7 +298,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	if state.LastSuccessAt == nil || state.RetryAt == nil || !state.RetryAt.After(time.Now()) {
 		t.Fatalf("subject state = %+v, want a successful observation and a durable early retry for UNKNOWN", state)
 	}
-	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
+	if entries := h.entries(); len(entries) != 1 {
 		t.Fatalf("%d entries after the unverified positive, want no resolution notice", len(entries))
 	}
 
@@ -323,7 +323,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		t.Errorf("current-base ref reads = %d, test-merge reads = %d, want one each",
 			h.fake.Count("/repos/owner/repo/git/ref/heads/main"), h.fake.Count(commitPath))
 	}
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	if len(entries) != 2 {
 		t.Fatalf("%d entries after the matching proof, want conflict and resolution transitions", len(entries))
 	}
@@ -349,8 +349,8 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 
 func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.T) {
 	h := newHarness(t)
-	first := h.follow(pullRequestSource(7), "follow")
-	second := h.follow(pullRequestSource(7), "other")
+	first := h.follow(pullRequestSource(7))
+	second := h.follow(pullRequestSource(7))
 	h.world.update(func(w *world) { w.limited = true })
 	for range 2 {
 		claim := h.claim()
@@ -374,7 +374,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 	if rows := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access`); rows != 1 {
 		t.Errorf("%d access rows, want 1", rows)
 	}
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 0 {
 		t.Errorf("entries = %+v, want nothing", entries)
 	}
@@ -405,7 +405,7 @@ func TestARefreshThatFailsIsRecordedOnItsSharedRowByKind(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			subscription := h.follow(pullRequestSource(7), "follow")
+			subscription := h.follow(pullRequestSource(7))
 			scenario.fail(h)
 			claim := h.claim()
 			due := h.next(claim)
@@ -434,7 +434,7 @@ func TestARefreshThatFailsIsRecordedOnItsSharedRowByKind(t *testing.T) {
 
 func TestACallerThatGoesAwayDoesNotFailTheSharedRow(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	entered := make(chan struct{})
 	var once sync.Once
 	h.world.update(func(w *world) {
@@ -467,7 +467,7 @@ func TestAnInvalidationDuringARefreshFencesIt(t *testing.T) {
 	for _, event := range []string{"installation", "installation_repositories"} {
 		t.Run(event, func(t *testing.T) {
 			h := newHarness(t)
-			subscription := h.follow(pullRequestSource(7), "follow")
+			subscription := h.follow(pullRequestSource(7))
 			var once sync.Once
 			h.world.update(func(w *world) {
 				w.onRequest = func(_ context.Context, path string) {
@@ -497,7 +497,7 @@ func TestAnInvalidationDuringARefreshFencesIt(t *testing.T) {
 
 func TestTheRepositoryIsReadByItsNumericIdentityAfterARename(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	h.fake.Respond("/repositories/100", http.StatusOK, nil, `{"id": 100, "full_name": "owner/renamed"}`)
 	h.reconcile(h.claim())
 
@@ -520,7 +520,7 @@ func TestTheRepositoryIsReadByItsNumericIdentityAfterARename(t *testing.T) {
 
 func TestAnAccessIsRefreshedByOneWorkerAtATime(t *testing.T) {
 	h := newHarness(t)
-	h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	entered, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	h.world.update(func(w *world) {
@@ -563,13 +563,13 @@ func TestCrossRepositoryPRUsesOnlyBaseAccessAndCI(t *testing.T) {
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
 	h.fake.Respond("/repos/fork/repo/installation", http.StatusForbidden, nil, "")
-	sub := h.follow(pullRequestSource(7), "pr")
+	h.follow(pullRequestSource(7))
 	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
 	h.ingest("check_run", check(fixture.SHA))
 	h.ingest("issue_comment", comment(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.entries(sub.SessionID)), []any{
+	requireEqual(t, payloads(t, h.entries()), []any{
 		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 		asJSON(t, commentNotification(7)),
 	})
@@ -589,12 +589,12 @@ func TestCrossRepositoryPRUsesOnlyBaseAccessAndCI(t *testing.T) {
 func TestExplicitForkCommitSubscriptionGetsOnlyForkChecks(t *testing.T) {
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
-	pr := h.follow(pullRequestSource(7), "pr")
-	fork := h.follow(githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}, "fork")
+	pr := h.follow(pullRequestSource(7))
+	fork := h.follow(githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}})
 	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
 	h.ingest("check_run", check(fixture.SHA))
 	h.reconcileAll(h.claim())
-	entries := h.entries(pr.SessionID)
+	entries := h.entries()
 	if len(entries) != 2 {
 		t.Fatalf("entries = %v, want a check for each repository", entries)
 	}
@@ -623,7 +623,7 @@ func TestExplicitForkCommitSubscriptionGetsOnlyForkChecks(t *testing.T) {
 
 func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "follow")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}))
 	h.ingest("check_run", check(nextSHA))
 	h.ingest("check_run", check(fixture.SHA))
 	var once sync.Once
@@ -641,7 +641,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	claim := h.claim()
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.entries(subscription.SessionID)), []any{
+	requireEqual(t, payloads(t, h.entries()), []any{
 		asJSON(t, checkNotification(nextSHA, baseRepository, baseRepositoryName)),
 		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 	})
@@ -654,7 +654,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	if got := h.fake.Count("/repos/owner/repo/pulls/7") - requests; got != 1 {
 		t.Errorf("%d PR reads, want one after the PR webhook invalidates the subject", got)
 	}
-	if count := len(h.entries(subscription.SessionID)); count != 3 {
+	if count := len(h.entries()); count != 3 {
 		t.Errorf("mailbox entries = %d, want 3", count)
 	}
 }
@@ -667,7 +667,7 @@ func TestBranchActivityAndAFixedCommit(t *testing.T) {
 			if kind == "commit" {
 				subject = githubmodel.CommitSubject{SHA: fixture.SHA}
 			}
-			subscription := h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: subject}, "follow")
+			h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: subject})
 			base := map[string]any{
 				"installation": map[string]any{"id": baseInstallation},
 				"repository":   repositoryPayload(baseRepository, baseRepositoryName),
@@ -683,7 +683,7 @@ func TestBranchActivityAndAFixedCommit(t *testing.T) {
 				h.ingest("check_run", check(nextSHA))
 			}
 			h.reconcile(h.claim())
-			if entries := h.entries(subscription.SessionID); len(entries) != want {
+			if entries := h.entries(); len(entries) != want {
 				t.Errorf("%d entries, want %d", len(entries), want)
 			}
 		})
@@ -697,7 +697,7 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 	for i := range 130 {
 		h.ingest("pull_request", pullRequestPayload(fmt.Sprintf("%040x", i)))
 	}
-	subscription := h.follow(source, "follow")
+	h.follow(source)
 	sha := fmt.Sprintf("%040x", 1)
 	created := check(sha)
 	created["action"] = "created"
@@ -707,13 +707,13 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 	}
 	claim := h.claim()
 	h.reconcile(claim)
-	if count := len(h.entries(subscription.SessionID)); count != fanout.DeliveryPageSize {
+	if count := len(h.entries()); count != fanout.DeliveryPageSize {
 		t.Fatalf("mailbox entries = %d after the first page, want %d", count, fanout.DeliveryPageSize)
 	}
 
 	// A full page makes the subscription due again at once.
 	h.reconcile(claim)
-	if entries := h.entries(subscription.SessionID); len(entries) != 130 {
+	if entries := h.entries(); len(entries) != 130 {
 		t.Fatalf("%d entries after the second page, want 130", len(entries))
 	}
 	h.requireNoneDue(claim)
@@ -721,7 +721,7 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 
 func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	h := newHarness(t)
-	h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	claim := h.claim()
 	due := h.next(claim)
 	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state,

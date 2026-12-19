@@ -13,7 +13,7 @@ import (
 
 func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
-	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed")
+	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	for _, observation := range []githubmodel.PullRequestObservation{
 		{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting},
 		{
@@ -42,7 +42,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	}
 
 	// Keep a fresh generated transition alongside the old PR 7 history.
-	fresh := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "fresh")
+	fresh := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}))
 	g.observePullRequest(t, fresh, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -73,7 +73,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	}
 
 	// The current conflict remains available for an initial notice after every transition row has expired.
-	late := g.followIn(t, "after-retention", g.source(githubmodel.PullRequestSubject{Number: 7}), "after-retention")
+	late := g.followIn(t, "after-retention", g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.reconcileSubscription(t, late)
 	if got := len(g.entries(t, late.SessionID)); got != 2 {
 		t.Fatalf("late subscriber received %d total entries after retention, want current conflict and lifecycle snapshots", got)

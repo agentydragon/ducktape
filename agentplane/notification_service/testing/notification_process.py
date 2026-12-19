@@ -38,7 +38,6 @@ class NotificationProcess:
     process: asyncio.subprocess.Process
     address: str
     subscription_id: UUID
-    idempotency_key: str
     request_id: UUID
     caller_credentials: grpc.ChannelCredentials
     stderr_path: Path
@@ -131,7 +130,6 @@ async def notification_process(
             address = _localhost_address(ready["grpc_address"])
             seeded = ready["subscription"]
             subscription_id = UUID(seeded["id"])
-            idempotency_key = str(seeded["idempotency_key"])
             request_id = UUID(seeded["request_id"])
         except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError(
@@ -141,7 +139,6 @@ async def notification_process(
             process=process,
             address=address,
             subscription_id=subscription_id,
-            idempotency_key=idempotency_key,
             request_id=request_id,
             caller_credentials=grpc.ssl_channel_credentials(
                 root_certificates=ca.cert_pem,

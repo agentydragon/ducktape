@@ -23,7 +23,7 @@ func (GitHubSource) isSource()  {}
 func WrapActionsSource(value model.ActionsSource) ActionsSource { return ActionsSource{value} }
 func WrapGitHubSource(value githubmodel.Source) GitHubSource    { return GitHubSource{value} }
 
-// Subscribe holds the immutable creation parameters compared on an identical retry.
+// Subscribe holds the immutable creation parameters stored with a subscription.
 type Subscribe struct {
 	SessionID      string
 	IdempotencyKey string
@@ -53,13 +53,6 @@ func (s Subscribe) Validate() error {
 	default:
 		return model.Invalid("source must be an Action request or a GitHub subject")
 	}
-}
-
-// Equal reports whether two creations name the same subscription.
-func (s Subscribe) Equal(other Subscribe) bool {
-	return s.SessionID == other.SessionID &&
-		s.IdempotencyKey == other.IdempotencyKey && s.LifetimeDays == other.LifetimeDays &&
-		SourcesEqual(s.Source, other.Source)
 }
 
 // SourcesEqual reports whether two closed source selections have the same identity.

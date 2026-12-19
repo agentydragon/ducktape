@@ -36,14 +36,14 @@ func snapshotSubscription(t *testing.T, event githubmodel.EventName, count int) 
 	t.Helper()
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: event})
-	seed := g.follow(t, source, "seed")
+	seed := g.follow(t, source)
 	g.observePullRequest(t, seed, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable,
 		MergeCommit: testMergeCommit(commitB, commitA),
 	})
 	publishSnapshotObservations(t, g, seed, event, 0, count)
-	sub := g.followIn(t, "snapshot-subscriber", source, "snapshot")
+	sub := g.followIn(t, "snapshot-subscriber", source)
 	table := "github_commit_subscription_snapshot"
 	if event == githubmodel.EventPullRequestReview {
 		table = "github_pr_state_subscription_snapshot"
@@ -111,7 +111,7 @@ func TestFullCheckRunPageStillDeliversReview(t *testing.T) {
 	source := g.source(githubmodel.PullRequestSubject{Number: 7},
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun},
 		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
-	sub := g.followIn(t, "mixed", source, "checks-and-reviews")
+	sub := g.followIn(t, "mixed", source)
 	publishSnapshotObservations(t, g, seed, githubmodel.EventCheckRun, DeliveryPageSize, 1)
 	publishSnapshotObservations(t, g, seed, githubmodel.EventPullRequestReview, 0, 1)
 
@@ -249,7 +249,7 @@ func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 		g.ingest(t, delivery)
 	}
 
-	sub := g.followIn(t, "late", seed.Source, "late")
+	sub := g.followIn(t, "late", seed.Source)
 	access := g.get(t, sub.ID).SourceStatus.(sourceadapter.GitHubStatus).Status.Access
 	if len(access) != 1 || access[0].Key != g.access() {
 		t.Errorf("status grants = %+v, want bound base only", access)
@@ -274,8 +274,8 @@ func TestCreationSnapshotFiltersAfterChoosingTheLatestAttempt(t *testing.T) {
 
 	// The default completed-only view must not fall back to the previous success.
 	pr := githubmodel.PullRequestSubject{Number: 7}
-	completed := g.followIn(t, "completed", g.source(pr), "completed")
-	all := g.followIn(t, "all", g.source(pr, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "all")
+	completed := g.followIn(t, "completed", g.source(pr))
+	all := g.followIn(t, "all", g.source(pr, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}))
 	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", completed.ID); got != 0 {
 		t.Errorf("completed snapshots = %d, want none during a rerun", got)
 	}

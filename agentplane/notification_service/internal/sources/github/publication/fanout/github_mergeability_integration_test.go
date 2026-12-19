@@ -195,7 +195,7 @@ func (g githubFixture) reconcileSubscription(t *testing.T, sub githubSubscriptio
 
 func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -255,7 +255,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 
 func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	observation := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -295,7 +295,7 @@ func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *test
 
 func TestUnknownRetryScheduleCapsAtSixtySecondsAndSettledResultsResetIt(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	unknown := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -336,7 +336,7 @@ func TestUnknownRetryScheduleCapsAtSixtySecondsAndSettledResultsResetIt(t *testi
 
 func TestConflictingRetryScheduleStopsAfterThreeEarlyRechecks(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	conflicting := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -375,7 +375,7 @@ func TestConflictingRetryScheduleStopsAfterThreeEarlyRechecks(t *testing.T) {
 
 func TestInitiallyMergeablePullRequestDoesNotEmitUntilItConflicts(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA),
@@ -420,7 +420,7 @@ func TestMergeablePullRequestRequiresMatchingTestMergeProof(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			err := g.tryObservePullRequest(t, sub, githubmodel.PullRequestObservation{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: test.proof,
@@ -445,9 +445,9 @@ func TestMergeablePullRequestRequiresMatchingTestMergeProof(t *testing.T) {
 
 func TestMergeabilityTransitionsUseDefaultFiltersAndDeduplicateSubscribers(t *testing.T) {
 	g := newGitHubFixture(t)
-	defaultOne := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "default-one")
-	defaultTwo := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "default-two")
-	explicitComments := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "comments")
+	defaultOne := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	defaultTwo := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	explicitComments := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
 	observations := []githubmodel.PullRequestObservation{
 		{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting},
 		{
@@ -537,7 +537,7 @@ func TestMergeabilityTransitionsUseDefaultFiltersAndDeduplicateSubscribers(t *te
 
 func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T) {
 	g := newGitHubFixture(t)
-	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed")
+	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, seed, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -556,7 +556,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 		t.Fatalf("same conflict at a new head generated transition sequences %v, want only the original conflict", got)
 	}
 
-	newSubscriber := g.followIn(t, "late-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}), "late-subscriber")
+	newSubscriber := g.followIn(t, "late-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.reconcileSubscription(t, newSubscriber)
 	allEntries := g.entries(t, newSubscriber.SessionID)
 	if len(allEntries) != 2 {
@@ -598,7 +598,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 
 func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 	g := newGitHubFixture(t)
-	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed")
+	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	observation := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -609,7 +609,7 @@ func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 
 	// A new installation identity gets its own access fence and must observe the current conflict.
 	g.installation += 100
-	recreated := g.followIn(t, "new-installation-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}), "recreated")
+	recreated := g.followIn(t, "new-installation-subscriber", g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, recreated, observation)
 	g.reconcileSubscription(t, recreated)
 	if got := len(g.entries(t, recreated.SessionID)); got != 1 {
@@ -627,7 +627,7 @@ func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 
 func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDeduplicate(t *testing.T) {
 	g := newGitHubFixture(t)
-	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed")
+	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	observation := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -636,8 +636,8 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	g.reconcileAll(t, seed)
 	before := g.pullRequestObservation(t, 7)
 
-	first := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-one")
-	second := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-two")
+	first := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	second := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	// Age the stored timestamp so the next identical API read proves observed_at is refreshed.
 	postgres.Exec(t, g.db, `UPDATE github_pull_request SET observed_at = now() - interval '1 hour'
 		WHERE repository_id = $1 AND number = 7`, g.repository)
@@ -669,7 +669,7 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 
 func TestBranchChangeSkipsEmptyPRCachesButFencesFirstRead(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	// A CI delivery can establish a PR subject without ever fetching its base.
 	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
 		SELECT $1, 'pull_request', n::text, 0 FROM generate_series(100, 2099) n`, g.repository)
@@ -698,7 +698,7 @@ func TestBranchChangeSkipsEmptyPRCachesButFencesFirstRead(t *testing.T) {
 
 func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -742,7 +742,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 
 func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -778,7 +778,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 
 func TestRetargetedPullRequestBasePushFencesInFlightRefresh(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA),
@@ -807,7 +807,7 @@ func TestRetargetedPullRequestBasePushFencesInFlightRefresh(t *testing.T) {
 
 func TestUnrelatedBranchPushDoesNotInvalidatePullRequestRefresh(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
@@ -838,7 +838,7 @@ func TestTerminalPullRequestsDoNotEmitMergeabilityEventsOrRetry(t *testing.T) {
 	} {
 		t.Run(terminal.name+"/initial", func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 				State: terminal.state, Mergeability: githubmodel.MergeabilityUnknown,
@@ -859,7 +859,7 @@ func TestTerminalPullRequestsDoNotEmitMergeabilityEventsOrRetry(t *testing.T) {
 
 		t.Run(terminal.name+"/ends-pending", func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,

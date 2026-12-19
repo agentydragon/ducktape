@@ -38,10 +38,10 @@ func (g githubFixture) checkSchedule(t *testing.T, due bool, subs ...githubSubsc
 
 func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
-	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "other")
-	commit := g.follow(t, g.source(githubmodel.CommitSubject{SHA: commitA}), "commit")
-	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}))
+	commit := g.follow(t, g.source(githubmodel.CommitSubject{SHA: commitA}))
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}))
 	fork := g.fork(42)
 
 	for _, sub := range []githubSubscription{other, commit, branch} {
@@ -74,7 +74,7 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 
 func TestEmptyPublicationSkipsOnlyForTargetedWake(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	observe := observeFanoutWakeups(t, g)
 	for _, test := range []struct {
 		name string
@@ -122,7 +122,7 @@ func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
 	for _, mode := range []string{"targeted", "shadow"} {
 		t.Run(mode, func(t *testing.T) {
 			g := routedFixture(t, mode)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.deliver(t, "issue_comment", onPullRequest(7))
 			before := g.wakeState(t, sub)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -165,7 +165,7 @@ func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
 func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob})
-	sub := g.follow(t, source, "follow")
+	sub := g.follow(t, source)
 	g.parkFollowers(t)
 	g.deliver(t, "workflow_job", atCommit(commitA), withAction("completed"), labelled("early CI"))
 	g.checkSchedule(t, false, sub)
@@ -187,10 +187,10 @@ func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 
 func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}))
 	var prs []githubSubscription
 	for n, base := range []string{"main", "other", "racing", ""} {
-		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: int64(n + 1)}), base+"-pr")
+		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: int64(n + 1)}))
 		prs = append(prs, sub)
 		if base != "" {
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: base, HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA)})
@@ -210,9 +210,9 @@ func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 
 func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
-	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}), "same-head")
-	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}))
+	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}))
 	g.parkFollowers(t)
 	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
 	g.checkSchedule(t, true, pr)
@@ -253,7 +253,7 @@ func (g githubFixture) drainAndRelease(t *testing.T, sub githubSubscription) {
 
 func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}), "push-only")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}))
 	g.addRevision(t, sub.Subject, commitA)
 	g.parkFollowers(t)
 	g.deliver(t, "check_suite", atCommit(commitA))
@@ -297,7 +297,7 @@ func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
 
 func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
 	g := routedFixture(t, "targeted")
-	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "default")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}))
 	g.drainAndRelease(t, sub)
 	g.parkFollowers(t)
 	g.deliver(t, "check_run", atCommit(commitA), withAction("completed"), labelled("early CI"))
@@ -324,8 +324,8 @@ func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
 
 func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
 	g := routedFixture(t, "shadow")
-	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
-	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}))
 	g.parkFollowers(t)
 	g.deliver(t, "issues", onIssue(9))
 	g.checkSchedule(t, true, pr, unrelated)
@@ -368,7 +368,7 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
-	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}), "branch")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}))
 	other, err := g.state.Acquire(ctx, sub.Subject)
 	if err != nil || other == nil {
 		t.Fatalf("competing refresh = %v, %v", other, err)

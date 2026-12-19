@@ -149,7 +149,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		model.EventFilter{Event: model.EventPullRequest, Actions: []string{"opened", "synchronize"}},
 		model.EventFilter{Event: model.EventCheckRun, Actions: []string{"completed"}},
 	)
-	sub := g.follow(t, source, "subject-first-parity")
+	sub := g.follow(t, source)
 	g.addRevision(t, sub.Subject, commitA)
 
 	g.validate(t, secondBaseGrant)
@@ -236,7 +236,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 
 func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(model.PullRequestSubject{Number: 7}), "subject-first-observations")
+	sub := g.follow(t, g.source(model.PullRequestSubject{Number: 7}))
 	g.addRevision(t, sub.Subject, commitA)
 	rawCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("raw check"))
 	generatedCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("generated check"))

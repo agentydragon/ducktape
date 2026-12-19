@@ -40,19 +40,19 @@ func (h *harness) ageComments() {
 func TestCommentRepairSharesReadsAndHonorsEachFollowersStart(t *testing.T) {
 	h := newHarness(t)
 	source := pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment})
-	first := h.follow(source, "first")
-	second := h.follow(source, "second")
+	first := h.follow(source)
+	second := h.follow(source)
 	// Both subscriptions predate a missed comment. A later follower joins
 	// before either has polled, so a shared first-read baseline would lose it.
 	postgres.Exec(t, h.db, `UPDATE subscription SET github_comments_since = now() - interval '1 hour'`)
-	third := h.follow(source, "third")
+	third := h.follow(source)
 	stamp := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	old := commentVersion(1, "before everyone", stamp.Add(-2*time.Hour))
 	recent := commentVersion(2, "missed", stamp)
 	h.commentList(conversationPath, old, recent)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("first poll = %+v, want just the new comment", entries)
 	}
@@ -76,7 +76,7 @@ func TestCommentRepairSharesReadsAndHonorsEachFollowersStart(t *testing.T) {
 	h.commentList(conversationPath, recent, old)
 	h.ageComments()
 	h.reconcileAll(claim)
-	entries = h.entries(first.SessionID)
+	entries = h.entries()
 	if len(entries) != 3 {
 		t.Fatalf("after edits = %+v, want both edits", entries)
 	}
@@ -88,8 +88,8 @@ func TestCommentWebhookAndPollKeepFirstIdentityAndRealActions(t *testing.T) {
 	for _, webhookFirst := range []bool{true, false} {
 		t.Run(fmt.Sprintf("webhookFirst=%t", webhookFirst), func(t *testing.T) {
 			h := newHarness(t)
-			all := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "all")
-			created := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"created"}}), "created")
+			all := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
+			created := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"created"}}))
 			c := commentVersion(44, "feedback", time.Now().UTC().Truncate(time.Microsecond))
 			payload := comment(7)
 			payload["comment"] = c
@@ -100,7 +100,7 @@ func TestCommentWebhookAndPollKeepFirstIdentityAndRealActions(t *testing.T) {
 			claim := h.claim()
 			h.reconcileAll(claim)
 			if !webhookFirst {
-				got := h.entries(all.SessionID)
+				got := h.entries()
 				if len(got) != 1 || got[0].Event == nil {
 					t.Fatalf("poll entries = %+v, want one observation", got)
 				}
@@ -108,7 +108,7 @@ func TestCommentWebhookAndPollKeepFirstIdentityAndRealActions(t *testing.T) {
 				h.ingest("issue_comment", payload)
 				h.reconcileAll(claim)
 			}
-			entries := h.entries(all.SessionID)
+			entries := h.entries()
 			if webhookFirst {
 				if len(entries) != 1 || entries[0].Event != nil {
 					t.Fatalf("webhook-first entries = %+v, want raw only", entries)
@@ -123,7 +123,7 @@ func TestCommentWebhookAndPollKeepFirstIdentityAndRealActions(t *testing.T) {
 			payload["action"] = "deleted"
 			h.ingest("issue_comment", payload)
 			h.reconcileAll(claim)
-			if got := h.entries(all.SessionID); len(got) != len(entries)+1 || got[len(entries)].Event != nil {
+			if got := h.entries(); len(got) != len(entries)+1 || got[len(entries)].Event != nil {
 				t.Fatalf("deletion of observed version was suppressed: %+v", got)
 			}
 		})
@@ -132,7 +132,7 @@ func TestCommentWebhookAndPollKeepFirstIdentityAndRealActions(t *testing.T) {
 
 func TestCommentRepairFailureIsIndependentAndRetriesWithoutSkippingFeedback(t *testing.T) {
 	h := newHarness(t)
-	sub := h.follow(pullRequestSource(7), "follow")
+	sub := h.follow(pullRequestSource(7))
 	h.fake.Respond(conversationPath, http.StatusForbidden, nil, `{"message":"Resource not accessible by integration"}`)
 	stamp := time.Now().UTC()
 	h.commentList(inlinePath, commentVersion(1, "inline", stamp))
@@ -146,7 +146,7 @@ func TestCommentRepairFailureIsIndependentAndRetriesWithoutSkippingFeedback(t *t
 		status.IssueComments.LastSuccessAt != nil || status.ReviewComments == nil || status.ReviewComments.LastSuccessAt == nil {
 		t.Fatalf("comment failure did not stay on one resource: %+v", status)
 	}
-	if got := h.entries(sub.SessionID); len(got) != 2 {
+	if got := h.entries(); len(got) != 2 {
 		t.Fatalf("want raw comment and recovered inline comment despite failure, got %+v", got)
 	}
 	h.commentList(conversationPath, commentVersion(1, "conversation", stamp))
@@ -154,15 +154,15 @@ func TestCommentRepairFailureIsIndependentAndRetriesWithoutSkippingFeedback(t *t
         UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	if got := h.entries(sub.SessionID); len(got) != 3 || h.fake.Count(inlinePath) != 1 {
+	if got := h.entries(); len(got) != 3 || h.fake.Count(inlinePath) != 1 {
 		t.Fatalf("retry missed the conversation or read the inline list again: %+v, %v", got, h.fake.RequestURIs())
 	}
 }
 
 func TestCommentActionOnlyAndIssueSubscriptionsDoNotPollPRComments(t *testing.T) {
 	h := newHarness(t)
-	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReviewComment, Actions: []string{"deleted"}}), "deleted")
-	h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: githubmodel.IssueSubject{Number: 8}}, "issue")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReviewComment, Actions: []string{"deleted"}}))
+	h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: githubmodel.IssueSubject{Number: 8}})
 	h.reconcileAll(h.claim())
 	if h.fake.Count(inlinePath)+h.fake.Count(conversationPath)+h.fake.Count("/repos/owner/repo/issues/8/comments") != 0 {
 		t.Fatalf("unselected comment reads: %v", h.fake.RequestURIs())
@@ -171,7 +171,7 @@ func TestCommentActionOnlyAndIssueSubscriptionsDoNotPollPRComments(t *testing.T)
 
 func TestCommentObservationPagesAndOpaquePayloadRetention(t *testing.T) {
 	h := newHarness(t)
-	sub := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "follow")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
 	stamp := time.Now().UTC()
 	var page []map[string]any
 	for i := 1; i <= githubmodel.DeliveryPageSize+1; i++ {
@@ -179,7 +179,7 @@ func TestCommentObservationPagesAndOpaquePayloadRetention(t *testing.T) {
 	}
 	h.commentList(conversationPath, page...)
 	h.reconcileAll(h.claim())
-	entries := h.entries(sub.SessionID)
+	entries := h.entries()
 	if len(entries) != len(page) {
 		t.Fatalf("entries = %d, want %d across pages", len(entries), len(page))
 	}
@@ -201,17 +201,17 @@ func TestCommentObservationPagesAndOpaquePayloadRetention(t *testing.T) {
 func TestLateCommentReceiptStillReachesANewerFollower(t *testing.T) {
 	h := newHarness(t)
 	source := pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment})
-	first := h.follow(source, "before")
+	first := h.follow(source)
 	c := commentVersion(51, "feedback", time.Now().UTC())
 	h.commentList(conversationPath, c)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	later := h.follow(source, "after")
+	later := h.follow(source)
 	payload := comment(7)
 	payload["comment"] = c
 	h.ingest("issue_comment", payload)
 	h.reconcileAll(claim)
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 2 || entries[0].Event == nil || entries[1].Event != nil {
 		t.Fatalf("want a recovered observation followed by one raw receipt, got %+v", entries)
 	}

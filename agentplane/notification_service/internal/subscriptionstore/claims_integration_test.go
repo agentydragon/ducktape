@@ -2,7 +2,6 @@ package subscriptionstore
 
 import (
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +24,7 @@ func ptr[T any](v T) *T { return &v }
 // subscription is due, not the owner's.
 func newClaimFixture(t *testing.T) fixture {
 	t.Helper()
-	f := newFixture(t, defaultQuotas())
+	f := newFixture(t)
 	postgres.Exec(t, f.db, `TRUNCATE subscription CASCADE`)
 	return f
 }
@@ -62,14 +61,6 @@ func (f fixture) source(t *testing.T, claim Claim) *DueSubscription {
 	return due
 }
 
-func TestProviderStatusOmitsLegacySubscription(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	legacy := f.subscribe(t, f.body("legacy"))
-	if sub, err := f.ProviderSubscription(t.Context(), legacy.ID); err != nil || sub != nil {
-		t.Fatalf("legacy subscription visible as Dispatcher status: %v, %v", sub, err)
-	}
-}
-
 func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest time.Time) {
 	t.Helper()
 	if got == nil {
@@ -85,8 +76,8 @@ func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
 	f := newClaimFixture(t)
 	const subscriptions, workers = 6, 12
 	want := map[uuid.UUID]bool{}
-	for i := range subscriptions {
-		want[f.subscribe(t, sessionBody("first", fmt.Sprintf("session-%d", i))).ID] = true
+	for range subscriptions {
+		want[f.follow(t, actionsSource()).ID] = true
 	}
 
 	var (
@@ -127,7 +118,7 @@ func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
 
 func TestAnExpiredLeaseIsClaimedAgainAndTheOldClaimLosesItsWrites(t *testing.T) {
 	f := newClaimFixture(t)
-	f.subscribe(t, f.body("first"))
+	f.follow(t, actionsSource())
 	old := f.sourceClaim(t)
 	postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, old.SubscriptionID)
 
@@ -154,7 +145,7 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 	for name, lose := range losses {
 		t.Run(name, func(t *testing.T) {
 			f := newClaimFixture(t)
-			subscription := f.subscribe(t, f.body("first"))
+			subscription := f.follow(t, actionsSource())
 			claim := f.sourceClaim(t)
 			due := f.source(t, claim)
 			if due == nil {
@@ -180,17 +171,13 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 
 func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	f := newClaimFixture(t)
-	newer := f.subscribe(t, f.body("newer"))
-	creation := f.body("older")
-	creation.Source = sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New(), AfterSequence: 7})
-	older := f.subscribe(t, creation)
-	later := f.subscribe(t, f.body("later"))
-	cancelled := f.subscribe(t, f.body("cancelled"))
-	expired := f.subscribe(t, f.body("expired"))
-	f.cancel(t, cancelled.ID)
-	postgres.Exec(t, f.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID)
+	newer := f.follow(t, actionsSource())
+	older := f.follow(t, sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New(), AfterSequence: 7}))
+	later := f.follow(t, actionsSource())
+	expired := f.follow(t, actionsSource())
+	f.expire(t, expired.ID)
 	for id, wait := range map[uuid.UUID]string{
-		newer.ID: "10 seconds", older.ID: "20 seconds", cancelled.ID: "30 seconds", expired.ID: "40 seconds",
+		newer.ID: "10 seconds", older.ID: "20 seconds", expired.ID: "40 seconds",
 	} {
 		postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - $2::interval WHERE id = $1`, id, wait)
 	}
@@ -230,7 +217,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 
 func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 	f := newClaimFixture(t)
-	subscription := f.subscribe(t, f.body("first"))
+	subscription := f.follow(t, actionsSource())
 	claim := f.sourceClaim(t)
 
 	fail := func(kind model.SourceFailureKind, message string) Subscription {
@@ -282,8 +269,8 @@ func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 
 func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
 	f := newClaimFixture(t)
-	failing := f.subscribe(t, f.body("failing"))
-	healthy := f.subscribe(t, f.body("healthy"))
+	failing := f.follow(t, actionsSource())
+	healthy := f.follow(t, actionsSource())
 	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, failing.ID)
 	claim := f.sourceClaim(t)
 
@@ -300,51 +287,15 @@ func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
 	}
 }
 
-func TestAnOutcomeReportedAfterTheSubscriptionChangedIsIgnored(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		change func(t *testing.T, f fixture, subscription Subscription)
-	}{
-		{"cancelled", func(t *testing.T, f fixture, subscription Subscription) { f.cancel(t, subscription.ID) }},
-		{"renewed", func(t *testing.T, f fixture, subscription Subscription) {
-			f.renew(t, subscription.ID, subscription.Version, 7)
-		}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newClaimFixture(t)
-			created := f.subscribe(t, f.body("first"))
-			claim := f.sourceClaim(t)
-			due := f.source(t, claim)
-			if due == nil {
-				t.Fatal("the subscription was not due")
-			}
-			c.change(t, f, created)
-			changed := f.get(t, created.ID)
-			postponed := time.Now().Add(time.Hour).Truncate(time.Microsecond)
-
-			if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureUnavailable, "unavailable", time.Minute); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.SourceDeferred(t.Context(), claim, *due, postponed); err != nil {
-				t.Fatal(err)
-			}
-			requireEqual(t, f.get(t, created.ID), changed)
-			if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE id = $1 AND next_attempt = $2`, created.ID, postponed); got != 0 {
-				t.Error("a postponement of the changed subscription took effect")
-			}
-		})
-	}
-}
-
 func TestAFailureReportedAfterTheSubscriptionExpiredIsIgnored(t *testing.T) {
 	f := newClaimFixture(t)
-	created := f.subscribe(t, f.body("first"))
+	created := f.follow(t, actionsSource())
 	claim := f.sourceClaim(t)
 	due := f.source(t, claim)
 	if due == nil {
 		t.Fatal("the subscription was not due")
 	}
-	postgres.Exec(t, f.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, created.ID)
+	f.expire(t, created.ID)
 
 	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureUnavailable, "unavailable", time.Minute); err != nil {
 		t.Fatal(err)

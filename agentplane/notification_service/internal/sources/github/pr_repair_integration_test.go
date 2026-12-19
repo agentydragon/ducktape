@@ -17,8 +17,8 @@ import (
 
 func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
 	h := newHarness(t)
-	first := h.follow(pullRequestSource(7), "first")
-	second := h.follow(pullRequestSource(7), "second")
+	first := h.follow(pullRequestSource(7))
+	second := h.follow(pullRequestSource(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
 	if err := h.store.ReleaseSource(t.Context(), claim); err != nil {
@@ -29,7 +29,7 @@ func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
 	if firstNext == nil || secondNext == nil || !firstNext.Equal(*secondNext) || !firstNext.After(time.Now()) {
 		t.Fatalf("next PR checks = %v, %v; want one shared future time", firstNext, secondNext)
 	}
-	if len(h.entries(first.SessionID)) != 0 {
+	if len(h.entries()) != 0 {
 		t.Fatal("initial open PR should produce no events")
 	}
 
@@ -75,7 +75,7 @@ func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
 		githubmodel.EventPullRequest: true, githubmodel.EventPullRequestReview: true,
 		githubmodel.EventCheckRun: true, githubmodel.EventStatus: true,
 	}
-	for _, entry := range h.entries(first.SessionID) {
+	for _, entry := range h.entries() {
 		event, ok := entry.Event.(githubmodel.ObservationEvent)
 		if !ok || !wantEvents[event.Event] {
 			t.Fatalf("unexpected entry identity: %#v", entry.Event)
@@ -95,10 +95,10 @@ func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
 
 func TestPRMaintenanceSeedsOnlyIdleLiveFollowers(t *testing.T) {
 	h := newHarness(t)
-	idle := h.follow(pullRequestSource(7), "idle")
-	cancelled := h.follow(pullRequestSource(8), "cancelled")
-	expired := h.follow(pullRequestSource(9), "expired")
-	retrying := h.follow(pullRequestSource(10), "retrying")
+	idle := h.follow(pullRequestSource(7))
+	cancelled := h.follow(pullRequestSource(8))
+	expired := h.follow(pullRequestSource(9))
+	retrying := h.follow(pullRequestSource(10))
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL`)
 	postgres.Exec(t, h.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	postgres.Exec(t, h.db, `UPDATE subscription SET expires_at = now() - interval '1 day' WHERE id = $1`, expired.ID)
@@ -153,8 +153,8 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
 	reader := metrics.Global(t)
 	h := newHarness(t)
 	reviewsOnly := githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}
-	h.follow(pullRequestSource(7, reviewsOnly), "first")
-	h.follow(pullRequestSource(8, reviewsOnly), "second")
+	h.follow(pullRequestSource(7, reviewsOnly))
+	h.follow(pullRequestSource(8, reviewsOnly))
 	claim := h.claim()
 	h.reconcileAll(claim)
 	if err := h.store.ReleaseSource(t.Context(), claim); err != nil {
@@ -248,7 +248,7 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
 func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testing.T) {
 	reader := metrics.Global(t)
 	h := newHarness(t)
-	sub := h.follow(pullRequestSource(7), "follow")
+	sub := h.follow(pullRequestSource(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
 	if err := h.store.ReleaseSource(t.Context(), claim); err != nil {
@@ -287,7 +287,7 @@ func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testin
 func TestPRBudgetSeparatesAppDiscoveryFromInstallationAndTokenMint(t *testing.T) {
 	reader := metrics.Global(t)
 	h := newHarness(t)
-	h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	// Authorization at subscription creation is outside the PR repair budget.
 	before := metrics.Collect(t, reader)
 	requireBudgetCount(t, before, apiRequestsMetric, "access", "app", "admitted", 0)

@@ -12,8 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -141,6 +140,8 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request, path string) bool
 }
 
 var (
+	// testSession is the Session the fake Dispatcher delivers every watch to.
+	testSession = "session"
 	// testIncarnation owns the Sessions' subscriptions as an Identity incarnation.
 	testIncarnation = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 	// baseAccess is the access to the repository the tests follow.
@@ -207,19 +208,19 @@ func pullRequestSource(number int64, events ...githubmodel.EventFilter) githubmo
 	return source
 }
 
-func (h *harness) follow(source githubmodel.Source, key string) subscriptionstore.Subscription {
+func (h *harness) follow(source githubmodel.Source) subscriptionstore.Subscription {
 	h.t.Helper()
 	access, err := h.provider.Authorize(h.t.Context(), source)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	subscription, err := legacytest.Default(h.db).Subscribe(h.t.Context(), testIncarnation, sourceadapter.Subscribe{
-		SessionID: "session", IdempotencyKey: key, Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7,
-	}, sourceadapter.GitHubAuthorization{Access: access})
-	if err != nil {
+	id := uuid.New()
+	if err := h.store.Follow(h.t.Context(), id, testIncarnation, sourceadapter.WrapGitHubSource(source),
+		sourceadapter.GitHubAuthorization{Access: access}, time.Now().Add(7*24*time.Hour)); err != nil {
 		h.t.Fatal(err)
 	}
-	return subscription
+	h.mailbox.Route(subscriptionstore.ProviderKey(id), testSession)
+	return h.subscription(id)
 }
 
 // deliver is a webhook delivery of the event, as signed HTTP ingress hands it to the fanout.
@@ -316,17 +317,21 @@ func (h *harness) reconcileAll(claim subscriptionstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-func (h *harness) entries(sessionID string) []fixture.Entry {
-	return fixture.MailboxEntries(h.mailbox, sessionID)
+// entries are what was appended to the one Session mailbox that every watch delivers to.
+func (h *harness) entries() []fixture.Entry {
+	return fixture.MailboxEntries(h.mailbox, testSession)
 }
 
 func (h *harness) subscription(id uuid.UUID) subscriptionstore.Subscription {
 	h.t.Helper()
-	subscription, err := legacytest.Default(h.db).GetSubscription(h.t.Context(), testIncarnation, id)
+	subscription, err := h.store.ProviderSubscription(h.t.Context(), id)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return subscription
+	if subscription == nil {
+		h.t.Fatalf("watch %s has no stored status", id)
+	}
+	return *subscription
 }
 
 // payloads are the payloads of the entries, as JSON values.
