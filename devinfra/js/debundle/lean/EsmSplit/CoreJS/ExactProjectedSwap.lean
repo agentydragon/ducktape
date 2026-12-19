@@ -677,58 +677,6 @@ private theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
         (State.assign_comm state cx cy first.value second.value distinct)
       exact congrArg (runUnits fuel tail) same
 
-/-- At execution time a taken assignment has the same effect as a var
-initializer. The two sequences account for the depth of the conditional
-and the assignment expression, including exhaustion at small bounds.
-This comparison is on linked units only: it introduces no declaration. -/
-private theorem runTrueWrite {w : World} (fuel id : Nat) (env : Env)
-    (x : Name) (rhs : Expr) (other : Stmt) :
-    runUnit (W := w) fuel env id (.ite (.bool true) (.expr (.assign (.var x) rhs)) other) =
-      runUnit fuel env id (.decl .var x (.seq .undef (.seq .undef rhs))) := by
-  match fuel with
-  | 0 | 1 | 2 | 3 => rfl
-  | n + 4 =>
-    change inRegion id ((evalExpr (W := w) (n + 1) env rhs >>= fun v =>
-      writeVar env x v >>= fun _ => pure v) >>= fun _ => pure Flow.normal) =
-        inRegion id (evalExpr (n + 1) env rhs >>= fun v => writeVar env x v >>= fun _ => pure .normal)
-    simp only [bind_assoc, pure_bind]
-
-/-- A leading mutable lexical initializer establishes the write capability
-that a linked var already has. Any successful intervening prefix preserves it. -/
-private def trueWriteSwap? (ready : State World.probe) :
-    (pre : List LinkedUnit) → (a b : LinkedUnit) →
-      Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
-  | (p, .decl .let_ z init, envZ) :: rest,
-    (i, .ite (.bool true) (.expr (.assign (.var x) rhs)) other, envX),
-    (j, .decl .const y value, envY) => do
-    let initial ← checkClosed init
-    let write ← checkClosed (.seq .undef (.seq .undef rhs))
-    let moved ← checkClosed value
-    match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
-    | some cx, some cy =>
-      if valid : cx ≠ cy ∧ envZ.vars.lookup z = some cx ∧ ready.cellAt cx = some ⟨none, true⟩ then
-        return ⟨by
-          intro w display n
-          let start := linkState w display ready
-          simp only [List.cons_append, runUnits_cons_apply, unitStep]
-          rcases runDecl (w := w) (kind := .let_) initial valid.2.1 n p with stopped | done
-          · rw [stopped]; rfl
-          rw [done start nofun]
-          let state := { start.assign cx initial.value with region := 0 }
-          have live : Writable state cx := by
-            refine ⟨initial.value, ?_⟩
-            change (start.assign cx initial.value).cellAt cx = _
-            have pending : start.cellAt cx = some ⟨none, true⟩ := valid.2.2
-            rw [State.cellAt_assign_self, pending]
-            rfl
-          have swap := commute (kindX := .var) (kindY := .const) write moved hx hy valid.1
-            i j n rest [] (s := state) (fun _ => live) nofun
-          simp only [runUnits_append, runUnits, runTrueWrite] at swap ⊢
-          exact swap⟩
-      else none
-    | _, _ => none
-  | _, _, _ => none
-
 export ExchangeScript (exchanges scriptFor)
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
@@ -1435,8 +1383,7 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>
     ((ConstantCallSwap.certificate? ready pre b a).map fun ⟨cert⟩ => constant (.backward cert)) <|>
     use (checkScalarArray ready pre a b <|>
-    ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-    trueWriteSwap? ready pre a b) <|>
+    ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩)) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>

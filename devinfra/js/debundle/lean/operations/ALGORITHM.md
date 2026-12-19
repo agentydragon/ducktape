@@ -1696,6 +1696,12 @@ checks the same obligations in reverse order. The [test](Operations/PropertyRead
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
 
+[Conditional assignment](static_graph_test.mjs) uses the actual
+`if (true) state = 1` row. The machine charges three transitions before
+the assignment and checks the writable destination at the reached state.
+A separate constant can cross it. Moving `const snapshot = state`
+before the assignment changes the result and fails the check.
+
 For `7; const box = {};`, the [move test](Operations/MoveTest.lean)
 requires the first completion at six ticks. The discarded number and
 allocation cross only after comparing both machine prefixes. Replacing
