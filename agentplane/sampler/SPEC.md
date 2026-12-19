@@ -426,8 +426,7 @@ omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
 The top-level `context_compatibility_route_groups` map names groups of route IDs from `models`
-(`group: {routes: [...]}`). It replaces the deprecated `context_compatibility_groups` map of plain
-lists; a file sets at most one of them. Each route can appear at most once across the groups. Membership declares that each
+(`group: {routes: [...]}`). Each route can appear at most once across the groups. Membership declares that each
 model can consume the context windows produced by every other member, including retained
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.

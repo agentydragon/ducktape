@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func newSettings(mutate func(*samplerconfig.Settings)) (Settings, error) {
@@ -41,14 +40,6 @@ func validationError(t *testing.T, err error) (fields, rules []string) {
 		t.Fatalf("error %v (%T), want *ValidationError", err, err)
 	}
 	return strings.Split(invalid.Field(), ","), strings.Split(invalid.Rule(), ",")
-}
-
-func routes(names ...any) *structpb.ListValue {
-	list, err := structpb.NewList(names)
-	if err != nil {
-		panic(err)
-	}
-	return list
 }
 
 func svid(server string) *peertlsconfig.ClientTLS {
@@ -102,7 +93,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			other := responsesModel()
 			other.ProviderModel = proto.String("other-model")
 			c.Models["other"] = other
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": routes("test-model", "other")}
+			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{"test-model", "other"}}}
 		},
 		"automatic compaction on lite Responses": func(c *samplerconfig.Settings) { c.Models["test-model"].AutoCompactTokens = proto.Int32(250) },
 		"continuation over a WebSocket without store": func(c *samplerconfig.Settings) {
@@ -286,12 +277,6 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 	directTarget := func(target string) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) { c.GetInsecureLocaltestDirectExecutor().Target = proto.String(target) }
 	}
-	groups := func(members map[string]*structpb.ListValue) func(*samplerconfig.Settings) {
-		return func(c *samplerconfig.Settings) {
-			c.Models["chat"] = chatModel()
-			c.ContextCompatibilityGroups = members
-		}
-	}
 	type check struct {
 		mutate func(*samplerconfig.Settings)
 		field  string
@@ -319,18 +304,6 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 		"Actions socket with a query": {func(c *samplerconfig.Settings) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock?x=1")}}
 		}, "actions.tls"},
-		"group with unknown route": {groups(map[string]*structpb.ListValue{"a": routes("unknown")}), "context_compatibility_groups"},
-		"group repeats a route":    {groups(map[string]*structpb.ListValue{"a": routes("test-model", "test-model")}), "context_compatibility_groups"},
-		"route in two groups":      {groups(map[string]*structpb.ListValue{"a": routes("test-model"), "b": routes("test-model")}), "context_compatibility_groups"},
-		"group mixes APIs":         {groups(map[string]*structpb.ListValue{"a": routes("test-model", "chat")}), "context_compatibility_groups"},
-		"group lists a non-string": {groups(map[string]*structpb.ListValue{"a": routes(1.0)}), "context_compatibility_groups"},
-		"group name untrimmed":     {groups(map[string]*structpb.ListValue{" a": routes("test-model")}), "context_compatibility_groups"},
-		"group mixes Responses dialects": {func(c *samplerconfig.Settings) {
-			standard := responsesModel()
-			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-			c.Models["standard"] = standard
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("test-model", "standard")}
-		}, "context_compatibility_groups"},
 		"provider lease overflows time.Duration": {func(c *samplerconfig.Settings) {
 			c.ProviderResponseHeaderTimeout = durationpb.New(math.MaxInt32 * time.Second)
 			c.ProviderIdleTimeout = durationpb.New(math.MaxInt32 * time.Second)
@@ -519,26 +492,16 @@ func TestExportPagingSettings(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once context_compatibility_groups is reserved.
 func TestContextCompatibleRoutes(t *testing.T) {
-	for form, set := range map[string]func(*samplerconfig.Settings){
-		"legacy": func(c *samplerconfig.Settings) {
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("left", "right"), "b": routes("other")}
-		},
-		"route groups": func(c *samplerconfig.Settings) {
-			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{
-				"a": {Routes: []string{"left", "right"}}, "b": {Routes: []string{"other"}},
-			}
-		},
-	} {
-		s := fixtureSettings()
-		set(s.Settings)
-		if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
-			t.Errorf("%s: routes %v", form, got)
-		}
-		if got := s.ContextCompatibleRoutes("absent"); got != nil {
-			t.Errorf("%s: ungrouped route has group %v", form, got)
-		}
+	s := fixtureSettings()
+	s.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{
+		"a": {Routes: []string{"left", "right"}}, "b": {Routes: []string{"other"}},
+	}
+	if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
+		t.Errorf("routes %v", got)
+	}
+	if got := s.ContextCompatibleRoutes("absent"); got != nil {
+		t.Errorf("ungrouped route has group %v", got)
 	}
 }
 
@@ -560,10 +523,6 @@ func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 		rule   string
 	}{
 		{"one API shape", groups(map[string][]string{"a": {"test-model", "other"}, "b": {"chat"}}), ""},
-		{"beside the legacy form", func(c *samplerconfig.Settings) {
-			groups(map[string][]string{"a": {"test-model"}})(c)
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"b": routes("other")}
-		}, "settings.context_groups_form"},
 		{"unknown route", groups(map[string][]string{"a": {"unknown"}}), "settings.context_group_routes"},
 		{"route in two groups", groups(map[string][]string{"a": {"test-model"}, "b": {"test-model"}}), "settings.context_group_membership"},
 		{"group mixes APIs", groups(map[string][]string{"a": {"test-model", "chat"}}), "settings.context_group_shape"},

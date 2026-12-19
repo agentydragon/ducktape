@@ -1,6 +1,6 @@
 // The central Sampler's settings file (JSON). The database URL is not a setting: the Secret-backed
 // AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL supplies it.
-// URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
+// URL shapes, the direct executor address, extra headers, chat compaction
 // templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
@@ -13,7 +13,6 @@ import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
@@ -37,11 +36,6 @@ message Settings {
     id: "settings.model_auth"
     message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
     expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) : has(auth.bearer) || has(auth.agentplane_ingress)))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.context_groups_form"
-    message: "set only one of context_compatibility_route_groups and the deprecated context_compatibility_groups"
-    expression: "size(this.context_compatibility_groups) == 0 || size(this.context_compatibility_route_groups) == 0"
   };
   option (buf.validate.message).cel = {
     id: "settings.context_group_routes"
@@ -125,10 +119,8 @@ message Settings {
   }];
   // Groups of model routes whose provider contexts are interchangeable, keyed by group name.
   map<string, RouteGroup> context_compatibility_route_groups = 82 [(buf.validate.field).map.keys.string.pattern = "^\\S(?:.*\\S)?$"];
-  // Deprecated: use context_compatibility_route_groups. Each value is a list of route names, checked in Go.
-  // CLEANUP(added 2026-12-17): reserve once the producers write context_compatibility_route_groups (step 2 of the
-  // roll) and step 2 is deployed; then drop the google/protobuf/struct.proto import.
-  map<string, google.protobuf.ListValue> context_compatibility_groups = 10 [deprecated = true];
+  reserved 10;
+  reserved context_compatibility_groups;
   string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
   // Exact service SPIFFE IDs admitted on the mTLS listener.
   repeated string service_callers = 12 [(buf.validate.field).repeated = {
