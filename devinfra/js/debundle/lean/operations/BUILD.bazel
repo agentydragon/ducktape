@@ -3850,12 +3850,18 @@ test_runner(
     src = "Operations/OrderedAliasTest.lean",
     module_system = True,
     deps = [
-        ":operations_fixed_layout_contract",
+        ":operations_machine_startup_evidence",
         ":operations_ordered_machine",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+assert_no_deps(
+    name = "ordered_alias_no_recursive_comparison_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    targets = ["//devinfra/js/debundle/lean/operations:ordered_alias_runner"],
 )
 
 js_test(
@@ -6471,8 +6477,6 @@ lean_library(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_startup_evidence",
-        ":operations_ordered_placement",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
@@ -6483,8 +6487,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.FixedLayout.Exact.allOutcomes",
         "EsmSplit.Approaches.Operations.FixedLayout.Exact.startup",
-        "EsmSplit.Approaches.Operations.FixedLayout.ordered",
-        "EsmSplit.Approaches.Operations.FixedLayout.orderedStartup",
         "EsmSplit.Approaches.Operations.FixedLayout.published",
     ],
     deps = [":operations_fixed_layout_contract"],
