@@ -653,7 +653,7 @@ the matching contract. The sampler replays the active conversation window, inclu
 compaction, and leaves the provider to handle incompatible reasoning.
 If a Chat Completions route is removed, an idle, settled Session can switch to another Chat
 Completions route and replay its retained messages and tool calls. The top-level
-`context_compatibility_route_groups` map (formerly `context_compatibility_groups`) lists routes that can consume
+`context_compatibility_route_groups` map lists routes that can consume
 each other's context windows.
 Each named group uses one API shape. Chat Completions, Responses and Anthropic Messages support switches between group
 members with matching connection, tool encoding and continuation settings. Other switches require the
