@@ -224,13 +224,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if sampler := ingressSettings.GetSamplerServiceActor(); sampler != "" {
-		maintenance, err := auth.Services([]string{sampler})
+		samplerMethods, err := auth.Services([]string{sampler})
 		if err != nil {
-			return fmt.Errorf("configure Sampler journal maintenance caller: %w", err)
+			return fmt.Errorf("configure Sampler journal protection caller: %w", err)
 		}
-		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
-		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
-		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = samplerMethods
+		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = samplerMethods
 		if pushRule, err = pushRule.AllowServiceCallers([]string{sampler}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
@@ -266,9 +265,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
 	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(),
-	})
-	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
-		History: history, RequestTimeout: c.requestTimeout(),
 	})
 	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),

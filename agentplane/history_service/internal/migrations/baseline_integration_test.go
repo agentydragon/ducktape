@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -98,5 +99,23 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=28 AND is_applied`) != 1 {
 		t.Fatal("baseline recorded more than once")
+	}
+}
+
+func TestDropHTTPBodiesPreservesJournal(t *testing.T) {
+	db := baselineDB(t)
+	migratetest.UpTo(t, db, schema, 36)
+	id := uuid.New()
+	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,1,'fixture-source')`, id)
+	postgres.Exec(t, db, `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,1,'reference',31)`, id)
+	postgres.Exec(t, db, `INSERT INTO session_http_body(session_id,cursor,payload,captured_at)
+		VALUES($1,1,'diagnostic',now())`, id)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM session_event JOIN session_history ON session_history.id=session_id
+		WHERE session_id=$1 AND cursor=1 AND last_cursor=1 AND payload='reference'
+		AND to_regclass('session_http_body') IS NULL`, id) != 1 {
+		t.Fatal("expected only the detached body table to be removed")
 	}
 }
