@@ -125,8 +125,9 @@ func TestCodeModeFramePruningRetriesAChangedLayout(t *testing.T) {
 		LockBudget: DefaultJournalCompactionOptions().LockBudget,
 		BeforeBatch: func(_ context.Context, sourceBytes int64) error {
 			pacedBytes += sourceBytes
-			if guarded++; guarded == 1 {
-				// A concurrent repack replaces the row this batch read.
+			// Opening the Session journaled cursors before first, one batch each.
+			if guarded++; guarded == int(first) {
+				// A concurrent repack replaces the frame row this batch read.
 				retriedBytes = sourceBytes
 				replaceRowsWithBlock(t, store, session.ID, first, opening)
 			}
@@ -139,7 +140,7 @@ func TestCodeModeFramePruningRetriesAChangedLayout(t *testing.T) {
 		},
 	}
 	result, err := store.PruneCodeModeFrames(t.Context(), session.ID, options)
-	if err != nil || result.PrunedFrames != 3 || result.ChangedBlocks != 1 || result.ChangedOrdinaryRows != 0 || guarded != 2 {
+	if err != nil || result.PrunedFrames != 3 || result.ChangedBlocks != 1 || result.ChangedOrdinaryRows != 0 || guarded != int(first)+1 {
 		t.Fatalf("apply after concurrent repack: %+v, guarded=%d, %v", result, guarded, err)
 	}
 	if scannedEvents != result.ScannedEvents || scannedBytes != pacedBytes-retriedBytes ||
