@@ -127,7 +127,7 @@ spec:
                 - alertname =~ "Watchdog|InfoInhibitor|RoamingNodeOffline"
               receiver: "null"
             - matchers:
-                - alertname =~ "CDIStorageProfilesIncomplete|KubeVersionMismatch|NodeFilesystemAlmostOutOfSpace|TanaMcpFacadeProbeStale|CPUThrottlingHigh|KubeQuotaFullyUsed|KubeContainerWaiting|NodeMemoryMajorPagesFaults"
+                - alertname =~ "CDIStorageProfilesIncomplete|NodeFilesystemAlmostOutOfSpace|TanaMcpFacadeProbeStale|CPUThrottlingHigh|KubeQuotaFullyUsed|KubeContainerWaiting|NodeMemoryMajorPagesFaults"
               receiver: "null"
             - matchers:
                 - alertname = KubeJobFailed
