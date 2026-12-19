@@ -36,36 +36,46 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- Evidence for the published level. A checked prefix can be interpreted
-later, in either its original world domain or a narrower deployment. -/
-inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Prop where
-  | initial (same : a = b) : BehaviorEvidence ps a b .allOutcomes
-  | placed {worlds : World → Prop} {work : MachineFamily.Prepared a b}
-      (placement : JointDecision.Placement worlds work)
-      (admitted : ∀ w, HostPromise.Worlds ps w → worlds w) : BehaviorEvidence ps a b .allOutcomes
+/-- Only replay and pivot decisions still need the legacy interpretation. -/
+inductive ScheduleAudit (ps : List HostPromise) (a b : Program) : Strength → Prop where
   | replayed {effective : List HostPromise} {work : MachineFamily.Prepared a b}
       (ready : work.pair.before.ready = work.pair.after.ready) (boundary : MachineFamily.Boundary work.pair)
       (replay : StableRead.Replay effective work.pair.before.ready work.rows.before.units work.rows.after.units)
       (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
-      BehaviorEvidence ps a b .allOutcomes
-  | dense {effective : List HostPromise} (checked : DenseDecision.Checked effective a b)
-      (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
-      BehaviorEvidence ps a b .allOutcomes
-  | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : BehaviorEvidence ps a b .upToStop
+      ScheduleAudit ps a b .allOutcomes
+  | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : ScheduleAudit ps a b .upToStop
   | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
-      (certificate : rows.Certificate ps level) : BehaviorEvidence ps a b level
+      (certificate : rows.Certificate ps level) : ScheduleAudit ps a b level
 
-theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
-    (evidence : BehaviorEvidence ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
-    BehaviorEvidence qs a b level := by
+theorem ScheduleAudit.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
+    (evidence : ScheduleAudit ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
+    ScheduleAudit qs a b level := by
   cases evidence with
-  | initial same => exact .initial same
-  | placed placement admitted => exact .placed placement (fun w hw => admitted w (admit w hw))
   | @replayed effective work ready boundary replay admitted =>
     exact .replayed (work := work) ready boundary replay (fun w hw => admitted w (admit w hw))
-  | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
   | seed hit => exact .seed hit
   | linked certificate => exact .linked (certificate.mono admit)
+
+/-- Keep the interpretation with the verdict. Machine placements retain just
+the admitted checkpoint proof, independent of the startup route. -/
+inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Type where
+  | initial (same : a = b) : BehaviorEvidence ps a b .allOutcomes
+  | machine (checked : MachineFamily.CheckedFor (HostPromise.Worlds ps) a b) :
+      BehaviorEvidence ps a b .allOutcomes
+  | audit {level : Strength} (saved : ScheduleAudit ps a b level) : BehaviorEvidence ps a b level
+
+theorem restrictFamily {worlds : World → Prop} {ps : List HostPromise} {a b : Program}
+    (checked : MachineFamily.CheckedFor worlds a b) (admit : ∀ w, HostPromise.Worlds ps w → worlds w) :
+    MachineFamily.CheckedFor (HostPromise.Worlds ps) a b :=
+  ⟨checked.sameExports, fun w hw => checked.before w (admit w hw)⟩
+
+def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
+    (evidence : BehaviorEvidence ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
+    BehaviorEvidence qs a b level :=
+  match evidence with
+  | .initial same => .initial same
+  | .machine checked => .machine (restrictFamily checked admit)
+  | .audit saved => .audit (saved.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
@@ -94,16 +104,16 @@ inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
 
 def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
   | .recordScalar hit => ⟨.allOutcomes, by obtain ⟨_, saved, _⟩ := hit; exact saved.boundary.exported,
-      by obtain ⟨_, saved, rows⟩ := hit; exact .placed ⟨saved, .recordScalar rows⟩ (fun _ _ => trivial)⟩
+      .machine (by obtain ⟨_, saved, _⟩ := hit; exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
-      by obtain ⟨_, h⟩ := hit; exact .seed h⟩
+      .audit (by obtain ⟨_, h⟩ := hit; exact .seed h)⟩
   | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
-      by cases hit with | found saved rows => exact .placed ⟨saved, .append rows⟩ (fun _ _ => trivial)⟩
+      .machine (by cases hit with | found saved _ => exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
-      by cases hit with | found saved rows admit => exact .placed ⟨saved, .record rows⟩ admit⟩
+      .machine (by cases hit with | found saved _ admit => exact restrictFamily saved.checked admit)⟩
 
-/-- Both checked selections publish their original evaluator strength. -/
+/-- Expose the observation level certified by the chosen rule. -/
 abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result.strength
 
 def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
@@ -170,21 +180,20 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
   checked.placement.links
 
 /-- Publish the very family checked on this cut. Its export boundary and
-all-budget checkpoint justify the exact level; keep the resolved rows for
-the observation audit without rechecking the schedule. -/
+all-budget checkpoint justify the exact level. -/
 def Checked.ofMachinePlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
-    (placed : JointDecision.Placement (fun _ => True) work) : Checked ps a b allow :=
-  let family := placed.saved.checked.unconditional
-  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ _ => trivial)⟩)
+    (placed : JointPlacement.Saved (fun _ => True) work) : Checked ps a b allow :=
+  let family := placed.checked.unconditional
+  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .machine (restrictFamily placed.checked (fun _ _ => trivial))⟩)
     none (.machine family)
 
 /-- Keep the admitted-world family with its original proof domain when
 the exchange uses a host promise. -/
 def Checked.ofAdmittedPlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
-    (placed : JointDecision.Placement (HostPromise.Worlds ps) work)
+    (placed : JointPlacement.Saved (HostPromise.Worlds ps) work)
     (steps : SuspendExchange.PrefixPlan) : Checked ps a b allow :=
-  let family := placed.saved.checked
-  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ hw => hw)⟩)
+  let family := placed.checked
+  .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .machine family⟩)
     none (.conditional family work steps)
 
 /-- Inspect the first supplied crossing before choosing a script proof.
@@ -262,8 +271,8 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
-  if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
-    return .ofMachinePlacement swap ⟨saved, .constant call⟩
+  if let some (saved, _) := ConstantCallPlacement.check? work savedBoundary then
+    return .ofMachinePlacement swap saved
   if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.forwarded? work savedBoundary then
@@ -273,7 +282,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some ⟨rows⟩ := ArithmeticPlacement.check? pair.before.ready work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
-      return .ofMachinePlacement swap ⟨saved, .arithmetic rows⟩
+      return .ofMachinePlacement swap saved
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.append? work plan savedBoundary then
@@ -298,11 +307,11 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
-      return .ofMachinePlacement swap ⟨saved, .segment order⟩
+      return .ofMachinePlacement swap saved
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩) none
+  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .audit (.replayed (work := work) ready linked replay (fun _ hw => hw))⟩) none
     (planFor promises work plan (some ⟨linked⟩))
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
@@ -385,7 +394,7 @@ private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
 Keep the machine proof on the original installed rows at every fuel. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
     (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
-    Option (MachineFamily.Checked p q × PLift (BehaviorEvidence promises p q .allOutcomes)) := do
+    Option (MachineFamily.Checked p q) := do
   let pair := work.pair
   let rows := work.rows
   guard (promises.contains .nativeArrayIteration)
@@ -393,21 +402,20 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
     rows.before.full.any (fun u => match u.stmt with
       | .decl _ _ e => PrefixProjection.variableSpread e
       | _ => false))
-  let ⟨ready⟩ ← work.initial
+  let _ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
   let boundary : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  if let some (machine, ⟨checked⟩) := DenseDecision.joint? promises work plan.get boundary then
-    return (machine, ⟨.dense checked (fun _ hw => hw)⟩)
+  if let some (machine, _) := DenseDecision.joint? promises work plan.get boundary then
+    return machine
   let linked := fullSchedules rows
-  let ⟨proof⟩ ← checkDenseExchangeRows? promises pair.before pair.after plan.get linked
-  let machine ← (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
-  return (machine, ⟨.linked (pair := pair) (rows := linked) ⟨ready, promises, fun _ hw => hw, proof⟩⟩)
+  let _ ← checkDenseExchangeRows? promises pair.before pair.after plan.get linked
+  (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
 
 def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (plan : Thunk (Option (List Nat))) :
-    Option (MachineFamily.Checked p q × PLift (BehaviorEvidence promises p q .allOutcomes)) :=
+    Option (MachineFamily.Checked p q) :=
   checkDenseWork? promises (MachineFamily.prepare pair rows initial) plan
 
 /-- A discarded string or number rules out both dense paths for every script. -/
@@ -491,8 +499,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
-    if let some (machine, ⟨evidence⟩) := checkDenseWork? promises work.get plan then
-      return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports, evidence⟩) none (.machine machine)
+    if let some machine := checkDenseWork? promises work.get plan then
+      return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports,
+        .machine ⟨machine.sameExports, fun w _ => machine.before w⟩⟩) none (.machine machine)
     let firstFailure : Thunk AllOutcomesFailure := Thunk.mk fun _ =>
       AllOutcomesFailure.ofExchange refusal (locateScheduleUnit source candidate before after)
         (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
@@ -516,7 +525,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return savedScript work.get plan boundary
-      return .exchanged allowed (.ordinary ⟨strength, exports, .linked (pair := pair) certificate⟩) allOutcomesFailure route
+      return .exchanged allowed (.ordinary ⟨strength, exports, .audit (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

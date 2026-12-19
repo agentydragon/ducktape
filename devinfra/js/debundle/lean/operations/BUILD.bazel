@@ -2387,18 +2387,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_arithmetic_audit",
-    testonly = True,
-    srcs = ["Operations/ArithmeticAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_arithmetic_placement",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-        "//devinfra/js/debundle/lean:corejs_linked_step",
-    ],
-)
-
-lean_library(
     name = "operations_arithmetic_prefix",
     testonly = True,
     srcs = ["Operations/ArithmeticPrefix.lean"],
@@ -3166,21 +3154,9 @@ lean_library(
     srcs = ["Operations/LegacyHolds.lean"],
     module_system = True,
     deps = [
-        ":operations_arithmetic_audit",
-        ":operations_constant_call_audit",
-        ":operations_dense_audit",
-        ":operations_forwarded_closure_audit",
         ":operations_graph",
-        ":operations_joint_placement",
-        ":operations_lexical_exchange",
-        ":operations_property_read_audit",
-        ":operations_record_rotation_audit",
-        ":operations_record_scalar_audit",
-        ":operations_regexp_audit",
-        ":operations_regexp_factory_audit",
         ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
-        ":operations_string_append_audit",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )
@@ -3191,7 +3167,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.BehaviorEvidence.holds",
         "EsmSplit.Approaches.Operations.ExactRows.holds",
-        "EsmSplit.Approaches.Operations.JointDecision.Placement.runs",
+        "EsmSplit.Approaches.Operations.ScheduleAudit.holds",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
     ],
     deps = [":operations_legacy_holds"],
@@ -6204,19 +6180,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_schedule$",
     ],
     targets = ["//devinfra/js/debundle/lean/operations:operations_dense_decision"],
-)
-
-lean_library(
-    name = "operations_dense_audit",
-    testonly = True,
-    srcs = ["Operations/DenseAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_dense_decision",
-        ":operations_record_rotation_audit",
-        "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_linked_step",
-    ],
 )
 
 lean_proof_test(

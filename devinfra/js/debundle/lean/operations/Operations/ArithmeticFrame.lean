@@ -32,27 +32,22 @@ an unsupported expression with an empty list is not a certified closed read. -/
 
 abbrev Agree (t s : State World.probe) (cells : List Addr) := ∀ c ∈ cells, t.cellAt c = s.cellAt c
 
-private theorem moveRead {s t : State World.probe} {env e v cs k depth}
-    (h : MachineProjection.Derivation [] s env e v cs k) (shape : depth? e = some depth)
+private theorem moveRead {s t : State World.probe} {env e v cs k}
+    (h : MachineProjection.Derivation [] s env e v cs k) (shape : supported e = true)
     (same : Agree t s (operands env e)) : MachineProjection.Derivation [] t env e v cs k := by
-  induction h generalizing depth with
+  induction h with
   | literal lit => exact .literal lit
   | named bound live => exact .named bound ((same _ (by simp [operands, bound])).trans live)
   | direct mem _ => simp at mem
   | @binary a b x y op v l r i j left right ok ihl ihr =>
-    cases ha : depth? a with
-    | none => simp [depth?, ha] at shape
-    | some da =>
-      cases hb : depth? b with
-      | none => simp [depth?, ha, hb] at shape
-      | some db =>
-        exact .binary
-          (ihl ha (fun c hc => same c (List.mem_append_left _ hc)))
-          (ihr hb (fun c hc => same c (List.mem_append_right _ hc))) ok
-  | conditional => simp [depth?] at shape
+    obtain ⟨ha,hb⟩ := Bool.and_eq_true_iff.mp shape
+    exact .binary
+      (ihl ha (fun c hc => same c (List.mem_append_left _ hc)))
+      (ihr hb (fun c hc => same c (List.mem_append_right _ hc))) ok
+  | conditional => simp [supported] at shape
 
-private theorem noInner {e depth} (env : Env) (shape : depth? e = some depth) : inner env e = [] := by
-  cases e <;> first | rfl | simp [depth?] at shape
+private theorem noInner {e} (env : Env) (shape : supported e = true) : inner env e = [] := by
+  cases e <;> first | rfl | simp [supported] at shape
 
 /-- A nested assignment gives the same value to its target and to the
 declaration capturing the expression. Preserve the order and any aliases. -/
@@ -95,43 +90,41 @@ theorem Replay.unchanged {s t u last} (r : Replay s t u last) (c) (away : c ∉ 
   rw [r.result]
   exact otherCell _ _ _ away
 
-/-- The value, write order and both bounds are fixed before choosing a peer state. -/
+/-- The value, write order and machine threshold are fixed before choosing a peer state. -/
 structure Recipe (s : State World.probe) (u : LinkedUnit) (last : State World.probe) where
   value : Val
-  depth : Nat
   threshold : Nat
   reference : last = post s (writes u) value
   atState : ∀ t, Agree t s (reads u ++ writes u) → ∃ b : Budget t [u],
-    b.next = post t (writes u) value ∧ b.depth = depth ∧ b.threshold = threshold
+    b.next = post t (writes u) value ∧ b.threshold = threshold
 
-private theorem rowRecipe {s u last depth} (h : Row s u last depth) :
-    ∃ f : Recipe s u last, f.depth = depth := by
+private theorem rowRecipe {s u last} (h : Row s u last) : Nonempty (Recipe s u last) := by
   cases h with
-  | @decl env e v mid cost depth id dest kind x init bound lex =>
+  | @decl env e v mid cost id dest kind x init bound lex =>
     cases init with
-    | @read e v cs cost depth src shape =>
-      refine ⟨⟨v, max (depth+1) 0, max (cost+3) 0, ?_, ?_⟩, by simp⟩
+    | @read e v cs cost src shape =>
+      refine ⟨⟨v, max (cost+3) 0, ?_, ?_⟩⟩
       · simp [writes, noInner env shape, bound, post]
       intro t same
       have ops := fun c (hc : c ∈ operands env e) => same c (List.mem_append_left _ hc)
       let b := single (id := id) (.read (moveRead src shape ops) shape) bound lex
-      refine ⟨b, ?_, rfl, rfl⟩
+      refine ⟨b, ?_, rfl⟩
       change {t.assign dest v with region := 0} = _
       simp [writes, noInner env shape, bound, post]
-    | @write name cell old rhs v cs cost depth linked live src shape =>
-      refine ⟨⟨v, max (max 1 depth+1+1) 0, max (cost+4+3) 0, ?_, ?_⟩, by simp⟩
+    | @write name cell old rhs v cs cost linked live src shape =>
+      refine ⟨⟨v, max (cost+4+3) 0, ?_, ?_⟩⟩
       · simp [writes, inner, linked, bound, post]
       intro t same
       have atCell := same cell (by simp [reads, writes, inner, linked])
       have ops := fun c (hc : c ∈ operands env rhs) => same c (List.mem_append_left _ hc)
       let b := single (id := id) (.write linked (atCell.trans live) (moveRead src shape ops) shape) bound lex
-      refine ⟨b, ?_, rfl, rfl⟩
+      refine ⟨b, ?_, rfl⟩
       change {(t.assign cell v).assign dest v with region := 0} = _
       simp [writes, inner, linked, bound, post]
 
-private theorem one {s u last d} (h : Rows s [u] last d) : Row s u last d := by
+private theorem one {s u last} (h : Rows s [u] last) : Row s u last := by
   cases h with
-  | cons row tail => cases tail; simpa using row
+  | cons row tail => cases tail; exact row
 
 private theorem sameBound {i j : Nat} {s t : State World.probe}
     (eq : ∀ n, (if n < i then Res.fuel else Res.ok () s) = (if n < j then .fuel else .ok () t)) :
@@ -145,10 +138,10 @@ private theorem sameBound {i j : Nat} {s t : State World.probe}
 /-- Recover a fixed recipe from any checked singleton, even when the checker
 that supplied it hides its numeric thresholds behind an existential. -/
 theorem recipe {s u} (b : Budget s [u]) :
-    ∃ f : Recipe s u b.next, f.depth = b.depth ∧ f.threshold = b.threshold := by
-  obtain ⟨f,hd⟩ := rowRecipe (one b.rows)
-  obtain ⟨base,_,_,hm⟩ := f.atState s (fun _ _ => rfl)
-  refine ⟨f, hd, hm.symm.trans ?_⟩
+    ∃ f : Recipe s u b.next, f.threshold = b.threshold := by
+  obtain ⟨f⟩ := rowRecipe (one b.rows)
+  obtain ⟨base,_,hm⟩ := f.atState s (fun _ _ => rfl)
+  refine ⟨f, hm.symm.trans ?_⟩
   apply sameBound (s := linkState World.probe [] base.next) (t := linkState World.probe [] b.next)
   intro n
   exact (base.run n World.probe trivial []).symm.trans (b.run n World.probe trivial [])
@@ -156,13 +149,13 @@ theorem recipe {s u} (b : Budget s [u]) :
 /-- Complete binding records on the actual inputs and destinations suffice. -/
 theorem replay {s u} (b : Budget s [u]) (t : State World.probe)
     (same : Agree t s (reads u ++ writes u)) : Nonempty (Replay s t u b.next) := by
-  obtain ⟨f,_,_⟩ := recipe b
-  obtain ⟨peer,h,_,_⟩ := f.atState t same
+  obtain ⟨f,_⟩ := recipe b
+  obtain ⟨peer,h,_⟩ := f.atState t same
   exact ⟨⟨peer,f.value,f.reference,h,same⟩⟩
 
-theorem ofTrace {s u last d} (h : Rows s [u] last d) : ∃ b : Budget s [u], b.next = last := by
-  obtain ⟨f,_⟩ := rowRecipe (one h)
-  obtain ⟨b,hb,_,_⟩ := f.atState s (fun _ _ => rfl)
+theorem ofTrace {s u last} (h : Rows s [u] last) : ∃ b : Budget s [u], b.next = last := by
+  obtain ⟨f⟩ := rowRecipe (one h)
+  obtain ⟨b,hb,_⟩ := f.atState s (fun _ _ => rfl)
   exact ⟨b,hb.trans f.reference.symm⟩
 
 def agree? (t s : State World.probe) (cells : List Addr) : Option (PLift (Agree t s cells)) :=

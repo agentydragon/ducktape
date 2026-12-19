@@ -26,7 +26,7 @@ public def main : IO Unit := do
   let keys := reads u ++ writes u
   let some ⟨agree⟩ := agree? t s keys | throw (IO.userError "unrelated cell blocked transport")
   have _ := replay ref t agree
-  unless ref.depth == 4 && ref.threshold == 12 do throw (IO.userError "wrong cutoffs")
+  unless ref.threshold == 12 do throw (IO.userError "wrong cutoff")
   let .fuel := Machine.runUnits 11 [u] t | throw (IO.userError "early machine completion")
   let .ok () last := Machine.runUnits 12 [u] t | throw (IO.userError "machine")
   unless last.cellAt balance == some ⟨some (.num 9),true⟩ &&
@@ -50,10 +50,10 @@ public def main : IO Unit := do
   let post (e : Expr) : LinkedUnit := (u.id, .decl .const "posted" (.assign (.var "balance") e), u.env)
   let balanced := post (add (add one one) (add one one))
   let nested := post (add (add (add one one) one) one)
-  let some l := ArithmeticPlacement.singleton? s balanced | throw (IO.userError "balanced budget")
-  let some r := ArithmeticPlacement.singleton? s nested | throw (IO.userError "nested budget")
-  unless (MachinePrefix.compareBudgets? l.toPrefixBudget r.toPrefixBudget).isSome do
+  unless (ArithmeticPlacement.check? s [balanced] [nested]).isSome do
     throw (IO.userError "reassociation changed the machine cost or store")
-  unless l.depth == 5 && r.depth == 6 do throw (IO.userError "lost row depths")
+  let changedValue := post (add (add (add one one) one) (.num 2))
+  if (ArithmeticPlacement.check? s [balanced] [changedValue]).isSome then
+    throw (IO.userError "equal cost hid a different store")
   let unknown : LinkedUnit := (4,.expr .undef,u.env)
   if (ArithmeticPlacement.check? s [u,unknown] [u,unknown]).isSome then throw (IO.userError "unchecked tail")

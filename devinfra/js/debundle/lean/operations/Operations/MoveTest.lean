@@ -384,7 +384,7 @@ private def testInitializerPlacement : IO Unit := do
     if let some placed := joint then
       have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =
           Machine.runProgram w d fuel candidate := fun w d fuel =>
-        MachineCheckpoint.transfer (placed.saved.checked.before w trivial d fuel)
+        MachineCheckpoint.transfer (placed.checked.before w trivial d fuel)
       for fuel in [:5] do
         for program in [original, candidate] do
           match beforeJobs World.probe [] fuel program with
