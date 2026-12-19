@@ -1225,7 +1225,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         environment_runtime_key_files=(_BUILDBUDDY_KEY,),
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
-    environment_shadow.access(chart, env)
+    shadow_account = environment_shadow.access(chart, env)
+    environment_shadow.canary(chart, env, shadow_account, runner_gateway_workload.SESSIONS_IMAGE)
     _allow_http_body_job_mimir_queries(chart, env)
     EnvironmentSandboxTemplate(
         chart,

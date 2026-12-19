@@ -70,6 +70,18 @@ def test_shadow_access(staging_manifests: list[dict[str, Any]]) -> None:
     }
 
 
+def test_shadow_isolated_from_serving_dispatcher(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", "environment-shadow")["spec"]["template"]
+    assert pod["spec"]["serviceAccountName"] == "environment-shadow"
+    container = one(pod["spec"]["containers"])
+    assert container["args"] == ["--environment-shadow-only"]
+    assert [e["valueFrom"]["secretKeyRef"] for e in container["env"] if "valueFrom" in e] == [
+        {"name": role_secret_name(SHADOW_ROLE), "key": "uri"}
+    ]
+    service = find_resource(staging_manifests, "Service", "sessions")
+    assert not service["spec"]["selector"].items() <= pod["metadata"]["labels"].items()
+
+
 def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -> None:
     cluster = find_resource(staging_manifests, "Cluster", "postgres")
     reader = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == READER_ROLE)

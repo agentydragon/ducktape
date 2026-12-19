@@ -4397,6 +4397,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
+      name: environment-shadow
+      namespace: agentplane-staging
+    - apiVersion: apps/v1
+      kind: Deployment
       name: haku-gitlab-ci-egress
       namespace: haku-gitlab-ci
     - apiVersion: apps/v1
