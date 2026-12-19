@@ -111,8 +111,12 @@ The [staged fixture](Operations/OrderedMachineTest.lean) used to cover
 ordered machine runs only from two ticks onward. The separate layout
 audit checked the recursive evaluator. Both now use the ordered machine
 family for startup transfer and [agreement at all budgets on the reinstalled program](Operations/StagedLayout.lean).
-The source run must still complete and drain. A behavioral script checked
-at a single budget supplies only that checkpoint.
+The source run must still complete and drain. For behavioral layouts,
+[staging](Operations/MachineStartup.lean) also retains any family returned
+by `checkedFor?` and uses it for the startup transfer. If that check yields
+no family, the fallback certifies only the chosen checkpoint. The physical
+fixture checks both a scalar exchange with a family and a suspended alias
+exchange with only the bounded transfer.
 
 The separate [`FixedLayout.published`](Operations/FixedLayoutContract.lean)
 theorem takes a successful operation log and a supplied checked readback.

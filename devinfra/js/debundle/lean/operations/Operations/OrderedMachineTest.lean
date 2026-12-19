@@ -136,6 +136,10 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
+          if layout == "exchange" then
+            let .isTrue present := decEq staged.family.isSome true
+              | throw (IO.userError "exchange lost its all-budget machine family")
+            have _all := staged.exactRuns present staged.installed world src.admitted
           if twice then
             let .fuel := Machine.drainJobs 256 1 src.evaluated
               | throw (IO.userError "a single job should not finish both awaits")
@@ -176,6 +180,9 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 -- reached with this activation pending, even at the full startup budget.
                 let .behavioral _ _ (.script work saved) := next.layout.proof
                   | throw (IO.userError "expected a saved exchange script")
+                if staged.family.isSome then
+                  throw (IO.userError "suspended alias script supplied more than the bounded checkpoint")
+                have _bounded := staged.beforeDrain
                 let some plan := saved.materialize | throw (IO.userError "missing saved positions")
                 unless work.count == 4 && work.suffix.get.isOk do
                   throw (IO.userError "expected the checked suffix after the displaced alias")
@@ -218,11 +225,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   if before == after then throw (IO.userError "unchanged activation scope")
                   have _scopes := OrderedMachine.stagedEvidence initialized log ordered decoded
                     src.linked staged.target.linked (staged.ordered ordered).1
-                  have _exports := (staged.exactLayout ordered installed).sameExports
+                  have _exports := (staged.exactLayout (staged.ordered ordered).2 installed).sameExports
                   have _sameRuns (n : Nat) :
                       Machine.runProgram world next.startupDisplay n graph.installed =
                       Machine.runProgram world next.startupDisplay n candidate :=
-                    staged.exactRuns ordered installed world src.admitted next.startupDisplay n
+                    staged.exactRuns (staged.ordered ordered).2 installed world src.admitted next.startupDisplay n
                   -- Run the reinstalled program independently of the transferred state.
                   let output ← IO.ofExcept (MachineStartup.produce [.ecmascript] candidate next.startupDisplay 256 observed)
                   discard <| checkRun output "entry.mjs" reject
