@@ -191,7 +191,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	defer hub.Close()
 
-	appendMetrics, err := storage.NewAppendMetrics(otel.Meter("agentplane/history-service"))
+	meter := otel.Meter("agentplane/history-service")
+	appendMetrics, err := storage.NewAppendMetrics(meter)
 	if err != nil {
 		return fmt.Errorf("configure History append metrics: %w", err)
 	}
@@ -202,7 +203,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	history := storage.NewStore(readDB, storage.Options{
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
+		AppendMetrics:       appendMetrics,
 	})
+	if actor := ingressSettings.GetSamplerServiceActor(); actor != "" {
+		backlog, err := projection.RegisterSamplerFoldBacklog(meter, readDB, actor, c.requestTimeout())
+		if err != nil {
+			return fmt.Errorf("configure Sampler fold backlog: %w", err)
+		}
+		defer backlog.Unregister()
+	}
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: int(c.settings.GetNativeFrameReadBatchSize())},

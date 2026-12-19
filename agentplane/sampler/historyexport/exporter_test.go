@@ -10,20 +10,26 @@ import (
 	"time"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/client-go/util/workqueue"
 )
 
 type acknowledgementOutbox struct {
 	cursor uint64
 }
+
+var _ Outbox = acknowledgementOutbox{}
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
 	return Snapshot{Description: &sampleradminpb.SessionDescription{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
@@ -259,5 +265,43 @@ func TestExportPageFraming(t *testing.T) {
 				t.Fatalf("frame sizes %v, want %v with original entries in order", sizes, tc.want)
 			}
 		})
+	}
+}
+
+type ackStream struct {
+	grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement]
+	cursors []uint64
+}
+
+func (s *ackStream) Recv() (*ingresspb.Acknowledgement, error) {
+	if len(s.cursors) == 0 {
+		return nil, io.EOF
+	}
+	cursor := s.cursors[0]
+	s.cursors = s.cursors[1:]
+	return &ingresspb.Acknowledgement{Cursor: cursor}, nil
+}
+
+func TestAcknowledgementAgeCountsNewlyCoveredEvents(t *testing.T) {
+	at := timestamppb.New(time.Now().Add(-time.Minute))
+	var entries []*eventlogpb.EventEntry
+	for cursor := uint64(1); cursor <= 5; cursor++ {
+		entries = append(entries, &eventlogpb.EventEntry{Cursor: cursor, Event: &eventpb.Event{At: at}})
+	}
+	entries[2].Event.At = nil
+	reader := metrics.Global(t)
+	for _, tc := range []struct {
+		acks       []uint64
+		cumulative uint64
+		invalid    bool
+	}{
+		{[]uint64{2, 2, 4, 6}, 3, false}, // Previously covered 1, missing timestamp at 3, peer covered 6.
+		{[]uint64{2, 7}, 4, true},        // Only 2 counts before the invalid ACK.
+	} {
+		_, err := acknowledgeExportPage(t.Context(), acknowledgementOutbox{cursor: 6}, "session", &ackStream{cursors: tc.acks}, 1, 5, entries)
+		got := metrics.Collect(t, reader)["sampler_history_export_ack_age_seconds"].Data.(metricdata.Histogram[float64]).DataPoints
+		if (err != nil) != tc.invalid || len(got) != 1 || got[0].Count != tc.cumulative || got[0].Sum < 60*float64(tc.cumulative) || got[0].Attributes.Len() != 0 {
+			t.Errorf("acks %v: observations=%+v, err=%v", tc.acks, got, err)
+		}
 	}
 }

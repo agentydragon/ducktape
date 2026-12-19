@@ -98,10 +98,11 @@ func (p *Projector) recordFailure(ctx context.Context, threadID uuid.UUID, lease
 }
 
 func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease Lease, after uint64) (Progress, error) {
-	page, err := p.History.ReadFoldPage(ctx, threadID, after, p.PageSize)
+	fold, err := p.History.ReadFoldPage(ctx, threadID, after, p.PageSize)
 	if err != nil {
 		return Progress{}, err
 	}
+	page := fold.ReadSessionEventsResponse
 	// Cursors a settlement or a cleanup removed are covered by their ranges, not missing.
 	unstored := settledcursors.Unstored(page)
 	expected := after
@@ -146,6 +147,9 @@ func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease
 		}
 		return err
 	})
+	if err == nil {
+		fold.RecordCommit(ctx)
+	}
 	return progress, err
 }
 

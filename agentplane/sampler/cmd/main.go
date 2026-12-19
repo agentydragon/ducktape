@@ -142,8 +142,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	defer recoveryMetrics.Unregister()
 	if settings.HistoryTarget != nil {
 		registration, err := exportmetrics.Register(otel.Meter("agentplane/sampler/export"), func(ctx context.Context) (exportmetrics.Backlog, error) {
-			backlog, err := store.HistoryExportBacklog(ctx, settings.GetHistoryTarget())
-			return exportmetrics.Backlog{PendingSessions: backlog.PendingSessions, PendingEntries: backlog.PendingEntries}, err
+			return store.HistoryExportBacklog(ctx, settings.GetHistoryTarget())
 		})
 		if err != nil {
 			return atStartupStage("history_export_metrics", err)

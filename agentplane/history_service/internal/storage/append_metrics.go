@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"go.opentelemetry.io/otel/attribute"
@@ -48,8 +49,9 @@ const (
 	storageOperationSettlementSurvivorInsert = "settlement_survivor_insert"
 )
 
-// AppendMetrics records low-cardinality append sizes and the per-kind packing decisions.
+// AppendMetrics records append sizes, packing decisions and downstream event age.
 type AppendMetrics struct {
+	eventAge         metric.Float64Histogram
 	appendEntries    metric.Int64Histogram
 	appendWireBytes  metric.Int64Histogram
 	packFreshEntries metric.Int64Histogram
@@ -116,7 +118,15 @@ func NewAppendMetrics(meter metric.Meter) (*AppendMetrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create History storage events counter: %w", err)
 	}
+	eventAge, err := meter.Float64Histogram("agentplane_history_sampler_event_age_seconds",
+		metric.WithDescription("Age of Sampler events at durable History append or Thread projection commit"),
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))
+	if err != nil {
+		return nil, fmt.Errorf("create Sampler event age histogram: %w", err)
+	}
 	return &AppendMetrics{
+		eventAge:      eventAge,
 		appendEntries: appendEntries, appendWireBytes: appendWireBytes,
 		packFreshEntries: packFreshEntries, packFreshBytes: packFreshBytes,
 		packOldEntries: packOldEntries, packOldBytes: packOldBytes,
@@ -144,12 +154,13 @@ type packInputMeasurement struct {
 
 // appendMeasurements is private to one Store.Append transaction. It contains no row or Session IDs.
 type appendMeasurements struct {
-	writer     string
-	entries    int64
-	wireBytes  int64
-	packCuts   map[packCutKey]int64
-	storageOps map[storageEventKey]int64
-	packInputs []packInputMeasurement
+	samplerTimes []time.Time
+	writer       string
+	entries      int64
+	wireBytes    int64
+	packCuts     map[packCutKey]int64
+	storageOps   map[storageEventKey]int64
+	packInputs   []packInputMeasurement
 }
 
 func (m *appendMeasurements) addPackCut(kind historypb.EventKind, outcome string) {
@@ -187,6 +198,13 @@ func (m *AppendMetrics) record(ctx context.Context, trigger AppendTrigger, measu
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	if committed && len(measured.samplerTimes) > 0 {
+		now := time.Now()
+		stage := metric.WithAttributes(attribute.String("stage", "append"))
+		for _, at := range measured.samplerTimes {
+			m.eventAge.Record(ctx, max(0, now.Sub(at).Seconds()), stage)
+		}
+	}
 	for _, input := range measured.packInputs {
 		kind, ok := packableKindMetricLabel(input.kind)
 		if !ok {
@@ -266,4 +284,20 @@ func packableKindMetricLabel(kind historypb.EventKind) (string, bool) {
 		return "", false
 	}
 	return name[len("EVENT_KIND_"):], true
+}
+
+// RecordCommit observes only retained events from successfully committed
+// Thread pages. Empty metadata updates and settled gaps have no event time.
+func (p FoldPage) RecordCommit(ctx context.Context) {
+	if p.samplerMetrics == nil || len(p.Entries) == 0 {
+		return
+	}
+	now := time.Now()
+	ctx = context.WithoutCancel(ctx)
+	stage := metric.WithAttributes(attribute.String("stage", "thread"))
+	for _, entry := range p.Entries {
+		if at := entry.GetEvent().GetAt(); at.IsValid() {
+			p.samplerMetrics.eventAge.Record(ctx, max(0, now.Sub(at.AsTime()).Seconds()), stage)
+		}
+	}
 }

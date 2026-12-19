@@ -1,4 +1,4 @@
-// Package samplermetrics measures the sampler's synchronous processing path.
+// Package samplermetrics measures the sampler's processing and export paths.
 package samplermetrics
 
 import (
@@ -28,7 +28,7 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 type instruments struct {
 	generation, lag, projection, transaction, phase, databasePhase, toCell, toSampling metric.Float64Histogram
 	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase                    metric.Float64Histogram
-	contextTransactionPhase                                                            metric.Float64Histogram
+	contextTransactionPhase, historyExportAckAge                                       metric.Float64Histogram
 	batch                                                                              metric.Int64Histogram
 	events, pairs                                                                      metric.Int64Counter
 	terminalWireReads                                                                  metric.Int64Histogram
@@ -45,9 +45,10 @@ func newInstruments(m metric.Meter) *instruments {
 		return must(m.Float64Histogram("sampler_"+name+"_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
 	}
 	i := &instruments{
-		sendPhase:   seconds("javascript_send_phase"),
-		sendJournal: seconds("javascript_send_journal"),
-		generation:  seconds("provider_generation"), lag: seconds("provider_completion_lag"),
+		historyExportAckAge: seconds("history_export_ack_age"),
+		sendPhase:           seconds("javascript_send_phase"),
+		sendJournal:         seconds("javascript_send_journal"),
+		generation:          seconds("provider_generation"), lag: seconds("provider_completion_lag"),
 		projection: seconds("wire_to_projection"), transaction: seconds("evidence_transaction"),
 		phase: seconds("evidence_phase"),
 		databasePhase: must(m.Float64Histogram("sampler_database_transaction_phase_seconds",
@@ -601,4 +602,10 @@ func (t SendTiming) Record(ctx context.Context, frame map[string]any) {
 	record("encode", t.Encoded)
 	record("flush", t.Flushed)
 	record("commit", t.Finished)
+}
+
+// HistoryExportAck records the age of a sent event at the first validated
+// data ACK covering it on this stream. Concurrent exporters can overlap.
+func HistoryExportAck(ctx context.Context, age time.Duration) {
+	defaultMetrics().historyExportAckAge.Record(ctx, max(0, age.Seconds()))
 }

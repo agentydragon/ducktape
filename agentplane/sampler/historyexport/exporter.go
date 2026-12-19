@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -201,7 +202,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				next := acknowledged
 				tasks.Go(func() error {
 					var err error
-					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, call, acknowledged, through, session.Cursor)
+					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, call, acknowledged, session.Cursor, entries)
 					if err != nil {
 						cancel()
 					}
@@ -311,14 +312,25 @@ func sendIndividualEntries(call grpc.BidiStreamingClient[ingresspb.PushRequest, 
 	return call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
 }
 
-func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
+func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], after, journalCursor uint64, entries []*eventlogpb.EventEntry) (uint64, error) {
+	through := entries[len(entries)-1].GetCursor()
 	for after < through {
 		ack, err := call.Recv()
 		if err != nil {
 			return 0, fmt.Errorf("History batch acknowledgement: %w", err)
 		}
+		now := time.Now()
 		if err := validateAcknowledgement(ctx, outbox, sessionID, ack, after, journalCursor); err != nil {
 			return 0, err
+		}
+		// Another exporter can advance the ACK beyond this page. Only
+		// measure entries newly covered on this stream, once per cursor.
+		for len(entries) > 0 && entries[0].GetCursor() <= ack.GetCursor() {
+			e := entries[0]
+			if at := e.GetEvent().GetAt(); e.GetCursor() > after && at.IsValid() {
+				samplermetrics.HistoryExportAck(ctx, now.Sub(at.AsTime()))
+			}
+			entries = entries[1:]
 		}
 		after = ack.GetCursor()
 	}
