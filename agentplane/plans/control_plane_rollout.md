@@ -88,6 +88,22 @@ workloads alongside positive tests for approved Pod and virtualization templates
 Run the new reconciler read-only. Compare intended actions against live resources,
 finalizers, UID pins and teardown deadlines. Require zero unintended replacements.
 
+**Dispatcher modes (opt-in).** Omit both settings on existing replicas. For an isolated
+canary, set `environment_shadow: {interval: 30s, page_size: 50}` in Sessions settings.
+Supply `AGENTPLANE_ENVIRONMENTS_DATABASE_URL` for a SELECT-only role on the migrated
+Environments database. Allow API discovery and namespace-scoped workload and PVC reads.
+The scan does not join the controller election, run Environment migrations, issue credentials
+or call Runtimes. Check for complete scans and compare reported revisions, incarnation
+UIDs and potential replacements against the live writer. Reads are not atomic. Investigate
+incomplete scans, pin changes and teardown separately; compare child finalizers and
+deadlines before moving ownership. A clean scan alone does not exercise lifecycle gates.
+
+The mutually exclusive `embed_environments: true` starts the real management listener
+and elected reconciler. It needs the standalone Environments settings file and database
+Secret, distinct bind addresses, the controller identity and matching workload namespace.
+Keep it disabled until the ownership transfer is rehearsed. Session and Environment
+migrations still use separate databases. The Runtime Gateway remains standalone.
+
 ## 4. Transfer management and reconciliation separately
 
 Roll compatible replicas with surge capacity and preserve Dispatcher leases. Move management

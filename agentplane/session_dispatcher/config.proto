@@ -17,6 +17,14 @@ message Settings {
   // Omit for existing standalone Dispatcher replicas.
   bool embed_environments = 33;
 
+  // Compare workload intent with live Kubernetes resources without taking ownership.
+  EnvironmentShadow environment_shadow = 34;
+  option (buf.validate.message).cel = {
+    id: "settings.environment_shadow"
+    message: "environment_shadow cannot run alongside embed_environments"
+    expression: "!has(this.environment_shadow) || !this.embed_environments"
+  };
+
   reserved 32;
   reserved runtime_gateway_default;
   reserved 31;
@@ -192,4 +200,15 @@ message CentralSampler {
   // Retired bearer caller credential.
   reserved 2;
   reserved token_file;
+}
+
+message EnvironmentShadow {
+  google.protobuf.Duration interval = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
+  int32 page_size = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
