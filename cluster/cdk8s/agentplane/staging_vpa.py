@@ -21,7 +21,6 @@ _WORKLOADS = (
     ("central-sampler", "central-sampler", None, None),
     ("egress", "proxy", None, None),
     ("electric", "electric", 448, None),
-    ("environments", "environments", 64, 112),
     ("frontend", "frontend", None, None),
     ("history-service", "history-service", 128, 256),
     ("llm-ingress", "ingress", 128, 160),
