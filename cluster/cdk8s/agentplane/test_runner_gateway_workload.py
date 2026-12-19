@@ -149,6 +149,8 @@ def test_both_management_listeners_have_the_same_authority(staging_manifests: li
     container = one(pod["containers"])
     probe = container["readinessProbe"]["exec"]["command"]
     assert probe[probe.index("--second-target") + 1] == f"127.0.0.1:{port}"
+    # The Dispatcher needs its initial inventory before the Service has any ready endpoints.
+    assert mounted_settings.sessions(staging_manifests)["environment_service_target"] == f"127.0.0.1:{port}"
     assert probe[probe.index("--second-server-uri") + 1] == SANDBOX_CONTROLLER_URI
     assert "--second-target" not in container["livenessProbe"]["exec"]["command"]
 

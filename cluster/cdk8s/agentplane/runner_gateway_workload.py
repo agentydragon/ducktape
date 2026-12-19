@@ -301,6 +301,13 @@ class RunnerGateway(Construct):
             )
         sessions_settings = config_pb2.Settings(
             embed_environment_api_only=env.embed_environment_api or None,
+            # Inventory must sync before Dispatcher readiness. After cutover the Service
+            # has no endpoints on cold start, so use the local authenticated listener.
+            environment_service_target=(
+                f"127.0.0.1:{environment_service.environments_service(namespace).pod_port}"
+                if env.route_environment_api
+                else None
+            ),
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
