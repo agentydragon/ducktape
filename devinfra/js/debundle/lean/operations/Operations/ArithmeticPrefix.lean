@@ -1,6 +1,6 @@
 module
 
-public import Operations.ArithmeticAudit
+public import Operations.ArithmeticPlacement
 public import Operations.ProjectedSchedule
 
 public section
@@ -10,7 +10,7 @@ namespace EsmSplit.Approaches.Operations.ArithmeticPrefix
 open CoreJS CoreJS.LinkedBehavior ArithmeticPlacement SemanticCut
 
 /-- Lift a fact indexed by completed occurrences without losing any of the
-runtime state. Each runner establishes this invariant from its own normal result. -/
+runtime state. Only a normal machine step advances the cut. -/
 @[expose] def Reached (P : (Nat → Prop) → State World.probe → Prop) (E : Nat → Prop)
     (w : World) (d : Display) (t : State w) := ∃ s, P E s ∧ t = linkState w d s
 
@@ -30,15 +30,6 @@ private theorem liftNormal {P E x w d t u row}
   obtain ⟨b, hb⟩ := next s hs
   exact ⟨b.next, hb, normal s eq b⟩
 
-theorem evalStep {P E x w d n t u row}
-    (next : Step P E x row) (atCut : Reached P E w d t) (hit : runUnits n [row] t = .ok () u) :
-    Reached P (add E x) w d u := by
-  apply liftNormal next atCut
-  rintro s rfl b
-  rw [b.rows.eval w d n] at hit
-  split at hit <;> cases hit
-  rfl
-
 theorem machineStep {P E x w d n t u row}
     (next : Step P E x row) (atCut : Reached P E w d t) (hit : Machine.runUnits n [row] t = .ok () u) :
     Reached P (add E x) w d u := by
@@ -48,9 +39,7 @@ theorem machineStep {P E x w d n t u row}
   split at hit <;> cases hit
   rfl
 
-/-- The planner owes the guard only at enabled slots in its accepted plan.
-Both Cuts are built from the same probe laws; no machine budget is substituted
-for the evaluator depth. -/
+/-- The planner owes the guard only at enabled slots in its accepted plan. -/
 structure Guards (a : ProjectedSchedule.Plan) (row : Nat → LinkedUnit) (start : State World.probe) where
   P : (Nat → Prop) → State World.probe → Prop
   seed : P (fun _ => False) start
@@ -59,15 +48,6 @@ structure Guards (a : ProjectedSchedule.Plan) (row : Nat → LinkedUnit) (start 
     ScheduleFrontier.Independent (a.effect i) (a.effect j) → ∀ E s,
     Enabled a.edge E i → Enabled a.edge E j → P E s →
     Comparison s [row i,row j] [row j,row i]
-
-def Guards.evalCuts {a row start} (g : Guards a row start) (w : World) (d : Display) (n : Nat) :
-    ProjectedSchedule.Cuts a row (runUnits n) (linkState w d start) where
-  I := fun E => Reached g.P E w d
-  initial := ArithmeticPrefix.initial g.seed
-  step := fun x hx E _ _ en cut hit => evalStep (g.advance x hx E en) cut hit
-  pair := by
-    rintro i hi j hj inv ind E _ ei ej ⟨s, live, rfl⟩
-    exact (g.exchange i hi j hj inv ind E s ei ej live).runs w d n
 
 def Guards.machineCuts {a row start} (g : Guards a row start) (w : World) (d : Display) (n : Nat) :
     ProjectedSchedule.Cuts a row (Machine.runUnits n) (linkState w d start) where

@@ -11,12 +11,9 @@ open CoreJS CoreJS.LinkedBehavior ScalarSchedule ScheduleFrontier
 
 variable {p q : Program} {pair : CheckedProbePair p q} {f : Nat → Effect}
 
-/-- The two interpreters share slots, ranks and classified effects, but have
-their own reached-cut invariants and fuel metrics. -/
-structure Cuts (h : GuardedPlan.Witness pair f) : Prop where
-  eval : ∀ w d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
-    (runUnits n) (linkState w d pair.before.ready))
-  machine : ∀ w d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
+/-- Each guard is proved at the state reached by the machine at this budget. -/
+abbrev Cuts (h : GuardedPlan.Witness pair f) :=
+  ∀ w d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
     (Machine.runUnits n) (linkState w d pair.before.ready))
 
 /-- Build the footprint table from the aligned source. The continuation can
@@ -46,7 +43,7 @@ private def finishView (prepared : PreparedSlots pair) (view : View pair) :
   | .guarded s =>
     let ⟨h⟩ ← GuardedPlan.scanDetailed prepared s.effect
     let ⟨cuts⟩ ← (s.finish h).mapError .other
-    return ⟨fun ps => h.exactLayout ps (fun w _ => cuts.machine w)⟩
+    return ⟨fun ps => h.exactLayout ps (fun w _ => cuts w)⟩
 
 def checkViewDetailed (pair : CheckedProbePair p q)
     (choose : PreparedSlots pair → Except String (View pair)) : Except ScheduleIndex.Failure (Result p q) := do

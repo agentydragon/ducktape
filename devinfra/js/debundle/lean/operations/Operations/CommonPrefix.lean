@@ -39,19 +39,12 @@ private theorem prefixCuts {p q} (pair : CheckedProbePair p q) (n : Nat)
   have edge (i j) (lt : i < j) (bad : ¬Independent (h.plan.effect i) (h.plan.effect j)) :
       h.plan.edge i j := ⟨lt,.inr bad⟩
   have seed : P (fun _ => False) pair.before.ready := start ▸ ArithmeticAdvance.initial _ _ _
-  constructor
-  · intro w d k
-    refine ⟨BarrierTail.cuts n noEffect edge (fun E => ArithmeticPrefix.Reached P E w d)
-      (ArithmeticPrefix.initial seed) ?_ ?_⟩
-    · exact fun x hx _ _ _ en => ArithmeticPrefix.evalStep (advance x hx en)
-    · rintro i j hi hj _ ind _ _ ei ej ⟨s, live, rfl⟩
-      exact (pairLaw i j hi hj ind ei ej live).runs w d k
-  · intro w d k
-    refine ⟨BarrierTail.cuts n noEffect edge (fun E => ArithmeticPrefix.Reached P E w d)
-      (ArithmeticPrefix.initial seed) ?_ ?_⟩
-    · exact fun x hx _ _ _ en => ArithmeticPrefix.machineStep (advance x hx en)
-    · rintro i j hi hj _ ind _ _ ei ej ⟨s, live, rfl⟩
-      exact (pairLaw i j hi hj ind ei ej live).machine w d k
+  intro w d k
+  refine ⟨BarrierTail.cuts n noEffect edge (fun E => ArithmeticPrefix.Reached P E w d)
+    (ArithmeticPrefix.initial seed) ?_ ?_⟩
+  · exact fun x hx _ _ _ en => ArithmeticPrefix.machineStep (advance x hx en)
+  · rintro i j hi hj _ ind _ _ ei ej ⟨s, live, rfl⟩
+    exact (pairLaw i j hi hj ind ei ej live).machine w d k
 
 /-- Bound the prefix as for List.take: requesting all or more of the
 source must check every slot without allocating beyond the source length. -/

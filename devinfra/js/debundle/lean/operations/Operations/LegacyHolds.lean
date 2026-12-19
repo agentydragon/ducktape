@@ -8,7 +8,7 @@ public import Operations.ArithmeticAudit
 public import Operations.DenseAudit
 public import Operations.RecordRotationAudit
 public import Operations.RecordScalarAudit
-public import Operations.ScalarFramesAudit
+import Operations.LexicalExchange
 public import Operations.SeedReadPivotAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
@@ -56,6 +56,14 @@ private theorem captureScriptRuns {ready us vs} (script : MachineCapture.Script 
       rw [left, right, runUnits_append n (pre ++ [a,b]) tail, runUnits_append n (pre ++ [b,a]) tail,
         M.bind_apply, M.bind_apply, StableRead.walkRuns walk w hw d n]
 
+private theorem literalStep {u : LinkedUnit} (row : MachineExchange.Write u) :
+    ∃ step : LexicalExchange.Step u, step.dest = row.cell ∧ step.reads = [] := by
+  obtain ⟨id, stmt, env⟩ := u
+  obtain ⟨kind, x, e, shape, lex, bound, lit⟩ := row.resolved
+  change stmt = _ at shape
+  subst stmt
+  exact ⟨LexicalExchange.ofWrite ⟨row.cell, bound, .literal row.value lit⟩ lex, rfl, rfl⟩
+
 private theorem segmentRuns {us vs} (cert : MachineExchange.Segment us vs) (w : World) (n : Nat) :
     (runUnits n us : M w Unit) = runUnits n vs := by
   apply cert.interpret (fun xs => (runUnits n xs : M w Unit))
@@ -63,8 +71,12 @@ private theorem segmentRuns {us vs} (cert : MachineExchange.Segment us vs) (w : 
     change runUnits n ([x] ++ l) = runUnits n ([x] ++ r)
     rw [runUnits_append, runUnits_append, eq]
   · intro a b wa wb apart tail
-    have pair : (runUnits n [a,b] : M w Unit) = runUnits n [b,a] :=
-      funext (ScalarFrames.Write.evaluator wa wb apart n)
+    have pair : (runUnits n [a,b] : M w Unit) = runUnits n [b,a] := by
+      obtain ⟨l, ld, lr⟩ := literalStep wa
+      obtain ⟨r, rd, rr⟩ := literalStep wb
+      funext s
+      apply LexicalExchange.commute l r (by simp [ld, rd, lr, rr, apart]) n s <;>
+        simpa only [lr, rr] using LexicalExchange.live_nil s
     change runUnits n ([a,b] ++ tail) = runUnits n ([b,a] ++ tail)
     rw [runUnits_append, runUnits_append, pair]
   · exact fun h => runUnits_same n h.same

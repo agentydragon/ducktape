@@ -20,12 +20,11 @@ private def abrupt (frozen : Bool) : IO Unit := do
   let other := alt.map (AlignedScalarRows.row pair)
   let api ← IO.ofExcept (EntryExports.resolve p.entry pair.before.linked)
   let some area := api.lookup "area" | throw (IO.userError "missing product")
-  for run in [runUnits 128, Machine.runUnits 128] do
-    let .throw (.error kind _) l := run rows pair.before.ready | throw (IO.userError "source did not throw")
-    let .throw (.error kind' _) r := run other pair.before.ready | throw (IO.userError "candidate did not throw")
-    unless kind == (if frozen then .type else .reference) && kind == kind' &&
-        (l.cellAt area).bind (·.value) == some (.num 42) && ((r.cellAt area).bind (·.value)).isNone do
-      throw (IO.userError "expected product initialization only in the source's abrupt store")
+  let .throw (.error kind _) l := Machine.runUnits 128 rows pair.before.ready | throw (IO.userError "source did not throw")
+  let .throw (.error kind' _) r := Machine.runUnits 128 other pair.before.ready | throw (IO.userError "candidate did not throw")
+  unless kind == (if frozen then .type else .reference) && kind == kind' &&
+      (l.cellAt area).bind (·.value) == some (.num 42) && ((r.cellAt area).bind (·.value)).isNone do
+    throw (IO.userError "expected product initialization only in the source's abrupt store")
 
 public def main : IO Unit := do
   abrupt false

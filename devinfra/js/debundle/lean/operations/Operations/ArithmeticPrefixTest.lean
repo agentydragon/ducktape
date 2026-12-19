@@ -7,10 +7,9 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations ArithmeticPrefi
 
 /-- Instantiate the singleton-step API with an exact starting and ending
 probe snapshot. This also exercises a dependent fact indexed by the new slot. -/
-private theorem atNext {s row} (b : ArithmeticPlacement.Budget s [row]) {w d n k}
-    {e m : State w} (eval : runUnits n [row] (linkState w d s) = .ok () e)
-    (mach : Machine.runUnits k [row] (linkState w d s) = .ok () m) :
-    e = linkState w d b.next ∧ m = linkState w d b.next := by
+private theorem atNext {s row} (b : ArithmeticPlacement.Budget s [row]) {w d k}
+    {m : State w} (mach : Machine.runUnits k [row] (linkState w d s) = .ok () m) :
+    m = linkState w d b.next := by
   let P := fun (E : Nat → Prop) (t : State World.probe) => (¬ E 0 → t = s) ∧ (E 0 → t = b.next)
   let D := fun _ : Nat => False
   have seed : P D s := ⟨fun _ => rfl, False.elim⟩
@@ -18,10 +17,8 @@ private theorem atNext {s row} (b : ArithmeticPlacement.Budget s [row]) {w d n k
     rintro t ⟨hs,_⟩
     obtain rfl := hs (fun h => h)
     exact ⟨b, fun h => (h (.inr rfl)).elim, fun _ => rfl⟩
-  obtain ⟨_, ⟨_,eq⟩, rfl⟩ := evalStep step (ArithmeticPrefix.initial seed) eval
   obtain ⟨_, ⟨_,same⟩, rfl⟩ := machineStep step (ArithmeticPrefix.initial seed) mach
-  rw [eq (.inr rfl), same (.inr rfl)]
-  exact ⟨rfl,rfl⟩
+  rw [same (.inr rfl)]
 
 public def main : IO Unit := do
   let src := "export let balance=10; export const posted=(balance=balance+5); export const after=balance; export const flag=true;"
@@ -41,11 +38,7 @@ public def main : IO Unit := do
     let some ⟨some (.num v),_⟩ := after.next.cellAt cell | throw (IO.userError name)
     unless v == 15 do throw (IO.userError s!"wrong {name}")
   if (singleton? after.next (row pair 3)).isSome then throw (IO.userError "accepted unsupported boolean")
-  match he : runUnits 4 [write] (linkState World.probe [] b.next) with
-  | .ok () _ =>
-    match hm : Machine.runUnits 12 [write] (linkState World.probe [] b.next) with
-    | .ok () _ => have _ := atNext upd he hm; pure ()
-    | _ => throw (IO.userError "machine update failed")
-  | _ => throw (IO.userError "evaluator update failed")
+  match hm : Machine.runUnits 12 [write] (linkState World.probe [] b.next) with
+  | .ok () _ => have _ := atNext upd hm; pure ()
+  | _ => throw (IO.userError "machine update failed")
   let .fuel := Machine.runUnits 11 [write] b.next | throw (IO.userError "wrong machine boundary")
-  let .fuel := runUnits 3 [write] b.next | throw (IO.userError "wrong evaluator boundary")

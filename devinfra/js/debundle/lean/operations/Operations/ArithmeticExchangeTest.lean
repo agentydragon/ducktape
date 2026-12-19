@@ -19,19 +19,18 @@ private def certify (s : State World.probe) (a b : LinkedUnit) : IO Unit := do
   let y := access b
   if h : (∀ c ∈ y.reads, c ∉ x.writes) ∧ (∀ c ∈ y.writes, c ∉ x.reads ∧ c ∉ x.writes) then
     have swap := comparison l r (covers a) (covers b) ⟨x,y,rfl,rfl,h⟩
-    have _eval := swap.runs
     have _machine := swap.machine
     pure ()
   else throw (IO.userError "expected independent rows")
 
 /-- Both orders have the same full normal result at the boundary. The short
 case exercises the larger, nested-assignment threshold even with area first. -/
-private def boundary (s : State World.probe) (area posted : LinkedUnit) (api : List (Name × Addr))
-    (run : Nat → List LinkedUnit → M World.probe Unit) (bound : Nat) : IO Unit := do
-  let .ok () expected := run bound [area,posted] s | throw (IO.userError "first order failed")
+private def boundary (s : State World.probe) (area posted : LinkedUnit) (api : List (Name × Addr)) : IO Unit := do
+  let bound := 12
+  let .ok () expected := Machine.runUnits bound [area,posted] s | throw (IO.userError "first order failed")
   for order in [[area,posted], [posted,area]] do
-    let .fuel := run (bound-1) order s | throw (IO.userError "did not exhaust below boundary")
-    let .ok () t := run bound order s | throw (IO.userError "did not finish at boundary")
+    let .fuel := Machine.runUnits (bound-1) order s | throw (IO.userError "did not exhaust below boundary")
+    let .ok () t := Machine.runUnits bound order s | throw (IO.userError "did not finish at boundary")
     let some _ := StateMatch.probe expected t | throw (IO.userError "different whole poststate")
     for (name,n) in [("area",(42 : Float)),("balance",15),("posted",15)] do
       let some a := api.lookup name | throw (IO.userError name)
@@ -50,15 +49,14 @@ public def main : IO Unit := do
     let init := row pair 0
     let area := row pair 1
     let posted := row pair 2
-    for (run,n) in [(runUnits (W := World.probe),4), (Machine.runUnits,12)] do
-      let .ok () ready := run 128 [init] s | throw (IO.userError "initialization failed")
-      if !frozen then
-        certify ready area posted
-        boundary ready area posted api run n
-      for (state, kind) in (if frozen then [(s,ErrorKind.reference),(ready,.type)] else [(s,.reference)]) do
-        if (ArithmeticPlacement.singleton? state posted).isSome then
-          throw (IO.userError "enabled a throwing row")
-        let .throw (.error left _) t := run 128 [area,posted] state | throw (IO.userError "missing left throw")
-        let .throw (.error right _) u := run 128 [posted,area] state | throw (IO.userError "missing right throw")
-        unless left == kind && right == kind && (t.cellAt dst).bind Binding.value == some (.num 42) &&
-            ((u.cellAt dst).bind Binding.value).isNone do throw (IO.userError "wrong abrupt state")
+    let .ok () ready := Machine.runUnits 128 [init] s | throw (IO.userError "initialization failed")
+    if !frozen then
+      certify ready area posted
+      boundary ready area posted api
+    for (state, kind) in (if frozen then [(s,ErrorKind.reference),(ready,.type)] else [(s,.reference)]) do
+      if (ArithmeticPlacement.singleton? state posted).isSome then
+        throw (IO.userError "enabled a throwing row")
+      let .throw (.error left _) t := Machine.runUnits 128 [area,posted] state | throw (IO.userError "missing left throw")
+      let .throw (.error right _) u := Machine.runUnits 128 [posted,area] state | throw (IO.userError "missing right throw")
+      unless left == kind && right == kind && (t.cellAt dst).bind Binding.value == some (.num 42) &&
+          ((u.cellAt dst).bind Binding.value).isNone do throw (IO.userError "wrong abrupt state")

@@ -27,7 +27,7 @@ private theorem fullCuts {x : ScheduleIndex} {row : Nat → LinkedUnit}
     (live : Nonempty (ArithmeticPrefix.Guards (ArithmeticCuts.plan ok) row pair.before.ready)) : Cuts h := by
   subst x row
   obtain ⟨g⟩ := live
-  exact ⟨fun w d n => ⟨g.evalCuts w d n⟩, fun w d n => ⟨g.machineCuts w d n⟩⟩
+  exact fun w d n => ⟨g.machineCuts w d n⟩
 
 /-- Pass the built array across a call boundary before installing the accessor.
 In the 128-peer Callgrind fixture, capturing the table builder instead

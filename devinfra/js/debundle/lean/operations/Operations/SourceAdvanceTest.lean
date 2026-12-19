@@ -56,7 +56,7 @@ public def main (args : List String) : IO Unit := do
   let p ← IO.ofExcept (AlignedScalarFixture.decode [("main.mjs", List.range 7, ← IO.FS.readFile path)])
   let pair ← IO.ofExcept (checkProbePair p p)
   let lookup := AlignedScalarRows.indexedRow (AlignedScalarRows.rowIndex (AlignedScalarRows.sourceRows pair))
-  let .ok () s := runUnits 4 ([0,1,3,4].map lookup) pair.before.ready | throw (IO.userError "prefix")
+  let .ok () s := Machine.runUnits 12 ([0,1,3,4].map lookup) pair.before.ready | throw (IO.userError "prefix")
   let idx := ScheduleIndex.ofKeys [2,5] [5,2]
   let row := lookup ∘ ScheduleIndex.slot idx.sourceKeys
   let effects := ArithmeticScan.effects row 2

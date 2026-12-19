@@ -1994,6 +1994,7 @@ executable_test(
     src = "Operations/InertCrossingTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph",
         ":operations_scalar_schedule",
         ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -2006,6 +2007,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_aligned_scalar_fixture",
+        ":operations_graph",
         ":operations_scalar_schedule",
         ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -2402,7 +2404,7 @@ lean_library(
     srcs = ["Operations/ArithmeticPrefix.lean"],
     module_system = True,
     deps = [
-        ":operations_arithmetic_audit",
+        ":operations_arithmetic_placement",
         ":operations_projected_schedule",
     ],
 )
@@ -2412,9 +2414,7 @@ lean_proof_test(
     modules = ["Operations.ArithmeticPrefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ArithmeticPrefix.initial",
-        "EsmSplit.Approaches.Operations.ArithmeticPrefix.evalStep",
         "EsmSplit.Approaches.Operations.ArithmeticPrefix.machineStep",
-        "EsmSplit.Approaches.Operations.ArithmeticPrefix.Guards.evalCuts",
         "EsmSplit.Approaches.Operations.ArithmeticPrefix.Guards.machineCuts",
     ],
     deps = [":operations_arithmetic_prefix"],
@@ -2436,7 +2436,7 @@ lean_library(
     srcs = ["Operations/ArithmeticFrame.lean"],
     module_system = True,
     deps = [
-        ":operations_arithmetic_audit",
+        ":operations_arithmetic_placement",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
@@ -3172,12 +3172,12 @@ lean_library(
         ":operations_forwarded_closure_audit",
         ":operations_graph",
         ":operations_joint_placement",
+        ":operations_lexical_exchange",
         ":operations_property_read_audit",
         ":operations_record_rotation_audit",
         ":operations_record_scalar_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
-        ":operations_scalar_frames_audit",
         ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
         ":operations_string_append_audit",
@@ -6734,22 +6734,36 @@ lean_library(
     testonly = True,
     srcs = ["Operations/FixedLayoutContract.lean"],
     module_system = True,
+    deps = [":operations_machine_startup_evidence"],
+)
+
+lean_library(
+    name = "operations_fixed_layout_publication",
+    testonly = True,
+    srcs = ["Operations/FixedLayoutPublication.lean"],
+    module_system = True,
     deps = [
+        ":operations_fixed_layout_contract",
         ":operations_graph_realization",
         ":operations_graph_trace",
-        ":operations_machine_startup_evidence",
     ],
 )
 
 lean_proof_test(
     name = "fixed_layout_contract_axioms_test",
-    modules = ["Operations.FixedLayoutContract"],
+    modules = [
+        "Operations.FixedLayoutContract",
+        "Operations.FixedLayoutPublication",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.FixedLayout.Exact.allOutcomes",
         "EsmSplit.Approaches.Operations.FixedLayout.Exact.startup",
         "EsmSplit.Approaches.Operations.FixedLayout.published",
     ],
-    deps = [":operations_fixed_layout_contract"],
+    deps = [
+        ":operations_fixed_layout_contract",
+        ":operations_fixed_layout_publication",
+    ],
 )
 
 lean_library(
@@ -12492,33 +12506,14 @@ assert_no_deps(
     ],
 )
 
-lean_library(
-    name = "operations_scalar_frames_audit",
-    testonly = True,
-    srcs = ["Operations/ScalarFramesAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_lexical_exchange",
-        ":operations_scalar_frames",
-    ],
-)
-
 lean_proof_test(
     name = "scalar_frames_axioms_test",
-    modules = [
-        "Operations.ScalarFrames",
-        "Operations.ScalarFramesAudit",
-    ],
+    modules = ["Operations.ScalarFrames"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluator",
-        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluatorFrame",
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.machine",
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.machineFrame",
     ],
-    deps = [
-        ":operations_scalar_frames",
-        ":operations_scalar_frames_audit",
-    ],
+    deps = [":operations_scalar_frames"],
 )
 
 executable_test(
@@ -12693,10 +12688,9 @@ lean_library(
         ":operations_aligned_scalar_rows",
         ":operations_fixed_layout_contract",
         ":operations_projected_schedule",
-        ":operations_scalar_frames_audit",
+        ":operations_scalar_frames",
         ":operations_scalar_key",
         ":operations_schedule_index",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
 
@@ -12709,7 +12703,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
         "EsmSplit.Approaches.Operations.ScalarSchedule.checkPrepared",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
-        "EsmSplit.Approaches.Operations.ScalarSchedule.auditCuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.runs",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
@@ -12853,10 +12846,19 @@ lean_library(
     srcs = ["Operations/ReachedPeers.lean"],
     module_system = True,
     deps = [
-        ":operations_constant_call_audit",
         ":operations_reached_call_guard",
-        ":operations_scalar_frames_audit",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
+        ":operations_scalar_frames",
+    ],
+)
+
+assert_no_deps(
+    name = "common_validator_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_common_entry",
+        "//devinfra/js/debundle/lean/operations:operations_common_validator",
+        "//devinfra/js/debundle/lean/operations:operations_reached_call_interval",
+        "//devinfra/js/debundle/lean/operations:operations_arithmetic_prefix",
     ],
 )
 

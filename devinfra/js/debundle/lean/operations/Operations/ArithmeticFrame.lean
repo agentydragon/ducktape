@@ -1,6 +1,6 @@
 module
 
-public import Operations.ArithmeticAudit
+public import Operations.ArithmeticPlacement
 public import EsmSplit.CoreJS.BindingUpdate
 
 public section
@@ -104,12 +104,13 @@ structure Recipe (s : State World.probe) (u : LinkedUnit) (last : State World.pr
   atState : ∀ t, Agree t s (reads u ++ writes u) → ∃ b : Budget t [u],
     b.next = post t (writes u) value ∧ b.depth = depth ∧ b.threshold = threshold
 
-private theorem rowRecipe {s u last depth} (h : Row s u last depth) : Nonempty (Recipe s u last) := by
+private theorem rowRecipe {s u last depth} (h : Row s u last depth) :
+    ∃ f : Recipe s u last, f.depth = depth := by
   cases h with
   | @decl env e v mid cost depth id dest kind x init bound lex =>
     cases init with
     | @read e v cs cost depth src shape =>
-      refine ⟨⟨v, max (depth+1) 0, max (cost+3) 0, ?_, ?_⟩⟩
+      refine ⟨⟨v, max (depth+1) 0, max (cost+3) 0, ?_, ?_⟩, by simp⟩
       · simp [writes, noInner env shape, bound, post]
       intro t same
       have ops := fun c (hc : c ∈ operands env e) => same c (List.mem_append_left _ hc)
@@ -118,7 +119,7 @@ private theorem rowRecipe {s u last depth} (h : Row s u last depth) : Nonempty (
       change {t.assign dest v with region := 0} = _
       simp [writes, noInner env shape, bound, post]
     | @write name cell old rhs v cs cost depth linked live src shape =>
-      refine ⟨⟨v, max (max 1 depth+1+1) 0, max (cost+4+3) 0, ?_, ?_⟩⟩
+      refine ⟨⟨v, max (max 1 depth+1+1) 0, max (cost+4+3) 0, ?_, ?_⟩, by simp⟩
       · simp [writes, inner, linked, bound, post]
       intro t same
       have atCell := same cell (by simp [reads, writes, inner, linked])
@@ -128,9 +129,9 @@ private theorem rowRecipe {s u last depth} (h : Row s u last depth) : Nonempty (
       change {(t.assign cell v).assign dest v with region := 0} = _
       simp [writes, inner, linked, bound, post]
 
-private theorem one {s u last d} (h : Rows s [u] last d) : ∃ k, Row s u last k := by
+private theorem one {s u last d} (h : Rows s [u] last d) : Row s u last d := by
   cases h with
-  | cons row tail => cases tail; exact ⟨_,row⟩
+  | cons row tail => cases tail; simpa using row
 
 private theorem sameBound {i j : Nat} {s t : State World.probe}
     (eq : ∀ n, (if n < i then Res.fuel else Res.ok () s) = (if n < j then .fuel else .ok () t)) :
@@ -145,15 +146,12 @@ private theorem sameBound {i j : Nat} {s t : State World.probe}
 that supplied it hides its numeric thresholds behind an existential. -/
 theorem recipe {s u} (b : Budget s [u]) :
     ∃ f : Recipe s u b.next, f.depth = b.depth ∧ f.threshold = b.threshold := by
-  obtain ⟨_,h⟩ := one b.rows
-  obtain ⟨f⟩ := rowRecipe h
-  obtain ⟨base,_,hd,hm⟩ := f.atState s (fun _ _ => rfl)
-  refine ⟨f, hd.symm.trans ?_, hm.symm.trans ?_⟩
-  all_goals apply sameBound (s := linkState World.probe [] base.next) (t := linkState World.probe [] b.next)
-  · intro n
-    exact (base.rows.eval World.probe [] n).symm.trans (b.rows.eval World.probe [] n)
-  · intro n
-    exact (base.run n World.probe trivial []).symm.trans (b.run n World.probe trivial [])
+  obtain ⟨f,hd⟩ := rowRecipe (one b.rows)
+  obtain ⟨base,_,_,hm⟩ := f.atState s (fun _ _ => rfl)
+  refine ⟨f, hd, hm.symm.trans ?_⟩
+  apply sameBound (s := linkState World.probe [] base.next) (t := linkState World.probe [] b.next)
+  intro n
+  exact (base.run n World.probe trivial []).symm.trans (b.run n World.probe trivial [])
 
 /-- Complete binding records on the actual inputs and destinations suffice. -/
 theorem replay {s u} (b : Budget s [u]) (t : State World.probe)
@@ -163,8 +161,7 @@ theorem replay {s u} (b : Budget s [u]) (t : State World.probe)
   exact ⟨⟨peer,f.value,f.reference,h,same⟩⟩
 
 theorem ofTrace {s u last d} (h : Rows s [u] last d) : ∃ b : Budget s [u], b.next = last := by
-  obtain ⟨_,h⟩ := one h
-  obtain ⟨f⟩ := rowRecipe h
+  obtain ⟨f,_⟩ := rowRecipe (one h)
   obtain ⟨b,hb,_,_⟩ := f.atState s (fun _ _ => rfl)
   exact ⟨b,hb.trans f.reference.symm⟩
 
