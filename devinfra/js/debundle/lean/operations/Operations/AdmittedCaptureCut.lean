@@ -1,7 +1,7 @@
 module
 
 public import Operations.CommonValidator
-public import Operations.StableProjectionAudit
+public import Operations.MachineCapture
 public import Operations.ReachedCallEffects
 
 public section
@@ -17,7 +17,7 @@ def footprint (c : Capture ps s env x e kind) : Effect :=
 
 /-- Supply the local pair law from a validated crossing at this reached state.
 The descriptor and both access checks belong to the same effective promises
-and store. Both interpreters retain their original fuel. -/
+and store. -/
 theorem pair {s : State World.probe} (a : Capture ps s env x e kind)
     (b : Capture ps s scope y rhs peerKind) (i j : Nat)
     (ind : Independent (footprint a) (footprint b))
@@ -25,14 +25,13 @@ theorem pair {s : State World.probe} (a : Capture ps s env x e kind)
     let u : LinkedUnit := (i, .decl kind x e, env)
     let v : LinkedUnit := (j, .decl peerKind y rhs, scope)
     let t := linkState w d s
-    runUnits n [u,v] t = runUnits n [v,u] t ∧
-      Machine.runUnits n [u,v] t = Machine.runUnits n [v,u] t := by
+    Machine.runUnits n [u,v] t = Machine.runUnits n [v,u] t := by
   obtain ⟨reads,writes⟩ := apart ind
   have safe : MachineCapture.First ps s (i, .decl kind x e, env) (j, .decl peerKind y rhs, scope) :=
     .read a b (fun eq => (writes _ List.mem_cons_self).2 (eq ▸ List.mem_cons_self))
       (fun h => (writes _ List.mem_cons_self).1 (List.mem_cons_of_mem _ h))
       (fun h => reads _ (List.mem_cons_of_mem _ h) List.mem_cons_self)
-  exact ⟨StableRead.firstRuns safe w hw d n, safe.machine w hw d n⟩
+  exact safe.machine w hw d n
 
 open ScalarSchedule CommonValidator
 
@@ -87,17 +86,11 @@ def leading (ps : List HostPromise) (prep : PreparedSlots links) :
     let some b := capture? ps links.before.ready scope y rhs l | throw "unsupported second capture"
     return .guarded (effects (footprint a) (footprint b)) fun h => .ok ⟨by
       rw [same] at u v
-      constructor
-      · intro w hw d n
-        refine ⟨firstCuts h _ _ ?_⟩
-        intro ind
-        rw [u,v]
-        exact (pair a b i j ind w hw d n).1
-      · intro w hw d n
-        refine ⟨firstCuts h _ _ ?_⟩
-        intro ind
-        rw [u,v]
-        exact (pair a b i j ind w hw d n).2⟩
+      intro w hw d n
+      refine ⟨firstCuts h _ _ ?_⟩
+      intro ind
+      rw [u,v]
+      exact pair a b i j ind w hw d n⟩
   | _, _ => throw "expected two leading declarations"
 
 end EsmSplit.Approaches.Operations.AdmittedCaptureCut

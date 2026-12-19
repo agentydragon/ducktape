@@ -63,9 +63,9 @@ public def main : IO Unit := do
       throw (IO.userError "used a revoked host read")
   let ⟨unrelated, _⟩ := HostPromise.withoutReads [.binding "Math"] s.promises
   discard <| IO.ofExcept (CommonValidator.checkFor unrelated plain.pair)
-  let r ← IO.ofExcept (CommonValidator.checkFor s.promises plain.pair)
+  let ⟨r⟩ ← IO.ofExcept (CommonValidator.checkFor s.promises plain.pair)
   have receipt : InstalledExact s.promises s.before.modules s.installed plain.candidate :=
-    plain.installedExact r.checkpoint
+    plain.installedExact r.before
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) s.promises)
   let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw (plain.pair.before.forWorld ScalarStartup.world []))
@@ -74,9 +74,9 @@ public def main : IO Unit := do
   have _checkpoint := receipt.machine.before ScalarStartup.world hw
 
   -- The explicit table-first schedule needs no host-specific law.
-  let tableResult ← IO.ofExcept (CommonValidator.checkFor s.promises table.pair)
+  let ⟨tableResult⟩ ← IO.ofExcept (CommonValidator.checkFor s.promises table.pair)
   have _table : InstalledExact s.promises s.before.modules s.installed table.candidate :=
-    table.installedExact tableResult.checkpoint
+    table.installedExact tableResult.before
   let bindingsOnly := ({refs := [(.binding "Object",.identity IntrinsicName.object)]} : HostPremises).specialize World.probe
   let before := unitsOf plain.pair.before.linked
   let some key := (before.find? (·.id == 1)).bind (·.env.vars.lookup "key") | throw (IO.userError "missing key")
@@ -104,6 +104,6 @@ public def main : IO Unit := do
       (initialized (beforeJobs World.probe [] 128 plain.candidate)) |
     throw (IO.userError "missing unconditional counterexample")
   have _noProbe : ¬ HostPromise.Worlds s.promises World.probe :=
-    fun admitted => different (congrArg initialized (r.checkpoint World.probe admitted [] 128))
+    fun admitted => different (congrArg initialized (r.before World.probe admitted [] 128))
   have _impossible : ¬ Nonempty (CommonValidator.Result s.installed plain.candidate) :=
     fun ⟨cert⟩ => different (congrArg initialized (cert.checkpoint World.probe [] 128))

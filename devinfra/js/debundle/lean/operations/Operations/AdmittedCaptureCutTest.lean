@@ -27,20 +27,18 @@ public def main : IO Unit := do
   let .isTrue sub := (inferInstance : Decidable ([0,1].Sublist idx.source)) | throw (IO.userError "bad source")
   let .isTrue inv := (inferInstance : Decidable (idx.rank 1 < idx.rank 0)) | throw (IO.userError "not inverted")
   have sep := ReachedCallEffects.crossing ok sub inv
-  have _both := pair a b u.id v.id (by simpa [f] using sep)
+  have _machine := pair a b u.id v.id (by simpa [f] using sep)
   let alias := fun _ : Nat => footprint a
   if idx.validate alias then throw (IO.userError "same destination crossed")
   let w := HostPremises.ecmascript.specialize World.probe
-  for run in [runUnits (W := w), Machine.runUnits (W := w)] do
-    for order in [[u,v],[v,u]] do
-      let .fuel := run 1 order (linkState w [] l.ready) | throw (IO.userError "lost low-fuel bound")
-      let .ok () t := run 128 order (linkState w [] l.ready) | throw (IO.userError "expected normal result")
-      unless (t.cellAt a.dest).bind Binding.value == some (.host Object.definePropertyHandle) &&
-          (t.cellAt b.dest).bind Binding.value == some (.num 11) do throw (IO.userError "wrong live cells")
-  for run in [runUnits (W := replaced), Machine.runUnits (W := replaced)] do
-    let s := linkState replaced [] l.ready
-    let .throw (.error .type _) left := run 128 [u,v] s | throw (IO.userError "expected original throw")
-    let .throw (.error .type _) right := run 128 [v,u] s | throw (IO.userError "expected reordered throw")
-    unless ((left.cellAt b.dest).bind Binding.value).isNone &&
-        (right.cellAt b.dest).bind Binding.value == some (.num 11) do throw (IO.userError "missing store difference")
-  IO.println "Both engines: admitted capture commutes; replaced Object throws with key uninitialized / 11."
+  for order in [[u,v],[v,u]] do
+    let .fuel := Machine.runUnits 1 order (linkState w [] l.ready) | throw (IO.userError "lost low-fuel bound")
+    let .ok () t := Machine.runUnits 128 order (linkState w [] l.ready) | throw (IO.userError "expected normal result")
+    unless (t.cellAt a.dest).bind Binding.value == some (.host Object.definePropertyHandle) &&
+        (t.cellAt b.dest).bind Binding.value == some (.num 11) do throw (IO.userError "wrong live cells")
+  let s := linkState replaced [] l.ready
+  let .throw (.error .type _) left := Machine.runUnits 128 [u,v] s | throw (IO.userError "expected original throw")
+  let .throw (.error .type _) right := Machine.runUnits 128 [v,u] s | throw (IO.userError "expected reordered throw")
+  unless ((left.cellAt b.dest).bind Binding.value).isNone &&
+      (right.cellAt b.dest).bind Binding.value == some (.num 11) do throw (IO.userError "missing store difference")
+  IO.println "Machine: admitted capture commutes; replaced Object throws with key uninitialized / 11."
