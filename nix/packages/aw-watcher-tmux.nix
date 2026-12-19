@@ -33,6 +33,13 @@ stdenvNoCC.mkDerivation {
     # Remove this downstream privacy/noise filter if upstream stops logging these
     # fields or adds a supported quiet mode.
     sed -i '/^echo \$TMP_FILE$/d; /^    echo "\$PAYLOAD"$/d' $out/bin/aw-watcher-tmux
+    # Without a tmux server both tmux calls print "no server running" / "error connecting to
+    # <socket>" to stderr, which is the journal: every 10 s poll plus once per option at startup.
+    # The script's own exit-status check never sees tmux's failure (it tests awk, the pipeline's
+    # last command), so nothing consumes that output. Drop this if upstream gains a quiet mode.
+    substituteInPlace $out/bin/aw-watcher-tmux \
+      --replace-fail 'tmux show-option -gqv "$1"' 'tmux show-option -gqv "$1" 2>/dev/null' \
+      --replace-fail 'tmux list-sessions |' 'tmux list-sessions 2>/dev/null |'
     wrapProgram $out/bin/aw-watcher-tmux \
       --prefix PATH : ${
         lib.makeBinPath [
