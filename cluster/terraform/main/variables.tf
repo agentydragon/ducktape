@@ -32,10 +32,12 @@ variable "proxmox_talos_version" {
 
 # NixOS workers' kubelet (nix/nixos/modules/k8s-worker.nix) must not be newer than this minor and
 # at most three minors older. Bump this first, then `apiServerMinor` there.
+# Applying a change here upgrades the control plane and kubelets on the Talos nodes: one minor
+# at a time, per node, following docs/runbooks/talos_kubernetes_upgrades.md; never a plain `tofu apply`.
 variable "kubernetes_version" {
   description = "Kubernetes version"
   type        = string
-  default     = "1.35.1"
+  default     = "1.36.8"
 }
 
 variable "proxmox_api_host" {
