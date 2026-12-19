@@ -4,10 +4,9 @@
 
 ## Current priorities
 
-**1. Preserve the synchronous contract.** Strict ordered file output
-now requires machine agreement at every fuel bound. Keep the independent
-evaluator proofs until each caller has a proved bridge or an
-[approved contract revision](#stage-d).
+**1. Consolidate correctness on one suspending machine.** Retire duplicate
+proof paths only after preserving each caller's synchronous guarantees
+with a proved bridge or obtaining an [approved contract revision](#stage-d).
 
 **2. Prove the [held reader's intermediate states](#after-startup-a-stateful-caller).**
 The live counter transfers one complete client across readback. Use the
@@ -109,10 +108,11 @@ refutes exact machine equality for this order. The four-file spec puts
 **V, S, A · Strict ordered files · Implemented.** For a final
 [ordered layout](Operations/OrderedPlacement.lean), the CLI combines:
 
-- **V:** [Machine agreement](Operations/MachineBeforeJobs.lean) before
-  jobs at every admitted world, display and bound, including the first
-  tick of both full schedules. Missing evidence blocks publication even
-  if the reference run finishes.
+- **V:** Preserve live entry exports and the public cells of all original
+  modules. Require [machine agreement](Operations/MachineBeforeJobs.lean)
+  before jobs in every admitted world at every display and bound, including
+  the first tick of both full schedules. Missing evidence blocks publication
+  even if the reference run finishes.
 - **S:** [Normal source startup](Operations/StartupTransfer.lean) through
   the FIFO drain and its transfer at the reference bound.
 - **A:** [Physical readback](Operations/GraphTrace.lean) checks the
@@ -161,9 +161,9 @@ and [staged layout](Operations/StagedLayout.lean) audits remain separate.
 2. The [CLI guard](Operations/RuntimeGuardTest.lean) follows emitted Lean
    IR calls and closure targets from `main` after proof erasure. It requires
    `CoreJS.Machine.run` and rejects reachable declarations from
-   `EsmSplit.CoreJS.Eval`. This covers the CLI entry point, not other
-   runners or imports. Audit proof and build dependencies separately,
-   including diagnostics. Keep shared primitives
+   `EsmSplit.CoreJS.Eval`. Verify that no second program runner remains
+   outside the guard's scope. Audit imports, proofs and build dependencies
+   separately, including diagnostics. Keep shared primitives
    and require instrumented runs to erase to the [frame loop](../EsmSplit/CoreJS/Machine.lean).
    Test zero and one tick, empty versus inert rows, await resumption,
    a throw with pending jobs, FIFO enqueue and callback errors.

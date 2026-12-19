@@ -64,8 +64,9 @@ test those assumptions.
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
 and publication conditions and `startup_display_axioms_test` for readback.
-Run `batch_move_test` and `operations_graph_realization_test` on the mixed
-block. Keep `operations_ordered_placement_no_eval_test` for imports.
+Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
+loop moved before an inert export. Check mixed-block readback with
+`operations_graph_realization_test`. Keep `operations_ordered_placement_no_eval_test` for imports.
 The [runtime guard](Operations/RuntimeGuardTest.lean)
 (`operations_runtime_guard_test`) follows emitted calls and closure targets
 from CLI `main` after erasure. It requires `Machine.run` and rejects paths
