@@ -1,7 +1,7 @@
 module
 
 import Operations.ArithmeticCuts
-import Operations.ArithmeticAudit
+import Operations.ArithmeticPlacement
 import Operations.AlignedScalarFixture
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations ScheduleFrontier
@@ -34,9 +34,7 @@ public def main (args : List String) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p p)
   let row := AlignedScalarRows.indexedRow (AlignedScalarRows.rowIndex (AlignedScalarRows.sourceRows pair))
   let pre := [row 0, row 1, row 3, row 4]
-  let .ok () reached := runUnits 4 pre pair.before.ready | throw (IO.userError "prefix did not complete")
-  let .ok () machine := Machine.runUnits 12 pre pair.before.ready | throw (IO.userError "machine prefix failed")
-  unless (StateMatch.probe reached machine).isSome do throw (IO.userError "prefix state mismatch")
+  let .ok () reached := Machine.runUnits 12 pre pair.before.ready | throw (IO.userError "machine prefix failed")
   let x := ScheduleIndex.ofKeys [2,5] [5,2]
   let dense := row ∘ ScheduleIndex.slot x.sourceKeys
   let f := ArithmeticScan.effects dense x.sourceKeys.size
@@ -47,17 +45,11 @@ public def main (args : List String) : IO Unit := do
     let vs := [dense 1, dense 0]
     let some ⟨c⟩ := ArithmeticPlacement.check? reached us vs | throw (IO.userError "no reached diamond")
     let s := linkState World.probe [] reached
-    for n in [3,4,11,12] do
-      let ev := ProjectedSchedule.eval n (atTwo ok source dense (runUnits n) s (c.runs World.probe [] n))
-      let mach := ProjectedSchedule.machine n (atTwo ok source dense (Machine.runUnits n) s (c.machine World.probe [] n))
-      have _ : runUnits n us s = runUnits n vs s := by
-        simpa [ArithmeticCuts.plan, source, target, dense, us, vs] using ev
-      have _ : Machine.runUnits n us s = Machine.runUnits n vs s := by
-        simpa [ArithmeticCuts.plan, source, target, dense, us, vs] using mach
-      for rows in [us,vs] do
-        match runUnits n rows s, Machine.runUnits n rows s with
-        | .fuel, .fuel => unless n == 3 do throw (IO.userError "unexpected evaluator exhaustion")
-        | .ok () _, .fuel => unless n == 4 || n == 11 do throw (IO.userError "unexpected machine exhaustion")
-        | .ok () _, .ok () _ => unless n == 12 do throw (IO.userError "wrong machine boundary")
-        | _, _ => throw (IO.userError "abrupt arithmetic cut")
+    have _allBudgets (n : Nat) : Machine.runUnits n us s = Machine.runUnits n vs s := by
+      have mach := ProjectedSchedule.machine n (atTwo ok source dense (Machine.runUnits n) s (c.machine World.probe [] n))
+      simpa [ArithmeticCuts.plan, source, target, dense, us, vs] using mach
+    for rows in [us,vs] do
+      for n in List.range 12 do
+        let .fuel := Machine.runUnits n rows s | throw (IO.userError s!"unexpected result at {n} ticks")
+      let .ok () _ := Machine.runUnits 12 rows s | throw (IO.userError "wrong machine boundary")
   else throw (IO.userError "independent footprints rejected")

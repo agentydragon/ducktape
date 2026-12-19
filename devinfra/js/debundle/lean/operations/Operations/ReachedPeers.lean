@@ -1,6 +1,9 @@
 module
 
 public import Operations.ReachedCallGuard
+public import Operations.ScalarFrames
+import Operations.ConstantCallAudit
+import EsmSplit.CoreJS.OrderedRun
 
 @[expose] public section
 namespace EsmSplit.Approaches.Operations.ReachedPeers
@@ -54,10 +57,9 @@ theorem swap {s : State World.probe} {u c : LinkedUnit}
     (a : OrderedMachine.pureStart [c,u] = true) (b : OrderedMachine.pureStart [u,c] = true) :
     Diamond s u c := by
   intro m w d n
-  have h := ReachedCallCut.pair law a b (w := w) (d := d) rfl n
   cases m
-  exact h.1.symm
-  exact h.2.symm
+  · exact (law.exchange.runs w d n).symm
+  · exact (ReachedCallCut.pair law a b (w := w) (d := d) rfl n).symm
 
 /-- The checked call at one reached state. The peer must supply independence
 before a crossing can use the pair equality. -/
@@ -99,10 +101,15 @@ def lexical? (s : State World.probe) (call : LinkedUnit) : (u : LinkedUnit) → 
     let ⟨budget, done⟩ ← MachineDeclaration.lexicalBudget? s j (kind := .const) (by decide) r
     return ⟨budget.next, by
       intro m w d n z
-      have h := ReachedCallGuard.peerRuns (kind := .const) (by decide) done w d n
       cases m
-      exact reached h.1
-      exact reached h.2, peerEffects p, fun cf => do
+      · obtain ⟨_, v, value, post⟩ := done
+        intro hit
+        change runUnits n _ _ = _ at hit
+        rw [runUnits_cons_apply, LexicalExchange.postWrite r (kind := .const) (by decide) value] at hit
+        rw [post]
+        by_cases low : n < 2 <;> simp only [low, ↓reduceIte] at hit <;> cases hit
+        rfl
+      · exact reached (ReachedCallGuard.peerRuns budget w d n), peerEffects p, fun cf => do
         let some c := call? s call | throw "call not reached at peer"
         let .isTrue same := decEq c.fx cf | throw "call footprint changed"
         let ⟨law⟩ ← c.cross (j := j) p

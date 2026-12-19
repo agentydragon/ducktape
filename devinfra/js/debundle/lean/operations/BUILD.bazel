@@ -12540,7 +12540,18 @@ lean_library(
     deps = [
         ":operations_schedule_frontier",
         ":operations_semantic_cut",
-        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+assert_no_deps(
+    name = "schedule_cuts_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_call_interval",
+        "//devinfra/js/debundle/lean/operations:operations_projected_schedule",
+        "//devinfra/js/debundle/lean/operations:operations_reached_call_cut",
+        "//devinfra/js/debundle/lean/operations:operations_reached_call_effects",
+        "//devinfra/js/debundle/lean/operations:operations_reached_call_guard",
     ],
 )
 
@@ -12549,7 +12560,6 @@ lean_proof_test(
     modules = ["Operations.ProjectedSchedule"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ProjectedSchedule.common",
-        "EsmSplit.Approaches.Operations.ProjectedSchedule.eval",
         "EsmSplit.Approaches.Operations.ProjectedSchedule.machine",
     ],
     deps = [":operations_projected_schedule"],
@@ -12604,7 +12614,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallInterval.ofDense",
         "EsmSplit.Approaches.Operations.CallInterval.ofMove",
         "EsmSplit.Approaches.Operations.CallInterval.cuts",
-        "EsmSplit.Approaches.Operations.CallInterval.both",
+        "EsmSplit.Approaches.Operations.CallInterval.machine",
     ],
     deps = [":operations_call_interval"],
 )
@@ -12621,6 +12631,14 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_scalar_key",
+    testonly = True,
+    srcs = ["Operations/ScalarKey.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_object_model"],
+)
+
+lean_library(
     name = "operations_scalar_schedule",
     testonly = True,
     srcs = ["Operations/ScalarSchedule.lean"],
@@ -12629,6 +12647,7 @@ lean_library(
         ":operations_aligned_scalar_rows",
         ":operations_projected_schedule",
         ":operations_scalar_frames",
+        ":operations_scalar_key",
         ":operations_schedule_index",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
@@ -12643,6 +12662,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
         "EsmSplit.Approaches.Operations.ScalarSchedule.checkPrepared",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.auditCuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.runs",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
@@ -12693,9 +12713,8 @@ lean_library(
     srcs = ["Operations/ReachedCallCut.lean"],
     module_system = True,
     deps = [
-        ":operations_constant_call_audit",
+        ":operations_constant_call_placement",
         ":operations_ordered_execution",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
 
@@ -12742,7 +12761,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_reached_call_cut",
-        ":operations_scalar_schedule",
+        ":operations_scalar_key",
+        ":operations_schedule_index",
     ],
 )
 
@@ -12785,7 +12805,12 @@ lean_library(
     testonly = True,
     srcs = ["Operations/ReachedPeers.lean"],
     module_system = True,
-    deps = [":operations_reached_call_guard"],
+    deps = [
+        ":operations_constant_call_audit",
+        ":operations_reached_call_guard",
+        ":operations_scalar_frames",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+    ],
 )
 
 lean_proof_test(
@@ -12862,8 +12887,8 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_aligned_scalar_fixture",
-        ":operations_arithmetic_audit",
         ":operations_arithmetic_cuts",
+        ":operations_arithmetic_placement",
     ],
 )
 

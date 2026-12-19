@@ -50,7 +50,7 @@ def Witness.exactLayout (h : Witness pair f) (ps : List HostPromise)
   AlignedScalarRows.exactLayout h.aligned fun w hw d n => by
     rw [← h.project.1, ← h.project.2]
     obtain ⟨c⟩ := cuts w hw d n
-    exact ProjectedSchedule.eval n c
+    exact ScalarSchedule.auditCuts n c
 
 theorem Witness.checkpoint (h : Witness pair f) (w : World) (d : Display) (n : Nat)
     (cuts : ProjectedSchedule.Cuts h.plan (unitAt pair) (Machine.runUnits n)

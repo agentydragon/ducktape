@@ -82,18 +82,10 @@ theorem afterPeer {r : SharedPrefix.ResolvedWrite scope y rhs}
 
 /-- Successful singleton steps establish the exact state required by the
 carried guard. A fuel result has no continuation. -/
-theorem peerRuns {r : SharedPrefix.ResolvedWrite scope y rhs}
-    {b : MachineDeclaration.Budget s (j, .decl kind y rhs, scope)} (lex : kind ≠ .var)
-    (done : Realized r b) (w : World) (d : Display) (n : Nat) :
-    let row : LinkedUnit := (j, .decl kind y rhs, scope)
-    runUnits n [row] (linkState w d s) = (if n < 2 then .fuel else .ok () (linkState w d b.next)) ∧
-    Machine.runUnits n [row] (linkState w d s) =
-      (if n < b.threshold then .fuel else .ok () (linkState w d b.next)) := by
-  obtain ⟨_, v, value, post⟩ := done
-  constructor
-  · rw [runUnits_cons_apply, LexicalExchange.postWrite r lex value, post]
-    by_cases low : n < 2 <;> simp only [low, ↓reduceIte] <;> rfl
-  · exact MachinePrefix.runCons _ [] (b.run n w trivial d)
+theorem peerRuns {u : LinkedUnit} (b : MachineDeclaration.Budget s u) (w : World) (d : Display) (n : Nat) :
+    Machine.runUnits n [u] (linkState w d s) =
+      (if n < b.threshold then .fuel else .ok () (linkState w d b.next)) :=
+  MachinePrefix.runCons _ [] (b.run n w trivial d)
 
 theorem dispatchChanged {src fn heapFn : Addr} {writable : Bool} {rest : List Addr} (n : Float)
     (old : s.cellAt src = some ⟨some (.obj fn), writable⟩) :

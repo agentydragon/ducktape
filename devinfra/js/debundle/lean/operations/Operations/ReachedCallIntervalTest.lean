@@ -17,9 +17,8 @@ private def observe (p : Program) (expected : Float) : Except String Unit := do
   let rows := unitsOf l.linked
   let some snap := rows.find? (·.id == 40) | throw "missing snapshot"
   let some cell := snap.env.vars.lookup "snapshot" | throw "missing binding"
-  for run in [runUnits 128, Machine.runUnits 128] do
-    let .ok () s := run rows l.ready | throw "startup failed"
-    unless (s.cellAt cell).bind Binding.value == some (.num expected) do throw "wrong snapshot"
+  let .ok () s := Machine.runUnits 128 rows l.ready | throw "startup failed"
+  unless (s.cellAt cell).bind Binding.value == some (.num expected) do throw "wrong snapshot"
 
 private def fixture (writer : Bool) : Except String Unit := do
   let body := if writer then "x += 1; return 42;" else "return x;"
@@ -35,7 +34,6 @@ private def fixture (writer : Bool) : Except String Unit := do
   let pair ← checkProbePair src safe
   -- Dense slot 5 holds occurrence 105. Occurrence 5 is a different row.
   let cert ← check pair 5
-  have _eval := (cert.exactLayout []).allOutcomes
   have _machine := cert.checkpoint World.probe []
   let .error _ := check pair 105 | throw "accepted occurrence ID as slot"
   observe src 0

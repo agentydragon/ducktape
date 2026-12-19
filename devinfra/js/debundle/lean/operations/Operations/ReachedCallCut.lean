@@ -1,8 +1,7 @@
 module
 
-public import Operations.ConstantCallAudit
+public import Operations.ConstantCallPlacement
 public import Operations.OrderedExecution
-public import EsmSplit.CoreJS.OrderedRun
 
 public section
 
@@ -17,10 +16,8 @@ theorem pair {s : State World.probe} {a b : LinkedUnit}
     (cert : ConstantCallPlacement.Runs s [a,b] [b,a])
     (ab : OrderedMachine.pureStart [a,b] = true) (ba : OrderedMachine.pureStart [b,a] = true)
     {w : World} {d : Display} {t : State w} (atCut : t = linkState w d s) (fuel : Nat) :
-    runUnits fuel [a,b] t = runUnits fuel [b,a] t ∧
     Machine.runUnits fuel [a,b] t = Machine.runUnits fuel [b,a] t := by
   subst t
-  refine ⟨cert.exchange.runs w d fuel, ?_⟩
   exact OrderedMachine.runUnits_from_two (us := [a,b]) (vs := [b,a]) rfl (cert.machine w d) fuel
     (fun _ => by simp [OrderedMachine.sameStart, ab, ba])
 
@@ -33,20 +30,12 @@ theorem full {s : State World.probe} (root : s.region = 0)
       (OrderedMachine.activeRows (b :: vs)))
     (start : OrderedMachine.sameStart (a :: us) (b :: vs) = true)
     (w : World) (d : Display) (fuel : Nat) :
-    runUnits fuel (a :: us) (linkState w d s) = runUnits fuel (b :: vs) (linkState w d s) ∧
     Machine.runUnits fuel (a :: us) (linkState w d s) = Machine.runUnits fuel (b :: vs) (linkState w d s) := by
   have atRoot : (linkState w d s).region = 0 := root
-  constructor
-  · cases fuel with
-    | zero => rfl
-    | succ n =>
-      rw [HoistedFunctionLink.runUnits_filter_inert n (a :: us) _ atRoot,
-        HoistedFunctionLink.runUnits_filter_inert n (b :: vs) _ atRoot]
-      exact cert.exchange.runs w d (n+1)
-  · apply OrderedMachine.runUnits_from_two (us := a :: us) (vs := b :: vs) rfl _ fuel (fun _ => start)
-    intro n
-    rw [OrderedMachine.filter_inert n (a :: us) _ atRoot, OrderedMachine.filter_inert n (b :: vs) _ atRoot]
-    exact cert.machine w d n
+  apply OrderedMachine.runUnits_from_two (us := a :: us) (vs := b :: vs) rfl _ fuel (fun _ => start)
+  intro n
+  rw [OrderedMachine.filter_inert n (a :: us) _ atRoot, OrderedMachine.filter_inert n (b :: vs) _ atRoot]
+  exact cert.machine w d n
 
 end EsmSplit.Approaches.Operations.ReachedCallCut
 
