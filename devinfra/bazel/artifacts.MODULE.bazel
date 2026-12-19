@@ -699,8 +699,8 @@ http_file(
 artifact_pins.file(
     name = "kubevirt_operator_bundle",
     downloaded_file_path = "kubevirt-operator.yaml",
-    sha256 = "9ac45a436c49d32e6fc21d542bcb7600b970705297b9e6752f3ef9b0a1d292da",
-    urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.9.1/kubevirt-operator.yaml"],
+    sha256 = "ad36ebf8aab206c538e1746e9ac295cb7ac473489dc27b99a6225a17915e9bf2",
+    urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.10.0/kubevirt-operator.yaml"],
 )
 
 # The k3s fixture's KubeVirt (agentplane/system_tests/k3s, x/shared_cluster); keep the
@@ -728,8 +728,8 @@ http_file(
 http_file(
     name = "kubevirt_crd_validations",
     downloaded_file_path = "validations_generated.go",
-    sha256 = "6663d916b1cde2bff317b9c97da4a7ff68340e539837a79a81add75be556dafc",
-    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.9.1/pkg/virt-operator/resource/generate/components/validations_generated.go"],
+    sha256 = "bd78f9560629adeb0a4d4d8e8e4830fefc16fb6f62b2de7f109ef151cde07368",
+    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.10.0/pkg/virt-operator/resource/generate/components/validations_generated.go"],
 )
 
 http_file(
