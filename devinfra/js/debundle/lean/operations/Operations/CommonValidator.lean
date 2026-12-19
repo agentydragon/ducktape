@@ -1,6 +1,7 @@
 module
 
 public import Operations.GuardedPlan
+public import Operations.MachineSchedule
 
 public section
 
@@ -88,18 +89,15 @@ theorem checkViewDetailed_erase (pair : CheckedProbePair p q)
   unfold checkView
   rfl
 
-/-- The same host assumptions govern both interpreters at every bound. -/
-structure ResultFor (ps : List HostPromise) (p q : Program) where
-  exactLayout : FixedLayout.Exact ps p q
-  checkpoint : ∀ w, HostPromise.Worlds ps w → ∀ d n, beforeJobs w d n p = beforeJobs w d n q
+/-- Keep the export and checkpoint guarantees for the selected host contract. -/
+abbrev ResultFor (ps : List HostPromise) (p q : Program) :=
+  PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)
 
 def Result.restrict (r : Result p q) (ps : List HostPromise) : ResultFor ps p q :=
-  ⟨r.exactLayout ps, fun w _ => r.checkpoint w⟩
+  ⟨(r.exactLayout ps).exports, fun w _ => r.checkpoint w⟩
 
-structure CutsFor (ps : List HostPromise) (h : GuardedPlan.Witness pair f) : Prop where
-  eval : ∀ w, HostPromise.Worlds ps w → ∀ d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
-    (runUnits n) (linkState w d pair.before.ready))
-  machine : ∀ w, HostPromise.Worlds ps w → ∀ d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
+abbrev CutsFor (ps : List HostPromise) (h : GuardedPlan.Witness pair f) :=
+  ∀ w, HostPromise.Worlds ps w → ∀ d n, Nonempty (ProjectedSchedule.Cuts h.plan (unitAt pair)
     (Machine.runUnits n) (linkState w d pair.before.ready))
 
 inductive ViewFor (ps : List HostPromise) (pair : CheckedProbePair p q) where
@@ -117,8 +115,8 @@ def checkViewFor (ps : List HostPromise) (pair : CheckedProbePair p q)
   | .guarded effect finish =>
     let ⟨h⟩ ← GuardedPlan.scan prepared effect
     let ⟨cuts⟩ ← finish h
-    return ⟨h.exactLayout ps cuts.eval, fun w hw d n => by
-      obtain ⟨c⟩ := cuts.machine w hw d n
+    return ⟨h.aligned.exports, fun w hw d n => by
+      obtain ⟨c⟩ := cuts w hw d n
       exact h.checkpoint w d n c⟩
 
 theorem readyOfViewFor {ps : List HostPromise} {choose r} (hit : checkViewFor ps pair choose = .ok r) :

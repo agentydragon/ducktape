@@ -1599,8 +1599,8 @@ at each budget. A separate source run proves normal startup at reference fuel.
 `const key = true` can stop on an unanswered host reference. Swapping the
 rows leaves `key` initialized at that stop, so the unconditional checkpoint
 cannot hold. [ResultFor](Operations/CommonValidator.lean) fixes the batch's
-promises before validation. Both evaluator and machine proofs require
-membership in that same family of worlds at every display and fuel.
+promises before validation. It certifies the same entry exports and equal
+machine checkpoints at every display and budget in each admitted world.
 An unconditional result restricts to any such family.
 
 Pass the effective promises after write filtering to

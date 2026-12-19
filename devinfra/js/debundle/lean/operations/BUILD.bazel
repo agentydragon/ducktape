@@ -12970,7 +12970,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/CommonValidator.lean"],
     module_system = True,
-    deps = [":operations_guarded_plan"],
+    deps = [
+        ":operations_guarded_plan",
+        ":operations_machine_schedule",
+    ],
 )
 
 lean_library(
@@ -13608,8 +13611,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_common_validator",
+        ":operations_machine_capture",
         ":operations_reached_call_effects",
-        ":operations_stable_projection_audit",
     ],
 )
 
