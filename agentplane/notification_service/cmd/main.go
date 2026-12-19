@@ -110,6 +110,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
 	}
 	defer retryMetrics.Unregister()
+	watchMetrics, err := subscriptions.RegisterWatchMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
+	if err != nil {
+		return fmt.Errorf("initialize subscription metrics: %w", err)
+	}
+	defer watchMetrics.Unregister()
 	app := c.githubApp
 	publisher := publication.Adapter{Mode: wakeMode(app)}
 	delivery := mailbox.Observations{Client: dispatcher}
@@ -119,6 +124,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
 	}
 	defer receiptMetrics.Unregister()
+	if err := githubFanout.RegisterPassMetrics(otel.Meter("agentplane/notification_service/github")); err != nil {
+		return fmt.Errorf("initialize GitHub pass metrics: %w", err)
+	}
 	options := rpc.Options{
 		Store:          subscriptions,
 		RequestTimeout: durations.RequestTimeout(s),

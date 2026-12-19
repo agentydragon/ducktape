@@ -34,6 +34,8 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 					ORDER BY id LIMIT 100 FOR UPDATE
 				), updated AS (
 					UPDATE subscription s SET next_attempt = least(next_attempt, now()), generation = generation + 1,
+						due_reason = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN 'catch_up' ELSE due_reason END,
+						due_reason_at = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN now() ELSE due_reason_at END,
 						github_shadow_candidate = NULL FROM batch WHERE s.id = batch.id RETURNING s.id
 				)
 				SELECT coalesce((SELECT id::text FROM updated ORDER BY id DESC LIMIT 1), '')`, appID, after).Scan(&last); err != nil || last == "" {

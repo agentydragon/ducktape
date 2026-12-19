@@ -16,6 +16,7 @@ go_library(
         "pr.go",
         "reconcile.go",
         "refresh_health.go",
+        "repair_metrics.go",
         "state.go",
         "status.go",
     ],

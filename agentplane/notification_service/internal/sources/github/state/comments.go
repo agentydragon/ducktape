@@ -105,10 +105,10 @@ type commentPayload struct {
 
 // CompleteComments publishes only versions that no receipt or earlier poll has
 // covered. A failed page cannot publish a partial list or advance the cursor.
-func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence AccessFence, since time.Time, comments []githubmodel.CommentObservation) (int64, error) {
+func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence AccessFence, since time.Time, comments []githubmodel.CommentObservation) error {
 	key, ok := lease.Key.(CommentRefreshKey)
 	if !ok || !fence.matches(key.AppID, key.InstallationID, key.Subject) {
-		return 0, errors.New("comment refresh requires its own lease and repository access fence")
+		return errors.New("comment refresh requires its own lease and repository access fence")
 	}
 	at := now()
 	number := PRNumber(key.Subject)
@@ -122,7 +122,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		}
 		payload, err := json.Marshal(commentPayload{number, comment, at})
 		if err != nil {
-			return 0, err
+			return err
 		}
 		digest := sha256.Sum256([]byte(comment.Body))
 		ids = append(ids, comment.ID)
@@ -130,24 +130,42 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		digests = append(digests, digest[:])
 		payloads = append(payloads, string(payload))
 	}
-	var count int64
+	var tally repairTally
 	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
 		if err := settleRefresh(ctx, tx, key, at); err != nil || len(ids) == 0 {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO github_comment_event
+		var err error
+		if tally, err = newRepairTally(ctx, tx, string(key.Event), lease, key.AppID, key.InstallationID, key.Subject); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `INSERT INTO github_comment_event
             (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload)
             SELECT $1,$2,$3,$4,$5,c.id,c.updated_at,c.digest,c.payload::json
             FROM unnest($6::bigint[], $7::timestamptz[], $8::bytea[], $9::text[]) AS c(id, updated_at, digest, payload)
-            ON CONFLICT DO NOTHING`, key.AppID, key.InstallationID, key.Subject.RepositoryID, number, key.Event, ids, times, digests, payloads)
+            ON CONFLICT DO NOTHING RETURNING updated_at`, key.AppID, key.InstallationID, key.Subject.RepositoryID, number, key.Event, ids, times, digests, payloads)
 		if err != nil {
 			return err
 		}
-		count, err = result.RowsAffected()
-		if err != nil || count == 0 {
+		defer rows.Close()
+		for rows.Next() {
+			var updated time.Time
+			if err := rows.Scan(&updated); err != nil {
+				return err
+			}
+			tally.observe(true, &updated, at)
+		}
+		if err := rows.Err(); err != nil {
 			return err
+		}
+		tally.unchanged = int64(len(ids)) - tally.changed
+		if tally.changed == 0 {
+			return nil
 		}
 		return g.publication.Publish(ctx, tx, key.AppID, publication.ForSubject(publication.Subject(key.Subject)))
 	})
-	return count, err
+	if err == nil {
+		tally.record(ctx)
+	}
+	return err
 }

@@ -9,6 +9,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
@@ -394,7 +395,7 @@ func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
 	if after.generation == due.Generation || after.nextAttempt.After(now()) {
 		t.Fatalf("not woken: %+v", after)
 	}
-	if err := g.Store.SourceDeferred(ctx, claim, *due, busy.Until); err != nil {
+	if err := g.Store.SourceDeferred(ctx, claim, *due, busy.Until, subscriptionstore.DueLeaseDeferral); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.Store.ReleaseSource(ctx, claim); err != nil {

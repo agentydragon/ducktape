@@ -63,8 +63,8 @@ func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, ex
 		}
 		found = true
 		if expired {
-			if _, err := tx.ExecContext(ctx, `UPDATE subscription SET expires_at=$2, next_attempt=now() WHERE id=$1`,
-				id, expires); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE subscription SET expires_at=$2, next_attempt=now(), due_reason=$3, due_reason_at=now() WHERE id=$1`,
+				id, expires, DueFollow); err != nil {
 				return err
 			}
 			return watchrow.Notify(ctx, tx)

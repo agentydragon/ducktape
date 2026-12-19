@@ -27,7 +27,7 @@ const (
 
 // observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool, tally *repairTally) error {
 	if subject.Kind != "pull_request" {
 		return errors.New("a pull request observation requires a pull request subject")
 	}
@@ -148,6 +148,9 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		}
 	}
 	*changed = *changed || lifecycle.changed
+	// A lifecycle action is a transition the stored state, written by receipts and earlier reads, did not have.
+	tally.first = tally.first || !previousLifecycleFound
+	tally.observe(lifecycleAction != nil, nil, at)
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,

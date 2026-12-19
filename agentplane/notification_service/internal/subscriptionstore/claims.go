@@ -148,6 +148,8 @@ type DueSubscription struct {
 	// Generation moves on each time GitHub ingress wakes the subscription, so that a read made before can tell
 	// that it may have missed a delivery.
 	Generation int64
+	// DueReason is why the source became due.
+	DueReason DueReason
 }
 
 // Source returns the claimed subscription if its source is still due, or nil: a subscription expired or
@@ -155,11 +157,12 @@ type DueSubscription struct {
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
+	var reason *string
 	subscription, _, err := watchrow.Scan(s.db.QueryRowContext(ctx, `
 		SELECT `+watchrow.Columns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
-			s.github_repository_id FROM subscription s
+			s.github_repository_id, `+dueReasonColumn+` FROM subscription s
 		WHERE s.id = $1 AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
-		watchrow.Now(), &afterSequence, &generation, &app, &installation, &repository)
+		watchrow.Now(), &afterSequence, &generation, &app, &installation, &repository, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -170,6 +173,7 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 		Subscription: subscription,
 		SourceState:  sourceadapter.DecodeDueState(subscription.Source, afterSequence, app, installation, repository),
 		Generation:   generation,
+		DueReason:    decodeDueReason(reason),
 	}
 	return &due, nil
 }
@@ -194,11 +198,11 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 		}
 		retryAfter = retry.AfterWait(failingFor)
 		result, err := tx.ExecContext(ctx, `
-			UPDATE subscription SET next_attempt = $3,
+			UPDATE subscription SET next_attempt = $3, due_reason = $6, due_reason_at = $3,
 				error_since = CASE WHEN error_kind IS DISTINCT FROM $4 THEN $2 ELSE error_since END,
 				error_kind = $4, error = $5, error_observed_at = $2
 			WHERE id = $1 AND expires_at > $2`,
-			source.ID, failed, failed.Add(retryAfter), kind, message)
+			source.ID, failed, failed.Add(retryAfter), kind, message, DueFailureRetry)
 		if err != nil {
 			return err
 		}
@@ -216,13 +220,14 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 	return nil
 }
 
-// SourceDeferred postpones the subscription's next attempt to until, without recording a failure. A newer
-// generation means an ingress wake arrived after the source was read, so the deferred result must not postpone it.
-func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time) error {
+// SourceDeferred postpones the subscription's next attempt to until, for reason, without recording a failure. A
+// newer generation means an ingress wake arrived after the source was read, so the deferred result must not
+// postpone it.
+func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time, reason DueReason) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $2 WHERE id = $1 AND generation = $3`,
-			source.ID, until, source.Generation)
+			`UPDATE subscription SET next_attempt = $2, due_reason = $4, due_reason_at = $2 WHERE id = $1 AND generation = $3`,
+			source.ID, until, source.Generation, reason)
 		if err != nil {
 			return err
 		}

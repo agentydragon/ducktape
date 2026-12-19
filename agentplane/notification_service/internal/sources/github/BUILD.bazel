@@ -75,6 +75,7 @@ go_test(
         "comments_provider_integration_test.go",
         "commit_resources_provider_integration_test.go",
         "maintenance_integration_test.go",
+        "observability_metrics_integration_test.go",
         "pr_refresh_metrics_integration_test.go",
         "pr_repair_integration_test.go",
         "pr_state_provider_integration_test.go",

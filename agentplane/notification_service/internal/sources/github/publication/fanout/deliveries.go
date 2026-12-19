@@ -48,7 +48,25 @@ type Delivery struct {
 	Position int64
 	Event    githubmodel.WebhookEvent
 	Fact     json.RawMessage
+	// ReceivedAt is when the webhook was stored.
+	ReceivedAt time.Time
+	// ProviderUpdatedAt is the updated_at GitHub sent on the event's object, when the event has one and it is
+	// plausible: no more than a day before receipt, nor after it.
+	ProviderUpdatedAt *time.Time
 }
+
+// providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
+// commit's timestamp is its author's clock.
+const providerUpdatedAt = `(CASE d.event
+		WHEN 'pull_request' THEN d.fact #>> '{pull_request,updated_at}'
+		WHEN 'issue_comment' THEN d.fact #>> '{comment,updated_at}'
+		WHEN 'pull_request_review_comment' THEN d.fact #>> '{comment,updated_at}'
+		WHEN 'issues' THEN d.fact #>> '{issue,updated_at}'
+		WHEN 'check_run' THEN d.fact #>> '{check_run,updated_at}'
+		WHEN 'check_suite' THEN d.fact #>> '{check_suite,updated_at}'
+		WHEN 'workflow_run' THEN d.fact #>> '{workflow_run,updated_at}'
+		WHEN 'status' THEN d.fact ->> 'updated_at'
+	END)::timestamptz`
 
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
 // been given: those after its start position, of its App, from its bound installation and repository, selected by its
@@ -158,7 +176,9 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, candidate+`
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact, d.received_at,
+			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
+				THEN `+providerUpdatedAt+` END
 		FROM `+from+`
 		WHERE d.app_id = $5
 			AND d.fact <> 'null'::jsonb
@@ -180,9 +200,13 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		var event string
 		var action sql.NullString
 		var payload []byte
+		var providerUpdated sql.NullTime
 		if err := rows.Scan(&delivery.Position, &delivery.Event.AppID, &delivery.Event.DeliveryID,
-			&delivery.Event.RepositoryID, &event, &action, &payload); err != nil {
+			&delivery.Event.RepositoryID, &event, &action, &payload, &delivery.ReceivedAt, &providerUpdated); err != nil {
 			return nil, err
+		}
+		if providerUpdated.Valid {
+			delivery.ProviderUpdatedAt = &providerUpdated.Time
 		}
 		delivery.Event.Event = githubmodel.EventName(event)
 		if action.Valid {
@@ -226,8 +250,11 @@ type Recording struct {
 	Fence             githubstate.AccessFence
 	Subject           githubstate.SubjectKey
 	SubjectGeneration int64
-	// RetryAt is when pending work should resume after this page, if any.
-	RetryAt *time.Time
+	// RetryAt is when pending work should resume after this page, if any, and RetryReason why.
+	RetryAt     *time.Time
+	RetryReason subscriptionstore.DueReason
+	// DueReason is why this read was due.
+	DueReason subscriptionstore.DueReason
 }
 
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
@@ -298,12 +325,13 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	}); err != nil {
 		return err
 	}
+	appendedAt := make([]time.Time, len(recording.Matched))
 	if allowed.current {
 		entries := make([]entry, 0, len(recording.Matched)+len(pending.entries))
 		for _, delivery := range recording.Matched {
 			entries = append(entries, entry{key: delivery.Event.SourceEventKey(), payload: delivery.Fact})
 		}
-		for _, e := range append(entries, pending.entries...) {
+		for i, e := range append(entries, pending.entries...) {
 			if err := mailbox.Append(ctx, c.mailbox, mailbox.Event{
 				Provider:       "github",
 				SourceEventKey: e.key,
@@ -312,23 +340,28 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			}); err != nil {
 				return sources.MailboxFailure(ctx, err)
 			}
+			if i < len(appendedAt) {
+				appendedAt[i] = time.Now()
+			}
 		}
 	}
 	checkpointStarted := time.Now()
 	defer func() {
 		transaction.RecordPhase(ctx, transaction.OperationCheckpoint, transaction.PhaseCheckpointWork, time.Since(checkpointStarted))
 	}()
-	checkpointed := false
+	checkpointed, lapsed := false, false
 	err := c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
+		lapsed = false
 		check, err := recording.lockAndCheckTx(ctx, tx, claim)
 		if err != nil || check.skip {
 			return err
 		}
 		if !check.current || !allowed.current {
 			due := now()
-			if err := c.subscriptions.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
+			if err := c.subscriptions.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due, subscriptionstore.DueContinuation); err != nil {
 				return err
 			}
+			lapsed = true
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 		}
 		for _, delivery := range recording.Matched {
@@ -343,13 +376,13 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			}
 		}
 		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
-		next := recording.RetryAt
+		next, reason := recording.RetryAt, recording.RetryReason
 		drained := !recording.More && !pending.more && check.generation == recording.Generation
 		if !drained {
 			due := now()
-			next = &due
+			next, reason = &due, subscriptionstore.DueContinuation
 		}
-		if err := c.subscriptions.GitHubSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained, githubmodel.SelectedCIEvents(recording.Filters)); err != nil {
+		if err := c.subscriptions.GitHubSucceededTx(ctx, tx, recording.SubscriptionID, next, reason, now(), drained, githubmodel.SelectedCIEvents(recording.Filters)); err != nil {
 			return err
 		}
 		// A page that lapsed during scheduling must roll back its checkpoint and schedule together.
@@ -363,6 +396,19 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		checkpointed = true
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
+	if err == nil && lapsed {
+		c.RecordPass(ctx, recording.DueReason, PassLapsed)
+	}
+	if err == nil && checkpointed {
+		outcome := PassEmpty
+		if len(recording.Matched)+len(pending.entries) > 0 {
+			outcome = PassDelivered
+		}
+		c.RecordPass(ctx, recording.DueReason, outcome)
+		for i, delivery := range recording.Matched {
+			c.recordDeliveryLatency(ctx, delivery, appendedAt[i])
+		}
+	}
 	if err == nil && checkpointed && (c.publication.Mode == "shadow" || c.publication.Mode == "targeted") && allowed.shadowCandidate.Valid {
 		matched := len(recording.Matched) + len(pending.entries)
 		c.publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)

@@ -195,6 +195,24 @@ The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges a
 `agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
 counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
 
+### Why work was due
+
+Every write of a subscription's `next_attempt` also writes `due_reason`, and `due_reason_at` with the same
+deadline. A deadline moved without them, such as by an older replica during a roll, reads as `unknown`.
+
+- `agentplane_notifications_github_passes_total` counts worker reads by `reason` and `outcome`. Reasons:
+  `follow`, `wake`, `catch_up`, `continuation`, `repair`, `budget_deferral`, `lease_deferral`,
+  `mergeability_recheck`, `branch_freshness`, `failure_retry`, `unknown`. Outcomes: `delivered`, `empty`,
+  `lapsed`, `deferred`, `failed`. Many `empty` passes for one reason is churn; start there.
+- `agentplane_notifications_github_delivery_latency_seconds` measures each webhook delivery from a `clock`
+  until its mailbox append, by event `family`, for pages that checkpointed. `received` starts at storage.
+  `provider_update` starts at the `updated_at` GitHub sent on the event's object, for events that carry one
+  within the day before receipt. A page retried after its checkpoint failed measures the retry's append.
+- `agentplane_notifications_subscriptions` counts unexpired subscriptions by `provider`, `subject_kind` and the
+  stored `pr_state` (`open`, `closed`, `merged`, `unknown` before the first read).
+  `agentplane_notifications_expired_subscriptions` counts expired rows still stored. Every replica samples the
+  same rows, so take the maximum across replicas.
+
 ## Mailbox retries
 
 When the Dispatcher refuses an event append, the worker records a processing error and schedules
@@ -273,10 +291,29 @@ for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py)
 A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
 per refresh, shared by followers of the same PR and installation. Each list has its own lease,
 diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
-overlap the previous success by one configured repair interval. The counter
-`notification.github.comment.repaired` counts comment versions first discovered by polling, grouped
-by `event` (`issue_comment` or `pull_request_review_comment`). A late webhook can still arrive, so this
-count alone cannot establish how many deliveries GitHub lost.
+overlap the previous success by one configured repair interval.
+
+**What repair finds.** `agentplane_notifications_github_repair_observations_total` counts the entities each
+committed repair read returned: the PR's lifecycle (`pull_request`), `check_run`, `status`,
+`pull_request_review`, `issue_comment` and `pull_request_review_comment`. Attributes are `resource`,
+`pr_state` (`open`, `closed` including merged, `unknown` before the PR's first read, `none` off a PR) and
+`outcome`:
+
+- `unchanged`: stored state already had it, whether a webhook or an earlier read recorded it.
+- `first_refresh`: the resource's first successful read, a baseline of what already existed.
+- `changed_not_seen_at_poll`: new to stored state while no receipt was queued, so no webhook for it had
+  arrived when the read was claimed. GitHub may still deliver it later.
+- `changed_receipts_pending`: new to stored state while receipts were still queued; one may carry it.
+
+`agentplane_notifications_github_repair_change_age_seconds` (by `resource`, `pr_state`) records how old each
+`changed_not_seen_at_poll` change was by GitHub's own timestamp: a check run's completion or start, a
+status's update, a review's submission, a comment version's update. PR lifecycle changes carry none.
+
+To tune `pr_repair_interval` and `closed_pr_repair_interval`, compare `changed_not_seen_at_poll` per
+`resource` and `pr_state` with webhook-delivered changes
+(`agentplane_notifications_github_receipt_storage_total{outcome="new"}`). Near zero means repair rarely
+finds anything a webhook missed and can run less often. Ages of a few seconds are mostly webhooks still in
+flight; ages near the interval are changes repair alone delivered.
 
 **Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
 starting a binary with migration 49. The first release records webhook versions and can deliver
@@ -318,6 +355,10 @@ resource's first budget deferral to its next admission in the same scope. The hi
 groups completed waits by `resource`. It includes time between worker attempts, even across
 replicas or restarts. It omits requests admitted immediately and waits still in progress.
 A token mint or the first page can end the wait. Further pages do not add samples.
+
+`agentplane_notifications_github_pr_api_budget_lag_seconds` is how far the App's furthest budget clock runs
+ahead of now: the seconds of requests already queued, 0 when idle. A lag that keeps growing means demand
+exceeds `pr_api_requests_per_hour`. Take the maximum across replicas.
 
 Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
 rollback. During a mixed roll only upgraded replicas record waits.

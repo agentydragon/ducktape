@@ -159,7 +159,9 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 				"SourceFailed": func() error {
 					return f.SourceFailed(t.Context(), claim, subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute))
 				},
-				"SourceDeferred": func() error { return f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour)) },
+				"SourceDeferred": func() error {
+					return f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral)
+				},
 			}
 			for write, run := range writes {
 				if err := run(); !errors.Is(err, ErrClaimLost) {
@@ -194,7 +196,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(7))})
 
 	// Postponing it is not a failure, and it is not due again until then.
-	if err := f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour)); err != nil {
+	if err := f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
 		t.Fatal(err)
 	}
 	requireEqual(t, f.get(t, older.ID).Failure, (*model.SourceFailure)(nil))
@@ -210,7 +212,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 		t.Fatal("the second subscription was not due")
 	}
 	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
-	if err := f.SourceDeferred(t.Context(), next, *due, time.Now().Add(time.Hour)); err != nil {
+	if err := f.SourceDeferred(t.Context(), next, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
 		t.Fatal(err)
 	}
 	f.requireNoSourceDue(t)

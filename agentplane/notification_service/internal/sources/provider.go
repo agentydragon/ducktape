@@ -30,7 +30,10 @@ type ProviderError struct {
 func (e *ProviderError) Error() string { return e.Message }
 
 // ProviderDeferred postpones a read without recording a failure.
-type ProviderDeferred struct{ Until time.Time }
+type ProviderDeferred struct {
+	Until  time.Time
+	Reason subscriptionstore.DueReason
+}
 
 func (e *ProviderDeferred) Error() string {
 	return "source deferred until " + e.Until.Format(time.RFC3339)
