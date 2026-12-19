@@ -26,7 +26,7 @@ spec:
     topologyKey: kubernetes.io/hostname
   bootstrap:
     initdb:
-      database: attic
+      database: attic_s3
       owner: attic
   instances: 2
   monitoring:
@@ -341,18 +341,6 @@ spec:
     accessKeyField: AWS_ACCESS_KEY_ID
     name: attic-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: attic-s3-database
-  namespace: nix-cache
-spec:
-  cluster:
-    name: attic-db
-  databaseReclaimPolicy: retain
-  name: attic_s3
-  owner: attic
 ---
 apiVersion: apps/v1
 kind: Deployment

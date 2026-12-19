@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ClusterRole, ClusterRolePolicyRule, ServiceAccount, k8s
-from cnpg_cluster_crds.io.cnpg.postgresql import Cluster, ClusterSpecPostgresql
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecBootstrapInitdb, ClusterSpecPostgresql
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -147,18 +147,18 @@ ROTATORS_CONFIG_MAP = ConfigMapArgs(
 )
 
 
-def _database(scope: Construct) -> Cluster:
-    return cluster.cluster(
+def _database(scope: Construct) -> None:
+    cluster.cluster(
         scope,
         "db",
         ref=DATABASE,
         image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
-        # Leave room for the old and replacement cache databases to coexist during migration.
+        # The cache metadata reached 7.4 GB (27k NARs, 1.8M chunks) on the local volume.
         size="24Gi",
         resize_in_use_volumes=True,
         instances=2,
-        initdb=cluster.same_owner_initdb("attic"),
+        initdb=ClusterSpecBootstrapInitdb(database=_CACHE_DATABASE, owner="attic"),
         # Cache metadata is rebuildable, so this cluster is not backed up.
         wal_archive=False,
         # Attic autocommits several statements per ~64 KiB chunk. With a commit per fsync on the HDD
@@ -186,15 +186,7 @@ def _service(scope: Construct) -> None:
     )
 
 
-def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -> None:
-    cluster.Database(
-        scope,
-        "s3-database",
-        metadata=ApiObjectMetadata(name="attic-s3-database", namespace=NAMESPACE),
-        cluster=postgres,
-        name=_CACHE_DATABASE,
-        owner="attic",
-    )
+def _server(scope: Construct, *, storage: s3.PrivateBucket) -> None:
     k8s.KubeDeployment(
         scope,
         "candidate-deployment",
@@ -547,8 +539,8 @@ def _cache_bucket(scope: Construct) -> s3.PrivateBucket:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
-    postgres = _database(chart)
+    _database(chart)
     _service(chart)
     _rotation(chart)
-    _server(chart, postgres, storage=_cache_bucket(chart))
+    _server(chart, storage=_cache_bucket(chart))
     return chart
