@@ -3263,8 +3263,8 @@ executable_test(
     src = "Operations/PreferredAttemptTest.lean",
     module_system = True,
     deps = [
+        ":operations_preferred_choice",
         ":operations_selector_resolution",
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -12808,4 +12808,52 @@ js_test(
         "INSPECT_INTENT": "$(rootpath :inspected_intent_runner)",
         "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
+)
+
+lean_library(
+    name = "operations_preferred_choice",
+    testonly = True,
+    srcs = ["Operations/PreferredChoice.lean"],
+    module_system = True,
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_selector_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "preferred_choice_axioms_test",
+    modules = ["Operations.PreferredChoice"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PreferredChoice.state_of_picked",
+        "EsmSplit.Approaches.Operations.PreferredChoice.selected_plain",
+    ],
+    deps = [":operations_preferred_choice"],
+)
+
+proof_module_test_lib(
+    name = "operations_preferred_branch_proof",
+    testonly = True,
+    src = "Operations/PreferredBranchProof.lean",
+    module = "Operations.PreferredBranchProof",
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_selector_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "preferred_branch_axioms_test",
+    modules = ["Operations.PreferredBranchProof"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.execute_picked",
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.preferred_plain",
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.ordinary_ordered",
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.proposal_ordered",
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.no_proposal",
+        "EsmSplit.Approaches.Operations.PreferredBranchProof.original_on_miss",
+    ],
+    deps = [":operations_preferred_branch_proof"],
 )
