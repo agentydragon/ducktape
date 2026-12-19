@@ -126,7 +126,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 						allowed = actor == peertls.SessionsURI
 					case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
 						allowed = actor == peertls.SessionsURI
-					case environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
+					case environmentruntimepb.GatewayLifecycle_PrepareSuspend_FullMethodName, environmentruntimepb.GatewayLifecycle_ResumeAdmission_FullMethodName, environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
 						allowed = actor == peertls.SandboxControllerURI
 					default:
 						if strings.HasPrefix(method.Name, "/"+executorpb.Executor_ServiceDesc.ServiceName+"/") {

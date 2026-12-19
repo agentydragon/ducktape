@@ -126,6 +126,7 @@ func run(c config) error {
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
 	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+	var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
 	if target := s.GetLifecycleGatewayTarget(); target != "" {
 		gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
 		if err != nil {
@@ -133,6 +134,7 @@ func run(c config) error {
 		}
 		defer gateway.Close()
 		quiescer = gateway
+		suspender = gateway
 	}
 	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}, time.Now)
 	if err := mgr.Add(states); err != nil {
@@ -166,7 +168,7 @@ func run(c config) error {
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
 		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS},
+		Suspender:         suspender,
 		Templates:         records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
