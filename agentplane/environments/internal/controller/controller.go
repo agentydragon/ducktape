@@ -57,6 +57,7 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
+	WithWriter func(context.Context, func(context.Context) error) error
 	// CheckLeader reads the election lease directly. Standalone reconcilers without election use the context.
 	CheckLeader func(context.Context) error
 	Kube        KubernetesBackend
@@ -140,7 +141,24 @@ func previouslyPublishedRuntimeIncarnation(sandbox *sandboxapi.Sandbox, w worklo
 		previous.Name == incarnation.Name && previous.UID == string(incarnation.UID)
 }
 
+func (r *Reconciler) withWriter(ctx context.Context, work func(context.Context) error) error {
+	if r.WithWriter == nil {
+		return work(ctx)
+	}
+	return r.WithWriter(ctx, work)
+}
+
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
+	var result ctrl.Result
+	err := r.withWriter(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = r.reconcile(ctx, req)
+		return err
+	})
+	return result, err
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	var sandbox sandboxapi.Sandbox
 	if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
 		r.idle.forget(req.NamespacedName)

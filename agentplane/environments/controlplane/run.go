@@ -36,7 +36,12 @@ import (
 
 // Run serves until ctx is canceled or the manager fails. The caller owns signals and telemetry.
 func (c Config) Run(ctx context.Context) error {
-	return c.run(ctx, true)
+	return c.run(ctx, "environments")
+}
+
+// RunEmbedded competes in the same election as the standalone controller.
+func (c Config) RunEmbedded(ctx context.Context) error {
+	return c.run(ctx, "sessions")
 }
 
 // RunAPI serves management RPCs without competing for the controller Lease.
@@ -44,10 +49,11 @@ func (c Config) RunAPI(ctx context.Context) error {
 	if c.settings.EnvironmentService == nil {
 		return fmt.Errorf("API-only mode requires environment_service")
 	}
-	return c.run(ctx, false)
+	return c.run(ctx, "")
 }
 
-func (c Config) run(ctx context.Context, reconcile bool) error {
+func (c Config) run(ctx context.Context, fleet string) error {
+	reconcile := fleet != ""
 	s := c.settings
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -94,8 +100,10 @@ func (c Config) run(ctx context.Context, reconcile bool) error {
 		// Use a fresh identity per process, including restarts in the same Pod.
 		lock = &resourcelock.LeaseLock{
 			LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
-			Client:    clientset.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: rand.Text()},
+			Client:    clientset.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: fleet + "-" + rand.Text()},
 		}
+		drain := 25 * time.Second
+		options.GracefulShutdownTimeout = &drain
 		options.LeaderElection = true
 		options.LeaderElectionResourceLockInterface = lock
 		options.Cache = cache.Options{
@@ -167,6 +175,7 @@ func (c Config) run(ctx context.Context, reconcile bool) error {
 		}
 		reconciler := &sandboxcontroller.Reconciler{
 			Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
+			WithWriter:  (&writerGate{reader: mgr.GetAPIReader(), writer: mgr.GetClient(), namespace: s.GetNamespace(), identity: lock.Identity(), leader: checkLeader}).run,
 			CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 			FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 			Suspender:         suspender,
