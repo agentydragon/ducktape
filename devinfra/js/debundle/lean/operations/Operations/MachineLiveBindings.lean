@@ -30,20 +30,21 @@ private theorem assigned {s t : State w} {env : Env} {name : Name} {c : Addr} {e
   rw [SharedPrefix.finish] at step
   simp only [Machine.runUnits, CoreJS.inRegion, M.bind_apply, modifyState, step,
     BEq.rfl, ↓reduceIte, writeVar, bound, getState] at ran
+  have cell : ({s with region := id+1} : State w).cellAt c = s.cellAt c := rfl
+  rw [cell] at ran
   cases h : s.cellAt c with
-  | none => simp [State.cellAt] at h; simp [State.cellAt, h, throwErr, throwVal] at ran
+  | none => rw [h] at ran; contradiction
   | some b =>
     obtain ⟨value, mutable⟩ := b
-    cases value <;> cases mutable <;> simp [State.cellAt] at h <;>
-      simp [State.cellAt, h, throwErr, throwVal, setCell, modifyState, State.assign] at ran
-    exact ⟨_, by simpa [State.cellAt] using h, ran.symm⟩
+    cases value <;> cases mutable <;> rw [h] at ran <;> try contradiction
+    exact ⟨_, rfl, (Res.ok.inj ran).2.symm⟩
 
-private def transfer (known : List Addr) (u : LinkedUnit) : Transfer u known := Id.run do
-  let forget : Transfer u known := ⟨[], by simp [Live]⟩
-  match u with
-  | (id,.decl .var x e,env) =>
-    let some ⟨c,bound⟩ := (env.vars.lookup x).attach | return forget
-    let some ⟨v,lit⟩ := e.literalValue?.attach | return forget
+private def forget (known : List Addr) (u : LinkedUnit) : Transfer u known := ⟨[], by simp [Live]⟩
+
+private def transfer (known : List Addr) : (u : LinkedUnit) → Transfer u known
+  | (id,.decl .var x e,env) => Id.run do
+    let some ⟨c,bound⟩ := (env.vars.lookup x).attach | return forget known _
+    let some ⟨v,lit⟩ := e.literalValue?.attach | return forget known _
     return ⟨c :: known, by
       intro w fuel s t prev done a mem
       obtain ⟨old,live,rfl⟩ := assigned bound lit id fuel done
@@ -52,7 +53,7 @@ private def transfer (known : List Addr) (u : LinkedUnit) : Transfer u known := 
         exact ⟨v, (s.cellAt_assign_self c v).trans (by rw [live]; rfl)⟩
       · obtain ⟨z, hz⟩ := prev a ((List.mem_cons.mp mem).resolve_left same)
         exact ⟨z, (s.cellAt_assign_other c v a same).trans hz⟩⟩
-  | _ => return forget
+  | u => forget known u
 
 private structure Prefix (us : List LinkedUnit) (before : List Addr) where
   after : List Addr
@@ -85,26 +86,28 @@ private def row? (known : List Addr) : (u : LinkedUnit) → Option (Row known u)
       let destReads := if kind == .var then [dst] else []
       have live {w} (s : State w) (h : Live known s) (var : kind = .var) :=
         h dst (writable.resolve_left (fun ne => ne var))
-      match e with
+      match shape : e with
       | .var y =>
         let ⟨src,linked⟩ ← (env.vars.lookup y).attach
         if mem : src ∈ known then
           return ⟨dst, destReads ++ [src], by
             intro w s h
+            subst e
             obtain ⟨v,hv⟩ := h src mem
             let p : MachineProjection.Projection s env (.var y) :=
               ⟨[src], v, 1, fun t same _ => MachineProjection.Reads.named (by
                 simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans hv]
                 rfl)⟩
             refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
-            · intro a ha; exact ⟨src, by simp [p], by simp [hv, ← ha, p]⟩
+            · intro a ha; exact ⟨src, by simp [p], by change v = .obj a at ha; simp [hv, ha]⟩
             · cases kind <;> rfl⟩
         else none
       | rhs =>
         let ⟨v,lit⟩ ← rhs.literalValue?.attach
         return ⟨dst, destReads, by
           intro w s h
-          let p : MachineProjection.Projection s env rhs :=
+          subst rhs
+          let p : MachineProjection.Projection s env e :=
             ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
           refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
           · intro a ha; exact (literalPrimitive lit a ha).elim
