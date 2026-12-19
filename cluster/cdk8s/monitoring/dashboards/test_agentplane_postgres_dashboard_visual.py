@@ -15,6 +15,11 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
+_FAMILIES = (
+    ("Notifications", "notifications", "receipt_ingest", "subscriptions"),
+    ("Sampler", "central_sampler", "journal_pack", "intent_insert"),
+    ("History", "sandbox_service", "thread_payload", "journal_append"),
+)
 
 
 def _samples() -> str:
@@ -29,14 +34,39 @@ def _samples() -> str:
                 value = base
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    for datname, scale in [("central_sampler", 12), ("actions", 4)]:
+    for index, (_, datname, main, secondary) in enumerate(_FAMILIES):
+        for family, scale in [(main, 5 + index), (secondary, 3), ("other", 1)]:
+            labels = f'{ns},datname="{datname}",pod="postgres-1",family="{family}"'
+            series("cnpg_sampler_wal_family_bytes_total", labels, scale * 1000, counter=True)
+            series("cnpg_sampler_wal_family_fpi_total", labels, scale, counter=True)
+            series("cnpg_sampler_wal_family_calls_total", labels, 4 + scale, counter=True)
+            series("cnpg_sampler_wal_family_rows_total", labels, 0 if family == "other" else scale * 3, counter=True)
+    # The only two samples for this family straddle an eviction. Plain rate() would show a spike.
+    labels = f'{ns},pod="postgres-1"'
+    for timestamp, value in [(_START + 1200, 900_000), (_START + 1230, 800_000)]:
+        lines.append(
+            f'cnpg_sampler_wal_family_bytes_total{{{labels},datname="central_sampler",family="provider"}} {value} {timestamp}'
+        )
+    for i, timestamp in enumerate(range(_START - 300, _END + 1, 30)):
+        lines.append(f"cnpg_sampler_wal_statements_deallocations_total{{{labels}}} {i // 45} {timestamp}")
+        lines.append(
+            f"cnpg_sampler_wal_statements_reset_timestamp_seconds{{{labels}}} {_START if i < 80 else _START + 2100} {timestamp}"
+        )
+    for operation, scale in [("github.ingest", 50), ("subscription.source_status", 100)]:
+        series(
+            "agentplane_notifications_transactions_total",
+            f'job="agentplane/notifications",operation="{operation}",outcome="committed"',
+            scale,
+            counter=True,
+        )
+    for datname, scale in [("central_sampler", 10), ("actions", 4), ("notifications", 9), ("sandbox_service", 11)]:
         labels = f'{ns},datname="{datname}",pod="postgres-1"'
         series("cnpg_backends_total", labels + ',state="active"', scale)
         series("cnpg_sampler_wal_bytes_total", labels, scale * 1000, counter=True)
         series("cnpg_sampler_wal_records_total", labels, scale * 20, counter=True)
         series("cnpg_sampler_wal_fpi_total", labels, scale, counter=True)
-    series("cnpg_sampler_wal_cluster_bytes_total", ns + ',pod="postgres-1"', 20_000, counter=True)
-    series("cnpg_sampler_wal_cluster_fpi_total", ns + ',pod="postgres-1"', 20, counter=True)
+    series("cnpg_sampler_wal_cluster_bytes_total", ns + ',pod="postgres-1"', 70_000, counter=True)
+    series("cnpg_sampler_wal_cluster_fpi_total", ns + ',pod="postgres-1"', 70, counter=True)
     series("cnpg_pg_stat_archiver_archived_count", ns + ',pod="postgres-1"', 5, counter=True)
     series("cnpg_pg_stat_archiver_failed_count", ns + ',pod="postgres-1"', 0.1, counter=True)
     backup_bucket = 'namespace="seaweedfs",bucket="agentplane-staging-db-backups"'
@@ -55,6 +85,28 @@ async def test_postgres_dashboard_visual(tmp_path: Path, test_outputs: BoundTest
         await expect(page.get_by_text("Attributed statements", exact=True).first).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
+        for service, _, main, secondary in _FAMILIES:
+            for metric in (
+                "WAL by family",
+                "full-page images by family",
+                "WAL per statement call",
+                "WAL per reported row",
+            ):
+                panel = page.get_by_role("region", name=f"{service} · {metric}", exact=True)
+                for legend in (main, secondary):
+                    await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
+                await expect(panel.get_by_text("other", exact=True)).to_have_count(
+                    0 if metric == "WAL per reported row" else 1
+                )
+                await expect(panel.get_by_text("provider", exact=True)).to_have_count(0)
+        for legend in (
+            "Eviction cycles",
+            "Global resets",
+            "Family WAL decreases",
+            "github.ingest",
+            "subscription.source_status",
+        ):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for title in ("Statement WAL by database", "Statement full-page images by database"):
             panel = page.get_by_role("region", name=title, exact=True)
             for legend in ("central_sampler · statements", "actions · statements"):

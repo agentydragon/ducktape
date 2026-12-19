@@ -200,12 +200,33 @@ series read PostgreSQL's cluster-wide `pg_stat_wal` counters. The custom
 queries are not part of the global CNPG monitoring Secret, so unrelated CNPG
 Clusters need no `central_sampler` database or `pg_stat_statements` extension.
 
-Calculate rates per PostgreSQL Pod before aggregating. Counter rates handle
-statistics resets and promotion to another Pod; select one current rate rather
-than summing per-Pod rates. `pg_stat_statements` can evict old query entries,
-which can lower its aggregate counters; Prometheus may interpret that decrease
-as a counter reset and show a rate spike. The top-level statement series also
-omit background and non-statement WAL, so compare them with the cluster total.
+On the [PostgreSQL dashboard](https://grafana.allegedly.works/d/agentplane-postgres),
+compare the cluster total with the database breakdown first. Statement counters omit
+background WAL. Then use the family panels for Sampler (`central_sampler`), History
+(`sandbox_service`) and Notifications (`notifications`). The
+`cnpg_sampler_wal_family_{bytes,fpi,calls,rows}_total` counters carry `datname` and
+`family` labels. Rates and ratios use the same Pod's counters before taking the
+maximum across Pods during a primary change.
+
+The [classifier](../../../cluster/cdk8s/agentplane/wal_family.sql) looks for the first
+write target in the first 4,096 characters of each top-level statement. For example,
+inserting a receipt and queuing its projection in one statement counts once under
+`receipt_ingest`. Sampler starts provider attempts through a SQL function, so the
+`provider` family includes the writes inside that call. Reads, unavailable text and
+unrecognized statements fall into `other`. A change in SQL shape can move work
+between families. No SQL text, query IDs or arbitrary table names leave PostgreSQL
+in these metrics.
+
+WAL per call uses all executions. WAL per row uses the rows PostgreSQL reports for
+the outer command, which can differ from the number written by its CTEs or triggers.
+The Notifications transaction chart counts application operations across all outcomes.
+Several operations can issue identical SQL, so use it to compare timing only.
+
+Check the statement statistics panel for eviction cycles and global resets.
+Eviction can lower a family total and make Prometheus infer a counter restart.
+The family panels omit five-minute windows where a counter used in the calculation
+decreased. New writes can mask smaller losses, and the database totals can still
+show apparent spikes.
 
 The dashboard shows WAL bytes per reported full-page image as a workload-
 sensitive indicator. PostgreSQL does not expose a counter for the original
