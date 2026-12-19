@@ -254,7 +254,9 @@ repos:
         name: checkov (terraform)
         language: system
         entry: checkov
-        args: ["--framework", "terraform", "--skip-check", "CKV_TF_1,CKV2_AWS_23", "-f"]
+        # CKV_GLB_1/3/4 (required approvals, secret-file push rules, signed commits)
+        # need GitLab Premium, which none of our gitlab_project resources have.
+        args: ["--framework", "terraform", "--skip-check", "CKV_TF_1,CKV2_AWS_23,CKV_GLB_1,CKV_GLB_3,CKV_GLB_4", "-f"]
         files: "^(cluster/terraform|tf)/.*\\.tf$"
         require_serial: true
 
