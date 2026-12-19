@@ -196,9 +196,7 @@ Resume within the same Session after the latest version on disconnect or lease e
 the supplied absolute timestamp, so clients can mark it locally without another write or wakeup.
 Closing admission cancels live watches and appends one summary of the cancelled sources
 in the same transaction. Archive uses the same transition. Reopening makes that entry
-eligible for an inbox notice and leaves the watches cancelled. See the
-[rollout steps](../notification_service/README.md#dispatcher-subscription-cutover) before
-enabling subscription management.
+eligible for an inbox notice and leaves the watches cancelled.
 
 ## Mailbox storage
 

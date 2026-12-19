@@ -17,11 +17,6 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Drop the Notification Service's legacy `subscription` columns (`session_id`, `idempotency_key`,
-      `version`, `cancelled`) and `subscription_session_owner_idx`, and reserve `SubscriptionCreation.session_id`.
-      Nothing reads or writes them. Gate: the `CLEANUP` at
-      `notification_service/internal/subscriptionstore/internal/watchrow/watchrow.go` (`Insert`).
-
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.

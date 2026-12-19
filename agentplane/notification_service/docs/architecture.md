@@ -37,7 +37,9 @@ a fresh schema or adds branch observations to version 35 without copying rows. T
 for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
-row. Subscriptions carry their owner Identity, and following a watch takes a per-watch advisory lock.
+row. Each `subscription` row is a Dispatcher watch under the Dispatcher's subscription ID. The Dispatcher
+keeps its Session, creation key, version and cancellation; this service keeps the owner Identity, source
+binding and schedule. Following a watch takes a per-watch advisory lock.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
 Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
 
@@ -60,21 +62,10 @@ append. The Dispatcher owns entry cursors, notices, acknowledgement and quotas
 ([mailbox contract](../../session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
 source cursors and retry state.
 
-### Dispatcher mailbox cutover
-
-The November 30, 2026 staging rollout transferred mailbox reads, writes, acknowledgement and
-notice scheduling to the Dispatcher. It created mailboxes for all 155 existing Sessions
-([#20993](https://github.com/agentydragon/ducktape/pull/20993)). The operator had retired the
-pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Read-only
-checks after the follow-up rollout confirmed the old inbox, entry and notice tables were gone
-([#21059](https://github.com/agentydragon/ducktape/pull/21059)).
-
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
 delivery receipt, whose admission state reports delivery to the execution path. Harness consumption
 is a separate outcome. The Dispatcher and App serve mailbox diagnostics, and Notification
-Service serves subscription diagnostics. The old notice worker and History access were removed
-([#21033](https://github.com/agentydragon/ducktape/pull/21033),
-[#21082](https://github.com/agentydragon/ducktape/pull/21082)).
+Service serves subscription diagnostics.
 
 ## Shared GitHub state
 
