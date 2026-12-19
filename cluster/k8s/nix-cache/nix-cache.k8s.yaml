@@ -503,3 +503,59 @@ spec:
               - key: public
                 path: public
             secretName: attic-cache-keys
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
+  namespace: nix-cache
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: attic
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: attic
+  placement:
+    diskType: ssd
+    replication: "001"
+  quota:
+    size: 150Gi
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
+  namespace: nix-cache
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: attic
+  namespace: nix-cache
+spec:
+  identityRef:
+    name: attic
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: attic-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY

@@ -20,6 +20,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
 )
+from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecPlacement, BucketSpecQuota, BucketSpecQuotaSize
 
 from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.cnpg import cluster
@@ -33,6 +34,7 @@ from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.nix_cache import ci_token
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
+from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
@@ -519,6 +521,28 @@ def _rotation(scope: Construct) -> None:
     )
 
 
+def _cache_bucket(scope: Construct) -> None:
+    """The SSD-tier bucket and key that Attic's chunk storage moves to (agentydragon/ducktape#26402).
+    Nothing reads them yet: the server still serves from `attic-local-storage` until that change
+    switches `[storage]` to S3, so the bucket and its key can be checked first.
+
+    `replication` is `001`, the cluster default, written out so the bucket does not depend on that
+    default. `quota` is about twice the ~66 GiB the cache held on 2026-12-19 (half the 133 GiB
+    allocated across the two DRBD copies of `attic-local-storage`; the 7-day retention in
+    `server-local.toml` bounds growth), so a runaway cache stops at the quota instead of filling
+    the three 250 GiB SSD volume servers."""
+    s3.PrivateBucket(
+        scope,
+        "cache-bucket",
+        name=NAME,
+        tenant=NAMESPACE,
+        adopt_existing=False,
+        description="Attic NAR chunks on the SeaweedFS SSD tier.",
+        placement=BucketSpecPlacement(disk_type="ssd", replication="001"),
+        quota=BucketSpecQuota(size=BucketSpecQuotaSize.from_string("150Gi")),
+    )
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
@@ -526,4 +550,5 @@ def chart(app: App) -> Chart:
     _service(chart)
     _rotation(chart)
     _local_server(chart, postgres)
+    _cache_bucket(chart)
     return chart
