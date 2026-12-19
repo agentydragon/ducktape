@@ -39,9 +39,11 @@ public def main : IO Unit := do
   let proofFor := fun (plan : ExchangePlan [] p q) =>
     MoveProof.behavioral verdict.strength verdict.result.evidence plan
   let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script w k)⟩
-  if scriptOnly.checkedFor?.isSome then throw (IO.userError "script alone supplied preview evidence")
+  if scriptOnly.checkedFor?.isSome || scriptOnly.preview?.isSome then
+    throw (IO.userError "script alone supplied preview evidence")
   let saved : CheckedSchedule [] p q := ⟨pair, proofFor route⟩
-  let some ⟨checked⟩ := saved.checkedFor? | throw (IO.userError "lost the certified preview")
+  let some preview := saved.preview? | throw (IO.userError "lost the certified preview")
+  let some ⟨checked⟩ := preview.family? | throw (IO.userError "lost deployment checkpoints")
   have _reported : Machine.Suspending.Equivalent verdict.strength (HostPromise.Worlds []) p q :=
     checked.preview verdict.strength
   let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]

@@ -171,12 +171,12 @@ across these consumers:
   Preserve first-tick refusals.
 - <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
   with one validation of the fixed rows. Share reached-state laws for
-  reads, writes, captures and abrupt exits. Translate weak-only controls,
-  including [WeakMap](Operations/ExplicitBatchOrderTest.lean), to machine
-  observations. A [preview receipt](Operations/PreviewReceipt.lean) now
+  reads, writes, captures and abrupt exits. The [preview receipt](Operations/PreviewReceipt.lean)
   reports `previewMachineGuarantee` for the physically checked pair at
-  the strength proved. A bare script supplies no such receipt. Preserve
-  weaker throw and stop claims without treating them as strict startup.
+  the strength proved, including the [WeakMap](Operations/WeakMapMachine.lean)
+  and [unresolved import](Operations/ProjectedStop.lean) observations.
+  A bare script supplies no such receipt. Translate the remaining throw
+  cases without treating weaker claims as strict startup.
 - **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)
   and [observations](Operations/TraceObservation.lean) now share the production
   trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to

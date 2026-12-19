@@ -178,11 +178,11 @@ private def ReportSink.normalStartup (sink : ReportSink) : Json :=
 /-- AST-only clients need just the reference result. Retain the original
 probe links for the one remaining check at physical publication. -/
 private structure StartupReport (sink : ReportSink) {ps before after}
-    (_proof : MoveProof ps before after) (claim : Prop) where
+    (proof : MoveProof ps before after) (claim : Prop) where
   matched : sink.placementOnly = false → claim
   forFiles : Thunk (Except String (PLift (sink.placementOnly = false →
     MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
-  previewFamily : Thunk (Option (PLift (MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
+  preview : Thunk (Option (PreviewProof (CoreJS.HostPromise.Worlds ps) before after proof.strength))
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
@@ -202,7 +202,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   if preview : sink.placementOnly then
     return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩, Thunk.mk fun _ => do
       let installed ← candidate.toOption
-      (CheckedSchedule.mk ⟨original, installed⟩ proof).checkedFor?⟩
+      (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
   -- A stopped execution is a startup failure at every proof strength.
   -- Report the unsupported operation even when the layout is also too weak.
   let ⟨completed, exactProof⟩ ← IO.ofExcept (run.strictSource strength)
@@ -236,7 +236,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let checked ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
-  return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.previewFamily⟩
+  return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩
 
 /-- Run and retain the ordinary deployment source result in one pass. A
 callback registration uses its own runtime world and cannot supply this value. -/
@@ -252,7 +252,7 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
   let original ← IO.ofExcept link
   let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
   let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
-  return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.previewFamily⟩,
+  return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩,
     retained.deploymentSource? sink.placementOnly checked.matched)
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
@@ -456,7 +456,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
   let absentKeys := input.absentKeys
   let emptyMap := input.emptyMap
   let layout := output.val
-  let machine := report.previewFamily.get
+  let machine := report.preview.get
   let previewPost (actual : Except String CoreJS.Program) :=
     sink.placementOnly = true → machine.isSome = true → state.PublishedPreview actual
   let stage (post : Except String CoreJS.Program → Prop)
@@ -471,7 +471,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
           simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨⟨⟨verified, verify verified⟩, fun mode hit =>
-          (mode ▸ verified).publishPreview (machine.get hit).down⟩, agreed⟩
+          (mode ▸ verified).publishPreview (machine.get hit).agreement⟩, agreed⟩
     let preview := if mode : sink.placementOnly then
       if hit : machine.isSome then
         some (show { level : Strength // PreviewEntry sink true layout.program level } from
@@ -490,7 +490,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
     have source : Option (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
         ((CoreJS.HostPromise.premisesFor state.promises).startupWorld d.world)) := by
       simpa [Deployment.world, deploymentIsWindow] using checked.source
-    let startup ← state.boundedDeploymentStartup d sink.budgetMs source machine
+    let startup ← state.boundedDeploymentStartup d sink.budgetMs source (machine.bind PreviewProof.family?)
     let (⟨published⟩, preview) ← stage startup.Verified fun read => startup.readback read.decoded
     return ⟨layout.program, preview, fun strict =>
       ⟨startup.report (layout.decode absentKeys emptyMap) (by

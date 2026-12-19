@@ -1737,8 +1737,13 @@ schedule and its two links. When a family is available, its pre-drain equality
 implies machine agreement at the reported placement strength in the admitted
 worlds. The [publisher](Operations/Main.lean) retains that result through the
 staged decode and template reinstall. Only then does the verdict include
-`previewMachineGuarantee`. A missing family leaves the field absent and does
-not change the placement guarantee. A script alone cannot supply a family.
+`previewMachineGuarantee`. For a script at `upToStop`, the
+[unresolved import check](Operations/ProjectedStop.lean) compares observations
+at the first unsupported request even if the stopped bindings differ. Under
+the ECMAScript promise, the [WeakMap check](Operations/WeakMapMachine.lean)
+compares the states after the first two initializers and checks the common
+suffix. Neither proof supplies a deployment checkpoint. A script alone
+leaves the field absent.
 
 [Window replay](Operations/DeploymentStartup.lean) uses the same family at the
 admitted deployment world, startup display and reference budget. It still

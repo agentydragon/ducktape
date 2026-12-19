@@ -1,6 +1,6 @@
 module
 
-import Operations.ExchangeTransfer
+import Operations.PreviewReceipt
 import Operations.ProjectedStop
 import Operations.Schedule
 
@@ -15,16 +15,18 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program false) (program true))
   let .exchanged _ (.ordinary verdict) (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
-  unless verdict.strength == .upToStop do throw (IO.userError s!"unexpected strength {repr verdict.strength}")
   let .script _ steps := plan | throw (IO.userError "expected unproved script")
   unless steps.materialize == some [0] && (plan.checkedFor? pair).isNone do
     throw (IO.userError "expected one exchange without a family")
 
-  let some ⟨receipt⟩ := ProjectedStop.check? pair [] verdict.exports
-    | throw (IO.userError "missing projected machine equivalence")
+  let layout : CheckedSchedule [] (program false) (program true) :=
+    ⟨pair, .behavioral verdict.strength verdict.evidence plan⟩
+  let some proof := layout.preview? | throw (IO.userError "missing projected machine equivalence")
+  if proof.family?.isSome then throw (IO.userError "stop supplied deployment checkpoints")
+  let .isTrue level := decEq layout.proof.strength .upToStop | throw (IO.userError "wrong preview level")
   have _allWorlds : SameExports (program false) (program true) ∧
       Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds []) (program false) (program true) :=
-    receipt
+    ⟨verdict.exports, by rw [← level]; exact proof.agreement⟩
   -- A full-state receipt would be wrong even at the budget of the stop proof.
   let exports ← IO.ofExcept (EntryExports.resolve (program false).entry pair.before.linked)
   let some tag := exports.lookup "tag" | throw (IO.userError "missing exported tag cell")
@@ -45,9 +47,9 @@ public def main : IO Unit := do
   let normal : Program := ⟨"entry", [⟨"entry", [], [(1, .decl .const "tag" (.str "y"))], [("tag","tag")]⟩]⟩
   for (p,q) in [(normal, program true), (program false, normal)] do
     let other ← IO.ofExcept (checkProbePair p q)
-    let .isTrue same := (inferInstance : Decidable (exportsMatchFrom other.before other.after = true))
+    let .isTrue _ := (inferInstance : Decidable (exportsMatchFrom other.before other.after = true))
       | throw (IO.userError "normal control changed the exported cell")
-    if (ProjectedStop.check? other [] (other.sameExports same)).isSome then
+    if (stoppedPreview? other []).isSome then
       throw (IO.userError "accepted a normally completing side as an unresolved import stop")
   let changed ← IO.ofExcept (checkProbePair (program false) (program true "other"))
   if exportsMatchFrom changed.before changed.after || (checkLinkedMove [] changed true).isOk then

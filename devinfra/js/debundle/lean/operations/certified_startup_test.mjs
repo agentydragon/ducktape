@@ -1279,7 +1279,7 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.allOutcomesFailure, undefined);
   assert.equal(preview.guarantee, "up-to-stop");
-  assert.equal(preview.previewMachineGuarantee, undefined);
+  assert.equal(preview.previewMachineGuarantee, "up-to-stop");
 });
 
 test("report the refused adjacent exchange and the untested suffix", () => {
