@@ -124,10 +124,16 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (runner_gateway.NAME, "8080") not in ingress
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
-    # Sessions reaches Sandboxes only through EnvironmentService, without Kubernetes API credentials.
+    # The embedded API may check the Lease but must never acquire it.
     assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
     pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
-    assert pod["automountServiceAccountToken"] is False
+    assert pod["automountServiceAccountToken"] is True
+    assert settings["embed_environment_api_only"] is True
+    rules = find_resource(docs, "Role", "sessions-environment-api")["rules"]
+    for resource in ("leases", "pods"):
+        verbs = {v for rule in rules if resource in rule["resources"] for v in rule["verbs"]}
+        assert "get" in verbs
+        assert verbs <= {"get", "list", "watch"}
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
