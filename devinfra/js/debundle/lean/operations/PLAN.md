@@ -52,7 +52,7 @@ and display. [ALGORITHM.md](ALGORITHM.md) states the obligations;
 `SameExports` compares the selected entry's live export cells.
 `PreservesPublicExports` covers resolved names and cells of each original
 module. Neither check proves startup from another entry.
-See the [ordered instance](Operations/OrderedAliasTest.lean) and
+See the [ordered machine fixture](Operations/OrderedAliasTest.lean) and
 [live alias and snapshot](corpus_exports_test.mjs).
 Agree on the [machine contract](ALGORITHM.md#contract) and record
 which callers still need recursive results before changing any promise.
@@ -94,17 +94,23 @@ refutes exact machine equality for this order. The four-file spec puts
 **V, S, A → O · First deletion: the ordered contract.**
 [OrderedPlacement](Operations/OrderedPlacement.lean) already carries
 links and optional machine evidence without importing the evaluator.
-Retire the recursive interpretation of ordered links in the test-only
-[layout proof](Operations/FixedLayoutContract.lean) and [legacy proof](Operations/LegacyHolds.lean).
+**First step done:** the [alias split](Operations/OrderedAliasTest.lean)
+and [FIFO control](Operations/ScalarStartupTest.lean) now use the saved
+machine proof. The [layout proof](Operations/FixedLayoutContract.lean)
+no longer defines `ordered` or `orderedStartup`. Stage O remains open:
+[MoveProof.holds](Operations/LegacyHolds.lean) still interprets ordered
+links for the recursive evaluator, and the strict gate below still
+allows a single-bound transfer.
+
 Migrate the separate [InstalledExact](Operations/InstalledExact.lean)
 test receipt so its consumer need not supply `evaluator`.
 
 Audit the strict [startup consumer](Operations/StartupTransfer.lean).
 `strictSource` checks the strength tag. `checkStartupAt` takes the proof
-of that tag and transfers machine evidence, with a fallback at the
-selected bound. Require the ordered machine
-proof at **all** bounds, including `sameStart` for the full schedules.
-Neither the tag nor that fallback suffices.
+of that tag and can transfer ordered startup at the reference bound
+without a proof at every fuel. Require the ordered machine proof at
+**all** bounds, including a proof that the first tick agrees on both
+full schedules.
 
 - **V:** Obtain [ordered machine evidence](Operations/MachineBeforeJobs.lean)
   from the actual links and ready states. Preserve entry and all original
@@ -114,8 +120,8 @@ Neither the tag nor that fallback suffices.
   drain at the selected display and bound. Reject a stop or pending throw.
 - **A:** Check physical files, ordered requests, placement and reinstallation
   against that exact pair. Reject a changed import or redirected alias.
-- **O:** Remove the recursive obligation and single-bound fallback from the
-  migrated ordered path. Require a
+- **O:** Remove the recursive obligation and require all-bound machine
+  evidence on the migrated ordered path. Require a
   dependency check, axiom audit and the Acorn positive and negative controls
   above. Preserve weaker observations or document an approved contract
   change before removing their producer.
