@@ -479,9 +479,11 @@ py_library(
     srcs = ["pod_cases.py"],
     deps = [
         ":pod_worker",
+        "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:harness_pair",
         "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/scenarios:agent_messaging",
         "//agentplane/system_tests/scenarios:dispatcher_workload",
@@ -489,6 +491,7 @@ py_library(
         "//agentplane/system_tests/scenarios:launch_presets",
         "//agentplane/system_tests/scenarios:runner_credentials",
         "//agentplane/system_tests/scenarios:suspend_resume",
+        "@pypi//protobuf",
         "@pypi//pytest",
     ],
 )
