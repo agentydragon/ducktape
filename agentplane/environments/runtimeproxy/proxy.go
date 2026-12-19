@@ -20,6 +20,38 @@ type environmentRuntimeProxy struct {
 	server *Server
 }
 
+type gatewayLifecycle struct {
+	environmentruntimepb.UnimplementedGatewayLifecycleServer
+	gateway *Gateway
+}
+
+func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
+		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
+	}
+	observer := p.gateway.observer
+	connection, err := observer.admitQuiesce(req)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.gateway.timeout)
+	defer cancel()
+	response, err := connection.runtime.Quiesce(ctx, req.Request)
+	if err != nil {
+		return nil, err
+	}
+	// The command may have taken effect. Never retry it or accept a late receipt
+	// after a withdrawal or reconnect, even if the same boot reappears.
+	current, err := observer.admitQuiesce(req)
+	if err != nil {
+		return nil, err
+	}
+	if current != connection {
+		return nil, status.Error(codes.Aborted, "Runtime connection changed during Quiesce")
+	}
+	return response, nil
+}
+
 // connection is this replica's authenticated Runtime connection for the environment the call names. Server.Methods
 // admitted the caller.
 func routingHeaders(ctx context.Context) (string, string, error) {

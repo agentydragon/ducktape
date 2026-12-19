@@ -115,6 +115,10 @@ func NewGatewayProxy(observer *AssignmentObserver) *Gateway {
 }
 
 func (g *Gateway) Methods() (auth.Methods, error) {
+	controller, err := auth.Services([]string{peertls.SandboxControllerURI})
+	if err != nil {
+		return nil, err
+	}
 	dispatcher, err := auth.Services([]string{peertls.SessionsURI})
 	if err != nil {
 		return nil, err
@@ -124,6 +128,7 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
+		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:   controller,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName:          dispatcher,
 		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:        dispatcher,
 		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:        dispatcher,
@@ -147,8 +152,9 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 	}, nil
 }
 
-// RegisterGateway leaves lifecycle and binding ownership on Environments.
+// RegisterGateway installs assignment-backed forwarding. Environments owns binding.
 func (g *Gateway) RegisterGateway(server *grpc.Server) {
+	environmentruntimepb.RegisterGatewayLifecycleServer(server, &gatewayLifecycle{gateway: g})
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
 	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
 }

@@ -34,6 +34,20 @@ service EnvironmentRuntime {
   rpc ResumeAdmission(ResumeAdmissionRequest) returns (google.protobuf.Empty);
 }
 
+// Served only by the Runtime Gateway. The controller names the exact draining
+// assignment; the gateway forwards only the inner request to EnvironmentRuntime.
+service GatewayLifecycle {
+  rpc Quiesce(GatewayQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+}
+
+message GatewayQuiesceRequest {
+  string environment_uid = 1;
+  uint64 assignment_generation = 2;
+  string incarnation_uid = 3;
+  string accepted_boot_id = 4;
+  agentplane.proto.QuiesceRequest request = 5;
+}
+
 message WatchStateRequest {
   string sandbox_uid = 1;
   string incarnation_uid = 2;  // current Pod or virt-launcher Pod UID
