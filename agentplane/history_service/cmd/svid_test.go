@@ -344,8 +344,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	}
 	ctx := callContext(t)
 	sampler := connect(peertls.CentralSamplerURI)
-	methods := append(grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc), grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc)...)
-	for _, method := range methods {
+	for _, method := range grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc) {
 		for _, tc := range []struct {
 			name string
 			ctx  context.Context
@@ -379,67 +378,53 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		}
 		return id.String()
 	}
-	client := session_ingresspb.NewHTTPBodyMaintenanceClient(sampler)
-	req := &session_ingresspb.GetHTTPBodyHandoffRequest{
+	req := &session_ingresspb.SamplerJournalBinding{
 		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
 		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
 		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
 	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
-	binding := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) *session_ingresspb.SamplerJournalBinding {
-		return &session_ingresspb.SamplerJournalBinding{
-			SessionId: r.SessionId, SourceId: r.SourceId, ExecutionIdentity: r.ExecutionIdentity, Executor: r.Executor,
-		}
-	}
-	initial, err := retention.GetProtection(ctx, binding(req))
-	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 {
+	initial, err := retention.GetProtection(ctx, req)
+	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 || initial.GetSealed() {
 		t.Fatalf("initial protection = %v, err=%v", initial, err)
 	}
 	digest, err := journalproof.DigestV1(journalEntry(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	protect := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) (*session_ingresspb.ProtectPrefixResponse, error) {
+	protect := func(r *session_ingresspb.SamplerJournalBinding) (*session_ingresspb.ProtectPrefixResponse, error) {
 		return retention.ProtectPrefix(ctx, &session_ingresspb.ProtectPrefixRequest{
-			Binding: binding(r), StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
+			Binding: r, StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
 		})
 	}
 	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
-	for name, change := range map[string]func(*session_ingresspb.GetHTTPBodyHandoffRequest){
-		"missing":      func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = missing },
-		"other writer": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = otherWriter },
-		"source":       func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SourceId = "other" },
-		"Identity UID": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Uid = uuid.NewString() },
-		"Identity":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Name = "other" },
-		"executor":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Uid = uuid.NewString() },
-		"name":         func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Name = "other" },
+	for name, change := range map[string]func(*session_ingresspb.SamplerJournalBinding){
+		"missing":      func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = missing },
+		"other writer": func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = otherWriter },
+		"source":       func(r *session_ingresspb.SamplerJournalBinding) { r.SourceId = "other" },
+		"Identity UID": func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Uid = uuid.NewString() },
+		"Identity":     func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Name = "other" },
+		"executor":     func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Uid = uuid.NewString() },
+		"name":         func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Name = "other" },
 	} {
 		wrong := proto.CloneOf(req)
 		change(wrong)
 		if _, err := protect(wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("protect %s: %v, want PermissionDenied", name, err)
 		}
-		if _, err := retention.GetProtection(ctx, binding(wrong)); status.Code(err) != codes.PermissionDenied {
+		if _, err := retention.GetProtection(ctx, wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("status %s: %v, want PermissionDenied", name, err)
-		}
-		if _, err := client.GetHTTPBodyHandoff(ctx, wrong); status.Code(err) != codes.PermissionDenied {
-			t.Errorf("%s: %v, want PermissionDenied", name, err)
 		}
 	}
 	var created bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM session_history WHERE id=$1)", missing).Scan(&created); err != nil || created {
 		t.Fatalf("lookup created a Session: %t, err=%v", created, err)
 	}
-	response, err := client.GetHTTPBodyHandoff(ctx, req)
-	ack := response.GetAcknowledgement()
-	if err != nil || !ack.GetHttpBodyHandoff() || ack.GetSealed() || ack.GetCursor() != 1 {
-		t.Fatalf("retained checkpoint = %v, err=%v", ack, err)
-	}
 	for range 2 {
 		proof, err := protect(req)
 		p := proof.GetProtection()
 		if err != nil || proof.GetVerifiedThrough() != 1 || p.GetProtectedThrough() != 1 || p.GetStoreId() != initial.StoreId ||
-			!proto.Equal(p.GetBinding(), binding(req)) || p.GetWriterServiceUri() != peertls.CentralSamplerURI {
+			!proto.Equal(p.GetBinding(), req) || p.GetWriterServiceUri() != peertls.CentralSamplerURI {
 			t.Fatalf("retained proof = %v, err=%v", proof, err)
 		}
 	}
