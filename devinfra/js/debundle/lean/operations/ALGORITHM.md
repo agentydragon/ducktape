@@ -487,7 +487,7 @@ moving occurrence 41 before 1 in `1,41,0` swaps slots 0 and 1. The
 wrong lookup sees two literal writes (IDs 0 and 1) and misses the read
 of `a` in occurrence 41. The machine throws a reference error.
 
-Preserve the caller's first failure: compare initial links and exports,
+Within the scalar check, compare initial links and entry exports,
 check source then target uniqueness and key coverage, compare source
 and target rows, then scan conflicts. If another statement also changed
 in the early-read case, the row mismatch must surface first.
@@ -508,6 +508,74 @@ equal keys. [The regression](Operations/ScalarScheduleTest.lean) compares
 both key choices on those same links. It also rejects a redirected import
 during alignment and a read moved before initialization during validation.
 Run `scalar_schedule_test` and `scalar_schedule_axioms_test`.
+
+### Closed declarations crossing a guarded subtrace (proposal)
+
+The [arithmetic differential](https://app.buildbuddy.io/invocation/2dc059b3-1913-4caf-8661-fa7e20af83da)
+and [capture differential](https://app.buildbuddy.io/invocation/7532a274-698f-4924-adfa-d6d399ccf26a)
+record six safe layouts under both supplied retention settings. For each
+layout the legacy check gives `all-outcomes`;
+the aligned scalar scan gives `conflicting schedule`. Its first missing
+premise is a sound effect for a crossed row: `ScalarSchedule.effect` treats
+the closed product and the call initializer as barriers. Distinct source
+names or matching export samples cannot discharge that premise.
+
+- In [arithmetic_order](fixtures/cli/arithmetic_order/entry.mjs), row 2 is
+  `const area = 6 * 7`. From source order `0123456`, `cross.yaml` gives
+  `2013456` (first blocked occurrence 2); `independent.yaml` gives
+  `0134526` (first blocked 3). In [snapshot.mjs](fixtures/cli/arithmetic_order/snapshot.mjs),
+  `snapshot.yaml` gives `012 → 120` (first blocked 1). All keep `before = 10`.
+  Keep the read and write to `balance` ordered: `advance.yaml` gives 15
+  and `early.yaml` throws. The imported assignment in `split.yaml` fails before motion.
+- In [captures_startup](fixtures/cli/captures_startup/README.md), `safe.yaml`
+  swaps only marker 3 and call 4 (`01234 → 01243`) for `constant.mjs`,
+  `capture.mjs` and `write.mjs`. The writer still gives
+  `(calls,snapshot,marker,answer) = (1,0,1,42)`. Moving call 4 across
+  snapshot 2 as well (`unsafe.yaml`, `01423`) instead gives `(1,1,1,42)`.
+
+**Proposed E → V interface.** After alignment, check one summary per
+source slot against its linked row and environment. Return a conservative
+footprint on full addresses (including cells read by the guard) and a
+guarded execution law, or keep the row a barrier. Use these summaries
+with the existing index, ranks and frontier once. The consumer builds
+[one Plan and two Cuts](Operations/ProjectedSchedule.lean): the same
+accepted order, with a separate invariant and pair law for each runner.
+For every inverted pair the footprints permit, require:
+
+1. Each row preserves the other's guard in either order. For arithmetic,
+   resolve operand and destination cells, initialization, write permissions
+   and primitive operations. For a call, include dispatch, arguments,
+   captured reads **and writes**, and the frame's allocation and return.
+   An unknown callee, alias or effect supplies no such law.
+2. From that cut, both orders have equal full results for `runUnits n`
+   and separately for `Machine.runUnits n` at every required world,
+   display and bound. Account for each runner's own fuel thresholds,
+   abrupt stores, allocation, restored region and queued jobs. A common
+   prefix that fails never reaches the pair. Equal checkpoints suffice
+   for the common drain; S still requires a normal source run.
+
+For the first adapter, let the cut invariant identify a checked probe
+state `s` such that the actual state is `linkState w d s`, including
+mutable captures. Establish it after every enabled normal prefix step.
+[Arithmetic comparison](Operations/ArithmeticAudit.lean) supplies
+`Comparison.runs` and `.machine` from that state; the existing
+[checker](Operations/ArithmeticPlacement.lean) requires a nested assignment,
+so it does not cover the snapshot segment. A product moved before an
+uninitialized read or a write to a read-only binding can leave `area`
+initialized to 42 instead of uninitialized on the same throw, even when
+the addresses are disjoint. [Call exchange](Operations/ConstantCallPlacement.lean)
+checks the live callee there. Its [evaluator law](Operations/ConstantCallAudit.lean)
+covers every bound; `Runs.machine` covers `n+2`. For 0 and 1 use
+[runUnits_lowFuel](Operations/OrderedExecution.lean), checking `pureStart`
+on both nonempty orders at 1. Neither adapter proves the cut invariant.
+
+**Diagnostic order.** Preserve the first failure the caller reports.
+In the [legacy check](#one-layout-attempt), motion can fail before
+the remaining original modules' exports are checked. An earlier export
+comparison in the proposed validator must not mask that refusal. Keep
+the first failing scan occurrence in the differential report. A missing
+summary keeps the barrier. Compare both retention settings separately
+and check which attempts the caller actually tries and selects.
 
 ## Publication
 

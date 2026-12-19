@@ -127,6 +127,16 @@ owners, emitted files, native observations and cost across the [controls and
 libraries](#test-inputs). Require a reviewed report explaining every delta
 before switching callers. A wrong acceptance blocks migration immediately.
 
+The [closed-declaration crossings](ALGORITHM.md#closed-declarations-crossing-a-guarded-subtrace-proposal)
+are **six M blockers**: three arithmetic layouts and three call layouts
+that the old route accepts and the scalar scan refuses. Each stays open
+until the same validator accepts it on the actual linked rows. R supplies
+aligned slots; E owes guarded
+arithmetic and call-frame laws for both runners. V must consume those laws
+through one checked interface. Then recheck S and A on that same candidate
+and replay the safe and changing-snapshot controls at M. Neither matching
+exports nor a passing fixture closes an edge; require independent review.
+
 <a id="stage-d"></a>
 
 **D · Delete superseded routes · Checker maintainer · Blocked on M.**
