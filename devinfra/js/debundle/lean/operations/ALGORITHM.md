@@ -297,6 +297,28 @@ no runtime pair check and establishes neither premise for a particular
 plan. This rule does not change the production validator or clear the
 six migration blockers.
 
+**Advancing an enabled arithmetic slot (test only).** Record a checked
+singleton budget for each slot in source order. The initial state and each
+budget's next state give one reference trace. [ArithmeticAdvance](Operations/ArithmeticAdvance.lean)
+tracks a set of completed slots closed under the plan's predecessors.
+Each cell has its initial binding record or the record after its last
+completed writer in source order.
+
+For every operand and destination of an enabled slot, exactly its earlier
+writers have completed. The same coverage proof used for exchange rules
+out a writer crossing a conflicting access. A barrier keeps its ordering
+and still needs a source budget. [SourceAdvance](Operations/SourceAdvance.lean)
+uses the resulting binding agreement to replay the slot, preserve untouched
+cells and advance the invariant. This supplies a step for both runners
+without evaluating each candidate schedule. The proof erases; building
+the source budgets and the scan's slot table still takes runtime work.
+
+The [control](Operations/SourceAdvanceTest.lean) moves `posted` before
+`area` at a linked cut. Changing just the declaration destination preserves
+operand agreement but breaks the replay guard. The update must change
+`balance` from 10 to 15 and initialize `posted` to 15. The caller still
+owes the source trace and coverage for its actual plan.
+
 [ScalarFrames](Operations/ScalarFrames.lean) proves a test-only case for
 linked `let` and `const` declarations with primitive literal initializers.
 Resolving the name gives an address `(region, index)`. The initializer reads
