@@ -12876,6 +12876,62 @@ executable_test(
     ],
 )
 
+proof_module_test_lib(
+    name = "operations_reached_batch",
+    testonly = True,
+    src = "Operations/ReachedBatch.lean",
+    module = "Operations.ReachedBatch",
+    native = True,
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_move",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_batch_axioms_test",
+    modules = ["Operations.ReachedBatch"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.picked",
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.erase_result",
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.winner_receipt",
+    ],
+    deps = [":operations_reached_batch"],
+)
+
+lean_library(
+    name = "operations_reached_common",
+    testonly = True,
+    srcs = ["Operations/ReachedCommon.lean"],
+    module_system = True,
+    deps = [
+        ":operations_paired_comparison",
+        ":operations_reached_batch",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_common_axioms_test",
+    modules = ["Operations.ReachedCommon"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.commonVisit",
+        "EsmSplit.Approaches.Operations.BatchSelection.Reached.commonDecision",
+    ],
+    deps = [":operations_reached_common"],
+)
+
+executable_test(
+    name = "reached_batch_test",
+    src = "Operations/ReachedBatchTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_mixed_batch_fixture",
+        ":operations_reached_common",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_inspected_intent",
     testonly = True,
