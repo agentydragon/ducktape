@@ -59,7 +59,6 @@ proto_library(
     deps = [
         "//agentplane/proto:environment_runtime_state_proto",
         "//agentplane/proto:session_proto",
-        "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
     ],
 )

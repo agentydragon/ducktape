@@ -6,7 +6,6 @@ package agentplane.env.runtime.control;
 
 import "agentplane/proto/session.proto";
 import "agentplane/proto/environment_runtime_state.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Served beside HarnessHost over the Runtime control transport. Process startup, native readiness
@@ -39,8 +38,8 @@ service EnvironmentRuntime {
 service GatewayLifecycle {
   // Only after the controller has bound this boot over its own authenticated connection.
   rpc Observe(ObserveBoundRuntimeRequest) returns (stream WatchStateResponse);
-  rpc PrepareSuspend(LifecycleFence) returns (google.protobuf.Empty);
-  rpc ResumeAdmission(LifecycleFence) returns (google.protobuf.Empty);
+  rpc PrepareSuspend(LifecycleFence) returns (GatewayLifecyclePrepareSuspendResponse);
+  rpc ResumeAdmission(LifecycleFence) returns (GatewayLifecycleResumeAdmissionResponse);
   rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
 }
 
@@ -61,11 +60,17 @@ message GatewayLifecycleQuiesceRequest {
   LifecycleFence fence = 6;
 }
 
+message GatewayLifecyclePrepareSuspendResponse {}
+
+message GatewayLifecycleResumeAdmissionResponse {}
+
 // Environments checks this proof against the current record and Kubernetes
 // election Lease on behalf of the gateway. Neither input is a credential.
 service LifecycleAuthority {
-  rpc Check(LifecycleFence) returns (google.protobuf.Empty);
+  rpc Check(LifecycleFence) returns (LifecycleAuthorityCheckResponse);
 }
+
+message LifecycleAuthorityCheckResponse {}
 
 message LifecycleFence {
   string holder = 1;

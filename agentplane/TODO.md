@@ -35,6 +35,10 @@
         `ReportProviderStatus` takes Notification's `Subscription`
       - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
         `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
+      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
+        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
+        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
+        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
       - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
       - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
         `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
