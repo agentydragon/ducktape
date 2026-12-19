@@ -1,5 +1,6 @@
 module
 
+import Operations.LinkedExchange
 import NativeJs.Input
 import Operations.Graph
 import Operations.DeploymentStartup
@@ -56,7 +57,8 @@ private def sequence : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
-  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+  let .error raw := MachineExchange.checkStepsFor
+      (LinkedExchange.step? pair.before.ready) work.left work.right steps
     | throw (IO.userError "object sequence no longer needs weak placement")
   unless raw.reason == first.get.reason do
     throw (IO.userError "changed the object verdict or its first refusal")

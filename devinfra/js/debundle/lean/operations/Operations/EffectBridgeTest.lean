@@ -100,7 +100,7 @@ private def checkLexicalScript : IO Unit := do
         | throw <| IO.userError "machine accepted read before initialization"
       require (refusal.units == [2, 4]) "expected the second exchange to fail"
       let some rejected := refusal.exchange | throw <| IO.userError "missing refusal"
-      require (rejected.pair == (2,4) && rejected.remaining == 0 && rejected.untested.get == some #[])
+      require (rejected.pair == (2,4) && rejected.untested.get == some #[])
         "wrong untested positions"
 
 private def checkCapture : IO Unit := do

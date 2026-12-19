@@ -77,10 +77,10 @@ both authored rotations and obtains the installed machine family. The
 The [direct exchange](Operations/MachineRegExpDirect.lean) checks allocation
 and initialization at each reached cell and compares both orders through
 the 14-tick boundary. It also covers a native constructor crossing a
-numeric constant in either direction on the original rows. The [adjacent checker](Operations/StableRead.lean)
-replays each script once on its original rows. A projected prefix can
-still justify a single crossing. Retire these substitutions by proving
-the reached reads directly.
+numeric constant in either direction on the original rows. The [adjacent checker](Operations/MachineExchange.lean)
+replays the submitted positions on the linked rows. A failed crossing
+retains the two original unit IDs for diagnostics. Only tests use the
+[projected comparison](Operations/StableRead.lean).
 
 The [linked step](Operations/LinkedExchange.lean) now checks array
 allocations, redundant private resets and protected constant calls in

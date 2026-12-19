@@ -1,5 +1,6 @@
 module
 
+import Operations.StableRead
 import Operations.Graph
 import Operations.MachineRegExpReader
 import Operations.StartupTransfer

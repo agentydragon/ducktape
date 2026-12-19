@@ -1,5 +1,6 @@
 module
 
+import Operations.LinkedExchange
 import Operations.ExchangeTransfer
 import Operations.PivotObservation
 import Operations.Schedule
@@ -31,7 +32,8 @@ private def check (mixed : Bool) : IO Unit := do
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+  let .error raw := MachineExchange.checkStepsFor
+      (LinkedExchange.step? pair.before.ready) work.left work.right steps
     | throw (IO.userError "padded fixture no longer needs weak placement")
   unless raw.reason == first.get.reason do throw (IO.userError "lost the first padded refusal")
   if mixed then

@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineExchange
+public import Operations.MachineObject
 public import Operations.MachineRegion
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.SuspendingFuel
@@ -161,6 +162,46 @@ private theorem arrayOperand {e : Expr} {cost : Nat} {o : Obj} (hit : OrderedMac
     first | exact MachineRegion.Operand.array (elements vals) none
           | exact MachineRegion.Operand.array (elements vals) (some _)
 
+/-- A fresh ordinary object accepts the first data property independently
+of the host and the store left by the preceding rows. -/
+private theorem putFirst {s : State w} {a : Addr} {key : String} {v : Val}
+    (fresh : s.objAt a = some {proto := some objectProto, props := []}) (own : a.region ≠ 0) :
+    ∃ t, createData a (.str key) v s = .ok () t := by
+  have get : getNonProxyObj a s = .ok {proto := some objectProto, props := []} s := by
+    simp [getNonProxyObj, fresh]
+  simp only [createData, defineOwn, defineOwnWith, M.bind_apply, get, writeObj_of_region own]
+  exact ⟨_, rfl⟩
+
+private theorem oneField {env : Env} {x : Name} {rhs : Expr} {v : Val} {key : String} {text : JSString}
+    {id peer : Nat} {dst : Addr} (decoded : text.toString? = some key)
+    (value : rhs.literalValue? = some v) (bound : env.vars.lookup x = some dst) (own : dst.region = id+1) :
+    Row w (id,.decl .const x (.obj [.init (.str text) rhs]),env) peer := by
+  refine ⟨by simp, fun n => MachineRegion.declaration
+    (MachineRegion.Operand.record (MachineRegion.Fields.init
+      (MachineRegion.Operand.literal (v := .str text) rfl)
+      (MachineRegion.Operand.literal value) MachineRegion.Fields.nil))
+    (fun c h => by rw [bound] at h; cases h; exact own) _ n, ?_⟩
+  intro n s _ fits
+  let start := {s with region := id+1}
+  have available : start.region < start.heap.size := fits
+  obtain ⟨a, t, made⟩ : ∃ a t, alloc {proto := some objectProto, props := []} start = .ok a t := by
+    simp only [alloc, Array.getElem?_eq_getElem available]
+    exact ⟨_, _, rfl⟩
+  have nz : a.region ≠ 0 := by rw [alloc_region made]; exact Nat.succ_ne_zero _
+  obtain ⟨u, wrote⟩ := putFirst (key := key) (v := v) (alloc_objAt made) nz
+  have run : ∃ t, Machine.execStmt (n+10+2) env (.decl .const x (.obj [.init (.str text) rhs]))
+      start = .ok .normal t := by
+    rw [MachineObject.objectRun made]
+    simp only [M.bind_apply, MachineObject.initStep decoded (MachineProjection.Reads.literal value) wrote,
+      ite_eq_right (show ¬n+10 < 1+5 by omega), show n+10-(1+5) = n+4 by omega]
+    change ∃ t, ((Next.over [] <$> guarded (do
+      initVar env x (.obj a)
+      give (.flow .normal))) >>= Machine.run (n+1) >>= Ret.flow?) u = .ok .normal t
+    simp only [initVar, bound]
+    exact ⟨_, rfl⟩
+  obtain ⟨u, ok⟩ := run
+  exact ⟨_, _, _, by omega, inRegion_of ok⟩
+
 /-- Classify a linked declaration once. A closed row has no source premise;
 a variable element names exactly the cell required by the same pair proof. -/
 def row? (peer : Nat) : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (∀ w, Row w u peer src))
@@ -168,6 +209,10 @@ def row? (peer : Nat) : (u : LinkedUnit) → Option ((src : Option Addr) × PLif
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
     if own : dst.region = id+1 then
       match shape : e with
+      | .obj [.init (.str text) rhs] =>
+        let ⟨key, decoded⟩ ← text.toString?.attach
+        let ⟨_, value⟩ ← rhs.literalValue?.attach
+        return ⟨none, ⟨fun _ => shape ▸ oneField decoded value bound own⟩⟩
       | .arr [.var y] =>
         let ⟨src,found⟩ ← (env.vars.lookup y).attach
         if away : src.region ≠ peer+1 then return ⟨some src, ⟨fun _ => shape ▸ readArray bound own found away⟩⟩

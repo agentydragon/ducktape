@@ -1,5 +1,6 @@
 module
 
+import Operations.LinkedExchange
 import Operations.ExchangeTransfer
 import Operations.LinkedPivotPlacement
 import Operations.PivotObservation
@@ -24,7 +25,8 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
-  let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+  let .error exact := MachineExchange.checkStepsFor
+      (LinkedExchange.step? pair.before.ready) work.left work.right steps
     | throw (IO.userError "class fixture no longer needs the linked fallback")
   unless exact.reason == firstFailure.get.reason do
     throw (IO.userError "class pivot lost its original strength or exact refusal")

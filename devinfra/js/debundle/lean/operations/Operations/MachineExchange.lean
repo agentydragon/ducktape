@@ -666,7 +666,7 @@ where
       let some ⟨swap⟩ := step pre a b tail |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id]
-                exchange := some ⟨(a.id, b.id), rest.length, Thunk.mk fun _ =>
+                exchange := some ⟨(a.id, b.id), Thunk.mk fun _ =>
                   ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest⟩ }
       let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨cut ▸ next swap more⟩

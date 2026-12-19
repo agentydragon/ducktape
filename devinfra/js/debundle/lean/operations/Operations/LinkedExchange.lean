@@ -60,10 +60,21 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   match a.stmt, b.stmt with
   | .ite (.bool true) (.expr (.assign (.var _) _)) _, .decl .const _ _
   | .decl .const _ _, .ite (.bool true) (.expr (.assign (.var _) _)) _
-  | .decl .const _ (.func _), .decl .const _ (.regexp _)
-  | .decl .const _ (.regexp _), .decl .const _ (.func _)
+  | .decl _ _ (.obj _), .decl _ _ (.obj _)
+  | .expr (.assignOp ..), .decl _ _ (.func _)
+  | .decl _ _ (.func _), .expr (.assignOp ..)
   | .decl .const _ (.num _), .decl .const _ (.regexp _)
   | .decl .const _ (.regexp _), .decl .const _ (.num _)
+  | .decl .const _ (.str _), .decl .let_ _ (.cls ..)
+  | .decl .let_ _ (.cls ..), .decl .const _ (.str _)
+  | .decl .const _ (.num _), .decl .const _ (.get ..)
+  | .decl .const _ (.get ..), .decl .const _ (.num _)
+  | .decl .var _ (.str _), .decl .var _ (.obj _)
+  | .decl .var _ (.obj _), .decl .var _ (.str _)
+  | .decl .const _ (.str _), .decl .const _ (.obj _)
+  | .decl .const _ (.obj _), .decl .const _ (.str _)
+  | .decl .const _ (.str _), .decl .const _ (.regexp _)
+  | .decl .const _ (.regexp _), .decl .const _ (.str _)
   | .expr (.num _), .expr (.num _)
   | .expr (.num _), .decl .const _ _ | .decl .const _ _, .expr (.num _)
   | .expr (.call (.func _) []), _ | _, .expr (.call (.func _) [])
@@ -77,6 +88,12 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
       exact pair w d n mid ran⟩
   | .decl _ _ (.call ..), _
   | _, .decl _ _ (.call ..) => KeptCrossing.step? ready pre a b
+  | .decl _ _ (.func _), .decl .. | .decl .., .decl _ _ (.func _) =>
+    prefixPair? ready pre a b
+  | .decl .const _ (.num _), .decl .const _ (.obj _)
+  | .decl .const _ (.obj _), .decl .const _ (.num _)
+  | .decl .const _ (.obj _), .decl .const _ (.prim (.sparseArray _) _)
+  | .decl .const _ (.prim (.sparseArray _) _), .decl .const _ (.obj _)
   | .decl .const _ (.obj _), .decl .const _ (.arr _)
   | .decl .const _ (.arr _), .decl .const _ (.obj _)
   | .decl .const _ (.arr _), .decl .const _ (.arr _)
@@ -86,6 +103,7 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   | .decl _ _ (.arr _), _ | _, .decl _ _ (.arr _)
   | .decl _ _ (.prim (.sparseArray _) _), _
   | _, .decl _ _ (.prim (.sparseArray _) _) => MachineRegionExchange.step? ready pre a b
+  | .decl .const _ (.binary ..), .decl .const _ (.binary ..)
   | .decl _ _ (.var _), .decl .. | .decl .., .decl _ _ (.var _) =>
     MachineLiveBindings.linkedStep? ready pre a b <|> prefixPair? ready pre a b
   | _, _ => MachineLiveBindings.linkedStep? ready pre a b <|> lexical? ready pre a b
