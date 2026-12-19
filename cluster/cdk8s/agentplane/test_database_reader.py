@@ -73,6 +73,8 @@ def test_shadow_access(staging_manifests: list[dict[str, Any]]) -> None:
 def test_shadow_isolated_from_serving_dispatcher(staging_manifests: list[dict[str, Any]]) -> None:
     pod = find_resource(staging_manifests, "Deployment", "environment-shadow")["spec"]["template"]
     assert pod["spec"]["serviceAccountName"] == "environment-shadow"
+    sessions = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
+    assert pod["spec"]["imagePullSecrets"] == sessions["imagePullSecrets"]
     container = one(pod["spec"]["containers"])
     assert container["args"] == ["--environment-shadow-only"]
     assert [e["valueFrom"]["secretKeyRef"] for e in container["env"] if "valueFrom" in e] == [

@@ -13,6 +13,7 @@ from cdk8s_plus_34 import (
     Role,
     RoleBinding,
     RolePolicyRule,
+    Secret,
     ServiceAccount,
 )
 from constructs import Construct
@@ -25,6 +26,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import SHADOW_ROLE, role_secret_name
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -74,6 +76,7 @@ def canary(scope: Construct, env: Environment, account: ServiceAccount, image: s
         replicas=1,
         strategy=DeploymentStrategy.recreate(),
         service_account=account,
+        docker_registry_auth=Secret.from_secret_name(observer, "images-creds", image_automation.GITLAB_PULL_SECRET),
         automount_service_account_token=True,
         security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000),
     )
