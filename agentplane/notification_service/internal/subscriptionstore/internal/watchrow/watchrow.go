@@ -120,20 +120,17 @@ func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, p
 	if err != nil {
 		return err
 	}
-	// CLEANUP(added 2026-12-19): session_id, idempotency_key, version, cancelled and creation_proto's
-	//   session_id are written only for the previous release, which still reads them during a roll.
-	//   (2) Once this release runs on every replica: stop writing them, and drop NOT NULL and the
-	//   (session_id, idempotency_key) unique constraint in a migration. (3) One release after (2) is
-	//   fully rolled out: drop the columns and subscription_session_owner_idx, and reserve the proto field.
+	// CLEANUP(added 2026-12-19): Drop the unread, unwritten columns session_id, idempotency_key, version
+	//   and cancelled, and subscription_session_owner_idx, and reserve SubscriptionCreation.session_id, once
+	//   the release that stopped writing them (migration 53) runs on every replica.
 	if _, err := tx.ExecContext(ctx, `
-			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
-				version, actions_after_sequence,
+			INSERT INTO subscription (id, creation_proto, source_provider, actions_after_sequence,
 				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
 				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
-				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
+				github_mergeability_after_sequence, generation, expires_at, next_attempt,
 				owner_identity_name, owner_identity_uid)
-			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
-		id, "dispatcher:"+id.String(), id.String(), prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $14, $15, $16, $17)`,
+		id, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
 		binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 		binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
 		binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expires, written,

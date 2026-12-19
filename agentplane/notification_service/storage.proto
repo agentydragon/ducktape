@@ -9,7 +9,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/notification_se
 message SubscriptionCreation {
   reserved 1;
   reserved "destination_ref";
-  // Written only for the previous release, which requires it. See the CLEANUP at watchrow.Insert.
+  // Neither read nor written. Reserve it per the CLEANUP at watchrow.Insert.
   string session_id = 2;
   int64 lifetime_days = 3;
 

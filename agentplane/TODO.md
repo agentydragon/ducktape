@@ -17,10 +17,9 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Contract the Notification Service's legacy `subscription` columns (`session_id`, `idempotency_key`,
-      `version`, `cancelled`) and `SubscriptionCreation.session_id`. Nothing reads them; they are written for
-      the previous release. Next: stop writing them and drop NOT NULL once every replica runs the release that
-      stopped reading them, then drop them a release later. Stages and gates: the `CLEANUP` at
+- [ ] Drop the Notification Service's legacy `subscription` columns (`session_id`, `idempotency_key`,
+      `version`, `cancelled`) and `subscription_session_owner_idx`, and reserve `SubscriptionCreation.session_id`.
+      Nothing reads or writes them. Gate: the `CLEANUP` at
       `notification_service/internal/subscriptionstore/internal/watchrow/watchrow.go` (`Insert`).
 
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`

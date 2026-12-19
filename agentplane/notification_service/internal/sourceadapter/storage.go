@@ -18,14 +18,13 @@ const (
 	githubProvider  = "github"
 )
 
-// PrepareSubscription validates the creation of subscription id and its authorization before
+// PrepareSubscription validates the creation and its authorization before
 // taking any locks. Even a replay requires matching authorization.
-func PrepareSubscription(id uuid.UUID, creation Subscribe, authorization Authorization) (PreparedSubscription, error) {
+func PrepareSubscription(creation Subscribe, authorization Authorization) (PreparedSubscription, error) {
 	if err := creation.Validate(); err != nil {
 		return PreparedSubscription{}, err
 	}
-	// The previous release requires session_id. See the CLEANUP at watchrow.Insert.
-	stored := &storagepb.SubscriptionCreation{SessionId: "dispatcher:" + id.String(), LifetimeDays: creation.LifetimeDays}
+	stored := &storagepb.SubscriptionCreation{LifetimeDays: creation.LifetimeDays}
 	var prepared PreparedSubscription
 	switch source := creation.Source.(type) {
 	case ActionsSource:
