@@ -3,38 +3,97 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log/slog"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
-
-// ExportBacklog is the number of Sessions and journal entries still awaiting
-// a completed History snapshot for one destination.
-type ExportBacklog struct {
-	PendingSessions int64
-	PendingEntries  int64
-}
 
 // HistoryExportBacklog returns aggregate journal backlog without exposing
 // Session IDs as metric labels. Each Sampler replica reads the same database,
 // so consumers must deduplicate these gauges across replicas.
-func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (ExportBacklog, error) {
+func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (exportmetrics.Backlog, error) {
 	if target == "" {
-		return ExportBacklog{}, nil
+		return exportmetrics.Backlog{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var backlog ExportBacklog
-	err := s.db.QueryRowContext(ctx, `SELECT
-		COUNT(*) FILTER (WHERE pending_entries > 0), COALESCE(SUM(pending_entries), 0)::bigint
-		FROM (
-			SELECT GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS pending_entries
-			FROM sampler_session ss
-			LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
-		) pending`, target).Scan(&backlog.PendingSessions, &backlog.PendingEntries)
-	return backlog, err
+	// Timestamps live inside EventEntry. Fetch just checkpoint+1 per pending
+	// Session in the same snapshot as the counts, even when that cursor is
+	// inside a packed block. Bound both lookups by their primary keys.
+	rows, err := s.db.QueryContext(ctx, `WITH pending AS (
+		SELECT ss.id, ss.cursor - COALESCE(cp.cursor, 0) AS depth, COALESCE(cp.cursor, 0) + 1 AS next_seq
+		FROM sampler_session ss
+		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id = ss.id AND cp.destination = $1
+		WHERE ss.cursor > COALESCE(cp.cursor, 0)
+	)
+	SELECT p.depth, p.next_seq, head.first_seq, head.last_seq, head.payload
+	FROM pending p LEFT JOIN LATERAL (
+		SELECT sequence, sequence, entry FROM sampler_event
+		WHERE session_id = p.id AND sequence = p.next_seq
+		UNION ALL
+		SELECT first_sequence, last_sequence, payload FROM sampler_event_block
+		WHERE session_id = p.id AND first_sequence BETWEEN p.next_seq - $2 AND p.next_seq
+			AND last_sequence >= p.next_seq
+		LIMIT 1
+	) head(first_seq, last_seq, payload) ON true`, target, eventblock.MaxEntries-1)
+	if err != nil {
+		return exportmetrics.Backlog{}, err
+	}
+	defer rows.Close()
+	var backlog exportmetrics.Backlog
+	var ageErr error
+	for rows.Next() {
+		var pending int64
+		var cursor uint64
+		var first, last sql.NullInt64
+		var wire []byte
+		if err := rows.Scan(&pending, &cursor, &first, &last, &wire); err != nil {
+			return exportmetrics.Backlog{}, err
+		}
+		backlog.PendingSessions++
+		backlog.PendingEntries += pending
+		if ageErr == nil {
+			var at time.Time
+			at, ageErr = exportHeadTime(cursor, first, last, wire)
+			if backlog.OldestPendingAt.IsZero() || at.Before(backlog.OldestPendingAt) {
+				backlog.OldestPendingAt = at
+			}
+		}
+	}
+	if ageErr != nil {
+		// Keep the depth gauges available, but never present a partial minimum.
+		slog.WarnContext(ctx, "cannot sample oldest History export age", "error", ageErr)
+		backlog.OldestPendingAt = time.Time{}
+	}
+	return backlog, rows.Err()
+}
+
+func exportHeadTime(cursor uint64, first, last sql.NullInt64, wire []byte) (time.Time, error) {
+	if !first.Valid {
+		return time.Time{}, errors.New("missing journal entry at export head")
+	}
+	if first.Int64 != last.Int64 || eventblock.IsBlock(wire) {
+		frames, _, err := decodeJournalBlock(wire, uint64(first.Int64), uint64(last.Int64))
+		if err != nil {
+			return time.Time{}, err
+		}
+		wire = frames[cursor-uint64(first.Int64)]
+	}
+	entry, err := decodeJournalEvent(wire, cursor)
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := entry.GetEvent().GetAt()
+	if err := at.CheckValid(); err != nil {
+		return time.Time{}, err
+	}
+	return at.AsTime(), nil
 }
 
 // PendingSessions also checks idle reclaimed Sessions during reconciliation.
