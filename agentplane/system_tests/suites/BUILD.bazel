@@ -293,6 +293,26 @@ py_test(
 
 # This suite scales Dispatcher and deletes controller Pods on its own native stack.
 py_test(
+    name = "test_dispatcher_crash",
+    size = "enormous",
+    srcs = ["test_dispatcher_crash.py"],
+    data = POD_NATIVE_FIXTURE.data,
+    env = POD_NATIVE_FIXTURE.env,
+    exec_properties = POD_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:stack",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/scenarios:dispatcher",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_dispatcher",
     size = "enormous",
     srcs = ["test_dispatcher.py"],
