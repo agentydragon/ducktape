@@ -28,7 +28,7 @@ http_archive(
 )
 
 artifact_pins = use_extension("//devinfra:artifact_pins.bzl", "artifact_pins")
-use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
+use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_k3s_operator_bundle", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
 
 # Bare-k3s PKI fixture inputs. cert-manager's release bundle is the upstream
 # complete installation manifest; trust-manager has no release YAML, so Bazel
@@ -639,26 +639,26 @@ http_file(
     urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanaserviceaccounts.yaml"],
 )
 
-# Match the kyverno chart 3.9.2 (appVersion v1.19.2) in cluster/cdk8s/kyverno/app.py.
+# Match the kyverno chart 3.10.0 (appVersion v1.20.0) in cluster/cdk8s/kyverno/app.py.
 http_file(
     name = "kyverno_mutatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_mutatingpolicies.yaml",
-    sha256 = "7a71c76ed2ae76bedfa1e285fa919a2e8bb0bc7ea7a2122bebc6d9c183659688",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
+    sha256 = "cd7f022142faa7125af04c518803db62b4045fc56fc471e129d133b35d1c5791",
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_validatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_validatingpolicies.yaml",
-    sha256 = "87d8700778623b26ae2c9b2f512713e478714ddd0fbcb4e44574c76ae015f10f",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
+    sha256 = "3fce1ee9de3cbd46149e27ae88a598f14d29ce5b6592c6dda068bb12394812b2",
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_namespaceddeletingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_namespaceddeletingpolicies.yaml",
     sha256 = "e722c8415fb040b02e2a24bf0d093ba0a35647a4e6e73265ac1f4f92d4bd2806",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
 )
 
 # The k3s fixture's Kyverno (agentplane/system_tests/vm/sandboxes.py); keep the `kyverno_*` images'
@@ -694,10 +694,22 @@ http_file(
     urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.27.0/charts/redis-operator/crds/crds.yaml"],
 )
 
-# The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs, and the
-# `kubevirt_*` images' tags, equal. The bindings BUILD extracts the operator CRs' CRDs.
+# The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs equal.
+# The bindings BUILD extracts the operator CRs' CRDs.
 artifact_pins.file(
     name = "kubevirt_operator_bundle",
+    downloaded_file_path = "kubevirt-operator.yaml",
+    sha256 = "9ac45a436c49d32e6fc21d542bcb7600b970705297b9e6752f3ef9b0a1d292da",
+    urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.9.1/kubevirt-operator.yaml"],
+)
+
+# The k3s fixture's KubeVirt (agentplane/system_tests/k3s, x/shared_cluster); keep the
+# `kubevirt_*` images' tags equal. Not production's version: the VM system tests read the
+# launcher's QEMU binary by build id, hash and instruction offsets
+# (agentplane/system_tests/vm/iotlb_profile.py), so moving these means re-deriving the
+# probes and the `vm_qemu_*debuginfo_rpm` pins first.
+artifact_pins.file(
+    name = "kubevirt_k3s_operator_bundle",
     downloaded_file_path = "kubevirt-operator.yaml",
     sha256 = "57e0822062e6617964fd7e1731f9ace531f8ee34a0e48cf8dd0ccce72196e1d6",
     urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.8.2/kubevirt-operator.yaml"],
@@ -706,8 +718,8 @@ artifact_pins.file(
 http_file(
     name = "cdi_operator_bundle",
     downloaded_file_path = "cdi-operator.yaml",
-    sha256 = "e96d59abdf358c5161cb96adcfdcc6107efc3fb608ec93ade11578c94a222015",
-    urls = ["https://github.com/kubevirt/containerized-data-importer/releases/download/v1.65.0/cdi-operator.yaml"],
+    sha256 = "9f21aa1a6fca9fa4f4aa57f41e5c762f039bd65645206fbc20f691ff23ae8703",
+    urls = ["https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml"],
 )
 
 # The operators create their other CRDs (VirtualMachine, StorageProfile) at runtime and upstream
@@ -716,15 +728,15 @@ http_file(
 http_file(
     name = "kubevirt_crd_validations",
     downloaded_file_path = "validations_generated.go",
-    sha256 = "96a643d3f39ca676a56717d91d85e6ef248b8a18e2b9d080cd4ff98e520591d6",
-    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.8.2/pkg/virt-operator/resource/generate/components/validations_generated.go"],
+    sha256 = "6663d916b1cde2bff317b9c97da4a7ff68340e539837a79a81add75be556dafc",
+    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.9.1/pkg/virt-operator/resource/generate/components/validations_generated.go"],
 )
 
 http_file(
     name = "cdi_crds_generated",
     downloaded_file_path = "crds_generated.go",
-    sha256 = "431213f286f0a4939dc0a7cf37b42f2472fdc9bc9c5e839eba50adafdeb677d5",
-    urls = ["https://raw.githubusercontent.com/kubevirt/containerized-data-importer/v1.65.0/pkg/operator/resources/crds_generated.go"],
+    sha256 = "45b9fd9f13c7408742f212b5d9f7caf07bd71125c4e6e98812dc9c5b3510d826",
+    urls = ["https://raw.githubusercontent.com/kubevirt/containerized-data-importer/v1.67.0/pkg/operator/resources/crds_generated.go"],
 )
 
 # Match the keda chart 2.20.2 in cluster/cdk8s/keda.py.
