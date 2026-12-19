@@ -7,7 +7,7 @@ public import Operations.LinkedPivotPlacement
 public import Operations.MachineLiteralScript
 public import Operations.MachineCapture
 public import Operations.MachineExchange
-public import Operations.MachineExchangePlan
+public import Operations.ExchangeTransfer
 public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
@@ -76,6 +76,17 @@ def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : P
   | .initial same => .initial same
   | .machine checked => .machine (restrictFamily checked admit)
   | .audit saved => .audit (saved.mono admit)
+
+/-- When startup has an exact family, use its admitted machine guarantee
+for the schedule too. A script alone still needs its row certificate. -/
+def ExchangePlan.evidence {ps : List HostPromise} {p q : Program} {level : Strength}
+    (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) (audit : ScheduleAudit ps p q level) :
+    BehaviorEvidence ps p q level :=
+  if exactLevel : level = .allOutcomes then
+    match plan.checkedFor? pair with
+    | some checked => exactLevel.symm ▸ BehaviorEvidence.machine checked.down
+    | none => .audit audit
+  else .audit audit
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
@@ -315,8 +326,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .audit (.replayed (work := work) ready linked replay (fun _ hw => hw))⟩) none
-    (planFor promises work plan (some ⟨linked⟩))
+  let route := planFor promises work plan (some ⟨linked⟩)
+  let audit : ScheduleAudit promises source candidate .allOutcomes :=
+    .replayed (work := work) ready linked replay (fun _ hw => hw)
+  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, route.evidence pair audit⟩) none route
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
@@ -525,7 +538,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return savedScript work.get plan boundary
-      return .exchanged allowed (.ordinary ⟨strength, exports, .audit (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
+      return .exchanged allowed (.ordinary ⟨strength, exports,
+        route.evidence pair (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

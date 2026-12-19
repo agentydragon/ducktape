@@ -2875,12 +2875,12 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_dense_decision",
+        ":operations_exchange_transfer",
         ":operations_joint_decision",
         ":operations_linked_exchange",
         ":operations_linked_pivot_placement",
         ":operations_machine_capture",
         ":operations_machine_exchange",
-        ":operations_machine_exchange_plan",
         ":operations_machine_literal_script",
         ":operations_machine_regexp",
         ":operations_machine_schedule",

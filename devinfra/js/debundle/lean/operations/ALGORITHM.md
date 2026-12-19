@@ -55,9 +55,11 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for ordered links, replay and
-pivot audits. Exact placements carry the admitted machine checkpoint
-and transfer the full drain at the same budget. [Common graph steps](Operations/CommonNext.lean) now store
+still uses recursive `CoreJS.runProgram` for ordered links, script-only
+replay and pivot audits. [Exact exchanges](Operations/Schedule.lean) with
+a checked family use the same machine checkpoint for schedule and startup
+and transfer the full drain at the original budget. A script alone cannot
+supply that family. A weaker pivot still advertises its own observation. [Common graph steps](Operations/CommonNext.lean) now store
 the checked machine family directly. A depth verdict supplies neither
 machine equation.
 
@@ -1682,8 +1684,7 @@ declarations, observed property, live destinations and disjoint reads and writes
 The common tail receives the same machine result at every budget. The final
 comparison checks the target's captures and scopes. Filtering either the
 Object binding or its defineProperty observation prevents the crossing.
-An empty script cannot substitute a different initializer. The test-only
-evaluator audit consumes the same saved crossings.
+An empty script cannot substitute a different initializer.
 
 [Prefix checks](Operations/EffectBridgeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
