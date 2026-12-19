@@ -295,6 +295,12 @@ private def ordered : IO Unit := do
   unless layout.checkedFor?.isSome do throw (IO.userError "lost ordered evidence")
   let structural : CheckedSchedule [] p p := ⟨pair, .ordered {saved with machine := none}⟩
   if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
+  have hw : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup hw pair.before)
+  let _ ← IO.ofExcept (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl)
+  let .error "cannot transfer startup: unsupported machine schedule" :=
+      checkStartupAt completed structural rfl
+    | throw (IO.userError "structural order transferred startup without machine evidence")
 
 public def main : IO Unit := do
   for kind in [DeclKind.var, .let_, .const] do closure kind

@@ -1,7 +1,7 @@
 module
 
 public import Operations.Graph
-public import Operations.Reference
+public import Operations.StartupCheckpoint
 public import Operations.UnitTrace
 import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.Lower
@@ -30,27 +30,6 @@ def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (
 def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
-
-/-- Preserve the schedule check at the same world and bound as the
-normal startup. A common final state alone cannot recover pending jobs. -/
-structure StartupAt (ps : List HostPromise) (before after : Program) (display : Display)
-    (w : World) (fuel : Nat) : Prop where
-  admitted : HostPromise.Worlds ps w
-  checkpoint : beforeJobs w display fuel before = beforeJobs w display fuel after
-  normal : ∃ final, Machine.runProgram w display fuel before = .ok () final ∧
-    Machine.runProgram w display fuel after = .ok () final
-
-/-- The CLI hides the chosen world and bound after checking both programs. -/
-@[expose]
-def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
-  ∃ w fuel, StartupAt ps before after display w fuel
-
-theorem StartupCompletes.transfer {ps before after display w fuel}
-    (completed : StartupCompletes ps before display w fuel)
-    (same : beforeJobs w display fuel before = beforeJobs w display fuel after) :
-    StartupAt ps before after display w fuel := by
-  obtain ⟨admitted, final, normal⟩ := completed
-  exact ⟨admitted, same, final, normal, (MachineCheckpoint.transfer same).symm.trans normal⟩
 
 /-- The file graph has no model-only template provider. Recreate it with the
 checked registry and compare the result to the actual target of the proof. -/
