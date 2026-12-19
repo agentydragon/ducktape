@@ -18,17 +18,17 @@ bb run //devinfra:gazelle_python_manifest.update
 The [artifact upload option](../buildbuddy/docs/remote.md#2-runrequest-construction)
 makes the generated file available for the download.
 
-On a NixOS host without `/bin/bash`, the workspace Bazel rc may need the host
-shell override for the Gazelle manifest update:
+In a sandbox that lacks coreutils, skip the ruff lint aspect and its validation for the
+Gazelle manifest update:
 
 ```bash
-bb run //devinfra:gazelle_python_manifest.update \
-  --config=nolint --shell_executable="$(command -v bash)"
+bb run //devinfra:gazelle_python_manifest.update --config=nolint --norun_validations
 ```
 
-`--config=nolint` avoids the ruff lint aspect in a sandbox that lacks coreutils; it is
-for this manifest update path, not a general validation shortcut
-(<linting.md#bazel-aspect-configs>).
+This is for the manifest update path, not a general validation shortcut
+(<linting.md#bazel-aspect-configs>). Do not pass `--shell_executable`: the Bazel rcs already
+set one that works locally and one for RBE ([bazel_configuration.md](bazel_configuration.md)),
+and a host path overrides the RBE value.
 
 ## Rust Crates
 
