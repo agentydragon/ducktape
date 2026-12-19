@@ -509,15 +509,15 @@ nested tools, executor, effect journal and History export.
       "provider_model": "native-code-model",
       "extra_headers": { "x-codex-exclude": "tools,usage.attribution" },
       "api": "responses",
-      "responses": { "dialect": "lite" },
-      "exec_encoding": "freeform",
+      "responses": { "api_dialect": "RESPONSES_DIALECT_LITE" },
+      "exec_tool_encoding": "EXEC_ENCODING_FREEFORM",
       "reasoning_efforts": ["", "high"]
     },
     "anthropic-api/ant-messages/claude-haiku-5-5": {
       "connection": "anthropic-organization",
       "provider_model": "claude-haiku-5-5",
       "api": "anthropic_messages",
-      "exec_encoding": "json",
+      "exec_tool_encoding": "EXEC_ENCODING_JSON",
       "auto_compact_tokens": 160000,
       "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
       "anthropic_messages": {
@@ -596,7 +596,7 @@ definitions remain in the [task DAG](../plans/task_dag.md).
 Langfuse export is an independent deferred follow-up; native exchanges are already retained in
 the sampler DB.
 
-`responses.dialect` and `exec_encoding` are independent; all four combinations are supported. `lite` uses Codex's
+`responses.api_dialect` and `exec_tool_encoding` are independent; all four combinations are supported. `lite` uses Codex's
 Responses Lite header, `additional_tools` input item and all-turn reasoning context. `standard`
 declares top-level Responses `tools` and omits the private Lite header, reasoning context and
 client metadata. With no reasoning effort selected, standard requests omit reasoning configuration

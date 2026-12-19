@@ -353,7 +353,7 @@ turn discards them, as Codex does on abort.
 **Deviation:** a failed turn also discards them, because its unresolved intent must precede any
 later output. Boundary evidence records each output as `recorded` or `discarded`.
 
-For routes configured with `exec_encoding: freeform`, the model sees Codex's Code Mode Only
+For routes configured with `exec_tool_encoding: EXEC_ENCODING_FREEFORM`, the model sees Codex's Code Mode Only
 surface at the pinned version: freeform `exec` (Lark grammar,
 optional `// @exec:` pragma with `yield_time_ms` and `max_output_tokens`) described by Codex's
 template with a TypeScript declaration per nested tool, and function `wait` with Codex's schema
@@ -366,13 +366,13 @@ tokens from data URL size rather than decoded duration.
 
 A flat top-level `models` map allowlists public route IDs and reasoning efforts. Each entry binds a
 named `connection`, explicit `provider_model`, `api` (`responses`, `anthropic_messages` or `chat_completions`) and
-`exec_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
+`exec_tool_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
 `anthropic_api_key`). Bearer and Anthropic API key connections require exactly one inline credential
 or rotating credential file. Agentplane ingress accepts that credential mode or, with `tls`, a
 verified LLM ingress server and central sampler client SVID; SVID mode carries the same typed
 Identity and Session delegation without an Authorization header. URLs cannot contain credentials,
-query strings or fragments. Callers cannot select connections. Responses settings declare a
-`lite` or `standard` dialect and may set `store: true` to send the Responses `store` field as
+query strings or fragments. Callers cannot select connections. Responses settings declare an
+`api_dialect` (`RESPONSES_DIALECT_LITE` or `RESPONSES_DIALECT_STANDARD`) and may set `store: true` to send the Responses `store` field as
 true. Stored routes may set `continuation: RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: a sampling request then
 sends `previous_response_id` and only the items after the previous request's input and its response's output,
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
