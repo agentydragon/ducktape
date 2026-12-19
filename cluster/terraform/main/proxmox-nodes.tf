@@ -2,7 +2,9 @@
 # No Talos VMs run on Proxmox: `local.proxmox_nodes` is empty (infrastructure.tf),
 # so every `for_each = local.proxmox_nodes` resource below is a no-op. Kept for
 # posterity and a possible revival; a revived node follows `var.talos_version`.
-# The old talos-pve-cp-0 VM is retired; remove its state after atlas is reachable.
+# CLEANUP(added 2026-12-18): Retire `proxmox_virtual_environment_vm.talos["pve_cp0"]` from state
+#   with a reviewed full plan once atlas is reachable (cluster/docs/kimsufi_provisioning.md);
+#   delete this note when `tofu state list` no longer shows it.
 
 # Shared schematic with just extensions (network config via cloud-init snippets)
 resource "talos_image_factory_schematic" "proxmox" {
