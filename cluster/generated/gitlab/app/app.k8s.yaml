@@ -456,6 +456,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: crossplane-provider-attic
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: crossplane-provider-buildbuddy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1

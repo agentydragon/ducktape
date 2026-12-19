@@ -148,6 +148,18 @@ spec:
       name: litellm-crossplane-keys
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-attic/**"
+          to: "@artifact/cluster/generated/crossplane-provider-attic/"
+        - from: "@repo/cluster/k8s/crossplane-provider-attic-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-attic-image-pins/"
+      name: crossplane-provider-attic
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/attic-crossplane/**"
+          to: "@artifact/cluster/generated/attic-crossplane/"
+      name: attic-crossplane
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/crossplane-provider-buildbuddy/**"
           to: "@artifact/cluster/generated/crossplane-provider-buildbuddy/"
         - from: "@repo/cluster/k8s/crossplane-provider-buildbuddy-image-pins/**"

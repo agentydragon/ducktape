@@ -50,6 +50,11 @@
       "test": "//cluster/providers/buildbuddy/...",
       "registries": ["gitlab"]
     },
+    "crossplane-provider-attic": {
+      "target": "//cluster/providers/attic:image",
+      "test": "//cluster/providers/attic/...",
+      "registries": ["gitlab"]
+    },
     "crossplane-provider-agentplane": {
       "target": "//cluster/providers/agentplane:image",
       "test": "//cluster/providers/agentplane/...",
