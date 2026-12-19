@@ -63,7 +63,7 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
-For file output with an ordered final schedule, the checker also requires
+For strict file output with an ordered final schedule, the checker also requires
 machine agreement at every fuel bound. This includes the first tick on
 the full linked schedules, before dropping inert declarations. A layout
 can pass the reference run but fail this check. The AST-only invocation
