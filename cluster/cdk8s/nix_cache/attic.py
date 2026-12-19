@@ -63,7 +63,8 @@ _ROTATOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
 _NEXT_CONFIG_MAP = "attic-local-config"
-_CACHE_DATABASE = "attic_local"
+_CACHE_DATABASE = "attic_s3"
+_LOCAL_DATABASE = "attic_local"
 _NEXT_STORAGE = "attic-local-storage"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
@@ -188,11 +189,21 @@ def _service(scope: Construct) -> None:
     )
 
 
-def _local_server(scope: Construct, postgres: Cluster) -> None:
+def _server(scope: Construct, postgres: Cluster, *, storage: s3.PrivateBucket) -> None:
+    # CLEANUP(added 2026-12-19): Remove `attic-local-database`, `attic_local` and `attic-local-storage` once the
+    #   S3-backed server has served a full 7-day retention period without a rollback to the local volume.
     cluster.Database(
         scope,
         "local-database",
         metadata=ApiObjectMetadata(name="attic-local-database", namespace=NAMESPACE),
+        cluster=postgres,
+        name=_LOCAL_DATABASE,
+        owner="attic",
+    )
+    cluster.Database(
+        scope,
+        "s3-database",
+        metadata=ApiObjectMetadata(name="attic-s3-database", namespace=NAMESPACE),
         cluster=postgres,
         name=_CACHE_DATABASE,
         owner="attic",
@@ -212,9 +223,9 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
             name=_NEXT,
             namespace=NAMESPACE,
             annotations={
-                # GC can inflate VPA's recommendation beyond every eligible HDD node's
-                # free reservation, leaving the single-replica cache unschedulable.
-                # Keep the existing memory reservation while VPA continues sizing CPU.
+                # GC can inflate VPA's recommendation beyond a node's free reservation,
+                # leaving the single-replica cache unschedulable. Keep the existing
+                # memory reservation while VPA continues sizing CPU.
                 VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
                     ContainerPolicy.cpu_and_memory_requests_only(
                         "attic", memory_floor="1280Mi", memory_ceiling="1280Mi"
@@ -230,8 +241,7 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                 metadata=k8s.ObjectMeta(labels=_NEXT_LABELS),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    # Auto-diskful needs the consumer to have the HDD pool locally.
-                    node_selector={**node_scheduling.HIL_OVH_NODE_SELECTOR, "storage.allegedly.works/tier": "hdd"},
+                    node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
                     security_context=k8s.PodSecurityContext(fs_group=1000, fs_group_change_policy="OnRootMismatch"),
                     containers=[
@@ -261,6 +271,8 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                                 SecretRef(namespace=NAMESPACE, name="attic-jwt-token")
                                 .key("jwt-token")
                                 .env_var("ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64"),
+                                storage.access_key.env_var("AWS_ACCESS_KEY_ID"),
+                                storage.secret_key.env_var("AWS_SECRET_ACCESS_KEY"),
                             ],
                             args=["-f", "/config/server.toml", "--mode", "monolithic"],
                             ports=[SERVICE.k8s_container_port()],
@@ -268,7 +280,6 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
                                 k8s.VolumeMount(name="tmp", mount_path="/tmp"),
-                                k8s.VolumeMount(name="storage", mount_path="/data"),
                             ],
                             liveness_probe=k8s.Probe(
                                 http_get=k8s.HttpGetAction(path="/", port=k8s.IntOrString.from_string("http")),
@@ -287,10 +298,6 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                     volumes=[
                         k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_NEXT_CONFIG_MAP)),
                         k8s.Volume(name="tmp", empty_dir=k8s.EmptyDirVolumeSource()),
-                        k8s.Volume(
-                            name="storage",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_NEXT_STORAGE),
-                        ),
                     ],
                 ),
             ),
@@ -313,6 +320,10 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
         spec=k8s.JobSpec(
             backoff_limit=20,
             template=k8s.PodTemplateSpec(
+                # The caches live in the server's database, so a new database needs this Job to run again.
+                # A Job's template is immutable, so changing this annotation makes Flux recreate the Job
+                # (`force: enabled`).
+                metadata=k8s.ObjectMeta(annotations={"nix-cache.allegedly.works/bootstrap-database": _CACHE_DATABASE}),
                 spec=k8s.PodSpec(
                     service_account_name=_ROTATOR,
                     automount_service_account_token=True,
@@ -357,7 +368,7 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                             ),
                         ),
                     ],
-                )
+                ),
             ),
         ),
     )
@@ -521,17 +532,15 @@ def _rotation(scope: Construct) -> None:
     )
 
 
-def _cache_bucket(scope: Construct) -> None:
-    """The SSD-tier bucket and key that Attic's chunk storage moves to (agentydragon/ducktape#26402).
-    Nothing reads them yet: the server still serves from `attic-local-storage` until that change
-    switches `[storage]` to S3, so the bucket and its key can be checked first.
+def _cache_bucket(scope: Construct) -> s3.PrivateBucket:
+    """The SSD-tier bucket and key that hold Attic's chunks (agentydragon/ducktape#26402).
 
     `replication` is `001`, the cluster default, written out so the bucket does not depend on that
     default. `quota` is 100Gi: the cache held 47-82 GiB over the 14 days to 2026-12-19 (the 7-day
     retention in `server-local.toml` bounds growth). Each volume has two copies on two of the three
     SSD servers, so a full bucket can put 100 GiB on one server, and `ovh-ns104952`'s SSD pool had
     150 GiB free then. A runaway cache stops at the quota instead of filling that pool."""
-    s3.PrivateBucket(
+    return s3.PrivateBucket(
         scope,
         "cache-bucket",
         name=NAME,
@@ -549,6 +558,5 @@ def chart(app: App) -> Chart:
     postgres = _database(chart)
     _service(chart)
     _rotation(chart)
-    _local_server(chart, postgres)
-    _cache_bucket(chart)
+    _server(chart, postgres, storage=_cache_bucket(chart))
     return chart

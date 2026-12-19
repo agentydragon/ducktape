@@ -1,16 +1,20 @@
 # Nix Binary Cache (Attic)
 
 Attic server at `cache.allegedly.works`, backed by PostgreSQL (CNPG) for
-metadata and a replicated Piraeus volume for NAR chunk storage. Manifests in
+metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. Manifests in
 `k8s/nix-cache/`.
 
 ## Architecture
 
 - **Server**: `attic-next`, pinned to the previous server's image digest
-- **Database**: database `attic_local` in CNPG cluster `attic-db` (2 instances on OVH Piraeus SSD)
+- **Database**: database `attic_s3` in CNPG cluster `attic-db` (2 instances on OVH Piraeus SSD)
 - **Recovery**: the database is not backed up. Bootstrap recreates cache identities using
   stored signing keys, but rediscovery of existing chunks after database loss is unverified.
-- **Cache storage**: `attic-local-storage`, a 100 GiB `piraeus-hdd-2` volume with two synchronous copies in OVH
+- **Cache storage**: bucket `attic` on SeaweedFS (`ssd` disk type, replication `001`, 100Gi quota),
+  reached through the public gateway `s3.allegedly.works`. Attic redirects a download to a presigned
+  URL there only when the NAR is a single chunk (under `nar-size-threshold`, 64 KiB); larger NARs
+  are reassembled and streamed by the pod. Unused leftovers of the local-volume server remain in
+  `attic.py` under a `CLEANUP` tombstone.
 - **Caches** (priority 41, ED25519 keypairs supplied from SOPS — see Bootstrap):
   - `main` — private; ducktape CI's general-purpose cache (flake outputs)
   - `gaffer` — private; gaffer-private CI's cache (drivefs and friends)
