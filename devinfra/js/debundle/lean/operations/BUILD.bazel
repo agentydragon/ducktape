@@ -2808,8 +2808,11 @@ lean_library(
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
+        ":operations_private_throw_audit",
+        ":operations_projected_stop",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
+        ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
@@ -7740,10 +7743,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        ":operations_private_throw_audit",
-        ":operations_projected_stop",
         ":operations_startup_transfer",
-        ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )

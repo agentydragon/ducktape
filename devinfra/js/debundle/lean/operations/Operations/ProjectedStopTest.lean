@@ -15,6 +15,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program false) (program true))
   let .exchanged _ (.ordinary verdict) (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
+  let .observation _ := verdict.evidence | throw (IO.userError "missing saved stop observation")
   let .script _ steps := plan | throw (IO.userError "expected unproved script")
   unless steps.materialize == some [0] && (plan.checkedFor? pair).isNone do
     throw (IO.userError "expected one exchange without a family")
