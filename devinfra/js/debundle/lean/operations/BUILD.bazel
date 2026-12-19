@@ -12828,6 +12828,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_batch_selection",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
