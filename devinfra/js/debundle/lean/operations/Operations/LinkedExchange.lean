@@ -73,6 +73,12 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
       exact pair w d n mid ran⟩
   | .decl _ _ (.call ..), _
   | _, .decl _ _ (.call ..) => KeptCrossing.step? ready pre a b
+  | .decl .const _ (.obj _), .decl .const _ (.arr _)
+  | .decl .const _ (.arr _), .decl .const _ (.obj _)
+  | .decl .const _ (.arr _), .decl .const _ (.arr _)
+  | .decl .const _ (.arr _), .decl .const _ (.num _)
+  | .decl .const _ (.num _), .decl .const _ (.arr _) =>
+    MachineRegionExchange.step? ready pre a b <|> prefixPair? ready pre a b
   | .decl _ _ (.arr _), _ | _, .decl _ _ (.arr _)
   | .decl _ _ (.prim (.sparseArray _) _), _
   | _, .decl _ _ (.prim (.sparseArray _) _) => MachineRegionExchange.step? ready pre a b

@@ -1696,6 +1696,14 @@ checks the same obligations in reverse order. The [test](Operations/PropertyRead
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
 
+For arrays reading numeric bindings or own properties, the
+[linked checker](Operations/LinkedExchange.lean) can use a region proof
+or compare both actual prefixes, including allocation and every
+element read. [The move test](Operations/MoveTest.lean) exchanges
+`[n, n]` with a number and `[box.item.n]` with a literal array.
+Removing the supplier or redirecting the destination to the peer's
+cell fails the comparison in the linked state.
+
 [Conditional assignment](static_graph_test.mjs) uses the actual
 `if (true) state = 1` row. The machine charges three transitions before
 the assignment and checks the writable destination at the reached state.

@@ -1130,32 +1130,6 @@ private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (
         exact indep.swapWith (pure ()) s ⟨display, pre, run⟩⟩
   else none
 
-/-- A numeric supplier may be in another unit. Prove its reads against
-both actual prefixes, then exchange the same projected array with a
-number or closed literal array.
-The prefix and the unprojected suffix are never evaluated by this check. -/
-def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array peer : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [array, peer]) (pre ++ [peer, array]))) := do
-  match peer.stmt with
-  | .decl .const _ (.num _) => pure ()
-  | .decl .const _ (.arr xs) => guard (xs.all Expr.isLiteral)
-  | _ => none
-  let .decl .const _ (.arr es) := array.stmt | none
-  guard (es.any fun e => e matches .var _)
-  let ⟨left, ⟨before⟩⟩ ← PrefixProjection.scalarArrayAfter? ready pre peer.id array
-  let ⟨right, ⟨after⟩⟩ ← PrefixProjection.scalarArrayAfter? ready (pre ++ [peer]) peer.id array
-  let ⟨same⟩ ← sameUnits? [left] [right]
-  let ⟨swapped⟩ ← checkLocalSwap ready pre left peer
-  return ⟨by
-    have first : EqualRuns ready (pre ++ [array, peer]) (pre ++ [left, peer]) := by
-      simpa only [List.append_assoc, List.cons_append, List.nil_append] using
-        equalRuns_appendSuffix (suffix := [peer]) before
-    intro w display n
-    refine (first w display n).trans ((swapped w display n).trans ?_)
-    rw [show pre ++ [peer, left] = (pre ++ [peer]) ++ [left] by simp,
-        show pre ++ [peer, array] = (pre ++ [peer]) ++ [array] by simp, after w display n]
-    simp only [runUnits_append, M.bind_apply, runUnits_same n same]⟩
-
 private theorem trackInit_sound {w : World} {n : Nat} {c : Addr} {units : List LinkedUnit}
     {s t : State w} {known : Bool}
     (live : (s.cellAt c).isSome = true) (prior : known = true → CellInit s c)
@@ -1339,17 +1313,6 @@ private def mayProjectClosed (u : LinkedUnit) : Bool :=
   | .decl .. => true
   | _ => false
 
-/-- Project both linked orders independently. An array of own reads can
-cross a literal array only if projection leaves a common prefix and the
-same two independent initializers, including the padding for each read. -/
-private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  let .decl .const _ (.arr xs) := a.stmt | none
-  let .decl .const _ (.arr ys) := b.stmt | none
-  guard ((xs.all Expr.isLiteral && ys.any PrefixProjection.memberRead) ||
-         (ys.all Expr.isLiteral && xs.any PrefixProjection.memberRead))
-  checkProjectedPair checkIndepSwap {} ready pre a b
-
 theorem uniformAppendPeer {ready pivot} (peer : AppendExchange.Closure ready pivot) :
     UniformUnit (fun w display => linkState w display ready) pivot := by
   cases peer with
@@ -1378,12 +1341,9 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
-    checkIndepSwap ready pre a b <|>
-    checkMemberArrays ready pre a b) <|>
+    checkIndepSwap ready pre a b) <|>
     ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>
     ((ConstantCallSwap.certificate? ready pre b a).map fun ⟨cert⟩ => constant (.backward cert)) <|>
-    use (checkScalarArray ready pre a b <|>
-    ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩)) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>

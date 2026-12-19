@@ -740,6 +740,25 @@ private def testRegExpPlacement : IO Unit := do
   if (MachineDeclaration.literalObject? missing regex).isSome then
     throw (IO.userError "certified regexp allocation without its region")
 
+private def testArrayInputs : IO Unit := do
+  for source in ["const n = 7; const peer = 2; const xs = [n, n]; export { xs };",
+      "const box = { item: { n: 7 } }; const peer = [2]; const xs = [box.item.n]; export { xs };"] do
+    let graph ← graphSource source
+    let moved ← IO.ofExcept (moveIn graph (extract "early.mjs" [0,2]))
+    let .behavioral .allOutcomes (.machine _) (.machine _) := moved.layout.proof
+      | throw (IO.userError "array read lost its machine proof")
+    let linked ← IO.ofExcept (checkLink graph.installed)
+    let [seed, peer, xs] := unitsOf linked.linked | throw (IO.userError "unexpected array inputs")
+    for (a,b) in [(peer,xs),(xs,peer)] do
+      unless (LinkedExchange.step? linked.ready [seed] a b).isSome do
+        throw (IO.userError "array read lost its supplier")
+      if (LinkedExchange.step? linked.ready [] a b).isSome then
+        throw (IO.userError "array read before initialization")
+    let some dest := peer.env.vars.lookup "peer" | throw (IO.userError "missing peer cell")
+    let alias : LinkedUnit := (xs.id, xs.stmt, {xs.env with vars := ("xs",dest) :: xs.env.vars})
+    if (LinkedExchange.step? linked.ready [seed] peer alias).isSome then
+      throw (IO.userError "array overwrote the peer destination")
+
 private def testDiscardedArrayPrefix : IO Unit := do
   -- The exchange follows the allocation. Neither declaration uses its result.
   let graph ← graphSource "[1]; const a = 2; const b = 3; export { a, b };"
@@ -1176,6 +1195,7 @@ def test : IO Unit := do
   testSavedCallPlacement
   testWriteBeforeCallPlacement
   testVarSeedMachineMove
+  testArrayInputs
   testDiscardedArrayPrefix
   testSpreadPlacement
   testRegExpPlacement
