@@ -324,7 +324,7 @@ async def _assert_running_identity_change_rejected(
 
 
 async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-    crictl_command: tuple[str, ...], cluster: Cluster, replica_failover: bool, *, crash_mid_delivery: bool = False
+    crictl_command: tuple[str, ...], cluster: Cluster, *, crash_mid_delivery: bool
 ) -> None:
     deployment = json.loads(await cluster.kubectl("get", "deployment", WORKLOAD, "-o", "json"))
     assert deployment["status"].get("readyReplicas") == 1, "the Dispatcher is not Ready"
@@ -443,7 +443,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         caller_view = json.loads(await cluster.kubectl("get", "pod", caller, "-o", "json"))
         evidence["caller_phase"] = caller_view.get("status", {}).get("phase")
         path.write_text(json.dumps(evidence, indent=2) + "\n")
-        if replica_failover:
+        if not crash_mid_delivery:
             # The stopped Sandbox leaves this command durably queued. Replacing the initial
             # singleton then reading through its peer exercises queue recovery without an app HTTP call.
             peer = await stack.enter_async_context(
@@ -553,7 +553,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             assert command_admissions[0] == admitted.admission
             evidence["next_command"] = next_command
             evidence["replayed_admission_cursor"] = admitted.admission.cursor
-        if replica_failover:
+        if not crash_mid_delivery:
             await environment.suspend_environment(target_handle)
             await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
             suspended = await session_until(
