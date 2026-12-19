@@ -53,12 +53,23 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
         have hw : HostPromise.Worlds final.promises World.probe := by simp [ps, HostPromise.Worlds]
         let d := final.startupDisplay
         let ⟨sourceRun⟩ ← checkLinkedStartup hw (pair.before.forWorld World.probe d)
-        let .isTrue level := decEq final.layout.strength .allOutcomes | throw "layout is not exact"
-        let ⟨startup⟩ ← checkStartupAt sourceRun ⟨pair, final.layout.proof⟩ level
-        let files := final.readback (placementOnly := false) physical.decoded
-          (installed.trans (congrArg Except.ok target)) (fun _ => ⟨_, _, startup⟩)
-        client ⟨input, final, tree, q, ⟨files, installed⟩, target.symm ▸ startup,
-          pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
+        let layout : CheckedSchedule _ _ _ := ⟨pair, final.layout.proof⟩
+        match tag : final.layout.proof with
+        | .behavioral .. => throw "live counter requires an ordered layout"
+        | .ordered _ =>
+          have level : final.layout.proof.strength = .allOutcomes := by rw [tag]; rfl
+          match hit : checkStartupAt sourceRun layout level with
+          | .error why => throw why
+          | .ok ⟨startup⟩ =>
+            let ⟨family⟩ ← layout.publicationFamily (completed := sourceRun) (level := level)
+              (by rw [hit]; rfl)
+            let files := final.readback (placementOnly := false) physical.decoded
+              (installed.trans (congrArg Except.ok target)) (fun _ => ⟨_, _, startup⟩)
+            have published := files.publishStartup family
+            have checked := published.family q installed (by rw [tag])
+            have normal := sourceRun.transfer (checked.before World.probe hw d referenceFuel)
+            client ⟨input, final, tree, q, ⟨published.toReadback, installed⟩, normal,
+              pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
 
 /-- Keep the original reader across writes and caught throws, checking its live export at each step. -/
 private def exercise (ns : Name → Option Addr) : M World.probe Unit := do
