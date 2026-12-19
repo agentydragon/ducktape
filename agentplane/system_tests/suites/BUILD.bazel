@@ -131,6 +131,11 @@ POD_NATIVE_FIXTURE = k3s_fixture(
     manifests = ":pod_native_manifests.json",
 )
 
+DISPATCHER_FIXTURE = k3s_fixture(
+    images = ":pod_native_image_manifest",
+    manifests = ":dispatcher_manifests.json",
+)
+
 VM_FIXTURE = k3s_fixture(
     images = ":vm_image_manifest",
     kubevirt = True,
@@ -291,8 +296,8 @@ py_test(
     name = "test_dispatcher",
     size = "enormous",
     srcs = ["test_dispatcher.py"],
-    data = POD_NATIVE_FIXTURE.data,
-    env = POD_NATIVE_FIXTURE.env,
+    data = DISPATCHER_FIXTURE.data,
+    env = DISPATCHER_FIXTURE.env,
     exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
@@ -526,6 +531,7 @@ py_binary(
 genrule(
     name = "suite_manifests",
     outs = [
+        "dispatcher_manifests.json",
         "firecracker_manifests.json",
         "gateway_budget_manifests.json",
         "history_manifests.json",
