@@ -306,7 +306,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	// On a WebSocket route the call goes on the Session's socket, which holds the continuation.
 	var openSocket func() (*responses.Socket, bool)
-	if shape != nil && model.GetResponses().GetContinuation() == samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_WEBSOCKET {
+	if !compact && model.GetResponses().GetTransport() == samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET {
 		handshake, err := newSocketHandshake(model, connection, attribution, extraHeaders)
 		if err != nil {
 			return nil, r.providerFailure(ctx, owner, session, intentID, err)
@@ -324,7 +324,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	var socket *responses.Socket
 	socketOpened := false
 	if openSocket != nil {
-		if socket, socketOpened = openSocket(); socket == nil {
+		if socket, socketOpened = openSocket(); socket == nil && shape != nil {
 			samplermetrics.ProviderContinuation(ctx, session.Model, samplermetrics.ContinuationNoSocket)
 			shape = nil
 		}
@@ -407,11 +407,10 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 // continuationShape is how the route continues its previous response, or nil when every request carries the full
 // context.
 func continuationShape(model *samplerconfig.Model) *continuation.Shape {
-	switch model.GetResponses().GetContinuation() {
-	case samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE, samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_WEBSOCKET:
+	switch {
+	case model.GetResponses().GetContinuation() == samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE:
 		return &responses.ContinuationShape
-	}
-	if model.GetAnthropicMessages().GetMessageThreads() {
+	case model.GetAnthropicMessages().GetMessageThreads():
 		return &anthropic.ThreadShape
 	}
 	return nil

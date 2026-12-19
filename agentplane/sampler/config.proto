@@ -524,8 +524,8 @@ message Responses {
   };
   option (buf.validate.message).cel = {
     id: "responses.continuation_store"
-    message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE requires store, so the provider keeps the response"
-    expression: "this.continuation != 1 || this.store"
+    message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE over HTTP requires store, so the provider keeps the response"
+    expression: "this.continuation != 1 || this.store || this.transport == 1"
   };
 
   ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
@@ -552,6 +552,11 @@ message Responses {
     defined_only: true
     not_in: [0]
   }];
+  // How sampling requests reach the endpoint. Absent: one HTTP POST per request. Compaction requests always use HTTP.
+  ResponsesTransport transport = 5 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
 }
 
 enum ResponsesDialect {
@@ -566,11 +571,15 @@ enum ResponsesContinuation {
   // when the rest of the request is unchanged. The resident Session keeps the previous response in memory, so the
   // first request after a restart or lease move is full.
   RESPONSES_CONTINUATION_PREVIOUS_RESPONSE = 1;
+}
+
+enum ResponsesTransport {
+  RESPONSES_TRANSPORT_UNSPECIFIED = 0;
   // Send each sampling request as a `response.create` frame on a WebSocket that the resident Session keeps open
-  // (the Responses WebSocket mode Codex uses), continuing the socket's previous response as PREVIOUS_RESPONSE does.
-  // The socket holds that response, so `store` is not needed. A new socket starts with a full request. When the
-  // handshake fails, the request goes over HTTP in full.
-  RESPONSES_CONTINUATION_WEBSOCKET = 2;
+  // (the Responses WebSocket mode Codex uses). The socket holds its previous response, so continuing it needs no
+  // `store`, and a new socket starts with a full request. When the handshake fails, the request goes over HTTP in
+  // full.
+  RESPONSES_TRANSPORT_WEBSOCKET = 1;
 }
 
 message AnthropicMessages {

@@ -47,6 +47,39 @@ func writeSocketSuccess(t *testing.T, conn *websocket.Conn, responseID, text str
 	}
 }
 
+// acceptSocketFrames accepts a WebSocket and hands each frame it reads to answer, until answer returns false or the
+// socket closes.
+func acceptSocketFrames(t *testing.T, w http.ResponseWriter, r *http.Request, socket int32, answer func(*websocket.Conn, socketFrame) bool) {
+	t.Helper()
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		t.Errorf("accept WebSocket: %v", err)
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(64 << 20)
+	for {
+		_, data, err := conn.Read(t.Context())
+		if err != nil {
+			return
+		}
+		frame := socketFrame{socket: socket}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			t.Errorf("decode frame: %v", err)
+			return
+		}
+		if !answer(conn, frame) {
+			return
+		}
+	}
+}
+
+func useWebSocket(settings *samplerconfig.Settings) *samplerconfig.Responses {
+	route := settings.Models["fixture-model"].GetResponses()
+	route.Transport = samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET.Enum()
+	return route
+}
+
 func TestRuntimeContinuesOnItsWebSocket(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
@@ -60,24 +93,7 @@ func TestRuntimeContinuesOnItsWebSocket(t *testing.T) {
 			return
 		}
 		handshakes <- r.Header.Clone()
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			t.Errorf("accept WebSocket: %v", err)
-			return
-		}
-		defer conn.CloseNow()
-		conn.SetReadLimit(64 << 20)
-		socket := sockets.Add(1)
-		for {
-			_, data, err := conn.Read(t.Context())
-			if err != nil {
-				return
-			}
-			frame := socketFrame{socket: socket}
-			if err := json.Unmarshal(data, &frame); err != nil {
-				t.Errorf("decode frame: %v", err)
-				return
-			}
+		acceptSocketFrames(t, w, r, sockets.Add(1), func(conn *websocket.Conn, frame socketFrame) bool {
 			call := calls.Add(1)
 			frames <- frame
 			switch call {
@@ -87,18 +103,20 @@ func TestRuntimeContinuesOnItsWebSocket(t *testing.T) {
 					`"code":"previous_response_not_found","message":"Previous response not found."}}`)); err != nil {
 					t.Errorf("write refusal: %v", err)
 				}
-				continue
+				return true
 			case 5:
 				writeSocketSuccess(t, conn, fmt.Sprintf("fixture-response-%d", call), "fixture answer")
 				// Close the socket while it sits idle, as a provider does at its idle or age limit.
-				return
+				return false
 			}
 			writeSocketSuccess(t, conn, fmt.Sprintf("fixture-response-%d", call), "fixture answer")
-		}
+			return true
+		})
 	}))
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
-	settings.Models["fixture-model"].GetResponses().Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_WEBSOCKET.Enum()
+	// Without store: the socket holds the previous response.
+	useWebSocket(settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 	runtime, _ := startProviderSamplingRuntime(t, store, settings)
 
 	const firstInput, secondInput, thirdInput, fourthInput = "first fixture input", "second fixture input", "third fixture input", "fourth fixture input"
@@ -175,7 +193,7 @@ func TestRuntimeSamplesOverHTTPWhenTheWebSocketHandshakeFails(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
-	settings.Models["fixture-model"].GetResponses().Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_WEBSOCKET.Enum()
+	useWebSocket(settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 	runtime, _ := startProviderSamplingRuntime(t, store, settings)
 
 	const firstInput, secondInput = "first fixture input", "second fixture input"
@@ -184,6 +202,34 @@ func TestRuntimeSamplesOverHTTPWhenTheWebSocketHandshakeFails(t *testing.T) {
 	second := admitAndReceive(t, store, runtime, session.ID, "second-fixture-command", secondInput, requests)
 	if input := second.input(); second.PreviousResponseID != "" || !strings.Contains(input, firstInput) || !strings.Contains(input, secondInput) {
 		t.Fatalf("second HTTP request is not full: %+v", second)
+	}
+	waitProviderCommandOutcome(t, store, session.ID, "second-fixture-command", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+}
+
+func TestRuntimeSendsFullFramesOnAWebSocketWithoutContinuation(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	frames := make(chan socketFrame, 4)
+	var sockets, calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		acceptSocketFrames(t, w, r, sockets.Add(1), func(conn *websocket.Conn, frame socketFrame) bool {
+			frames <- frame
+			writeSocketSuccess(t, conn, fmt.Sprintf("fixture-response-%d", calls.Add(1)), "fixture answer")
+			return true
+		})
+	}))
+	t.Cleanup(server.Close)
+	settings := providerSamplingSettings(server.URL, 1)
+	useWebSocket(settings)
+	runtime, _ := startProviderSamplingRuntime(t, store, settings)
+
+	const firstInput, secondInput = "first fixture input", "second fixture input"
+	first := admitAndReceive(t, store, runtime, session.ID, "first-fixture-command", firstInput, frames)
+	waitProviderCommandOutcome(t, store, session.ID, "first-fixture-command", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	second := admitAndReceive(t, store, runtime, session.ID, "second-fixture-command", secondInput, frames)
+	if input := second.input(); second.socket != first.socket || second.PreviousResponseID != "" || !strings.Contains(input, firstInput) ||
+		!strings.Contains(input, secondInput) {
+		t.Fatalf("second frame is not a full frame on the first socket: %+v", second)
 	}
 	waitProviderCommandOutcome(t, store, session.ID, "second-fixture-command", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 }

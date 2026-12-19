@@ -5,7 +5,7 @@ does, instead of the full context on every call. Route setting; default stays fu
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
-  The sampler's WebSocket client is implemented (`RESPONSES_CONTINUATION_WEBSOCKET`); remaining: the relay and
+  The sampler's WebSocket client is implemented (`responses.transport`); remaining: the relay and
   LiteLLM hops below, then a canary route.
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages

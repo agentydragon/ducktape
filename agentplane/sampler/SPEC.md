@@ -377,14 +377,14 @@ true. Stored routes may set `continuation: RESPONSES_CONTINUATION_PREVIOUS_RESPO
 sends `previous_response_id` and only the items after the previous request's input and its response's output,
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
 move, and any other request carry the full context. A continued request the provider refuses before streaming is
-resent once in full within the same attempt. `continuation: RESPONSES_CONTINUATION_WEBSOCKET` continues the same way
-on a Responses WebSocket that the resident Session keeps open, without `store`: each sampling request is one
-`response.create` frame, and the socket holds the response it continues. The handshake carries the Session's
-attribution but no step or attempt. A Session opens a socket on its first sampling request and replaces it after
-50 minutes, after any failure other than a refusal, or when the handshake would change; a new socket starts with a
-full request. A socket that fails before the response starts after sitting idle gets one full resend on a new
-socket within the same attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests
-use HTTP. `store` and `continuation` do not affect model-change eligibility.
+resent once in full within the same attempt. With `transport: RESPONSES_TRANSPORT_WEBSOCKET`, each sampling request
+is one `response.create` frame on a Responses WebSocket that the resident Session keeps open, and `continuation`
+continues the socket's previous response without `store`. The handshake carries the Session's attribution but no
+step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
+failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A socket
+that fails before the response starts after sitting idle gets one full resend on a new socket within the same
+attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests use HTTP. `store`,
+`continuation` and `transport` do not affect model-change eligibility.
 Anthropic settings declare native request features and require JSON exec. With `message_threads: true`, a full
 sampling request also sends `thread: {type: create}` (beta `message-threads-2026-08-12`). The next request sends
 `thread: {type: continue, previous_message_id}` with only the messages after the previous request's messages and its
