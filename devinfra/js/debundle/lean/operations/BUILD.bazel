@@ -12696,7 +12696,6 @@ lean_library(
         ":operations_scalar_frames_audit",
         ":operations_scalar_key",
         ":operations_schedule_index",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
@@ -12705,7 +12704,6 @@ lean_proof_test(
     name = "scalar_schedule_axioms_test",
     modules = ["Operations.ScalarSchedule"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.AlignedScalarRows.graphRows",
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
         "EsmSplit.Approaches.Operations.ScalarSchedule.projectSlots",
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",

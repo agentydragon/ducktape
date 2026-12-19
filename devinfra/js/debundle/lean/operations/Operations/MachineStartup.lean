@@ -72,7 +72,7 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
       let same := family.before w src.admitted next.startupDisplay (n+8)
       return ⟨decoded, installed, strength, carry src target same, rfl, rfl, some ⟨family⟩, fun _ =>
         ⟨(placement.machine.get present).down, rfl⟩⟩
-  | .behavioral .. =>
+  | .certified _ | .behavioral .. =>
     let schedule : CheckedSchedule ps state.installed next.layout.installed :=
       ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
     if let some ⟨family⟩ := schedule.checkedFor? then

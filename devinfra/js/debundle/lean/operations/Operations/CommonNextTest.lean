@@ -39,7 +39,7 @@ private def exercise (hidden stop : Bool) : IO Unit := do
       let dst := active target
       unless src != dst && next.layout.moves.length == s.layout.moves.length + moves.length do
         throw (IO.userError "expected the active reorder and all requested moves")
-      unless next.layout.proof matches .behavioral .allOutcomes _ (.machine _) do
+      unless next.layout.proof matches .certified _ do
         throw (IO.userError "expected saved machine proof for new layout")
       let .isTrue ps := decEq next.promises [] | throw (IO.userError "promise domain changed")
       have admitted : HostPromise.Worlds next.promises World.probe := by simp [ps, HostPromise.Worlds]

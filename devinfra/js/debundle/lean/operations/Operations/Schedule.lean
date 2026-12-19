@@ -119,6 +119,7 @@ def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
+  | certified (family : MachineFamily.Checked source candidate)
   | behavioral (strength : Strength) (evidence : BehaviorEvidence promises source candidate strength)
       (plan : ExchangePlan promises source candidate)
 
@@ -132,7 +133,7 @@ variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 @[expose]
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ => .allOutcomes
+  | .ordered _ | .certified _ => .allOutcomes
   | .behavioral level .. => level
 
 /-- Only a check that permits exchanges can return a weaker schedule result.

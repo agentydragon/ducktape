@@ -6,37 +6,9 @@ public import Operations.ProjectedSchedule
 public import Operations.ScalarFramesAudit
 public import Operations.ScalarKey
 public import Operations.ScheduleIndex
-public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.OrderedRun
 
 @[expose] public section
-
-namespace EsmSplit.Approaches.Operations.AlignedScalarRows
-
-open CoreJS CoreJS.LinkedBehavior
-
-private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
-    actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=
-  Res.ok.inj (actual.equation.symm.trans (link_from_probe probe w d))
-
-/-- Only the graph step still needs recursive equality on actual linked rows. -/
-abbrev GraphRows (p q : Program) : Prop :=
-  ∀ w d n (left : CheckedLink p w d) (right : CheckedLink q w d),
-    runUnits n (unitsOf left.linked) left.ready = runUnits n (unitsOf right.linked) right.ready
-
-theorem graphRows {p q} {pair : CheckedProbePair p q} (a : Alignment pair)
-    (exchange : ∀ w d n,
-      let s := linkState w d pair.before.ready
-      runUnits n ((source pair).map (row pair)) s = runUnits n ((target pair).map (row pair)) s) :
-    GraphRows p q := by
-  intro w d n l r
-  obtain ⟨ls, lr⟩ := linked pair.before l
-  obtain ⟨rs, rr⟩ := linked pair.after r
-  rw [ls, rs, lr, rr, ← a.ready]
-  exact (congrFun (runUnits_same n a.left.units) _).trans
-    ((exchange w d n).trans (congrFun (runUnits_same n a.right.units) _).symm)
-
-end EsmSplit.Approaches.Operations.AlignedScalarRows
 
 namespace EsmSplit.Approaches.Operations.ScalarSchedule
 

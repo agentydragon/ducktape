@@ -27,7 +27,6 @@ structure Summary (pair : CheckedProbePair p q) where
 
 structure Result (p q : Program) where
   exactLayout : ∀ ps : List HostPromise, FixedLayout.Exact ps p q
-  graphRows : AlignedScalarRows.GraphRows p q
 
 theorem Result.checkpoint (r : Result p q) (w d n) : beforeJobs w d n p = beforeJobs w d n q :=
   (r.exactLayout []).checkpoint w (by simp [HostPromise.Worlds]) d n
@@ -43,15 +42,11 @@ private def finishView (prepared : PreparedSlots pair) (view : View pair) :
   match view with
   | .literal mode =>
     let ⟨h⟩ ← ScalarSchedule.checkPreparedDetailed prepared mode
-    return ⟨h.exactLayout, AlignedScalarRows.graphRows h.aligned fun w d n => (h.runs w d n).1⟩
+    return ⟨h.exactLayout⟩
   | .guarded s =>
     let ⟨h⟩ ← GuardedPlan.scanDetailed prepared s.effect
     let ⟨cuts⟩ ← (s.finish h).mapError .other
-    return ⟨fun ps => h.exactLayout ps (fun w _ => cuts.machine w),
-      AlignedScalarRows.graphRows h.aligned fun w d n => by
-        rw [← h.project.1, ← h.project.2]
-        obtain ⟨c⟩ := cuts.eval w d n
-        exact ScalarSchedule.auditCuts n c⟩
+    return ⟨fun ps => h.exactLayout ps (fun w _ => cuts.machine w)⟩
 
 def checkViewDetailed (pair : CheckedProbePair p q)
     (choose : PreparedSlots pair → Except String (View pair)) : Except ScheduleIndex.Failure (Result p q) := do

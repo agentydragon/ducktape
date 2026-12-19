@@ -653,8 +653,10 @@ each original module's public cells. Every graph move is checked against the ori
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
 world that satisfies the [host profile](#host-promises)'s stable intrinsics
-(`GraphState.preservesBaseline`). An import-free input with a batch takes the
-graph route.
+(`GraphState.preservesBaseline`). The separate [common validator](Operations/CommonNext.lean)
+stores a machine certificate. For that case the theorem gives equal machine
+checkpoints and program results in every world at every display and budget.
+An import-free input with a batch takes the graph route.
 
 **Accepted sets.** A batch checks the final layout. It may pass through a
 layout that would be refused on its own, for example when a later move

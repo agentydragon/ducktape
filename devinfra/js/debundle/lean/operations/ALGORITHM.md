@@ -55,9 +55,10 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram`. [Graph construction](Operations/CommonNext.lean)
-consumes recursive row equality for that audit. A depth verdict supplies
-neither machine equation.
+still uses recursive `CoreJS.runProgram` for ordered and behavioral
+placements. [Common graph steps](Operations/CommonNext.lean) now store
+the checked machine family directly. A depth verdict supplies neither
+machine equation.
 
 The spec defines source correspondence here. Inferring historical ownership
 would require independent provenance. Deployment covers the checked static

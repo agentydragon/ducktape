@@ -37,7 +37,7 @@ def check (p : Plan) (tree : Readback) (unit : Nat) : Except String (Checked p t
     "physical name differs from the accepted display"
   match ordered : p.final.layout.proof with
   | .ordered saved => return ⟨v, name, declared, printed, saved, ordered⟩
-  | .behavioral .. => throw "shared presentation requires ordered links"
+  | .certified _ | .behavioral .. => throw "shared presentation requires ordered links"
 
 variable {p : Plan} {tree : Readback} {unit : Nat} {W : World}
 

@@ -131,20 +131,35 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
     let saved : ExactRows worlds work := ⟨placed.saved.prefixLift.schedule.ready, placed.saved.boundary, placed.runs⟩
     exact saved.holds.mono admitted
 
+/-- A machine certificate covers the checkpoint and production FIFO drain.
+Existing ordered and behavioral placements retain their original audit. -/
+def MoveProof.Guarantee (proof : MoveProof ps a b) (legacy : Prop) : Prop :=
+  match proof with
+  | .certified _ => ∀ w d n, beforeJobs w d n a = beforeJobs w d n b ∧
+      Machine.runProgram w d n a = Machine.runProgram w d n b
+  | _ => legacy
+
 theorem MoveProof.holds (proof : MoveProof ps a b) :
-    proof.strength.Holds (HostPromise.Worlds ps) a b := by
+    proof.Guarantee (proof.strength.Holds (HostPromise.Worlds ps) a b) := by
   cases proof with
   | ordered saved => exact fun w _ => saved.links.equalRuns w
   | behavioral _ evidence _ => exact evidence.holds
+  | certified family => exact fun w d n => ⟨family.before w d n, family.run w d n⟩
 
 theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :
-    layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed :=
+    layout.proof.Guarantee (layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed) :=
   layout.proof.holds
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
-  state.layout.holds.preserves
+    state.layout.proof.Guarantee
+      (Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed) := by
+  generalize h : state.layout.proof = proof
+  cases proof with
+  | certified family => exact fun w d n => ⟨family.before w d n, family.run w d n⟩
+  | ordered saved =>
+    exact Strength.Holds.preserves (s := .allOutcomes) (fun w _ => saved.links.equalRuns w)
+  | behavioral _ evidence _ => exact evidence.holds.preserves
 
 end EsmSplit.Approaches.Operations
 

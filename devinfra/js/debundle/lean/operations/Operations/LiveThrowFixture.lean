@@ -55,7 +55,7 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
         let ⟨sourceRun⟩ ← checkLinkedStartup hw (pair.before.forWorld World.probe d)
         let layout : CheckedSchedule _ _ _ := ⟨pair, final.layout.proof⟩
         match tag : final.layout.proof with
-        | .behavioral .. => throw "live counter requires an ordered layout"
+        | .certified _ | .behavioral .. => throw "live counter requires an ordered layout"
         | .ordered _ =>
           have level : final.layout.proof.strength = .allOutcomes := by rw [tag]; rfl
           let decision := layout.prepareStartup sourceRun level
