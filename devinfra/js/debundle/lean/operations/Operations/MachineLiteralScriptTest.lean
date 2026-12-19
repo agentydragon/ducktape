@@ -2,6 +2,7 @@ module
 
 import Operations.MachineLiteralScript
 import Operations.ExchangeTransfer
+import Operations.PreviewReceipt
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -36,7 +37,17 @@ public def main : IO Unit := do
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")
   let ⟨lift⟩ ← IO.ofExcept (MachineFamily.checkedLift work none)
-  have _full := lift.lift (fun _ => True) comparison
+  let family := lift.lift (fun _ => True) comparison
+  let proofFor := fun (plan : ExchangePlan [] p q) =>
+    MoveProof.behavioral verdict.strength verdict.result.evidence plan
+  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor route⟩
+  if scriptOnly.checkedFor?.isSome then throw (IO.userError "script alone supplied preview evidence")
+  let admitted : MachineFamily.CheckedFor (HostPromise.Worlds []) p q :=
+    ⟨family.sameExports, fun world _ => family.before world trivial⟩
+  let saved : CheckedSchedule [] p q := ⟨pair, proofFor (.conditional admitted w k)⟩
+  let some ⟨checked⟩ := saved.checkedFor? | throw (IO.userError "lost the certified preview")
+  have _reported : Machine.Suspending.Equivalent verdict.strength (HostPromise.Worlds []) p q :=
+    checked.preview verdict.strength
   let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]
   let changedPair ← IO.ofExcept (checkProbePair p changedQ)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)

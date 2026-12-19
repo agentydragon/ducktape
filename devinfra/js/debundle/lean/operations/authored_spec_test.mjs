@@ -595,6 +595,27 @@ test("authored keep-going certifies the accepted edits and reports a refused ren
   assert.deepEqual(observe(path.join(preview.out, "main.js")), observe(source));
 });
 
+test("Window preview reports machine coverage for the staged declarations", () => {
+  const deployment = path.join(tmp, "ordered-window.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+  writeFileSync(entry, declarations);
+  const flags = ["--lower-all", "--deployment", deployment, "--placement-only"];
+  const { status, verdict, out } = run("ordered-window-preview", { entry, flags });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.previewMachineGuarantee, verdict.guarantee);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(out, "main.js")), observe(entry));
+
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
+  const unused = run("ordered-window-unused", { entry, flags });
+  assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
+  assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
+  assert.equal(unused.verdict.previewMachineGuarantee, undefined);
+  assert.equal(existsSync(unused.out), false);
+});
+
 test("Window replay checks a weak preview without certifying it", () => {
   const deployment = path.join(tmp, "weak-window.json");
   const flags = ["--lower-all", "--deployment", deployment];
@@ -613,6 +634,7 @@ test("Window replay checks a weak preview without certifying it", () => {
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
   const unused = run("weak-window-unused", { flags: preview });
   assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
+  assert.equal(unused.verdict.previewMachineGuarantee, undefined);
   assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
   assert.equal(existsSync(unused.out), false);
 });

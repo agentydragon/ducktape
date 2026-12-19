@@ -130,7 +130,9 @@ Check replay consumption, reinstallation and both sets of sites even when
 the report already transferred startup. -/
 def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowDeployment)
     (reused : Option (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
-      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := none) :
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := none)
+    (preview : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds state.promises)
+      state.installed state.layout.installed)) := none) :
     Except String (DeploymentStartup state.promises deployment state.installed
       state.checked.program state.templates state.startupDisplay) := do
   if state.parts.any (·.standIn) then
@@ -163,9 +165,10 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     let saved ← state.layout.link
     let split := saved.forWorld world state.startupDisplay
     let candidateSites ← collectionSites premises (unitsOf split.linked)
-    let ⟨checkpoint⟩ ← match execution.checkpoint with
-      | some proof => pure proof
-      | none =>
+    let ⟨checkpoint⟩ ← match execution.checkpoint, preview with
+      | some proof, _ => pure proof
+      | none, some ⟨family⟩ => pure ⟨family.before world execution.admitted state.startupDisplay referenceFuel⟩
+      | none, none =>
         checkMachineTransfer execution.admitted link split (referenceFuel - 8)
           (some ⟨⟨original.link, saved⟩, state.layout.proof⟩)
     -- Full result equality at this world, display and fuel makes the source final the candidate final too.
@@ -186,10 +189,12 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
 execution spends its fuel within a single deeply nested unit. -/
 def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : UInt32)
     (reused : Option (DeploymentSource s.promises s.installed s.layout.installed s.startupDisplay
-      ((HostPromise.premisesFor s.promises).startupWorld d.world)) := none) :
+      ((HostPromise.premisesFor s.promises).startupWorld d.world)) := none)
+    (preview : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds s.promises)
+      s.installed s.layout.installed)) := none) :
     IO (DeploymentStartup s.promises d s.installed
       s.checked.program s.templates s.startupDisplay) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d reused)
+  let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d reused preview)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => IO.ofExcept finished
@@ -198,8 +203,8 @@ def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) 
 /-- The successful production check used the installed layout, and the
 checked graph contributes no stand-in modules to readback. An individual
 declaration or function body can still delegate to the world. -/
-theorem GraphState.checkDeploymentStartup_fullLayout {state : GraphState} {deployment startup reused}
-    (accepted : state.checkDeploymentStartup deployment reused = .ok startup) :
+theorem GraphState.checkDeploymentStartup_fullLayout {state : GraphState} {deployment startup reused preview}
+    (accepted : state.checkDeploymentStartup deployment reused preview = .ok startup) :
     (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] ∧
       startup.candidate = state.layout.installed := by
   simp only [GraphState.checkDeploymentStartup, bind, Except.bind, pure, Except.pure] at accepted
