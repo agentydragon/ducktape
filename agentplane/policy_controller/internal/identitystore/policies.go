@@ -182,6 +182,12 @@ func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) 
 	return record.UID, nil
 }
 
+// LockIdentityUID checks the exact live Identity in the policy write transaction.
+func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
+	_, err := liveRecord(p.tx.QueryRowContext(p.ctx, `SELECT `+recordColumns+` FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR UPDATE`, uid))
+	return err
+}
+
 // bindingExpiry reads the fields needed on a write without asking PostgreSQL to decode arbitrary strings.
 func (p PolicyRecord) bindingExpiry() (*time.Time, error) {
 	if p.Kind != Binding {

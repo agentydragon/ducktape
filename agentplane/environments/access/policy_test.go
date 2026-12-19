@@ -47,6 +47,26 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	}
 }
 
+func TestUIDOnlySelectorRequiresBothPins(t *testing.T) {
+	index := indexFor(t, policyapi.EnvironmentSelector{
+		Sandbox:       &policyapi.SandboxTarget{UID: testTarget},
+		BoundIdentity: &policyapi.BoundIdentitySelector{UID: otherUID},
+	})
+	target := sandbox("worker", testTarget, "worker-identity")
+	if Evaluate(index, caller(), resume, target) != GrantedViaBoundIdentity {
+		t.Fatal("matching UIDs did not grant access fenced by the binding")
+	}
+	target.Identity.UID = testUID
+	if Evaluate(index, caller(), resume, target) != Denied {
+		t.Fatal("grant survived an Identity replacement")
+	}
+	target.Identity.UID = otherUID
+	target.UID = otherUID
+	if Evaluate(index, caller(), resume, target) != Denied {
+		t.Fatal("grant survived an Environment replacement")
+	}
+}
+
 func TestBoundIdentityDoesNotFollowSameNameReplacement(t *testing.T) {
 	for _, bound := range []*policyapi.BoundIdentitySelector{{Self: true}, {Name: testCaller, UID: testUID}} {
 		index := indexFor(t, policyapi.EnvironmentSelector{BoundIdentity: bound})

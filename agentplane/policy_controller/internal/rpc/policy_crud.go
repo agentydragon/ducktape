@@ -312,7 +312,7 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 	if previous != nil {
 		for _, rule := range previous.Rules {
 			for _, selector := range rule.Environments {
-				if b := selector.BoundIdentity; b != nil && !b.Self {
+				if b := selector.BoundIdentity; b != nil && b.Name != "" {
 					if uid, seen := prior[b.Name]; seen && uid != b.UID {
 						prior[b.Name] = ""
 					} else {
@@ -342,6 +342,12 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 				if err != nil || expected == uuid.Nil {
 					return status.Error(codes.InvalidArgument, "invalid bound Identity UID")
 				}
+			}
+			if b.Name == "" {
+				if err := tx.LockIdentityUID(expected); err != nil {
+					return err
+				}
+				continue
 			}
 			uid, err := tx.Identity(b.Name, expected)
 			if err != nil {
@@ -583,6 +589,11 @@ func validateRules(rules []policyapi.Rule) error {
 		case "session_inbox_access":
 			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
 				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
+			if rule.Targets != nil {
+				for _, target := range rule.Targets.Sandboxes {
+					valid = valid && target.Valid()
+				}
+			}
 		case "environment":
 			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
 			for _, operation := range rule.Operations {
@@ -591,10 +602,10 @@ func validateRules(rules []policyapi.Rule) error {
 			for _, target := range rule.Environments {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
 				if bound := target.BoundIdentity; bound != nil {
-					valid = valid && ((bound.Name != "") != bound.Self) && (!bound.Self || bound.UID == "")
+					valid = valid && ((bound.Name != "" || bound.UID != "") != bound.Self)
 				}
 				if target.Sandbox != nil {
-					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
+					valid = valid && target.Sandbox.Valid() && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
 			}
 		}
