@@ -181,7 +181,7 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
-    let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+    let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
     let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
     unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
@@ -310,7 +310,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the exact layout proof for the linked var source")
     let lexicalPair := (spare.stmt matches .decl .const ..) && (alias.stmt matches .decl .const ..)
     if mode == "alias" && lexicalPair then
-      let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+      let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
       let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
       unless layout.checkedFor?.isSome do throw (IO.userError "missing family after the seed write")
     else
