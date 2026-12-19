@@ -31,7 +31,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -57,18 +56,18 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.deleted = request.GetEnvironmentUid()
-	return &emptypb.Empty{}, nil
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
-func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
+func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.recordTarget = request.GetEnvironmentUid()
-	return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
+	return &environmentpb.GetEnvironmentIdentityRecordResponse{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
 }
 
 func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context, request *environmentpb.GetRuntimeDiagnosticsRequest) (*environmentpb.GetRuntimeDiagnosticsResponse, error) {
@@ -90,11 +89,11 @@ func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context,
 	return s.diagnosticsResponse, nil
 }
 
-func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.identityChange = request
-	return &emptypb.Empty{}, nil
+	return &environmentpb.SetEnvironmentIdentityResponse{}, nil
 }
 
 func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {

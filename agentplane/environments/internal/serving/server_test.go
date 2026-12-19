@@ -50,7 +50,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -391,7 +390,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	watchClient := clientFor(t, ca, leader.server, peertls.CentralSamplerURI)
 	watchCtx, watchCancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(watchCancel)
-	watch, err := watchClient.WatchEnvironments(watchCtx, &emptypb.Empty{})
+	watch, err := watchClient.WatchEnvironments(watchCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatalf("start leader inventory watch: %v", err)
 	}

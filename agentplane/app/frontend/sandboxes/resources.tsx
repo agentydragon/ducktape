@@ -6,7 +6,7 @@ import {
   ResourceStatus,
   EnvironmentResourceWarning_Reason,
   type EnvironmentResourceSummary,
-  type EnvironmentResources,
+  type GetEnvironmentResourcesResponse,
   type ResourceReading,
   type EnvironmentResourceWarning,
 } from "../../../environments/v1/environment_service_pb";
@@ -223,9 +223,13 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
 
 function useSandboxResources(target: EnvironmentRef, active: boolean) {
   const read = useCallback((signal: AbortSignal) => getEnvironmentResources(target, signal), [target]);
-  const [state, setState] = useState<{ uid: string; resources: EnvironmentResources | null; stale: Set<string> }>();
+  const [state, setState] = useState<{
+    uid: string;
+    resources: GetEnvironmentResourcesResponse | null;
+    stale: Set<string>;
+  }>();
   const receive = useCallback(
-    (value: EnvironmentResources | null) => {
+    (value: GetEnvironmentResourcesResponse | null) => {
       setState((old) => {
         const prior = old?.uid === target.uid ? (old.resources?.readings ?? []) : [];
         const terminal = value?.status === ResourceStatus.NOT_FOUND || value?.status === ResourceStatus.NOT_CONFIGURED;

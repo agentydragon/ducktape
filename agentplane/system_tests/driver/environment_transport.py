@@ -9,7 +9,6 @@ from datetime import timedelta
 from typing import Any, Self
 
 import grpc
-from google.protobuf.empty_pb2 import Empty
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
@@ -81,14 +80,14 @@ class EnvironmentServiceClient:
         return descriptor
 
     async def get_environment_identity_record(self, target: EnvironmentRef) -> identity_pb2.Identity | None:
-        request = environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(target))
+        request = environment_service_pb2.GetEnvironmentIdentityRecordRequest(environment_uid=self._uid(target))
         response = await self.unary(self.stub.GetEnvironmentIdentityRecord, request)
         return response.identity if response.HasField("identity") else None
 
     async def suspend_environment(self, target: EnvironmentRef) -> None:
         await self.unary(
             self.stub.SuspendEnvironment,
-            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+            environment_service_pb2.SuspendEnvironmentRequest(environment_uid=self._uid(target)),
         )
 
     async def resume_environment(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
@@ -107,7 +106,7 @@ class EnvironmentServiceClient:
     async def delete_environment(self, target: EnvironmentRef) -> None:
         await self.unary(
             self.stub.DeleteEnvironment,
-            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+            environment_service_pb2.DeleteEnvironmentRequest(environment_uid=self._uid(target)),
         )
 
     async def set_environment_idle_suspend(self, target: EnvironmentRef, after: timedelta | None) -> None:
@@ -182,7 +181,7 @@ class EnvironmentServiceClient:
         while True:
             inventory = EnvironmentInventory()
             reconnect = False
-            stream = self.stub.WatchEnvironments(Empty(), metadata=())
+            stream = self.stub.WatchEnvironments(environment_service_pb2.WatchEnvironmentsRequest(), metadata=())
             try:
                 async for frame in stream:
                     if (environments := inventory.apply(frame)) is not None:

@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -154,7 +153,7 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 	return out, nil
 }
 
-func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*pb.DeleteVolumeResponse, error) {
 	if err := s.volumeManager(ctx); err != nil {
 		return nil, err
 	}
@@ -164,7 +163,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	}
 	v, pin, err := s.records.Volume(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &emptypb.Empty{}, nil
+		return &pb.DeleteVolumeResponse{}, nil
 	}
 	if err != nil {
 		return nil, status.Error(codes.Internal, "reading volume failed")
@@ -220,5 +219,5 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if err := s.records.RetireVolume(ctx, id); err != nil {
 		return nil, status.Error(codes.Internal, "retiring volume failed")
 	}
-	return &emptypb.Empty{}, nil
+	return &pb.DeleteVolumeResponse{}, nil
 }

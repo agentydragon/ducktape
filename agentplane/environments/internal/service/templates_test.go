@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -167,7 +166,7 @@ func TestEnvironmentManagersListTheStoredTemplates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.ActionsURI), &emptypb.Empty{})
+	listed, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentTemplatesRequest{})
 	if err != nil || !slices.Equal(listed.GetNames(), []string{"test-template-a", "test-template-z"}) {
 		t.Fatalf("listed templates = %v, %v", listed.GetNames(), err)
 	}

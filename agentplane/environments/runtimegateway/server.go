@@ -29,7 +29,6 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // Server observes assigned Runtimes and serves HarnessHost and Executor calls.
@@ -168,7 +167,7 @@ func (s *Server) watchOnce(ctx context.Context, client environmentpb.Environment
 	// Cancel a stalled Recv on timeout without closing the channel or the Runtime workers.
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watch, err := client.WatchRuntimeAssignments(streamCtx, &emptypb.Empty{})
+	watch, err := client.WatchRuntimeAssignments(streamCtx, &environmentpb.WatchRuntimeAssignmentsRequest{})
 	if err != nil {
 		return err
 	}

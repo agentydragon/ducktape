@@ -9,7 +9,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // TestRowsServeEnvironmentReadsAndWakeWatches changes Sandboxes only through their rows, and revalidates idle
@@ -30,7 +29,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	if _, err := one.Recv(); err != nil {
 		t.Fatal(err)
 	}
-	all, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
+	all, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

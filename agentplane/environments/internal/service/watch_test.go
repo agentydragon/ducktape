@@ -32,7 +32,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -610,7 +609,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	other.Namespace = f.target.Namespace
 	other.Name = "other"
 	f.record(t, other)
-	own, err := f.rpc.WatchEnvironments(f.ctx, &emptypb.Empty{})
+	own, err := f.rpc.WatchEnvironments(f.ctx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +617,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 	if len(ownRows) != 1 || ownRows[0].GetName() != sandboxName {
 		t.Fatalf("own snapshot = %v", ownRows)
 	}
-	all, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
+	all, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +634,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 
 func TestCollectionWatchUpsertsAndRemovesOnIdentityBindingLoss(t *testing.T) {
 	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.ctx, &emptypb.Empty{})
+	stream, err := f.rpc.WatchEnvironments(f.ctx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,7 +665,7 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 	for _, change := range []string{"replace Identity", "delete Identity"} {
 		t.Run(change, func(t *testing.T) {
 			f := newWatchFixture(t)
-			stream, err := f.rpc.WatchEnvironments(f.ctx, &emptypb.Empty{})
+			stream, err := f.rpc.WatchEnvironments(f.ctx, &environmentpb.WatchEnvironmentsRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -692,7 +691,7 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 
 func TestCollectionWatchTracksExecutionAccountChangesForBroadReaders(t *testing.T) {
 	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
+	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +728,7 @@ func TestCollectionWatchTracksExecutionAccountChangesForBroadReaders(t *testing.
 
 func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.ctx, &emptypb.Empty{})
+	stream, err := f.rpc.WatchEnvironments(f.ctx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,7 +758,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 
 func TestCollectionWatchTracksIncarnationPodChanges(t *testing.T) {
 	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
+	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,7 +789,7 @@ func TestCollectionWatchTracksIncarnationPodChanges(t *testing.T) {
 
 func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
+	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
