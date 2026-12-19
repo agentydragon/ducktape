@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log/slog"
 	"os"
@@ -10,11 +11,13 @@ import (
 
 	"github.com/go-logr/logr"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/leaderelection/resourcelock"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -82,14 +85,37 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	clientset, err := kubernetes.NewForConfig(restConfig)
+	if err != nil {
+		return err
+	}
+	// Use a fresh identity per process, including restarts in the same Pod.
+	leases := clientset.CoordinationV1()
+	lock := &resourcelock.LeaseLock{
+		LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
+		Client:    leases, LockConfig: resourcelock.ResourceLockConfig{Identity: rand.Text()},
+	}
+	checkLeader := func(ctx context.Context) error {
+		// A separate live GET avoids the manager cache and the lock's mutable last read.
+		lease, err := leases.Leases(lock.LeaseMeta.Namespace).Get(ctx, lock.LeaseMeta.Name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		spec := lease.Spec
+		if spec.HolderIdentity == nil || *spec.HolderIdentity != lock.Identity() ||
+			spec.RenewTime == nil || spec.LeaseDurationSeconds == nil ||
+			!time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
+			return fmt.Errorf("controller no longer holds the Runtime lifecycle lease")
+		}
+		return ctx.Err()
+	}
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
 		HealthProbeBindAddress: s.GetHealthProbeBindAddress(),
 		// Replicas take turns: only the Lease holder reconciles.
-		LeaderElection:          true,
-		LeaderElectionID:        "agentplane-sandbox-controller",
-		LeaderElectionNamespace: s.GetNamespace(),
+		LeaderElection:                      true,
+		LeaderElectionResourceLockInterface: lock,
 		Cache: cache.Options{
 			DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
 			ByObject:          byObject,
@@ -99,10 +125,16 @@ func run(c config) error {
 		return err
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	quiescer := runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
-	clientset, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		return err
+	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+	var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+	if target := s.GetLifecycleGatewayTarget(); target != "" {
+		gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
+		if err != nil {
+			return err
+		}
+		defer gateway.Close()
+		quiescer = gateway
+		suspender = gateway
 	}
 	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}, time.Now)
 	if err := mgr.Add(states); err != nil {
@@ -134,9 +166,9 @@ func run(c config) error {
 	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
-		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS},
+		Suspender:         suspender,
 		Templates:         records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {

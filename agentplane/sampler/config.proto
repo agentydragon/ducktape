@@ -1,6 +1,6 @@
 // The central Sampler's settings file (JSON). The database URL is not a setting: the Secret-backed
 // AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL supplies it.
-// URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
+// URL shapes, the direct executor address, extra headers, chat compaction
 // templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
@@ -13,7 +13,6 @@ import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
@@ -39,11 +38,6 @@ message Settings {
     expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) : has(auth.bearer) || has(auth.agentplane_ingress)))"
   };
   option (buf.validate.message).cel = {
-    id: "settings.context_groups_form"
-    message: "set only one of context_compatibility_route_groups and the deprecated context_compatibility_groups"
-    expression: "size(this.context_compatibility_groups) == 0 || size(this.context_compatibility_route_groups) == 0"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.context_group_routes"
     message: "context_compatibility_route_groups lists only configured model routes"
     expression: "this.context_compatibility_route_groups.all(group, this.context_compatibility_route_groups[group].routes.all(route, route in this.models))"
@@ -55,12 +49,11 @@ message Settings {
   };
   // TODO: name enum constants instead of integer literals here and in model.json_exec_encoding and
   // model.auto_compact_tokens once protovalidate-py resolves them in CEL; 2.2.0 fails with "No value with name".
-  // api_dialect 1 = RESPONSES_DIALECT_LITE, 2 = RESPONSES_DIALECT_STANDARD; 0 (unset) falls back to dialect.
-  // CLEANUP(added 2026-12-17): drop the responses.dialect branch when Responses.dialect is reserved.
+  // api_dialect 1 = RESPONSES_DIALECT_LITE, 2 = RESPONSES_DIALECT_STANDARD; 0 is unset (another API).
   option (buf.validate.message).cel = {
     id: "settings.context_group_shape"
     message: "a context compatibility group's routes share one API and Responses dialect"
-    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (model.responses.api_dialect == 1 ? 'lite' : model.responses.api_dialect == 2 ? 'standard' : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
+    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (model.responses.api_dialect == 1 ? 'lite' : model.responses.api_dialect == 2 ? 'standard' : ''))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_target"
@@ -126,10 +119,8 @@ message Settings {
   }];
   // Groups of model routes whose provider contexts are interchangeable, keyed by group name.
   map<string, RouteGroup> context_compatibility_route_groups = 82 [(buf.validate.field).map.keys.string.pattern = "^\\S(?:.*\\S)?$"];
-  // Deprecated: use context_compatibility_route_groups. Each value is a list of route names, checked in Go.
-  // CLEANUP(added 2026-12-17): reserve once the producers write context_compatibility_route_groups (step 2 of the
-  // roll) and step 2 is deployed; then drop the google/protobuf/struct.proto import.
-  map<string, google.protobuf.ListValue> context_compatibility_groups = 10 [deprecated = true];
+  reserved 10;
+  reserved context_compatibility_groups;
   string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
   // Exact service SPIFFE IDs admitted on the mTLS listener.
   repeated string service_callers = 12 [(buf.validate.field).repeated = {
@@ -430,8 +421,8 @@ message Model {
   // exec_tool_encoding 2 = EXEC_ENCODING_JSON (integer literal: see the enum-name TODO on Settings).
   option (buf.validate.message).cel = {
     id: "model.json_exec_encoding"
-    message: "anthropic_messages and chat_completions require exec_encoding json"
-    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == 2 : this.exec_encoding == 'json')"
+    message: "anthropic_messages and chat_completions require exec_tool_encoding EXEC_ENCODING_JSON"
+    expression: "this.api == 'responses' || this.exec_tool_encoding == 2"
   };
   option (buf.validate.message).cel = {
     id: "model.anthropic_reasoning_efforts"
@@ -442,13 +433,8 @@ message Model {
   option (buf.validate.message).cel = {
     id: "model.auto_compact_tokens"
     message: "auto_compact_tokens requires compaction support"
-    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == 1 : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+    expression: "!has(this.auto_compact_tokens) || this.responses.api_dialect == 1 || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
   };
-  option (buf.validate.message).oneof = {
-    fields: ["exec_tool_encoding", "exec_encoding"]
-    required: true
-  };
-
   string connection = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -478,21 +464,15 @@ message Model {
   AnthropicMessages anthropic_messages = 8;
   ChatCompaction chat_compaction = 9;
   ChatSampling chat_sampling = 10;
-  ExecEncoding exec_tool_encoding = 14 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use exec_tool_encoding.
-  // CLEANUP(added 2026-12-17): reserve once the producers write exec_tool_encoding (step 2 of the enum roll).
-  string exec_encoding = 11 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "freeform",
-        "json"
-      ]
+  ExecEncoding exec_tool_encoding = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
+  reserved 11;
+  reserved exec_encoding;
   repeated string reasoning_efforts = 12 [(buf.validate.field).repeated = {
     min_items: 1
     unique: true
@@ -507,29 +487,20 @@ enum ExecEncoding {
 }
 
 message Responses {
-  option (buf.validate.message).oneof = {
-    fields: ["api_dialect", "dialect"]
-    required: true
-  };
   option (buf.validate.message).cel = {
     id: "responses.continuation_store"
     message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE over HTTP requires store, so the provider keeps the response"
     expression: "this.continuation != 1 || this.store || this.transport == 1"
   };
 
-  ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use api_dialect.
-  // CLEANUP(added 2026-12-17): reserve once the producers write api_dialect (step 2 of the enum roll).
-  string dialect = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "lite",
-        "standard"
-      ]
+  reserved 1;
+  reserved dialect;
+
+  ResponsesDialect api_dialect = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
   // Sent as the Responses `store` field: whether the provider retains each response. Without `continuation`,
@@ -677,25 +648,15 @@ message ChatCompaction {
 }
 
 message ChatCompactionReplacement {
-  option (buf.validate.message).oneof = {
-    fields: ["message_role", "role"]
-    required: true
-  };
+  reserved 1;
+  reserved role;
 
   // The replacement message's role.
-  ChatRole message_role = 3 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use message_role.
-  // CLEANUP(added 2026-12-17): reserve once the producers write message_role (step 2 of the enum roll).
-  string role = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "assistant",
-        "user"
-      ]
+  ChatRole message_role = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
   string template = 2 [

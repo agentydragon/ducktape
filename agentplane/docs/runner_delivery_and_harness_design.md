@@ -12,15 +12,15 @@ and native-identity alternatives below remain proposals.
 - **Dispatcher** serves Sessions at `sessions:8080`. It owns logical Session reservation, the
   PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
   A durable queue receipt proves Dispatcher acceptance. Hosted commands reach HarnessHost through
-  Environments; central commands reach the sampler. See the [Dispatcher README](../session_dispatcher/README.md).
-- **Environments** serves the Runtime proxy at `environments:8082`. An exact Sessions service SVID
-  authorizes hosted Session mutations. Every proxy replica observes Runtime independently and
+  Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../session_dispatcher/README.md).
+- **Runtime Gateway** serves HarnessHost and Executor at `runtime-gateway:8082`. An exact Sessions service SVID
+  authorizes hosted Session mutations. Each replica watches Runtime assignments and
   forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
-  admission and journals commands. The [proxy specification](../environments/runtimeproxy/SPEC.md)
-  owns connection, identity and deletion behavior.
+  admission and journals commands. See the [Gateway contract](../environments/runtimegateway/SPEC.md).
+  Environments still handles lifecycle and diagnostics at `environments:8082`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
-  History's acknowledgement of each sealed cursor. Dispatcher delivery and routing have no direct
-  History dependency. Notification uses the committed journal to reconcile notice admission and
+  History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
+  [Reattachment](../session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
   message confirmation. See [History](../history_service/README.md) and
   [Notifications](../notification_service/README.md).
 

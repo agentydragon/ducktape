@@ -12,6 +12,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -35,6 +36,7 @@ import (
 type Server struct {
 	config     *environmentsconfig.RuntimeGatewaySettings
 	runtime    settings
+	proxy      *runtimeproxy.Gateway
 	observer   *runtimeproxy.AssignmentObserver
 	reconnects atomic.Uint64
 	rpc        *grpc.Server
@@ -65,6 +67,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	}
 	s := &Server{config: config, runtime: validated, observer: observer}
 	proxy := runtimeproxy.NewGatewayProxy(observer)
+	s.proxy = proxy
 	methods, err := proxy.Methods()
 	if err != nil {
 		return nil, err
@@ -93,6 +96,12 @@ func (s *Server) Check() error {
 }
 
 func (s *Server) Start(ctx context.Context) error {
+	conn, err := s.environmentsConnection()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	s.proxy.Authority = environmentruntimepb.NewLifecycleAuthorityClient(conn)
 	rpcListener, err := netlistener.Open(s.config.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("Runtime gateway gRPC listen: %w", err)
@@ -115,7 +124,7 @@ func (s *Server) Start(ctx context.Context) error {
 	group.Go(func() error { return serveGRPC(ctx, rpcListener, s.rpc) })
 	group.Go(func() error { return serveHTTP(ctx, metricsListener, metrics) })
 	group.Go(func() error { return serveHTTP(ctx, healthListener, probes) })
-	group.Go(func() error { return s.watchAssignments(ctx) })
+	group.Go(func() error { return s.watchAssignments(ctx, conn) })
 	group.Go(func() error { return s.updateHealth(ctx) })
 
 	stopped := make(chan struct{})
@@ -141,12 +150,7 @@ func (s *Server) Start(ctx context.Context) error {
 	return err
 }
 
-func (s *Server) watchAssignments(ctx context.Context) error {
-	conn, err := s.environmentsConnection()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
+func (s *Server) watchAssignments(ctx context.Context, conn *grpc.ClientConn) error {
 	client := environmentpb.NewEnvironmentServiceClient(conn)
 	for ctx.Err() == nil {
 		if err := s.watchOnce(ctx, client); err != nil && ctx.Err() == nil {

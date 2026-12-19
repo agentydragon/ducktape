@@ -109,28 +109,28 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
 }
 
-func (s *Service) subscriptionTarget(ctx context.Context, r *dispatcherpb.SubscriptionRef) (store.IdentityCaller, uuid.UUID, error) {
-	owner, err := s.subscriptionOwner(ctx, r.GetSessionId())
+func (s *Service) subscriptionTarget(ctx context.Context, sessionID, subscriptionID string) (store.IdentityCaller, uuid.UUID, error) {
+	owner, err := s.subscriptionOwner(ctx, sessionID)
 	if err != nil {
 		return owner, uuid.Nil, err
 	}
-	id, err := uuid.Parse(r.GetSubscriptionId())
+	id, err := uuid.Parse(subscriptionID)
 	if err != nil {
 		return owner, uuid.Nil, status.Error(codes.InvalidArgument, "subscription_id must be a UUID")
 	}
 	return owner, id, nil
 }
 
-func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.SubscriptionRef) (*dispatcherpb.MailboxSubscription, error) {
-	owner, id, err := s.subscriptionTarget(ctx, r)
+func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
 	return subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
 }
 
-func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.SubscriptionRef) (*dispatcherpb.MailboxSubscription, error) {
-	owner, id, err := s.subscriptionTarget(ctx, r)
+func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.Subscr
 }
 
 func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
-	owner, id, err := s.subscriptionTarget(ctx, r.GetSubscription())
+	owner, id, err := s.subscriptionTarget(ctx, r.GetSubscription().GetSessionId(), r.GetSubscription().GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 	return page, nil
 }
 
-func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSubscriptionsResponse]) error {
+func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSubscriptionsResponse]) error {
 	ctx := stream.Context()
 	reader, err := s.subscriptionReader(ctx, r.GetSessionId())
 	if err != nil {
@@ -260,7 +260,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, s
 	}
 }
 
-func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.CaughtUp, error) {
+func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
 	caller, err := s.providerCaller(ctx)
 	if err != nil {
 		return nil, err
@@ -286,5 +286,5 @@ func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.S
 	if err != nil {
 		return nil, apiError(err)
 	}
-	return &dispatcherpb.CaughtUp{}, nil
+	return &dispatcherpb.ReportProviderStatusResponse{}, nil
 }

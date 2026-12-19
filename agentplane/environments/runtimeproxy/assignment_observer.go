@@ -45,6 +45,7 @@ type AssignmentObserver struct {
 	config AssignmentObserverConfig
 
 	mu          sync.Mutex
+	changed     chan struct{}
 	assignments map[string]*environmentpb.RuntimeAssignment
 	live        map[string]*runtimeConnection
 	workers     map[string]assignmentWorker
@@ -173,6 +174,10 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 		stopping = append(stopping, worker)
 	}
 	o.assignments = assignments
+	if o.changed != nil {
+		close(o.changed)
+		o.changed = nil
+	}
 	o.expires = time.Now().Add(o.config.AssignmentTimeout)
 	o.mu.Unlock()
 
@@ -307,7 +312,7 @@ func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeCon
 	return o.admitLocked(uid, expected, held)
 }
 
-func (o *AssignmentObserver) admitQuiesce(req *environmentruntimepb.GatewayQuiesceRequest) (*runtimeConnection, error) {
+func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	c, err := o.admitLocked(req.EnvironmentUid, req.IncarnationUid, true)
@@ -387,4 +392,27 @@ func (o *AssignmentObserver) Stats() (age time.Duration, connected int, rejected
 		age = time.Since(o.expires.Add(-o.config.AssignmentTimeout))
 	}
 	return age, len(o.live), maps.Clone(o.rejected)
+}
+
+// waitForDrain covers the gap between the committed status write and delivery
+// of its complete snapshot. Never wait for an older route to reappear.
+func (o *AssignmentObserver) waitForDrain(ctx context.Context, uid string, generation uint64) error {
+	for {
+		o.mu.Lock()
+		a := o.assignments[uid]
+		if a == nil || a.Generation >= generation || !time.Now().Before(o.expires) {
+			o.mu.Unlock()
+			return ctx.Err()
+		}
+		if o.changed == nil {
+			o.changed = make(chan struct{})
+		}
+		changed := o.changed
+		o.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
 }

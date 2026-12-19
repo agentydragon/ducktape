@@ -24,6 +24,10 @@ const SocketLifetime = 50 * time.Minute
 // websocketBeta is the beta header Codex sends on its handshake (`core/src/client.rs` `build_websocket_headers`).
 const websocketBeta = "responses_websockets=2026-02-06"
 
+// interruptDrain bounds how long a cancelled call waits for its interrupted response to end, as Codex's cleanup
+// deadline does (`core/src/session/turn.rs`).
+const interruptDrain = time.Second
+
 // liteClientMetadataKey carries the Lite dialect flag in a frame: a socket message has no headers, so Codex sends
 // header stand-ins in `client_metadata`.
 const liteClientMetadataKey = "ws_request_header_x_openai_internal_codex_responses_lite"
@@ -36,12 +40,17 @@ type Socket struct {
 	opened    time.Time
 	requestID string
 	broken    bool
+	// messages carries what the socket's reader receives, for the call in progress or else the next one.
+	messages  <-chan providerio.Message
+	stopReads context.CancelFunc
+	readsDone <-chan struct{}
 }
 
 // DialSocket opens a socket on baseURL's `/v1/responses` with the given Authorization value and handshake
-// headers. client must speak HTTP/1.1: a WebSocket handshake cannot upgrade an HTTP/2 stream. A refused
-// handshake is a ProviderFailure carrying its HTTP status.
-func DialSocket(ctx context.Context, client *http.Client, baseURL, authorization string, headers map[string]string) (*Socket, error) {
+// headers, and starts its reader. client must speak HTTP/1.1: a WebSocket handshake cannot upgrade an HTTP/2
+// stream. A refused handshake is a ProviderFailure carrying its HTTP status. messageBuffer is how many received
+// messages may wait for a call to take them.
+func DialSocket(ctx context.Context, client *http.Client, baseURL, authorization string, headers map[string]string, messageBuffer int) (*Socket, error) {
 	header := http.Header{"OpenAI-Beta": {websocketBeta}}
 	if authorization != "" {
 		header.Set("Authorization", authorization)
@@ -59,7 +68,15 @@ func DialSocket(ctx context.Context, client *http.Client, baseURL, authorization
 	}
 	// One message holds a whole event, and response.completed repeats the whole output.
 	conn.SetReadLimit(protocol.MaxProviderStreamBytes)
-	return &Socket{conn: conn, opened: time.Now(), requestID: response.Header.Get("x-request-id")}, nil
+	// The connection closes when a Read's context ends, so the reader's context is the socket's own.
+	readCtx, stopReads := context.WithCancel(context.Background())
+	messages, readsDone := make(chan providerio.Message, messageBuffer), make(chan struct{})
+	s := &Socket{
+		conn: conn, opened: time.Now(), requestID: response.Header.Get("x-request-id"),
+		messages: messages, stopReads: stopReads, readsDone: readsDone,
+	}
+	go s.read(readCtx, messages, readsDone)
+	return s, nil
 }
 
 // Usable reports whether a call may start on the socket: it is open and younger than SocketLifetime.
@@ -67,10 +84,12 @@ func (s *Socket) Usable() bool {
 	return !s.broken && time.Since(s.opened) < SocketLifetime
 }
 
-// Close closes the socket without a closing handshake.
+// Close closes the socket without a closing handshake and waits for its reader to stop.
 func (s *Socket) Close() {
 	s.broken = true
+	s.stopReads()
 	_ = s.conn.CloseNow()
+	<-s.readsDone
 }
 
 // ErrSocketLost marks a socket that failed before the call's first event, as when the provider closed an idle
@@ -79,7 +98,8 @@ var ErrSocketLost = errors.New("the Responses WebSocket failed before the respon
 
 // Sample sends encoded, a Responses request body, as one `response.create` frame and reads its events through
 // the terminal one. An `error` event in place of the response is a refusal before the stream, carrying the
-// event's status, and leaves the socket usable; any other failure closes it, and one before the first event also
+// event's status, and leaves the socket usable; when ctx ends, the response is interrupted and the socket stays
+// usable if the provider ends it in time. Any other failure closes the socket, and one before the first event also
 // matches ErrSocketLost. The socket's handshake carried the call's headers.
 func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
 	frame, err := createFrame(encoded, dialect)
@@ -99,21 +119,15 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 	if hooks.ResponseHeadRecorded != nil {
 		hooks.ResponseHeadRecorded()
 	}
-	maxEvents, _ := hooks.BatchLimits()
-	messages := make(chan providerio.Message, maxEvents)
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go s.read(ctx, messages, stop, stopped)
 	stream := newResponseStream(evidence)
-	err = providerio.ReadMessages(ctx, messages, evidence, hooks, protocol.APIStyleResponses, stream.dispatch)
-	close(stop)
+	err = providerio.ReadMessages(ctx, s.messages, evidence, hooks, protocol.APIStyleResponses, stream.dispatch)
+	kept := err != nil && ctx.Err() != nil && s.interrupt(stream.result.Events)
 	if refusal := socketRefusal(stream.result.Events, err); refusal != nil {
-		<-stopped
 		return nil, refusal
 	}
-	if err != nil {
+	if err != nil && !kept {
 		s.Close()
 	}
-	<-stopped
 	if err != nil && len(stream.result.Events) == 0 {
 		return nil, s.lost(ctx, err)
 	}
@@ -122,6 +136,80 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 		return nil, providerio.ProviderContextError(ctx, err)
 	}
 	return result, nil
+}
+
+// interrupt ends the response a cancelled call left running, as Codex does (`codex-api/src/endpoint/responses_websocket.rs`):
+// once the response's ID is known it sends `response.interrupt`, then reads on until the response has ended and
+// the interrupt is acknowledged. It reports whether that happened within interruptDrain with the response ending as
+// interrupted or completed; the caller closes the socket otherwise. events are those the call already read.
+func (s *Socket) interrupt(events []Event) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), interruptDrain)
+	defer cancel()
+	responseID := ""
+	for _, event := range events {
+		if event.Type == EventCreated && event.Response != nil {
+			responseID = event.Response.ID()
+		}
+	}
+	sent, ended, acknowledged := false, false, false
+	send := func() bool {
+		frame, err := json.Marshal(map[string]string{"type": "response.interrupt", "response_id": responseID, "mode": "discard_partial_items"})
+		sent = err == nil && s.conn.Write(ctx, websocket.MessageText, frame) == nil
+		return sent
+	}
+	if responseID != "" && !send() {
+		return false
+	}
+	for !ended || (sent && !acknowledged) {
+		var message providerio.Message
+		select {
+		case received, open := <-s.messages:
+			if !open || received.Err != nil {
+				return false
+			}
+			message = received
+		case <-ctx.Done():
+			return false
+		}
+		var event struct {
+			Type       EventType `json:"type"`
+			ResponseID string    `json:"response_id"`
+			Response   *struct {
+				ID                string `json:"id"`
+				IncompleteDetails *struct {
+					Reason string `json:"reason"`
+				} `json:"incomplete_details"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(message.Data, &event) != nil {
+			return false
+		}
+		switch event.Type {
+		case EventCreated:
+			if event.Response == nil || responseID != "" {
+				return false
+			}
+			responseID = event.Response.ID
+			if !send() {
+				return false
+			}
+		case EventInterruptAccepted:
+			if !sent || event.ResponseID != responseID {
+				return false
+			}
+			acknowledged = true
+		case EventCompleted:
+			ended = true
+		case EventIncomplete:
+			if event.Response == nil || event.Response.IncompleteDetails == nil || event.Response.IncompleteDetails.Reason != "interrupted" {
+				return false
+			}
+			ended = true
+		case EventInterruptFailed, EventFailed, EventError:
+			return false
+		}
+	}
+	return true
 }
 
 // lost is err, a failure before the call's first event. A transport failure while the call's context lives
@@ -139,36 +227,23 @@ func (s *Socket) lost(ctx context.Context, err error) error {
 	return err
 }
 
-// read delivers one call's messages and stops after its terminal event or a read error, so it never reads the
-// next call's events.
-func (s *Socket) read(ctx context.Context, messages chan<- providerio.Message, stop <-chan struct{}, stopped chan<- struct{}) {
-	defer close(stopped)
+// read delivers every message the socket receives until a read fails or ctx ends. It reads between calls too:
+// the connection answers pings only while a Read is pending, and LiteLLM's server closes a socket whose ping goes
+// unanswered for 20 seconds. A message that arrives between calls waits for the next one.
+func (s *Socket) read(ctx context.Context, messages chan<- providerio.Message, done chan<- struct{}) {
+	defer close(done)
 	defer close(messages)
 	for {
 		_, data, err := s.conn.Read(ctx)
 		select {
-		case messages <- providerio.Message{Data: data, Err: err}:
-		case <-stop:
+		case messages <- providerio.Message{Data: data, Err: err, At: time.Now()}:
+		case <-ctx.Done():
 			return
 		}
-		if err != nil || terminalEvent(data) {
+		if err != nil {
 			return
 		}
 	}
-}
-
-func terminalEvent(data []byte) bool {
-	var event struct {
-		Type EventType `json:"type"`
-	}
-	if json.Unmarshal(data, &event) != nil {
-		return false
-	}
-	switch event.Type {
-	case EventCompleted, EventFailed, EventIncomplete, EventError:
-		return true
-	}
-	return false
 }
 
 // socketRefusal is the refusal a lone `error` event reports in place of a response, as Codex reads it

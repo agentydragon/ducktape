@@ -22,7 +22,18 @@ function split(earlier, allocation, expectedStatus) {
     export { earlier, first };
   `
   );
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "readers.mjs", units: [2, 3] }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "readers.mjs",
+        units: [2, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["readers.mjs"] },
+      },
+    ])
+  );
   const child = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, ops, out], {
     encoding: "utf8",
   });

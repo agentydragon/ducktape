@@ -176,6 +176,55 @@ func TestStream(t *testing.T) {
 	}
 }
 
+func TestMessageStream(t *testing.T) {
+	ctx := t.Context()
+	mp, reader := metrics.New(t)
+	i := newInstruments(mp.Meter("test"))
+	pending := func(want int64) {
+		t.Helper()
+		got := metrics.Collect(t, reader)
+		if n := got["sampler_pending_provider_events"].Data.(metricdata.Gauge[int64]).DataPoints[0].Value; n != want {
+			t.Fatalf("pending %d, want %d", n, want)
+		}
+	}
+	s := &Stream{ctx: ctx, metrics: i, messages: true}
+	first := time.Now().Add(-3 * time.Second)
+	second, third := first.Add(time.Second), first.Add(2*time.Second)
+	s.Received(first)
+	s.Received(second)
+	pending(2)
+	s.Parsed(nil)
+	s.Persisted(true)
+	pending(1)
+	// Each message is its own group: the oldest pending one is the next unpersisted message.
+	if s.at != second {
+		t.Fatalf("oldest pending %v, want the second message's %v", s.at, second)
+	}
+	s.Received(third)
+	pending(2)
+	if s.at != second {
+		t.Fatal("a newer message changed the oldest pending timestamp")
+	}
+	s.Parsed(nil)
+	s.Persisted(true)
+	if s.at != third {
+		t.Fatalf("oldest pending %v, want the third message's %v", s.at, third)
+	}
+	s.Parsed([]byte(`{"created_at":100,"completed_at":107}`))
+	s.Persisted(true)
+	s.TerminalCommitted()
+	pending(0)
+	got := metrics.Collect(t, reader)
+	if h := got["sampler_terminal_wire_reads"].Data.(metricdata.Histogram[int64]); h.DataPoints[0].Sum != 1 {
+		t.Fatalf("terminal wire reads %+v, want one read", h.DataPoints[0])
+	}
+	if h := got["sampler_terminal_first_read_to_commit_seconds"].Data.(metricdata.Histogram[float64]); h.DataPoints[0].Sum < 1 {
+		t.Fatalf("terminal first read to commit %+v, want at least the second since the third message", h.DataPoints[0])
+	}
+	s.Close()
+	pending(0)
+}
+
 func TestBoundariesOnlyAfterCommit(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())

@@ -353,7 +353,7 @@ turn discards them, as Codex does on abort.
 **Deviation:** a failed turn also discards them, because its unresolved intent must precede any
 later output. Boundary evidence records each output as `recorded` or `discarded`.
 
-For routes configured with `exec_encoding: freeform`, the model sees Codex's Code Mode Only
+For routes configured with `exec_tool_encoding: EXEC_ENCODING_FREEFORM`, the model sees Codex's Code Mode Only
 surface at the pinned version: freeform `exec` (Lark grammar,
 optional `// @exec:` pragma with `yield_time_ms` and `max_output_tokens`) described by Codex's
 template with a TypeScript declaration per nested tool, and function `wait` with Codex's schema
@@ -366,22 +366,25 @@ tokens from data URL size rather than decoded duration.
 
 A flat top-level `models` map allowlists public route IDs and reasoning efforts. Each entry binds a
 named `connection`, explicit `provider_model`, `api` (`responses`, `anthropic_messages` or `chat_completions`) and
-`exec_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
+`exec_tool_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
 `anthropic_api_key`). Bearer and Anthropic API key connections require exactly one inline credential
 or rotating credential file. Agentplane ingress accepts that credential mode or, with `tls`, a
 verified LLM ingress server and central sampler client SVID; SVID mode carries the same typed
 Identity and Session delegation without an Authorization header. URLs cannot contain credentials,
-query strings or fragments. Callers cannot select connections. Responses settings declare a
-`lite` or `standard` dialect and may set `store: true` to send the Responses `store` field as
+query strings or fragments. Callers cannot select connections. Responses settings declare an
+`api_dialect` (`RESPONSES_DIALECT_LITE` or `RESPONSES_DIALECT_STANDARD`) and may set `store: true` to send the Responses `store` field as
 true. Stored routes may set `continuation: RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: a sampling request then
 sends `previous_response_id` and only the items after the previous request's input and its response's output,
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
 move, and any other request carry the full context. A continued request the provider refuses before streaming is
 resent once in full within the same attempt. With `transport: RESPONSES_TRANSPORT_WEBSOCKET`, each sampling request
-is one `response.create` frame on a Responses WebSocket that the resident Session keeps open, and `continuation`
-continues the socket's previous response without `store`. The handshake carries the Session's attribution but no
+is one `response.create` frame on a Responses WebSocket that the resident Session keeps open. The Session reads the
+socket between calls too, so it answers the provider's pings. `continuation` continues the socket's previous response
+without `store`. The handshake carries the Session's attribution but no
 step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
-failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A socket
+failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A call that
+ends early sends `response.interrupt` for its response and keeps the socket when the provider acknowledges it and ends
+the response within one second; the next request then carries the full context. A socket
 that fails before the response starts after sitting idle gets one full resend on a new socket within the same
 attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests use HTTP. `store`,
 `continuation` and `transport` do not affect model-change eligibility.
@@ -426,8 +429,7 @@ omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
 The top-level `context_compatibility_route_groups` map names groups of route IDs from `models`
-(`group: {routes: [...]}`). It replaces the deprecated `context_compatibility_groups` map of plain
-lists; a file sets at most one of them. Each route can appear at most once across the groups. Membership declares that each
+(`group: {routes: [...]}`). Each route can appear at most once across the groups. Membership declares that each
 model can consume the context windows produced by every other member, including retained
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
@@ -544,7 +546,7 @@ A prior handoff alone does not trigger another compaction.
 
 Each model with `chat_compaction` must configure `summary_prompt_template` and `replacement`.
 Both Go text templates receive `.KeepRecentTokens`. The replacement template also receives
-`.Summary` and must include it verbatim. Choose `assistant` or `user` for `replacement.role`.
+`.Summary` and must include it verbatim. Choose `CHAT_ROLE_ASSISTANT` or `CHAT_ROLE_USER` for `replacement.message_role`.
 
 ```yaml
 auto_compact_tokens: 160000
@@ -555,7 +557,7 @@ chat_compaction:
     Write a handoff with the user’s goals, decisions, and open work.
     The continuation receives the same system instructions and tool definitions. Omit restatements of them.
   replacement:
-    role: user
+    message_role: CHAT_ROLE_USER
     template: |
       <handoff>
       {{.Summary}}

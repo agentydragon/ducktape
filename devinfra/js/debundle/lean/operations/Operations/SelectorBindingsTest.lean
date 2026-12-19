@@ -139,7 +139,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained [chosen] run.moves = true))
       | throw "stale selector"
     let ⟨physical⟩ ← GraphRealization.check input initial final tree
-    let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded
+    let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded (fun _ => pure ⟨physical⟩)
     let family ← MachineFamily.check initial.installed final.layout.installed
     let ⟨output, read⟩ ← DisplayMove.result (reinstall (GraphRealization.decode input final tree) final.templates)
     have files : Installed [chosen] [] (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run)

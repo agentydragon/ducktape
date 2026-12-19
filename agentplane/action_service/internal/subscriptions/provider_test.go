@@ -40,8 +40,8 @@ func (r *receiver) DeliverProviderObservation(_ context.Context, req *pb.Deliver
 	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{{SubscriptionId: req.SubscriptionIds[0], Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED, Cursor: int64(len(r.requests))}}}, nil
 }
 
-func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...grpc.CallOption) (*pb.CaughtUp, error) {
-	return &pb.CaughtUp{}, nil
+func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...grpc.CallOption) (*pb.ReportProviderStatusResponse, error) {
+	return &pb.ReportProviderStatusResponse{}, nil
 }
 
 func seedHistory(t *testing.T) (string, string, *pb.ProviderSubscription) {

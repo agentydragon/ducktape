@@ -108,6 +108,7 @@ func label(key, value string) metric.MeasurementOption {
 // Stream observes complete data-bearing SSE frames before parsing.
 // One read may overlap persistence of the previous read. Track both groups
 // under metrics.mu so their projection times and oldest pending age stay exact.
+// A stream from NewMessages instead observes whole socket messages through Received.
 type Stream struct {
 	io.Reader
 	ctx        context.Context
@@ -122,10 +123,34 @@ type Stream struct {
 	lastReadAt time.Time
 	blockAt    time.Time
 	blockReads int64
+
+	// messages marks a socket stream; received holds its pending events' receive times, oldest first.
+	messages bool
+	received []time.Time
 }
 
 func NewStream(ctx context.Context, r io.Reader) *Stream {
 	return &Stream{Reader: r, ctx: ctx, metrics: defaultMetrics()}
+}
+
+// NewMessages observes a socket's provider events, one whole event per message.
+func NewMessages(ctx context.Context) *Stream {
+	return &Stream{ctx: ctx, metrics: defaultMetrics(), messages: true}
+}
+
+// Received counts one socket message, read from the wire at at. A message is one whole event, so it is
+// also the terminal event's one wire read.
+func (s *Stream) Received(at time.Time) {
+	i := s.metrics
+	i.mu.Lock()
+	if len(s.received) == 0 {
+		s.at = at
+	}
+	s.received = append(s.received, at)
+	i.pending[s]++
+	i.mu.Unlock()
+	s.blockAt, s.blockReads = at, 1
+	i.events.Add(s.ctx, 1, label("stage", "received"))
 }
 
 func (s *Stream) Read(p []byte) (int, error) {
@@ -192,6 +217,7 @@ func (s *Stream) Close() {
 	s.blockAt = time.Time{}
 	s.metrics.mu.Lock()
 	delete(s.metrics.pending, s)
+	s.received = nil
 	s.metrics.mu.Unlock()
 }
 
@@ -220,11 +246,17 @@ func (s *Stream) Persisted(projected bool) {
 	i := s.metrics
 	i.mu.Lock()
 	at := s.at
+	if s.messages && len(s.received) > 0 {
+		s.received = s.received[1:]
+		if len(s.received) > 0 {
+			s.at = s.received[0]
+		}
+	}
 	if i.pending[s] <= 1 {
 		delete(i.pending, s)
 	} else {
 		i.pending[s]--
-		if i.pending[s] == s.nextFrames {
+		if !s.messages && i.pending[s] == s.nextFrames {
 			s.at, s.nextFrames = s.nextAt, 0
 		}
 	}

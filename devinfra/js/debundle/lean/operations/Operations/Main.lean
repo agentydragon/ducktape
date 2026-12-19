@@ -7,6 +7,8 @@ public import Operations.DeploymentStartup
 public import Operations.StartupTransfer
 public import Operations.Discover
 public import Operations.Graph
+public import Operations.GraphOutput
+public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.SpecComments
@@ -31,8 +33,6 @@ public import Operations.UnitTrace
 public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.ESTreeEmit
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
 
@@ -355,19 +355,6 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     if chain.length ≤ limit then pure ()
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
-/-- The program to print and the original source data required for readback. -/
-private structure OutputLayout where
-  profile : CoreJS.HostProfile
-  program : CoreJS.Program
-  parts : List OutputPart
-  nodes : CoreJS.LinkedInput.OriginalUnits
-  /-- Restore the original binding identities in a reread module. -/
-  restore : String → ESTree.Program → ESTree.Program
-  /-- Original paths, where location-dependent units can stay. -/
-  pinned : List String
-  standIns : List CoreJS.Module := []
-  literalWriter : Option LiteralWriterRoute.Request := none
-
 private def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
@@ -378,16 +365,13 @@ private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List Strin
   CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
     (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
 
-/-- Restore the files of this particular physical readback. Its import-write
-reports and the raw program in the publication receipt refer to one tree. -/
-private def OutputLayout.restoredFiles (layout : OutputLayout) (tree : Readback) : ESTree.Files :=
-  tree.files.foldl (init := {}) fun files name p => files.insert name (layout.restore name p)
-
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
     (post : Readback → Except String CoreJS.Program → Prop)
-    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
+    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) →
+      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
+        layout.standIns layout.program layout.literalWriter actual →
       Except String (PLift (post tree actual))) :
     IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
       (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
@@ -402,72 +386,13 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       let files := layout.restoredFiles readback
       let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
         let raw := layout.physical absentKeys emptyMap files
-        let actual := CoreJS.ConstructedOutput.finish layout.standIns raw
-        let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
-        let ⟨writes⟩ ← LiteralWriterRoute.account layout.literalWriter readback.writtenImports raw program
-        let ⟨evidence⟩ ← checkReadback readback actual same
-        return ⟨readback, writes, evidence⟩
+        let ⟨actual, read⟩ ← GraphRealization.verifyDecode readback raw layout.standIns program layout.literalWriter
+        let ⟨evidence⟩ ← checkReadback readback actual read
+        return ⟨readback, read.writes, (congrArg (post readback) read.finished).mp evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
   IO.ofExcept result
-
-private abbrev OutputLayout.For (state : GraphState) :=
-  { layout : OutputLayout // layout.program = state.checked.program }
-
-private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
-    (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
-    IO (OutputLayout.For state) := do
-  let graph := state.checked
-  let mut parts := #[]
-  let mut offset := 0
-  for part in graph.parts do
-    let file := part.file
-    let verbatim := match part.modules with
-      | [m] => part.renames.isEmpty && m.imports == part.original.imports
-      | _ => false
-    let (programs, placed) ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
-      else IO.ofExcept (ESTreeEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
-          (some file.name) part.renames.display)
-    -- A comment describes the unit at its ordinal in the source file; check that this
-    -- graph unit is that node before printing the comment above it.
-    if comments.units.any (·.1 == file.name) then
-      for (_, units) in placed.toList do
-        for (id, _) in units do
-          unless id ≥ offset && graph.nodes[id]? == file.nodes[id - offset]? do
-            throw (IO.userError s!"{file.name}: unit {id} is not ordinal {id - offset} of its source")
-    let leading := placed.foldl (init := {}) fun acc name units =>
-      let text := SpecComments.leading comments file.name name offset units
-      if text.isEmpty then acc else acc.insert name text
-    offset := offset + file.nodes.size
-    let output : OutputPart :=
-      { programs := programs
-        source := file.source
-        sourceNodes := file.nodes
-        constructorOffsets := file.constructorOffsets
-        verbatim := verbatim
-        writtenImports := file.writtenImports
-        standIn := part.standIn
-        renames := part.renames
-        parsed := parsed
-        leading }
-    parts := parts.push output
-  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
-    match graph.parts.find? (·.modules.any (·.name == module)) with
-    | some part =>
-      restoreProgram part.renames.restore
-        (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
-    | none => p
-  return ⟨{
-    profile
-    program := graph.program
-    literalWriter := literalSplit? state.parts
-    parts := parts.toList
-    nodes := { nodes := graph.nodes, paths }
-    restore
-    pinned := graph.parts.map (·.file.name)
-    standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
 /-- The AST route has no files to reread. A physical result must retain
 the readback of the same checked graph, including for a deployment replay. -/
@@ -496,13 +421,13 @@ private structure Completion (sink : ReportSink) (physical : Bool) where
 
 /-- Both request logs and authored placements stage the very state whose
 installed layout passed the publication gate. -/
-private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
-    (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
+private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (input : GraphInput)
+    (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Option NativeJs.ResolvedProgram := none)
     (selection : Readback → Except String CoreJS.Program → Prop := fun _ _ => True)
-    (selected : ∀ tree actual, actual = .ok checked.val.checked.program → GraphReport sink checked.val →
+    (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
+      (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink checked.val →
       Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)) := by
-        exact fun _ _ read report => do
+        exact fun _ _ read _ report => do
           let ⟨verified⟩ ← GraphState.checkReadback _ read report.matched
           return ⟨trivial, verified⟩)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
@@ -513,7 +438,10 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
   let state := checked.val
   let report := checked.property
   let ⟨family⟩ ← IO.ofExcept report.forFiles.get
-  let output ← graphOutput state sink.deployment.profile parsed comments
+  let parts ← IO.ofExcept (graphOutputParts state parsed comments)
+  let output := graphOutput input state parts
+  let absentKeys := input.absentKeys
+  let emptyMap := input.emptyMap
   let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
@@ -522,8 +450,9 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => (state.Readback sink.placementOnly actual ∧ post actual) ∧ selection tree actual)
       fun tree actual read => do
-        let same := read.trans (congrArg Except.ok output.property)
-        let ⟨agreed, verified⟩ ← selected tree actual same report
+        let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
+          simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
+            GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨⟨verified, verify verified⟩, agreed⟩
     return ⟨by
       obtain ⟨tree, _, evidence, _⟩ := both
@@ -584,11 +513,11 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
       let ids := expected.get selected
       let ⟨ran, agreed⟩ := partialRun h
       let pinned := agreed ids (Option.some_get selected).symm
-      return ← publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+      return ← publishGraph guarantees graph files out work maxImportDepth
         (delivery := RegistrationConfig.Checked.Replayed promises name files requests existing refused ids)
         (delivered := fun {_} v {_} read => RegistrationConfig.Checked.replayed ran pinned v read)
     else throw (IO.userError "accepted callback IDs require --keep-going")
-  publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+  publishGraph guarantees graph files out work maxImportDepth
     (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
     (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
 
@@ -697,13 +626,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored (routes.map (·.logical)))
-    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
+    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       (fun tree actual => NamedSlices.Delivered routes excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
-      (fun tree actual read report => do
+      (fun tree actual read fullDecode report => do
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
+          (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
         let ⟨delivered⟩ ← NamedSlices.deliver routes staged
         -- Only the full path proved the installation during physical readback.
         let ⟨verified⟩ ← if full : files.standIns = [] then

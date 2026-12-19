@@ -33,7 +33,7 @@ private def stage {f : Frozen} (h : Handoff f) (out : System.FilePath) : IO Unit
         | .error why => throw (IO.userError why.reason)
         | .ok .allOutcomes =>
           let v := PreparedReadback.view s a.parts
-          let parts ← IO.ofExcept (ScalarTree.outputParts v)
+          let parts ← IO.ofExcept (ScalarTree.outputParts h.input v)
           let _ ← IO.ofExcept (← certifyOutput parts (out / "emitted") (out / "work") fun tree => pure do
             let ⟨physical⟩ ← PreparedReadback.check h.input s a.parts a.program tree
             let installed := physical.installed (GraphState.inspectBatch_checked seen).1

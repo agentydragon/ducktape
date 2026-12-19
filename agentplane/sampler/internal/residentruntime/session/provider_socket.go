@@ -49,14 +49,15 @@ func (h socketHandshake) key() string {
 
 // providerSocket returns the Driver's Responses WebSocket for a call with handshake. It opens one when there is
 // none, the handshake differs, or the socket broke or aged out; opened reports that. The continuation belongs to
-// the socket that produced it, so replacing the socket drops it. Nil when the handshake fails.
-func (r *Driver) providerSocket(ctx context.Context, sessionID string, client *http.Client, handshake socketHandshake) (socket *responses.Socket, opened bool) {
+// the socket that produced it, so replacing the socket drops it. Nil when the handshake fails. A new socket buffers
+// messageBuffer received messages.
+func (r *Driver) providerSocket(ctx context.Context, sessionID string, client *http.Client, handshake socketHandshake, messageBuffer int) (socket *responses.Socket, opened bool) {
 	key := handshake.key()
 	if r.socket != nil && r.socketKey == key && r.socket.Usable() {
 		return r.socket, false
 	}
 	r.closeSocket()
-	socket, err := responses.DialSocket(ctx, client, handshake.baseURL, handshake.authorization, handshake.headers)
+	socket, err := responses.DialSocket(ctx, client, handshake.baseURL, handshake.authorization, handshake.headers, messageBuffer)
 	if err != nil {
 		slog.Warn("central sampler could not open a Responses WebSocket; this request goes over HTTP in full", "session_id", sessionID, "error", err)
 		return nil, false

@@ -62,7 +62,20 @@ private def exercise {input log shape} (p : Plan input log shape) (mode : Scalar
     throw (IO.userError "expected physical program identity refusal")
   if ← bad.pathExists then throw (IO.userError "rejected output was promoted")
 
+/-- With no edits, even trivia outside the declaration survives staging. -/
+private def unchanged (root : System.FilePath) : IO Unit := do
+  let source := "/* keep */ export const result   = 14; // end\n"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let plan ← IO.ofExcept (prepareFor input [] [(entry, [0], [])])
+  let out := root / "unchanged"
+  IO.ofExcept (← stage plan out (root / "unchanged-work") fun _ _ => pure ())
+  unless (← IO.FS.readBinFile (out / entry)) == source.toUTF8 do
+    throw (IO.userError "unchanged entry was reprinted")
+
 private def suite (root : System.FilePath) : IO Unit := do
+  unchanged root
   let fixture ← IO.ofExcept prepare
   exercise fixture.plan .full root
   let parsed ← IO.ofExcept (NativeJs.resolveSource

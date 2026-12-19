@@ -93,7 +93,10 @@ assert.match(open.detail, /expected a binding in linked assignment/);
 
 const standalone = { version: 1, profile: "standalone-ecmascript" };
 
-function split(text, { deployment = standalone, flags = [], provider, unit = 0, status = 0 } = {}) {
+function split(
+  text,
+  { deployment = standalone, flags = [], provider, imports = { "entry.mjs": ["saved.mjs"] }, unit = 0, status = 0 } = {}
+) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "globals-"));
   const input = path.join(root, "entry.mjs");
   const config = path.join(root, "deployment.json");
@@ -101,7 +104,13 @@ function split(text, { deployment = standalone, flags = [], provider, unit = 0, 
   const out = path.join(root, "out");
   writeFileSync(input, text);
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const move = { source: provider ? "provider.mjs" : "entry.mjs", target: "saved.mjs", units: [unit] };
+  const move = {
+    source: provider ? "provider.mjs" : "entry.mjs",
+    target: "saved.mjs",
+    units: [unit],
+    importOrder: [],
+    imports,
+  };
   writeFileSync(log, JSON.stringify([move]));
   writeFileSync(config, JSON.stringify(deployment));
   const args = deployment ? ["--deployment", config] : [];
@@ -219,7 +228,10 @@ split(
    if (new Int32Array([4294967295])[0] !== 4294967295) throw "lost write";
    function local(Int32Array) { Int32Array = 7; return Int32Array; }
    if (local(signed) !== 7 || Int32Array !== unsigned) throw "shadow leaked";`,
-  { provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }" }
+  {
+    imports: { "provider.mjs": ["saved.mjs"], "entry.mjs": ["provider.mjs"] },
+    provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }",
+  }
 );
 
 assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.cause, "engine-error");

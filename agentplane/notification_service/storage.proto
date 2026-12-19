@@ -7,10 +7,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/notification_se
 // SubscriptionCreation is the immutable typed configuration a subscription was created with.
 // Its discriminator lives in a relational column.
 message SubscriptionCreation {
-  reserved 1;
-  reserved "destination_ref";
-  // Neither read nor written. Reserve it per the CLEANUP at watchrow.Insert.
-  string session_id = 2;
+  reserved 1, 2;
+  reserved "destination_ref", "session_id";
   int64 lifetime_days = 3;
 
   oneof source {

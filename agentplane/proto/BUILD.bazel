@@ -325,10 +325,7 @@ go_proto_library(
 proto_library(
     name = "journal_stats_proto",
     srcs = ["journal_stats.proto"],
-    deps = [
-        "@protobuf//:empty_proto",
-        "@protobuf//:timestamp_proto",
-    ],
+    deps = ["@protobuf//:timestamp_proto"],
 )
 
 go_proto_library(

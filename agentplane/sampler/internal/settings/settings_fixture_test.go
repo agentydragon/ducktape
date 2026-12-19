@@ -48,7 +48,8 @@ func fixtureSettings() Settings {
 func responsesModel() *samplerconfig.Model {
 	return &samplerconfig.Model{
 		Connection: proto.String("provider"), ProviderModel: proto.String("test-model"), Api: proto.String("responses"),
-		Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"),
+		Responses:        &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
+		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
 		ReasoningEfforts: []string{"", "high"},
 	}
 }
@@ -56,7 +57,7 @@ func responsesModel() *samplerconfig.Model {
 func anthropicModel() *samplerconfig.Model {
 	return &samplerconfig.Model{
 		Connection: proto.String("anthropic"), ProviderModel: proto.String("claude-test"), Api: proto.String("anthropic_messages"),
-		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"high"},
+		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{"high"},
 		AnthropicMessages: &samplerconfig.AnthropicMessages{
 			MaxTokens: proto.Int32(4096),
 			Thinking: &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{
@@ -71,12 +72,12 @@ func anthropicModel() *samplerconfig.Model {
 func chatModel() *samplerconfig.Model {
 	return &samplerconfig.Model{
 		Connection: proto.String("provider"), ProviderModel: proto.String("qwen"), Api: proto.String("chat_completions"),
-		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"medium"},
+		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{"medium"},
 		ChatSampling: &samplerconfig.ChatSampling{TopP: proto.Float64(0.95), TopK: proto.Int32(20)},
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(2048), KeepRecentTokens: proto.Int32(512),
 			SummaryPromptTemplate: proto.String("Summarize all but the last {{.KeepRecentTokens}} tokens."),
-			Replacement:           &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Summary: {{.Summary}}")},
+			Replacement:           &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Summary: {{.Summary}}")},
 		},
 	}
 }

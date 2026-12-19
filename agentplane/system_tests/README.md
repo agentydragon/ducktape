@@ -171,12 +171,12 @@ keep a cluster case only for the part of the contract that crosses these boundar
 
 ### Runtime proxy outages
 
-The `test_gateway_crash` and `test_gateway_budget` targets exercise the Environments Runtime
-proxy on `environments:8082`. The shared outage helper removes the Environments Pod, proves its
+The `test_gateway_crash` and `test_gateway_budget` targets exercise the standalone Runtime
+Gateway on `runtime-gateway:8082`. The shared outage helper removes the Gateway Pod, proves its
 Service has no ready endpoint, and restores
 it after checking retained History progress and the selected failure/recovery boundary.
 
-The abrupt-crash case sends `SIGSTOP` to the exact `sandbox-controller` process, confirms it is
+The abrupt-crash case sends `SIGSTOP` to the exact `runtime-gateway` process, confirms it is
 stopped, scales that disposable test Deployment to zero, waits for the Pod's deletion timestamp
 and pending `SIGTERM`, then sends `SIGKILL` to the same container ID. The pending signal proves
 kubelet began termination. An open process status file guards against PID reuse; cleanup kills

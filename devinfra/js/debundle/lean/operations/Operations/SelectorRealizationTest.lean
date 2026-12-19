@@ -37,6 +37,7 @@ private def gate {ps input initial existing mode}
     (operations mode run.steps.toList) plan.names.state
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
+      (fun _ => GraphRealization.check input initial plan.names.state tree)
     let ⟨delivered⟩ ← NamedSlices.deliver [route] proof
     have _installed := delivered.staged.installed
     return ()

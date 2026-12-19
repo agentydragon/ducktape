@@ -1646,3 +1646,30 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 		t.Fatalf("takeover attempt = %v, want accepted incarnation uid-pod", attempt)
 	}
 }
+
+func TestQuiesceLosingLeadership(t *testing.T) {
+	for _, loss := range []int{1, 2, 3} {
+		r, c := runningWithRuntime(t)
+		setRunning(t, r, false)
+		checks := 0
+		lost := errors.New("leadership changed")
+		r.CheckLeader = func(context.Context) error {
+			checks++
+			if checks >= loss {
+				return lost
+			}
+			return nil
+		}
+		_, err := r.Reconcile(t.Context(), request)
+		if loss == 1 && !errors.Is(err, lost) {
+			t.Fatalf("expected refusal before recording, got %v", err)
+		}
+		status := getSandbox(t, r).Status
+		if (status.QuiesceAttempt != nil) != (loss > 1) || status.QuiescedIncarnation != nil || getPod(t, c) == nil {
+			t.Fatalf("lease loss at check %d allowed a stale seal or lost the attempt", loss)
+		}
+		if calls := r.Quiescer.(*fakeQuiescer).calls; (calls == 1) != (loss == 3) {
+			t.Fatalf("lease loss at check %d: got %d calls", loss, calls)
+		}
+	}
+}

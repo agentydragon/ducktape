@@ -12,7 +12,6 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -38,7 +37,7 @@ func newService(db *sql.DB, sessions, blocks string) *service {
  FROM ` + blocks}
 }
 
-func (s *service) Measure(ctx context.Context, _ *emptypb.Empty) (*pb.JournalStats, error) {
+func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.JournalStats, error) {
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return nil, err

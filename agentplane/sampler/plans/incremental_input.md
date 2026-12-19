@@ -74,10 +74,11 @@ Langfuse too.
 
 What each hop does and still lacks:
 
-1. **Sampler:** remaining: `response.interrupt` (Codex `responses_websocket.rs`), so a turn
-   interrupt keeps the socket; today it closes it and the next call sends in full. The provider
-   event metrics (`sampler_provider_events_total`, pending events, terminal wire reads) are fed only
-   by the SSE reader (`providerio/sse.go`), not by the socket.
+1. **Sampler:** interrupts a cancelled call's response with `response.interrupt` and keeps the socket
+   when the provider acknowledges in time ([SPEC](../SPEC.md)). Unverified: that LiteLLM relays the
+   acknowledgement and that the ChatGPT backend sends it through CLIProxyAPI. Reads between calls to
+   answer pings: LiteLLM's uvicorn closes a socket after an unanswered 20 s ping. Unverified on
+   staging: that the `lost` continuation outcome stops (Session `817d2644` lost 2 of 4 on Dec 19).
 2. **LLM ingress:** relays the handshake with the Session's attribution
    ([README](../../llm_ingress/README.md#responses-websockets)). Step and attempt IDs cannot be
    handshake headers, and LiteLLM drops them from frames (step 3).

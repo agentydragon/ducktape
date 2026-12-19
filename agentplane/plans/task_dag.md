@@ -1268,7 +1268,7 @@ flowchart LR
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
-    SAMPLER_CHAINING_LIVE_CHECKS[Unscheduled: live sanity checks of continued API calls]
+    SAMPLER_CHAINING_LIVE_CHECKS[Operator run: live sanity checks of continued API calls]
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
@@ -1306,15 +1306,44 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — verify staging signals.** Deployment prerequisite:
-  Flux has synchronized the [Gateway dashboard](https://github.com/agentydragon/ducktape/pull/26478).
-  Verify the live queries against actual replica labels and compare freshness, reconnects,
-  connection counts and rejection reasons with Pod readiness. Distinguish an absent scrape,
-  a replica awaiting its first snapshot and zero traffic. Record expected idle behavior.
-- **`RUNTIME_GATEWAY_ALERTS` — actionable Gateway alerts.** Requires
-  `RUNTIME_GATEWAY_SIGNAL_CHECK`. Use observed baselines and the configured freshness deadline
-  to distinguish sustained routing loss from ordinary rolls. Test firing and recovery with
-  synthetic inputs, and link each alert to concrete diagnostic and recovery steps.
+- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — confirm ingestion.** Once Flux has synced the
+  [dashboard](https://github.com/agentydragon/ducktape/pull/26478), verify recent staging
+  samples for each ready Gateway replica. Distinguish absent series from idle traffic.
+  Close on confirmed signal delivery.
+
+### Session navigation and operator recovery
+
+- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** A backtrace over
+  5.3 million events exposed only summary and raw cursor pages in the
+  [direct CLI](../cli/internal/history/history.go). A 10,000-entry request returned
+  INVALID_ARGUMENT; a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
+  worked at that cursor. Surface supported limits and make forward progress across
+  variable-sized pages, with an explicit error for one oversized entry. Exercise compact
+  turn navigation on a long synthetic Session with tool output, removed ranges and
+  settlements. Find operator requests and replies without scanning every delta or
+  confusing automated inbox notices with user instructions. Preserve read authority.
+- **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
+  [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
+  the [Dispatcher](../session_dispatcher/dispatcher/attach.go) still needs the original
+  HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
+  how to mount the right store and which destinations are compatible. Cover two ready
+  hosts with different stores and no matching host. Keep native conversation IDs private.
+- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
+  destination B after BeginHandoff, both before and after sealed History transfer.
+  [The handoff](../session_dispatcher/internal/store/terminal.go) pins B for this generation;
+  [close and archive](../session_dispatcher/internal/store/admission.go) reject unfinished
+  transfers. Surface the pinned destination and phase after reload, allow safe same-target
+  retry, and define recovery for permanently deleted B before permitting any retarget.
+  Verify one History writer, unchanged retained events and no duplicate queued delivery.
+- **`RETAINED_VOLUME_UI` — inspect and release retained storage.** Extend the
+  [creation form's inventory](../app/frontend/sandboxes/list.tsx) with a discoverable
+  operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
+  and deletion state. Link dependent Sessions. An unattached volume can still be the
+  only copy of a detached Session's continuation. Resolve those references authoritatively
+  before exposing [DeleteVolume](../environments/internal/service/volumes.go), which
+  deletes the PVC. Require explicit confirmation and server-side protection against
+  attachment races, unresolved dependencies and replaced claims. Show pending deletion,
+  refresh and safe retry; verify denied access and preservation of unrelated volumes.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -1585,7 +1614,7 @@ no implementation or rollout is scheduled by this entry.
 Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
 on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
 on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
-the canary in a luna Session; `response.interrupt`. Langfuse shows each continued call's new items,
+the canary in a luna Session. Langfuse shows each continued call's new items,
 grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
@@ -1642,16 +1671,17 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 
 ### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
 
-**Unscheduled (operator request 2026-12-19).** Check chaining against the real direct APIs: the
-OpenAI Responses routes (`store` with `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`, through LiteLLM)
-and the Anthropic Messages routes (`message_threads`). Extend the manual
-`//agentplane/sampler:test_live_provider` and `:test_live_anthropic_provider` targets: a Session's
-second sampling request continues the first (`previous_response_id`, `thread: {type: continue}`),
-including across a tool round trip, and the answer uses context that only the earlier turns hold.
-Fake-provider tests already cover the request shapes; this covers what only the providers decide.
-The ChatGPT WebSocket route is out of scope: the luna canary checks it on staging.
+**Tests written, operator run pending (operator request 2026-12-19).** The manual
+`//agentplane/sampler:test_live_provider.live` (`stored` case: an OpenAI API route, `OPENAI_API_MODEL` or
+`openai/oai-responses/gpt-6-luna`, with `store` and `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`) and
+`:test_live_anthropic_provider.live` (`test_live_anthropic_thread_sends_only_new_messages`:
+`message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
+effort change. They check that every sampling request after the first continues the response before
+it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
+effort control goes among a continued request's new messages. The ChatGPT WebSocket route is out of
+scope: the luna canary checks it on staging.
 
-**Exit.** Both manual targets run a continued exchange against the real API and pass.
+**Exit.** Both manual targets pass against the real APIs.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
@@ -3801,9 +3831,8 @@ The selected policy is to retain the inbox and subscriptions through Environment
 continue collecting authorized entries while delivery is unavailable. The operator asked on
 2026-11-21 to revisit stranded notifications when a required Environment is permanently gone.
 Review how Dispatcher handles notices without a runnable placement, and whether the operator can
-retire or reconcile provider subscriptions when an owner is absent. The old Notification Service
-inbox retry path was removed in the
-[mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover).
+retire or reconcile provider subscriptions when an owner is absent. The Dispatcher owns mailbox
+delivery ([mailbox contract](../session_dispatcher/dispatcher/README.md)).
 Preserve unread entries and History. Environment-free central Sessions must keep receiving
 notifications with zero attachments. Coordinate the decision with
 `SESSION_LIFETIME_IMPLEMENTATION` and `CENTRAL_SESSION_NOTIFICATIONS`.

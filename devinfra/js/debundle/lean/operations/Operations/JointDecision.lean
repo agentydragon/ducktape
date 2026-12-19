@@ -79,15 +79,12 @@ def aggregates? (work : MachineFamily.Prepared p q)
   let _ ← plan.get
   guard (unmatchedUnitIds work.left work.right).isEmpty
   let start := work.pair.before.ready
-  let ⟨t, n, cost, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
-  let ⟨u, m, price, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
-  let .isTrue depth := (inferInstance : Decidable (n = m)) | none
-  let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
-  let ⟨same⟩ ← StateMatch.probe t u
-  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary (by
-    intro w _ d fuel
-    rw [left.machine, right.machine, same, budget])
-  return ⟨saved, .aggregates left (by rw [same, depth, budget]; exact right)⟩
+  let ⟨_, _, _, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
+  let ⟨_, _, _, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
+  let ⟨aligned, runs⟩ := (← DenseDecision.pairTraces? left right).down
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
+    (fun w _ d fuel => runs w d (fuel+2))
+  return ⟨saved, .aggregates left aligned⟩
 
 def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

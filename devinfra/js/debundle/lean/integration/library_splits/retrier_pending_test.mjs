@@ -85,7 +85,18 @@ export const observations = [
 );
 const move = path.join(tmp, "move.json");
 const out = path.join(tmp, "out");
-writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0] }]));
+writeFileSync(
+  move,
+  JSON.stringify([
+    {
+      source: "entry.mjs",
+      target: "worker.mjs",
+      units: [0],
+      importOrder: [],
+      imports: { "entry.mjs": ["worker.mjs"] },
+    },
+  ])
+);
 const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [entry, move, out]));
 assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
 

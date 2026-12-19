@@ -252,7 +252,19 @@ def bare_import_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount
 
     operations = resolve(runfiles, os.environ["OPERATIONS"])
     log = tmp_path / "operations.json"
-    log.write_text(json.dumps([{"source": entry.name, "target": "loaders/loader.mjs", "units": [0]}]))
+    log.write_text(
+        json.dumps(
+            [
+                {
+                    "source": entry.name,
+                    "target": "loaders/loader.mjs",
+                    "units": [0],
+                    "importOrder": [],
+                    "imports": {"entry.mjs": ["loaders/loader.mjs"]},
+                }
+            ]
+        )
+    )
     out = tmp_path / "split"
     refused = subprocess.run([operations, entry, log, out], capture_output=True, text=True, check=False)
     assert refused.returncode == 1, (refused.stdout, refused.stderr)

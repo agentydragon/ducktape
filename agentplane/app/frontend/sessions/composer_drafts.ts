@@ -1,6 +1,6 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
+import { ListThreadDraftsResponseSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { fetchJson, HttpError } from "../transport/client";
@@ -302,7 +302,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async list(): Promise<void> {
-    const payload = fromJson(ThreadDraftsSchema, await fetchJson(this.path));
+    const payload = fromJson(ListThreadDraftsResponseSchema, await fetchJson(this.path));
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
