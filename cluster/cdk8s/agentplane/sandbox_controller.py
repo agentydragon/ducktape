@@ -173,9 +173,6 @@ def _add_controller_workload(
         env,
         serves=[environment_endpoint, endpoint],
         create_service=not env.route_environment_api,
-        replica_profile=replace(env.replicas, count=0, pdb_min_available=None)
-        if env.embed_environment_controller
-        else None,
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
@@ -236,13 +233,6 @@ class SandboxController(Construct):
         namespace = env.namespace
         environments = environment_service.environments_service(namespace)
         prerequisites = Construct(self, "environments-prerequisites")
-        account = ServiceAccount(
-            prerequisites,
-            "account",
-            metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
-            automount_token=True,
-        )
-        add_rbac(prerequisites, account, namespace, role_name=environments.name)
         workload_tls.certificate(
             prerequisites,
             "serving",
@@ -261,19 +251,31 @@ class SandboxController(Construct):
         )
 
         environments_scope = Construct(self, "environments")
-        environments_workload = _add_controller_workload(
-            environments_scope,
-            env,
-            endpoint=replace(environments, port=_METRICS_PORT),
-            environment_endpoint=environments,
-            image=environments_image,
-            placement=placement,
-            registry_secret_name=registry_secret_name,
-            memory_request=memory_request,
-            memory_limit=memory_limit,
-            service_account=account,
-            database_url=database_url,
-        )
+        if not env.embed_environment_controller:
+            account = ServiceAccount(
+                prerequisites,
+                "account",
+                metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
+                automount_token=True,
+            )
+            add_rbac(prerequisites, account, namespace, role_name=environments.name)
+            environments_workload = _add_controller_workload(
+                environments_scope,
+                env,
+                endpoint=replace(environments, port=_METRICS_PORT),
+                environment_endpoint=environments,
+                image=environments_image,
+                placement=placement,
+                registry_secret_name=registry_secret_name,
+                memory_request=memory_request,
+                memory_limit=memory_limit,
+                service_account=account,
+                database_url=database_url,
+            )
+            mount_settings(
+                environments_scope, env, environments_workload, authority, runtime_proxy_readers, template_writers
+            )
+
         if env.route_environment_api:
             if not env.embed_environment_api:
                 raise ValueError("Environment traffic requires embedded API readiness")
@@ -298,9 +300,6 @@ class SandboxController(Construct):
                     ports=[environments.k8s_service_port()],
                 ),
             )
-        mount_settings(
-            environments_scope, env, environments_workload, authority, runtime_proxy_readers, template_writers
-        )
 
     def add_platform_resources(self) -> None:
         """Add the scoped receiver network policy and metrics scrape."""
@@ -308,7 +307,7 @@ class SandboxController(Construct):
         environments = environment_service.environments_service(namespace)
         environment_callers = [
             egress.proxy(namespace).pods,
-            environments.pods,
+            *([] if self.env.embed_environment_controller else [environments.pods]),
             runner_gateway.sessions_service(namespace).pods,
             policy_controller.tls_service(namespace).pods,
         ]
@@ -316,48 +315,49 @@ class SandboxController(Construct):
             environment_callers.append(app_component.service(namespace).pods)
         if self.authority.service_delegation is not None:
             environment_callers.append(actions.service(namespace).pods)
-        inbound = [
-            cilium.SCRAPERS.admit(_METRICS_PORT.number),
-            *(caller.admit(environments.pod_port) for caller in environment_callers),
-        ]
-        outbound = [
-            cilium.dns_egress(),
-            EgressRule.to_entities(Entity.KUBE_APISERVER),
-            environments.egress(),
-            policy_controller.tls_service(namespace).egress(),
-            database.egress(self.env),
-            EgressRule.to_endpoints(
-                environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
-            ),
-        ]
-        if self.env.resource_metrics_enabled:
-            outbound.append(mimir.GATEWAY.egress())
-        NetworkPolicy(
-            self,
-            "environments-network-policy",
-            metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
-            endpoint_selector=environments.pods.selector,
-            ingress=[
-                *inbound,
-                environment_sandbox.pods(namespace).admit(environments.pod_port),
-                *(
-                    []
-                    if self.crossplane_provider_agentplane is None
-                    else [self.crossplane_provider_agentplane.admit(environments.pod_port)]
+        if not self.env.embed_environment_controller:
+            inbound = [
+                cilium.SCRAPERS.admit(_METRICS_PORT.number),
+                *(caller.admit(environments.pod_port) for caller in environment_callers),
+            ]
+            outbound = [
+                cilium.dns_egress(),
+                EgressRule.to_entities(Entity.KUBE_APISERVER),
+                environments.egress(),
+                policy_controller.tls_service(namespace).egress(),
+                database.egress(self.env),
+                EgressRule.to_endpoints(
+                    environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
                 ),
-            ],
-            egress=outbound,
-        )
-        for caller in [*environment_callers, environment_sandbox.pods(namespace)]:
+            ]
+            if self.env.resource_metrics_enabled:
+                outbound.append(mimir.GATEWAY.egress())
             NetworkPolicy(
                 self,
-                f"environments-client-{caller.selector['app.kubernetes.io/name']}",
-                metadata=ApiObjectMetadata(
-                    name=f"environments-client-{caller.selector['app.kubernetes.io/name']}", namespace=namespace
-                ),
-                endpoint_selector=caller.selector,
-                egress=[environments.egress()],
+                "environments-network-policy",
+                metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
+                endpoint_selector=environments.pods.selector,
+                ingress=[
+                    *inbound,
+                    environment_sandbox.pods(namespace).admit(environments.pod_port),
+                    *(
+                        []
+                        if self.crossplane_provider_agentplane is None
+                        else [self.crossplane_provider_agentplane.admit(environments.pod_port)]
+                    ),
+                ],
+                egress=outbound,
             )
+            for caller in [*environment_callers, environment_sandbox.pods(namespace)]:
+                NetworkPolicy(
+                    self,
+                    f"environments-client-{caller.selector['app.kubernetes.io/name']}",
+                    metadata=ApiObjectMetadata(
+                        name=f"environments-client-{caller.selector['app.kubernetes.io/name']}", namespace=namespace
+                    ),
+                    endpoint_selector=caller.selector,
+                    egress=[environments.egress()],
+                )
         if self.env.embed_environment_api:
             # Keep both paths open for pinned connections and traffic rollback.
             embedded = replace(environments, pods=runner_gateway.sessions_service(namespace).pods)

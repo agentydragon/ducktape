@@ -41,7 +41,7 @@ def egress(docs: Sequence[Document]) -> Document:
 
 
 def environments(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "environments", "environments", ENVIRONMENTS_CONFIG_FILE_ENV)
+    return mounted_config_yaml(docs, "sessions", "sessions", ENVIRONMENTS_CONFIG_FILE_ENV)
 
 
 def history(docs: Sequence[Document]) -> Document:

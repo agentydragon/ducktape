@@ -467,10 +467,13 @@ class EnvironmentSandboxTemplate(Construct):
             egress=proxy_egress,
         )
         platform_routes.PlatformRouteFences(scope, "platform-routes", namespace=namespace, clients=pods(namespace))
-        NetworkPolicy(
-            scope,
-            "environment-runtime-listener",
-            metadata=ApiObjectMetadata(name=f"{NAME}-listener", namespace=namespace),
-            endpoint_selector=pods(namespace).selector,
-            ingress=[environment_service.environments_service(namespace).pods.admit(ENVIRONMENT_RUNTIME_SERVICE_PORT)],
-        )
+        if not self.env.embed_environment_controller:
+            NetworkPolicy(
+                scope,
+                "environment-runtime-listener",
+                metadata=ApiObjectMetadata(name=f"{NAME}-listener", namespace=namespace),
+                endpoint_selector=pods(namespace).selector,
+                ingress=[
+                    environment_service.environments_service(namespace).pods.admit(ENVIRONMENT_RUNTIME_SERVICE_PORT)
+                ],
+            )

@@ -86,7 +86,7 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    environment_shadow: bool = False
+    retire_environment_shadow: bool = False
     database_reader: Mapping[Database, tuple[str, ...]] | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
@@ -112,27 +112,14 @@ class Db(Construct):
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.environment_shadow or props.database_reader is not None:
+        if props.retire_environment_shadow or props.database_reader is not None:
             grant_network_policy(self, cluster)
-        if props.environment_shadow:
-            _role_credentials(
-                self, "shadow-credentials", cluster=cluster, role=SHADOW_ROLE, database_name=Database.ENVIRONMENTS
-            )
+        if props.retire_environment_shadow:
+            # Keep a NOLOGIN tombstone while the owner revokes existing grants.
             auxiliary_roles.append(
-                ClusterSpecManagedRoles(
-                    name=SHADOW_ROLE,
-                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
-                    login=True,
-                    password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(SHADOW_ROLE)),
-                )
+                ClusterSpecManagedRoles(name=SHADOW_ROLE, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
             )
-            grant_job(
-                self,
-                cluster=cluster,
-                database=Database.ENVIRONMENTS,
-                role=SHADOW_ROLE,
-                tables=("sandbox_record", "runtime_assignment", "environment_template"),
-            )
+            grant_job(self, cluster=cluster, database=Database.ENVIRONMENTS, role=SHADOW_ROLE, tables=())
         if props.database_reader is not None:
             _role_credentials(
                 self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP

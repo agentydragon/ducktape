@@ -139,10 +139,9 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     )
 
 
-def test_both_management_listeners_have_the_same_authority(staging_manifests: list[dict[str, Any]]) -> None:
-    standalone = mounted_settings.environments(staging_manifests)
+def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
     embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
-    assert embedded == {**standalone, "metrics_bind_address": ":8084"}
+    assert embedded["metrics_bind_address"] == ":8084"
     port = embedded["environment_service"]["rpc"]["listen_address"].rsplit(":", 1)[1]
     pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
     container = one(pod["containers"])
@@ -262,18 +261,6 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         )
         for rule in gateway["egress"]
         for endpoint in rule.get("toEndpoints", [])
-    )
-    runner_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
-    gateway_label = runner_gateway.sessions_service(staging.ENV.namespace).pods.selector["app.kubernetes.io/name"]
-    assert not any(
-        endpoint["matchLabels"].get("app.kubernetes.io/name") == gateway_label
-        and any(
-            port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
-            for target in rule.get("toPorts", [])
-            for port in target["ports"]
-        )
-        for rule in runner_listener["ingress"]
-        for endpoint in rule.get("fromEndpoints", [])
     )
 
 

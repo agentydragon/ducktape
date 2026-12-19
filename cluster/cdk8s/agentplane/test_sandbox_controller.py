@@ -69,7 +69,11 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
         for doc in staging_manifests
         if doc["kind"] == "Service" and selector.items() <= doc["metadata"].get("labels", {}).items()
     )
-    assert find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)["spec"]["replicas"] == 0
+    assert not any(
+        doc["kind"] in {"Deployment", "Role", "ServiceAccount", "RoleBinding"}
+        and doc["metadata"]["name"] == sandbox_controller.NAME
+        for doc in staging_manifests
+    )
     controller = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     assert service["spec"]["selector"].items() <= controller["spec"]["template"]["metadata"]["labels"].items()
     management = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
@@ -89,7 +93,7 @@ def test_controller_uses_its_mounted_service_certificate(
 ) -> None:
     name = sandbox_controller.NAME
     config_env = sandbox_controller.CONFIG_FILE_ENV
-    deployment = find_resource(staging_manifests, "Deployment", name)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
     env = {entry["name"]: entry for entry in container["env"]}
@@ -122,7 +126,7 @@ def test_controller_uses_its_mounted_service_certificate(
 
 
 def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
-    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
     url = one(entry for entry in container["env"] if entry["name"] == sandbox_controller.DATABASE_URL_ENV)
@@ -133,7 +137,7 @@ def test_controller_mirrors_records_into_its_own_retained_database(staging_manif
     assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
     assert database["databaseReclaimPolicy"] == "retain"
 
-    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
     assert any(
         endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
         for rule in policy["egress"]
@@ -142,7 +146,7 @@ def test_controller_mirrors_records_into_its_own_retained_database(staging_manif
 
 
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:
-    name = sandbox_controller.NAME
+    name = "embedded-controller"
     controller_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
     runtime_label = environment_sandbox.pods("agentplane").selector["app.kubernetes.io/name"]
     assert any(
@@ -156,8 +160,8 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
         for endpoint in rule.get("toEndpoints", [])
     )
 
-    runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
-    environments = environment_service.environments_service(staging.ENV.namespace).pods
+    runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-runtime")["spec"]
+    environments = runner_gateway.sessions_service(staging.ENV.namespace).pods
     assert runtime_listener["ingress"] == [
         {
             "fromEndpoints": [{"matchLabels": environments.cilium}],
@@ -169,7 +173,7 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
 
 
 def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
-    role = find_resource(staging_manifests, "Role", sandbox_controller.NAME)
+    role = find_resource(staging_manifests, "Role", "sessions-controller")
     resources = {resource for rule in role["rules"] for resource in rule["resources"]}
     assert "services" not in resources
     assert one(rule for rule in role["rules"] if rule["resources"] == ["leases"])["verbs"] == [
@@ -204,7 +208,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
     service = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     assert int(receiver.rpc.listen_address.rsplit(":", 1)[1]) == port["targetPort"]
-    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
     assert port["targetPort"] in {entry["containerPort"] for entry in container["ports"]}
 
@@ -334,7 +338,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    rules = find_resource(staging_manifests, "Role", sandbox_controller.NAME)["rules"]
+    rules = find_resource(staging_manifests, "Role", "sessions-controller")["rules"]
 
     def verbs(group: str, resource: str) -> set[str]:
         return {
@@ -362,7 +366,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-runtime-proxy-client-workload")
     assert certificate["spec"]["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
-    deployment = find_resource(staging_manifests, "Deployment", name)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     volume = one(
         volume
@@ -374,9 +378,8 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert proxy.runner_security.mtls.cert_file == f"{mount['mountPath']}/tls.crt"
 
 
-@pytest.mark.parametrize("embedded", [False, True])
 def test_environment_receiver_network_reachability_matches_enabled_callers(
-    embedded: bool, staging_manifests: list[dict[str, Any]]
+    staging_manifests: list[dict[str, Any]],
 ) -> None:
     receiver = environment_service.environments_service(staging.ENV.namespace)
     callers = [
@@ -385,7 +388,6 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         runner_gateway.sessions_service(staging.ENV.namespace).pods,
         policy_controller.tls_service(staging.ENV.namespace).pods,
         runtime_gateway.service(staging.ENV.namespace).pods,
-        receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]
     if (
@@ -394,8 +396,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         or staging.ENV.actions.sessions is not None
     ):
         callers.append(actions.service(staging.ENV.namespace).pods)
-    if embedded:
-        receiver = replace(receiver, pods=runner_gateway.sessions_service(staging.ENV.namespace).pods)
+    receiver = replace(receiver, pods=runner_gateway.sessions_service(staging.ENV.namespace).pods)
     policies = [doc["spec"] for doc in staging_manifests if doc["kind"] == "CiliumNetworkPolicy"]
     # Cilium unions the separate platform-route and workload policies. Check both ends
     # of each permitted connection, including the namespace.
@@ -450,11 +451,7 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
     assert controller_settings.lifecycle_gateway_target == gateway.authority
-    callers = [
-        runner_gateway.sessions_service(staging.ENV.namespace).pods,
-        environment_service.environments_service(staging.ENV.namespace).pods,
-        central_sampler.pods(staging.ENV.namespace),
-    ]
+    callers = [runner_gateway.sessions_service(staging.ENV.namespace).pods, central_sampler.pods(staging.ENV.namespace)]
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
