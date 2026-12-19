@@ -119,6 +119,19 @@ async def test_unauthorized_event_stream_forces_token_refresh(
     assert token.await_args_list == [call(), call(force_refresh=True)]
 
 
+async def test_repeated_unauthorized_event_stream_is_an_error_not_an_immediate_retry(
+    daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = AsyncMock(return_value="test-token")
+    monkeypatch.setattr(daemon.auth, "access_token_for_api", token)
+    api.get("/api/v2/events").respond(401)
+    assert await daemon._consume_events() is True
+    with pytest.raises(RuntimeError, match="rejected"):
+        await daemon._consume_events()
+    assert await daemon._consume_events() is True
+    assert token.await_args_list == [call(), call(force_refresh=True), call(), call(), call(force_refresh=True)]
+
+
 async def test_keepalives_do_not_extend_token_lifetime(
     daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
 ) -> None:
