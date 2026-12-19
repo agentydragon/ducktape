@@ -60,7 +60,6 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   match a.stmt, b.stmt with
   | .ite (.bool true) (.expr (.assign (.var _) _)) _, .decl .const _ _
   | .decl .const _ _, .ite (.bool true) (.expr (.assign (.var _) _)) _
-  | .decl .const _ (.binary ..), .decl .const _ (.binary ..)
   | .decl _ _ (.obj _), .decl _ _ (.obj _)
   | .expr (.assignOp ..), .decl _ _ (.func _)
   | .decl _ _ (.func _), .expr (.assignOp ..)
@@ -104,6 +103,7 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   | .decl _ _ (.arr _), _ | _, .decl _ _ (.arr _)
   | .decl _ _ (.prim (.sparseArray _) _), _
   | _, .decl _ _ (.prim (.sparseArray _) _) => MachineRegionExchange.step? ready pre a b
+  | .decl .const _ (.binary ..), .decl .const _ (.binary ..)
   | .decl _ _ (.var _), .decl .. | .decl .., .decl _ _ (.var _) =>
     MachineLiveBindings.linkedStep? ready pre a b <|> prefixPair? ready pre a b
   | _, _ => MachineLiveBindings.linkedStep? ready pre a b <|> lexical? ready pre a b
