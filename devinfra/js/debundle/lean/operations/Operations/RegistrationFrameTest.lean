@@ -182,7 +182,7 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         | _ => throw (IO.userError "unexpected registration outcome")
       match layout, state.layout.proof with
       | .ordered, .ordered _ | .literal, .behavioral .allOutcomes _ (.machine _)
-      | .reset, .behavioral .allOutcomes _ (.machine _) =>
+      | .reset, .behavioral .allOutcomes (.machine _) (.machine _) =>
         let some ⟨family⟩ := family? | throw (IO.userError "missing all-budget write transfer")
         verify (checked.certified.registrationWrite family pair.after member allowed)
       | _, _ => throw (IO.userError "registration did not retain its expected placement proof")

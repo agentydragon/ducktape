@@ -241,10 +241,6 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
         if insertion then
           if let some ⟨runs⟩ := positions.bind (insertionFor? work.pair.before.ready us vs) then
             return .machine (lift (fun _ => True) runs).unconditional
-        else if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
-            (LinkedExchange.step? work.pair.before.ready) us vs positions then
-          return .machine (lift (fun _ => True) (fun w _ d n =>
-            runs w n (linkState w d work.pair.before.ready) ⟨d,rfl⟩)).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
             (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
               ⟨fun w hw d n => all w hw d (n+2)⟩)
@@ -307,6 +303,14 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
+      return .ofMachinePlacement swap saved
+  -- Replay linked crossings at the reached machine states. The script
+  -- checks the final units and captures, and the lift restores the full
+  -- schedules, including the zero- and one-tick cases.
+  if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
+      (LinkedExchange.step? pair.before.ready) work.left work.right plan.get then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => runs w n (linkState w d pair.before.ready) ⟨d,rfl⟩) then
       return .ofMachinePlacement swap saved
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
