@@ -38,7 +38,15 @@ const host = write(
 function move(name, entry, units, status) {
   const request = write(
     name + ".json",
-    JSON.stringify([{ source: path.basename(entry), target: "classes.mjs", units }])
+    JSON.stringify([
+      {
+        source: path.basename(entry),
+        target: "classes.mjs",
+        units,
+        importOrder: [],
+        imports: { [path.basename(entry)]: ["classes.mjs"] },
+      },
+    ])
   );
   const out = path.join(tmp, name);
   const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, request, out], { encoding: "utf8" });

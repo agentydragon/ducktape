@@ -20,7 +20,12 @@ function input(entry) {
 
 function run(flags, dir, units, expectedExit) {
   const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "vanilla.mjs", units }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      { source: "entry.mjs", target: "vanilla.mjs", units, importOrder: [], imports: { "entry.mjs": ["vanilla.mjs"] } },
+    ])
+  );
   const out = path.join(dir, "out");
   const result = spawnSync(
     process.env.OPERATIONS,

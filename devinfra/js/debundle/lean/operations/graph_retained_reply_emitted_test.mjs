@@ -77,8 +77,18 @@ async function observeCertified(entryPath) {
 test("strict publication refuses open host replies before creating output", async () => {
   const log = path.join(root, "open-host-moves.json");
   const output = path.join(root, "open-host-published");
-  const batch = (target, units) => ({ op: "batch", moves: [{ source: "entry.mjs", target, units }] });
-  writeFileSync(log, JSON.stringify([batch("callback.mjs", [0, 1]), batch("saved.mjs", [2])]));
+  const batch = (target, units, requests) => ({
+    op: "batch",
+    moves: [{ source: "entry.mjs", target, units, importOrder: [] }],
+    imports: { "entry.mjs": requests },
+  });
+  writeFileSync(
+    log,
+    JSON.stringify([
+      batch("callback.mjs", [0, 1], ["callback.mjs"]),
+      batch("saved.mjs", [2], ["callback.mjs", "saved.mjs"]),
+    ])
+  );
   const strict = spawnSync(process.env.OPERATIONS, [path.join(root, "original", "entry.mjs"), log, output], {
     encoding: "utf8",
   });

@@ -43,7 +43,9 @@ if (entry.readTail) console.log(entry.readTail() === context.readTail());
 }
 
 test("phase imports keep startup call order and context object identity", () => {
-  const { out, status, stderr, verdict } = split("ordered", [prepare, context, icon]);
+  const { out, status, stderr, verdict } = split("ordered", [prepare, context, icon], {
+    imports: { "entry.mjs": ["runtime.mjs", "context.mjs", "icon.mjs"] },
+  });
   assert.equal(status, 0, JSON.stringify(verdict) + stderr);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -55,7 +57,9 @@ test("phase imports keep startup call order and context object identity", () => 
 });
 
 test("refuse starting the context phase before the retained configuration", () => {
-  const { out, status, verdict } = split("early-context", [{ ...context, importOrder: ["runtime.mjs"] }, icon]);
+  const { out, status, verdict } = split("early-context", [{ ...context, importOrder: ["runtime.mjs"] }, icon], {
+    imports: { "entry.mjs": ["runtime.mjs", "context.mjs", "icon.mjs"] },
+  });
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.refusal.scheduleFailure.pivotUnit, 2);
   assert.match(verdict.refusal.scheduleFailure.obligation, /unit 2 may throw ahead/);

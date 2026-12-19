@@ -45,18 +45,48 @@ test("a class with symbol and computed keys stays behind while the units around 
 });
 
 test("the class moves with the constants its computed keys read", () => {
-  accept([{ source: "entry.mjs", target: "catalog.mjs", units: [0, 1, 2] }], ["catalog.mjs", "entry.mjs"]);
+  accept(
+    [
+      {
+        source: "entry.mjs",
+        target: "catalog.mjs",
+        units: [0, 1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["catalog.mjs"] },
+      },
+    ],
+    ["catalog.mjs", "entry.mjs"]
+  );
 });
 
 test("refuse moving the class ahead of the constants its definition reads", () => {
-  split([{ source: "entry.mjs", target: "catalog.mjs", units: [2] }], { expected: 1 });
+  split(
+    [
+      {
+        source: "entry.mjs",
+        target: "catalog.mjs",
+        units: [2],
+        importOrder: ["entry.mjs"],
+        imports: { "entry.mjs": ["catalog.mjs"] },
+      },
+    ],
+    { expected: 1 }
+  );
 });
 
 const standard = ["--host-promise", "ecmascript"];
 
 test("an intrinsic iterator method key can run ahead of a logging prologue", () => {
   const entry = path.join(fixture, "advance.mjs");
-  const operations = [{ source: "advance.mjs", target: "catalog.mjs", units: [1] }];
+  const operations = [
+    {
+      source: "advance.mjs",
+      target: "catalog.mjs",
+      units: [1],
+      importOrder: [],
+      imports: { "advance.mjs": ["catalog.mjs"] },
+    },
+  ];
   const { out, verdict } = split(operations, { entry, flags: standard });
   assert.deepEqual(verdict.modules.toSorted(), ["advance.mjs", "catalog.mjs"]);
   const before = observeModule(entry);
@@ -78,5 +108,16 @@ test("a shadowed Symbol getter still runs where the class is initialized", () =>
   assert.deepEqual(observeModule(entry), { output: "before\nkey\n", exports: {} });
   assert.deepEqual(observeModule(reordered), { output: "key\nbefore\n", exports: {} });
 
-  split([{ source: "entry.mjs", target: "catalog.mjs", units: [0, 2] }], { entry, flags: standard, expected: 1 });
+  split(
+    [
+      {
+        source: "entry.mjs",
+        target: "catalog.mjs",
+        units: [0, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["catalog.mjs"] },
+      },
+    ],
+    { entry, flags: standard, expected: 1 }
+  );
 });

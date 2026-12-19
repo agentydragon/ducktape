@@ -40,7 +40,18 @@ test("move functions with opaque bodies that the entry calls before their declar
 });
 
 function rejectUnits(units, reason) {
-  const { out, verdict } = split([{ source: "entry.mjs", target: "worker.mjs", units }], 1);
+  const { out, verdict } = split(
+    [
+      {
+        source: "entry.mjs",
+        target: "worker.mjs",
+        units,
+        importOrder: ["entry.mjs"],
+        imports: { "entry.mjs": ["worker.mjs"] },
+      },
+    ],
+    1
+  );
   assert.match(verdict.reason, reason);
   assert.equal(existsSync(out), false);
 }
@@ -51,5 +62,5 @@ test("refuse to move an opaque function away from a binding it writes", () => {
 
 test("refuse an opaque function whose capture would resolve through a new entry export", () => {
   // `total` reads `scale`, which would stay in the entry and become a cyclic import.
-  rejectUnits([4], /import cycle between worker\.mjs and entry\.mjs/);
+  rejectUnits([4], /entry exports (?:do not resolve|resolve to different linked cells)/);
 });

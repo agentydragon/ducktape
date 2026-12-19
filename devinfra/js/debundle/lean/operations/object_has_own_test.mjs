@@ -4,10 +4,12 @@ import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
+const methodLeaf = { target: "method.mjs", importOrder: [], imports: { "entry.mjs": ["method.mjs"] } };
+
 // Move the saved method into a dependency. Each module checks its own results
 // so the native input and output also fail on a wrong Boolean or a missing throw.
 function check(body, { end = "normal", error, promise = "ecmascript" } = {}) {
-  const { entry, operation, out } = stageMove(`const owns = Object.hasOwn;\n${body}`, [0], "method.mjs");
+  const { entry, operation, out } = stageMove(`const owns = Object.hasOwn;\n${body}`, [0], methodLeaf);
   const native = observeModule(entry);
   assert.deepEqual(native, error ? { output: "", error } : { output: "", exports: {} });
   const flags = ["--host-promise", promise];

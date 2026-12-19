@@ -52,13 +52,18 @@ test("peel the parent, its patches and the subclass using super members front to
   assert.deepEqual(observed, original);
 });
 
-function rejectMove(input, units, reason) {
+function rejectMove(input, units, importOrder, reason) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "super-refusal-"));
   const source = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, input);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   assert.match(move(source, log, out, 1).reason, reason);
   assert.equal(existsSync(out), false);
 }
@@ -69,6 +74,7 @@ test("refuse moving a super read ahead of the parent patch it observes", () => {
       " class Derived extends Base { static read() { return super.value; } }" +
       " const seen = Derived.read(); export { seen };",
     [2, 3],
+    ["entry.mjs"],
     /cannot exchange units 1 and 2/
   );
 });
@@ -91,7 +97,15 @@ function moveFixture(name, operations, flags = []) {
 test("move a neighbour of an expression statement whose classes use super", () => {
   const { modules, original, observed } = moveFixture(
     "wrapped_classes",
-    [{ source: "entry.mjs", target: "label.mjs", units: [2] }],
+    [
+      {
+        source: "entry.mjs",
+        target: "label.mjs",
+        units: [2],
+        importOrder: [],
+        imports: { "entry.mjs": ["label.mjs"] },
+      },
+    ],
     ["--placement-only"]
   );
   assert.deepEqual(modules, ["entry.mjs", "label.mjs"]);
@@ -102,7 +116,15 @@ test("move a neighbour of an expression statement whose classes use super", () =
 test("move an expression statement whose classes use super with the binding it writes", () => {
   const { modules, original, observed } = moveFixture(
     "wrapped_classes",
-    [{ source: "entry.mjs", target: "library.mjs", units: [0, 1] }],
+    [
+      {
+        source: "entry.mjs",
+        target: "library.mjs",
+        units: [0, 1],
+        importOrder: [],
+        imports: { "entry.mjs": ["library.mjs"] },
+      },
+    ],
     ["--placement-only"]
   );
   assert.deepEqual(modules, ["entry.mjs", "library.mjs"]);
@@ -111,8 +133,14 @@ test("move an expression statement whose classes use super with the binding it w
 
 test("move a subclass whose constructor destructures a defaulted object with rest", () => {
   const { modules, original, observed } = moveFixture("rest_constructor", [
-    { source: "entry.mjs", target: "base.mjs", units: [0] },
-    { source: "entry.mjs", target: "widget.mjs", units: [1], importOrder: ["base.mjs"] },
+    { source: "entry.mjs", target: "base.mjs", units: [0], importOrder: [], imports: { "entry.mjs": ["base.mjs"] } },
+    {
+      source: "entry.mjs",
+      target: "widget.mjs",
+      units: [1],
+      importOrder: ["base.mjs"],
+      imports: { "entry.mjs": ["base.mjs", "widget.mjs"] },
+    },
   ]);
   assert.deepEqual(modules, ["base.mjs", "entry.mjs", "widget.mjs"]);
   assert.deepEqual(original, {
@@ -129,8 +157,14 @@ test("move a subclass whose constructor destructures a defaulted object with res
 
 test("move subclasses whose constructors branch, throw or read `this` before super", () => {
   const { modules, original, observed } = moveFixture("super_prefix", [
-    { source: "entry.mjs", target: "base.mjs", units: [0, 1] },
-    { source: "entry.mjs", target: "classes.mjs", units: [2, 3, 4], importOrder: ["base.mjs"] },
+    { source: "entry.mjs", target: "base.mjs", units: [0, 1], importOrder: [], imports: { "entry.mjs": ["base.mjs"] } },
+    {
+      source: "entry.mjs",
+      target: "classes.mjs",
+      units: [2, 3, 4],
+      importOrder: ["base.mjs"],
+      imports: { "entry.mjs": ["base.mjs", "classes.mjs"] },
+    },
   ]);
   assert.deepEqual(modules, ["base.mjs", "classes.mjs", "entry.mjs"]);
   assert.deepEqual(original, {
@@ -153,6 +187,7 @@ test("refuse a constructor that calls super twice", () => {
   rejectMove(
     "class A {} class B extends A { constructor() { super(); super(); } } export { B };",
     [0],
+    [],
     /unsupported linked expression Super/
   );
 });

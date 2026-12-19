@@ -130,7 +130,18 @@ test("move a chained callback registration after its receiver is selected", asyn
   assert.equal(first.callback, undefined);
   assert.equal(second.callback(), second);
   const inOrder = path.join(root, "in-order");
-  writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "registration.mjs", units: [0, 1, 2, 3, 4] }]));
+  writeFileSync(
+    request,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "registration.mjs",
+        units: [0, 1, 2, 3, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["registration.mjs"] },
+      },
+    ])
+  );
   assert.equal(split(source, request, inOrder, 0).status, "accepted");
   const moved = await import(pathToFileURL(path.join(inOrder, "entry.mjs")).href);
   assert.equal(moved.first.callback, undefined);
@@ -139,8 +150,20 @@ test("move a chained callback registration after its receiver is selected", asyn
   writeFileSync(
     request,
     JSON.stringify([
-      { source: "entry.mjs", target: "tables.mjs", units: [0, 1, 2] },
-      { source: "entry.mjs", target: "registration.mjs", units: [4], importOrder: ["tables.mjs"] },
+      {
+        source: "entry.mjs",
+        target: "tables.mjs",
+        units: [0, 1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["tables.mjs"] },
+      },
+      {
+        source: "entry.mjs",
+        target: "registration.mjs",
+        units: [4],
+        importOrder: ["tables.mjs"],
+        imports: { "entry.mjs": ["tables.mjs", "registration.mjs"] },
+      },
     ])
   );
   assert.match(split(source, request, out, 1).reason, /operation 2: .*source order/);
@@ -157,7 +180,23 @@ for (const [file, exportName] of [
     const source = path.join(expressions, file);
     const host = path.join(expressions, "host.mjs");
     const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "expressions-")), "out");
-    split(source, path.join(expressions, "operations.json"), out, 0, ["--placement-only"]);
+    let request = path.join(expressions, "operations.json");
+    if (file === "consumer.mjs") {
+      request = path.join(path.dirname(out), "consumer-operations.json");
+      writeFileSync(
+        request,
+        JSON.stringify([
+          {
+            source: "entry.mjs",
+            target: "effects.mjs",
+            units: [0, 1, 2, 3],
+            importOrder: [],
+            imports: { "entry.mjs": ["effects.mjs"], "consumer.mjs": ["entry.mjs"] },
+          },
+        ])
+      );
+    }
+    split(source, request, out, 0, ["--placement-only"]);
     const effects = parseModule(path.join(out, "effects.mjs"))
       .body.filter((node) => node.type === "ExpressionStatement")
       .map((node) => node.expression);
@@ -179,7 +218,18 @@ test("keep a worker containing only a bare call reachable through a side-effect 
   const request = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, "record(7); export const answer = 7;");
-  writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "record.mjs", units: [0] }]));
+  writeFileSync(
+    request,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "record.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["record.mjs"] },
+      },
+    ])
+  );
   split(source, request, out, 0, ["--placement-only"]);
   const entry = path.join(out, "entry.mjs");
   const imports = parseModule(entry).body.filter((node) => node.type === "ImportDeclaration");
@@ -200,8 +250,14 @@ test("refuse moving an observable write before a bare call", () => {
   writeFileSync(
     request,
     JSON.stringify([
-      { source: "entry.mjs", target: "seed.mjs", units: [0] },
-      { source: "entry.mjs", target: "writer.mjs", units: [2], importOrder: ["seed.mjs"] },
+      { source: "entry.mjs", target: "seed.mjs", units: [0], importOrder: [], imports: { "entry.mjs": ["seed.mjs"] } },
+      {
+        source: "entry.mjs",
+        target: "writer.mjs",
+        units: [2],
+        importOrder: ["seed.mjs"],
+        imports: { "entry.mjs": ["seed.mjs", "writer.mjs"] },
+      },
     ])
   );
   assert.match(split(path.join(expressions, "entry.mjs"), request, out, 1).reason, /operation 2: .*source order/);
@@ -218,7 +274,18 @@ for (const [statement, reason] of [
     const request = path.join(root, "operations.json");
     const out = path.join(root, "out");
     writeFileSync(source, `${statement} export const answer = 7;`);
-    writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "effects.mjs", units: [0] }]));
+    writeFileSync(
+      request,
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "effects.mjs",
+          units: [0],
+          importOrder: [],
+          imports: { "entry.mjs": ["effects.mjs"] },
+        },
+      ])
+    );
     assert.match(split(source, request, out, 1).reason, reason);
     assert.equal(existsSync(out), false);
   });

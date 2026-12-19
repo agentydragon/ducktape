@@ -41,7 +41,16 @@ test("a subclass using super in private members moves after its parent", () => {
 
 test("refuse moving the subclass ahead of the parent that stays behind", () => {
   const [log] = operations;
-  const { out, status, verdict } = move([log, { source: "entry.mjs", target: "child.mjs", units: [2] }]);
+  const { out, status, verdict } = move([
+    log,
+    {
+      source: "entry.mjs",
+      target: "child.mjs",
+      units: [2],
+      importOrder: ["log.mjs", "entry.mjs"],
+      imports: { "entry.mjs": ["log.mjs", "child.mjs"] },
+    },
+  ]);
   assert.equal(status, 1);
   assert.match(verdict.reason, /^operation 2: .*cannot exchange units 1 and 2/);
   assert.equal(existsSync(out), false);

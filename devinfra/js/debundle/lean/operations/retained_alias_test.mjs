@@ -10,12 +10,19 @@ const source = "entry.mjs";
 const batch = {
   op: "batch",
   moves: [
-    { source, target: "cell.mjs", units: [2, 3] },
+    { source, target: "cell.mjs", units: [2, 3], importOrder: [] },
     { source, target: "writer.mjs", units: [4], importOrder: ["cell.mjs"] },
     { source, target: "callback.mjs", units: [5], importOrder: ["writer.mjs"] },
   ],
+  imports: { [source]: ["host.mjs", "cell.mjs", "callback.mjs"] },
 };
-const detach = { source: "cell.mjs", target: "detached.mjs", units: [3], importOrder: ["cell.mjs"] };
+const detach = {
+  source: "cell.mjs",
+  target: "detached.mjs",
+  units: [3],
+  importOrder: ["cell.mjs"],
+  imports: { [source]: ["host.mjs", "cell.mjs", "callback.mjs"], "cell.mjs": [], "writer.mjs": ["detached.mjs"] },
+};
 const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
 const requests = [batch, detach, rename];
 

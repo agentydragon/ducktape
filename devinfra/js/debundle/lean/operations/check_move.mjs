@@ -3,13 +3,22 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export function stageMove(source, units, target = "moved.mjs") {
+// These layouts differ by the worker's back-edge. Each caller chooses one
+// explicitly, or supplies its own target and ordered requests.
+export const movedLeaf = { target: "moved.mjs", importOrder: [], imports: { "entry.mjs": ["moved.mjs"] } };
+export const movedReadingEntry = {
+  target: "moved.mjs",
+  importOrder: ["entry.mjs"],
+  imports: { "entry.mjs": ["moved.mjs"] },
+};
+
+export function stageMove(source, units, { target, importOrder, imports }) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "move-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units }]));
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units, importOrder, imports }]));
   return { entry, operation, out };
 }
 
@@ -66,8 +75,8 @@ export function strictRefusal(args) {
   return verdict;
 }
 
-export function refuseMove(source, units, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
+export function refuseMove(source, units, layout, flags = []) {
+  const { entry, operation, out } = stageMove(source, units, layout);
   return refuseFirstOperation([...flags, entry, operation, out]);
 }
 
@@ -77,8 +86,8 @@ export function refuseFirstOperation(args) {
   return verdict;
 }
 
-export function refuseSchedule(source, units, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
+export function refuseSchedule(source, units, layout, flags = []) {
+  const { entry, operation, out } = stageMove(source, units, layout);
   return refuseStagedSchedule([...flags, entry, operation, out]);
 }
 
@@ -90,8 +99,8 @@ export function refuseStagedSchedule(args, obligation) {
   return verdict;
 }
 
-export function refuseAdvance(source, units) {
-  const { entry, operation, out } = stageMove(source, units);
+export function refuseAdvance(source, units, layout) {
+  const { entry, operation, out } = stageMove(source, units, layout);
   const verdict = refuseStagedSchedule([entry, operation, out]);
   assertRefusedAdvance(verdict, units.at(-1));
   return entry;
@@ -132,8 +141,8 @@ export function previewAfterRefusal(args, { level, stop, reason = stop && "unsup
   return verdict;
 }
 
-export function previewMove(source, units, blocker, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
+export function previewMove(source, units, layout, blocker, flags = []) {
+  const { entry, operation, out } = stageMove(source, units, layout);
   previewAfterRefusal([...flags, entry, operation, out], blocker);
   return { entry, emitted: path.join(out, "entry.mjs") };
 }

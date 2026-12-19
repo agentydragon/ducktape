@@ -56,7 +56,7 @@ function split(text, units, status) {
   writeFileSync(
     log,
     JSON.stringify([
-      { source: "entry.mjs", target: "handles.mjs", units },
+      { source: "entry.mjs", target: "handles.mjs", units, importOrder: [], imports: { "entry.mjs": ["handles.mjs"] } },
       { op: "rename", module: "handles.mjs", binding: "saved", to: "byteConstructor" },
     ])
   );

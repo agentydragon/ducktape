@@ -18,7 +18,7 @@ writeFileSync(
   ops,
   JSON.stringify([
     { op: "rename", module: entry, binding: "sample", to: "capture" },
-    { source: entry, target: "capture.mjs", units: [0, 2] },
+    { source: entry, target: "capture.mjs", units: [0, 2], importOrder: [], imports: { [entry]: ["capture.mjs"] } },
   ])
 );
 const verdict = JSON.parse(

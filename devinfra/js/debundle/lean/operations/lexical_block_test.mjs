@@ -11,7 +11,12 @@ function stage(source, units) {
   const entry = path.join(dir, "entry.mjs");
   const recipe = path.join(dir, "move.json");
   writeFileSync(entry, source);
-  writeFileSync(recipe, JSON.stringify([{ source: "entry.mjs", target: "state.mjs", units }]));
+  writeFileSync(
+    recipe,
+    JSON.stringify([
+      { source: "entry.mjs", target: "state.mjs", units, importOrder: [], imports: { "entry.mjs": ["state.mjs"] } },
+    ])
+  );
   return [entry, recipe, path.join(dir, "out")];
 }
 

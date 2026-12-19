@@ -45,7 +45,16 @@ test("refuse a move that separates either writer from its binding, including on 
     [{ ...together, units: [1] }],
     [{ ...together, units: [0, 1] }],
     [{ ...together, units: [0, 2] }],
-    [together, { source: "counter.mjs", target: "writer.mjs", units: [1] }],
+    [
+      together,
+      {
+        source: "counter.mjs",
+        target: "writer.mjs",
+        units: [1],
+        importOrder: ["counter.mjs"],
+        imports: { "counter.mjs": ["writer.mjs"], "entry.mjs": ["counter.mjs", "writer.mjs"] },
+      },
+    ],
   ]) {
     const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "split-writer-"));
     const operations = path.join(tmp, "move.json");

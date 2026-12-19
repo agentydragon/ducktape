@@ -28,7 +28,15 @@ console.log("value", value);
   const { entry, out, result } = run(
     "deferred-import",
     source,
-    [{ source: "entry.mjs", target: "value.mjs", units: [0] }],
+    [
+      {
+        source: "entry.mjs",
+        target: "value.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["value.mjs"] },
+      },
+    ],
     { flags: ["--placement-only"] }
   );
 
@@ -48,9 +56,22 @@ const load = () => import("../outside.mjs");
 load();
 console.log("unreachable");
 `;
-  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }], {
-    flags: ["--placement-only"],
-  });
+  const { result } = run(
+    "reached-import",
+    source,
+    [
+      {
+        source: "entry.mjs",
+        target: "value.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["value.mjs"] },
+      },
+    ],
+    {
+      flags: ["--placement-only"],
+    }
+  );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
@@ -71,7 +92,15 @@ export { load };
     const { out, result } = run(
       "bare-import",
       source,
-      [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [Number(graph)] }],
+      [
+        {
+          source: "entry.mjs",
+          target: "loaders/loader.mjs",
+          units: [Number(graph)],
+          importOrder: [],
+          imports: { "entry.mjs": graph ? ["provider.mjs", "loaders/loader.mjs"] : ["loaders/loader.mjs"] },
+        },
+      ],
       { flags: emptyMap, provider: graph ? "export const dep = 1;" : undefined }
     );
 
@@ -90,7 +119,15 @@ test("stop the reference run when it reaches a bare request in the empty browser
 const load = () => import("@fixture/diagram");
 load();
 `,
-    [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [0] }],
+    [
+      {
+        source: "entry.mjs",
+        target: "loaders/loader.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["loaders/loader.mjs"] },
+      },
+    ],
     { flags: ["--placement-only", ...emptyMap] }
   );
 
@@ -112,7 +149,15 @@ for (const [name, request, flags] of [
     const { result, out } = run(
       "refused-import",
       `export function load() { return ${request}; }`,
-      [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [0] }],
+      [
+        {
+          source: "entry.mjs",
+          target: "loaders/loader.mjs",
+          units: [0],
+          importOrder: [],
+          imports: { "entry.mjs": ["loaders/loader.mjs"] },
+        },
+      ],
       { flags }
     );
     assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -125,11 +170,12 @@ function lazySource(request) {
   return `export const value = 6; export function load() { return import(${JSON.stringify(request)}); }`;
 }
 
-const move = { source: "entry.mjs", target: "part.mjs", units: [0] };
+const part = { source: "entry.mjs", target: "part.mjs", units: [0], importOrder: [] };
+const move = { ...part, imports: { "entry.mjs": ["part.mjs"] } };
 
 for (const [mode, operation] of [
   ["single", move],
-  ["batch", { op: "batch", moves: [move] }],
+  ["batch", { op: "batch", moves: [part], imports: move.imports }],
 ]) {
   for (const request of [
     "./part.mjs",
@@ -197,7 +243,11 @@ for (const [mode, flags] of [
 ]) {
   test(`a dependency reserves its deferred file across a batch (${mode})`, () => {
     const source = 'import "./provider.mjs"; export const answer = 42;';
-    const batch = { op: "batch", moves: [{ ...move, units: [1] }] };
+    const batch = {
+      op: "batch",
+      moves: [{ ...part, units: [1] }],
+      imports: { "entry.mjs": ["provider.mjs", "part.mjs"] },
+    };
     const provider = lazySource("./p%61rt.mjs?cache");
     const { result, out } = run("dependency", source, [batch], { flags, provider });
     assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -208,9 +258,13 @@ for (const [mode, flags] of [
 
 test("keep-going rolls back a whole batch that would install a missing resource", async () => {
   const source = 'export const a = 1; export const b = 2; export function load() { return import("./part.mjs#v"); }';
-  const first = { ...move, target: "first.mjs" };
-  const bad = { op: "batch", moves: [first, { ...move, units: [1] }] };
-  const retry = { ...move, target: "pair.mjs", units: [0, 1] };
+  const first = { ...part, target: "first.mjs" };
+  const bad = {
+    op: "batch",
+    moves: [first, { ...part, units: [1] }],
+    imports: { "entry.mjs": ["first.mjs", "part.mjs"] },
+  };
+  const retry = { ...part, target: "pair.mjs", units: [0, 1], imports: { "entry.mjs": ["pair.mjs"] } };
   const { result, out } = run("partial", source, [bad, retry], { flags: ["--keep-going"] });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);

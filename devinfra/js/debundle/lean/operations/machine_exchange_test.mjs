@@ -6,14 +6,19 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { certify, strictRefusal } from "./check_move.mjs";
 
-// Even [] declares the target's imports for later moves. The generic stageMove omits this field.
+// Some exchanges need a back-edge to an existing entry binding.
 function stageExchange(text, { units, importOrder, flags = ["--host-promise", "ecmascript"] }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(entry, text);
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units, importOrder }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      { source: "entry.mjs", target: "values.mjs", units, importOrder, imports: { "entry.mjs": ["values.mjs"] } },
+    ])
+  );
   return {
     root,
     entry,

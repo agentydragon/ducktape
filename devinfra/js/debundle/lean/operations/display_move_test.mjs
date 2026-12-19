@@ -169,7 +169,13 @@ export { ${binding} as current, spare, update as send };`;
   writeFileSync(
     ops,
     JSON.stringify([
-      { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4] },
+      {
+        source: "entry.mjs",
+        target: "cells.mjs",
+        units: [0, 1, 2, 3, 4],
+        importOrder: [],
+        imports: { "entry.mjs": ["cells.mjs"] },
+      },
       { op: "rename", module: "cells.mjs", binding, to },
     ])
   );
@@ -369,7 +375,13 @@ writeFileSync(file, program);
 writeFileSync(
   log,
   JSON.stringify([
-    { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5] },
+    {
+      source: "entry.mjs",
+      target: "cells.mjs",
+      units: [0, 1, 2, 3, 4, 5],
+      importOrder: [],
+      imports: { "entry.mjs": ["cells.mjs"] },
+    },
     { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" },
   ])
 );

@@ -57,8 +57,8 @@ const move = (target, units, importOrder) => ({ source: "entry.mjs", target, uni
 // `a.mjs` and `b.mjs` read each other only inside arrows, and each records that it
 // ran in the leaf `log.mjs`. The entry enters the cycle at `b.mjs`, whose first
 // cycle import is `a.mjs`, so `a.mjs` runs first.
-const twoModule = (entry, a = ["log.mjs", "b.mjs"]) =>
-  batch({ "entry.mjs": ["log.mjs", ...entry] }, [
+const twoModule = (entry, a) =>
+  batch({ "entry.mjs": entry }, [
     move("log.mjs", [0], []),
     move("a.mjs", [1, 2], a),
     move("b.mjs", [3, 4], ["log.mjs", "a.mjs"]),
@@ -76,14 +76,19 @@ test("a lazy two-module cycle runs in source order", async () => {
 });
 
 test("entering the cycle at a.mjs runs b.mjs first, which the schedule check refuses", () => {
-  refused("two_module", "two-module-entered-early", twoModule(["a.mjs"]), /source order|cannot exchange/);
+  refused(
+    "two_module",
+    "two-module-entered-early",
+    twoModule(["log.mjs", "a.mjs"], ["log.mjs", "b.mjs"]),
+    /source order|cannot exchange/
+  );
 });
 
 test("an earlier consumer chooses the cycle entry before the facade reaches its bare imports", async () => {
   // Both layouts put b before a in the facade. The result module reads only
   // isA, but needs a bare request for b first to preserve the two log writes.
   const viaResult = (requests) => {
-    const [{ imports, moves }] = twoModule(["result.mjs", "b.mjs", "a.mjs"]);
+    const [{ imports, moves }] = twoModule(["log.mjs", "result.mjs", "b.mjs", "a.mjs"], ["log.mjs", "b.mjs"]);
     return batch(imports, [...moves, move("result.mjs", [5], requests)]);
   };
   const out = accepted("two_module", "indirect", viaResult(["b.mjs", "a.mjs"]));
@@ -136,16 +141,21 @@ test("a declared list that omits a dependency is refused, never extended", () =>
   const refusal = refused(
     "two_module",
     "two-module-missing",
-    twoModule(["b.mjs", "a.mjs"], ["log.mjs"]),
+    twoModule(["log.mjs", "b.mjs", "a.mjs"], ["log.mjs"]),
     /a\.mjs: imports: missing b\.mjs \(read by units \[1\]\)/
   );
   assert.equal(refusal.scheduleFailure, undefined);
 });
 
 test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
-  const [{ moves }] = twoModule(["b.mjs", "a.mjs"]);
+  const [{ moves }] = twoModule(["log.mjs", "b.mjs", "a.mjs"], ["log.mjs", "b.mjs"]);
   // Operation 1 peels the leaf `log.mjs`; operation 2 is the first cycle owner.
-  refused("two_module", "two-module-sequential", moves, /^operation 2: a\.mjs: imports: missing entry\.mjs/);
+  const sequential = [
+    { ...moves[0], imports: { "entry.mjs": ["log.mjs"] } },
+    { ...moves[1], imports: { "entry.mjs": ["log.mjs", "a.mjs"] } },
+    { ...moves[2], imports: { "entry.mjs": ["log.mjs", "b.mjs", "a.mjs"] } },
+  ];
+  refused("two_module", "two-module-sequential", sequential, /^operation 2: a\.mjs: imports: missing entry\.mjs/);
 });
 
 // Each owner reads the other while it initializes, so either order reads a binding in its TDZ.

@@ -42,7 +42,7 @@ test("moving a factory respells its nested capture and preserves its result", as
   writeFileSync(
     ops,
     JSON.stringify([
-      { source: "entry.mjs", target, units: [0, 1] },
+      { source: "entry.mjs", target, units: [0, 1], importOrder: [], imports: { "entry.mjs": [target] } },
       { op: "rename", module: target, binding: "seed", to: "initial" },
     ])
   );
@@ -75,7 +75,13 @@ test("moving and renaming an initializer preserves the first throw in another de
   writeFileSync(entry, [read, first, second, "export { a, b };"].join("\n"));
   writeFileSync(early, [read, second, first, "export { a, b };"].join("\n"));
 
-  const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] };
+  const move = {
+    source: "entry.mjs",
+    target: "worker.mjs",
+    units: [0, 1, 2],
+    importOrder: [],
+    imports: { "entry.mjs": ["worker.mjs"] },
+  };
   const rename = { op: "rename", module: "worker.mjs", binding: "b", to: "later" };
   const out = path.join(root, "out");
   writeFileSync(log, JSON.stringify([move, rename]));
@@ -207,7 +213,13 @@ export { handler as run, enabled };
     assert.equal(result.status, 0, result.stdout + result.stderr);
     return observe(path.join(out, "entry.mjs"));
   };
-  const move = { source: "entry.mjs", target: "worker.mjs", units: [0] };
+  const move = {
+    source: "entry.mjs",
+    target: "worker.mjs",
+    units: [0],
+    importOrder: [],
+    imports: { "entry.mjs": ["worker.mjs"] },
+  };
   const rename = { op: "rename", module: "worker.mjs", binding: "handler", to: "processItem" };
   // The proof compares both programs under one display table. Node uses
   // each file's actual spelling, while the string literal stays unchanged.
@@ -233,9 +245,10 @@ test("a retained batch rename reaches the host and public callback-name export",
     JSON.stringify([
       {
         op: "batch",
+        imports: { "entry.mjs": ["callback.mjs", "saved.mjs"] },
         moves: [
-          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2] },
-          { source: "entry.mjs", target: "saved.mjs", units: [3] },
+          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2], importOrder: [] },
+          { source: "entry.mjs", target: "saved.mjs", units: [3], importOrder: [] },
         ],
       },
       { op: "rename", module: "callback.mjs", binding: "read", to: "reader" },
@@ -272,9 +285,10 @@ test("a renamed callback in a local registrar receives certified startup and liv
     JSON.stringify([
       {
         op: "batch",
+        imports: { "entry.mjs": ["callback.mjs", "saved.mjs"] },
         moves: [
-          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2] },
-          { source: "entry.mjs", target: "saved.mjs", units: [3, 4] },
+          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2], importOrder: [] },
+          { source: "entry.mjs", target: "saved.mjs", units: [3, 4], importOrder: [] },
         ],
       },
       { op: "rename", module: "callback.mjs", binding: "read", to: "reader" },
@@ -311,7 +325,13 @@ test("configured registration retains a renamed live export for later callback w
   writeFileSync(
     ops,
     JSON.stringify([
-      { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2, 3] },
+      {
+        source: "entry.mjs",
+        target: "callback.mjs",
+        units: [0, 1, 2, 3],
+        importOrder: [],
+        imports: { "entry.mjs": ["callback.mjs"] },
+      },
       { op: "rename", module: "callback.mjs", binding: "live", to: "active" },
     ])
   );
@@ -392,7 +412,13 @@ test("a moved default export keeps its public key but an anonymous class takes t
   };
   const split = async (dir, renames) => {
     const out = path.join(tmp, dir);
-    const move = { source: "entry.mjs", target: "types.mjs", units: [0, 1] };
+    const move = {
+      source: "entry.mjs",
+      target: "types.mjs",
+      units: [0, 1],
+      importOrder: [],
+      imports: { "entry.mjs": ["types.mjs"] },
+    };
     writeFileSync(ops, JSON.stringify([move, ...renames]));
     const run = operations(entry, ops, out);
     assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -430,7 +456,7 @@ test("a renamed class respells the references its body makes to itself", async (
     ops,
     JSON.stringify([
       { op: "rename", module: "entry.mjs", binding: "B", to: "Box" },
-      { source: "entry.mjs", target: "box.mjs", units: [0] },
+      { source: "entry.mjs", target: "box.mjs", units: [0], importOrder: [], imports: { "entry.mjs": ["box.mjs"] } },
     ])
   );
   const run = operations(entry, ops, out);
@@ -451,7 +477,13 @@ test("a destructuring default infers the module target name rather than the prop
     entry,
     "let task;\nfunction init(opts) { ({ run: task = () => 7 } = opts); }\nexport { task, init };\n"
   );
-  const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1] };
+  const move = {
+    source: "entry.mjs",
+    target: "worker.mjs",
+    units: [0, 1],
+    importOrder: [],
+    imports: { "entry.mjs": ["worker.mjs"] },
+  };
   const moved = path.join(tmp, "moved");
   writeFileSync(ops, JSON.stringify([move]));
   const run = operations(entry, ops, moved);
@@ -484,7 +516,13 @@ test("a moved initializer keeps the inferred name of its exported arrow", async 
     return [api.task.name, api.task()];
   };
   const split = (binding, to, out) => {
-    const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] };
+    const move = {
+      source: "entry.mjs",
+      target: "worker.mjs",
+      units: [0, 1, 2],
+      importOrder: [],
+      imports: { "entry.mjs": ["worker.mjs"] },
+    };
     const rename = { op: "rename", module: "worker.mjs", binding, to };
     writeFileSync(ops, JSON.stringify([move, rename]));
     return operations(entry, ops, out);
@@ -630,7 +668,13 @@ test("a second binding can reuse released original and intermediate spellings", 
   const out = path.join(tmp, "out");
   writeFileSync(entry, 'import { left, right } from "./lib.mjs"; export { left, right };');
   writeFileSync(path.join(tmp, "lib.mjs"), "const left = 2; const right = left + 5; export { left, right };");
-  const move = { source: "lib.mjs", target: "values.mjs", units: [0, 1] };
+  const move = {
+    source: "lib.mjs",
+    target: "values.mjs",
+    units: [0, 1],
+    importOrder: [],
+    imports: { "lib.mjs": ["values.mjs"], "main.mjs": ["lib.mjs"] },
+  };
   const rename = (binding, to) => ({ op: "rename", module: "values.mjs", binding, to });
   const released = [move, rename("left", "tmp"), rename("right", "left")];
   for (const requests of [
@@ -672,7 +716,13 @@ test("a graph module's binding renames inside an opaque body and a moved unit", 
     ops,
     JSON.stringify([
       { op: "rename", module: "lib.mjs", binding: "base", to: "offset" },
-      { source: "lib.mjs", target: "base.mjs", units: [0] },
+      {
+        source: "lib.mjs",
+        target: "base.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "lib.mjs": ["base.mjs"], "main.mjs": ["lib.mjs"] },
+      },
     ])
   );
   const run = operations(path.join(tmp, "main.mjs"), ops, out);
@@ -710,7 +760,11 @@ for (const route of ["rename", "batch", "selector", "window"]) {
       const target = "piece.mjs";
       const requests = [];
       if (route === "batch") {
-        requests.push({ op: "batch", moves: [{ source: "entry.mjs", target, units: [0] }] });
+        requests.push({
+          op: "batch",
+          moves: [{ source: "entry.mjs", target, units: [0], importOrder: [] }],
+          imports: { "entry.mjs": [target] },
+        });
       }
       requests.push({
         op: "rename",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
+import { movedLeaf, certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 const flags = ["--host-promise", "ecmascript"];
 
@@ -34,7 +34,7 @@ for (const [input, pattern, replacement] of [
       export const value = ${JSON.stringify(input)}.replace(re, ${JSON.stringify(replacement)});
       if (value !== ${JSON.stringify(expected)} || re.lastIndex !== 0) throw 1;
     `;
-    const { entry, operation, out } = stageMove(source, [0]);
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { value: expected }, output: "" });
     certifyMove(entry, operation, out, flags);
@@ -71,7 +71,7 @@ test("unsupported patterns and templates stop even on misses", () => {
   ]) {
     const source =
       "const re = " + pattern + "; " + JSON.stringify(input) + ".replace(re," + JSON.stringify(replacement) + ");";
-    const { entry, operation, out } = stageMove(source, [0]);
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     const verdict = strictRefusal([...flags, entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped");
     assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", source);

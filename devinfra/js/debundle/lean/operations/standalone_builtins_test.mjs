@@ -6,10 +6,12 @@ import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
+const toolsLeaf = { target: "tools.mjs", importOrder: [], imports: { "entry.mjs": ["tools.mjs"] } };
+
 const deployment = { version: 1, profile: "standalone-ecmascript" };
 
 function split(source, units, expected, expectedThrow) {
-  const { entry, operation, out } = stageMove(source, units, "tools.mjs");
+  const { entry, operation, out } = stageMove(source, units, toolsLeaf);
   const config = path.join(path.dirname(entry), "deployment.json");
   writeFileSync(config, JSON.stringify(deployment));
   const flags = ["--deployment", config];

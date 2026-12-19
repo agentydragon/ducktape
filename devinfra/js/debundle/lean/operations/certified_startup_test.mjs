@@ -11,8 +11,9 @@ function run(source, { flags = [], units = [0], status, batch = false }) {
   const log = path.join(root, "move.json");
   const out = path.join(root, "out");
   writeFileSync(entry, source);
-  const move = { source: "entry.mjs", target: "moved.mjs", units };
-  writeFileSync(log, JSON.stringify(batch ? [{ op: "batch", moves: [move] }] : [move]));
+  const move = { source: "entry.mjs", target: "moved.mjs", units, importOrder: [] };
+  const imports = { "entry.mjs": ["moved.mjs"] };
+  writeFileSync(log, JSON.stringify(batch ? [{ op: "batch", moves: [move], imports }] : [{ ...move, imports }]));
   const child = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);

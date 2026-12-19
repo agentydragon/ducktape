@@ -51,7 +51,12 @@ function rejectMove(input, units, reason) {
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, input);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   assert.match(move(source, log, out, 1).reason, reason);
   assert.equal(existsSync(out), false);
 }

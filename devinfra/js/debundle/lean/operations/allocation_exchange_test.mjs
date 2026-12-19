@@ -5,13 +5,18 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
-function run(first, second) {
+function run(first, second, importOrder) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "allocation-"));
   const source = path.join(dir, "entry.mjs");
   const ops = path.join(dir, "ops.json");
   const out = path.join(dir, "out");
   writeFileSync(source, `export const a = ${first}; export const b = ${second}; export const same = a === b;`);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "b.mjs", units: [1] }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "b.mjs", units: [1], importOrder, imports: { "entry.mjs": ["b.mjs"] } },
+    ])
+  );
   const result = spawnSync(process.env.OPERATIONS, [source, ops, out], { encoding: "utf8" });
   const v = JSON.parse(result.stdout);
   return { result, v, out, source };
@@ -36,7 +41,7 @@ for (const [a, b] of [
   ["[,,3]", "[,,3]"],
 ]) {
   test(a + " / " + b, () => {
-    const { result, v, out, source } = run(a, b);
+    const { result, v, out, source } = run(a, b, []);
     assert.equal(result.status, 0, JSON.stringify({ reason: v.reason, status: v.status, level: v.guarantee }));
     assert.equal(v.guarantee, "all-outcomes");
     assert.equal(v.certificateStartup.candidateCertifiedNormal, true);
@@ -47,7 +52,7 @@ for (const [a, b] of [
   });
 }
 test("refuse a sparse literal that reads the allocation it would cross", () => {
-  const { result, v, out } = run("[1]", "[,a]");
+  const { result, v, out } = run("[1]", "[,a]", ["entry.mjs"]);
   assert.equal(result.status, 1);
   assert.equal(v.status, "rejected");
   assert.equal(existsSync(out), false);
