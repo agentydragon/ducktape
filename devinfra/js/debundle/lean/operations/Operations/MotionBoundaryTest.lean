@@ -23,12 +23,53 @@ private def earlyRefusals : IO Unit := do
       let rows := if declared then [("counter-entry.mjs", ["producer.mjs"])] else []
       let .error why := s.observeBeforeMotion [] earlyMoves rows .preserve retain
         | throw (IO.userError "early refusal exposed a pair")
-      let expected := if declared then "inference needs one source and no declared import lists"
-        else "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1"
+      let expected := if declared then
+          "phases change startup order at position 0: expected counter-entry.mjs unit 0, found counter-entry.mjs unit 1"
+        else "counter-entry.mjs: missing declared imports"
       unless why.reason == expected && why.scheduleFailure.isNone do throw (IO.userError why.reason)
+
+  -- The target reads seed from the original module. An explicit empty list
+  -- must fail before the order check, identifying the uncovered source.
+  let noSeed := earlyMoves.map fun m => { m with importOrder := .declared [] }
+  let .error missing := s.apply (.batch noSeed [("counter-entry.mjs", ["producer.mjs"])] .preserve) [] |
+    throw (IO.userError "an empty target row supplied a missing provider")
+  unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
+    throw (IO.userError missing.reason)
+
+/-- A later move may take one original ordinal from an earlier target in the
+same batch. The entry chooses the sibling order; neither sibling needs a
+provider. Keep this control when retiring move-by-move planning. -/
+private def forwardedOrdinal : IO Unit := do
+  let entry := "forward.mjs"
+  let first := "pair.mjs"
+  let last := "last.mjs"
+  let input ← IO.ofExcept (add {} entry
+    "export const a = 1; export const b = 2; export const c = 3;")
+  let s ← IO.ofExcept (GraphState.init [] entry input)
+  let make : MoveOperation := ⟨entry, first, [0,2], .declared []⟩
+  let forward : MoveOperation := ⟨first, last, [2], .declared []⟩
+  let listed := [last,first]
+  let rows := [(entry, listed)]
+  let next ← IO.ofExcept ((s.apply (.batch [make, forward] rows) []).mapError (·.reason))
+  let program := next.checked.program
+  unless (program.find entry).map (fun m => (m.imports.map (·.source)).eraseDups) == some listed &&
+      (program.find first).map (fun m => m.body.map Prod.fst) == some [0] &&
+      (program.find last).map (fun m => m.body.map Prod.fst) == some [2] do
+    throw (IO.userError "the batch lost the authored order or forwarded ordinal")
+  let stale := { forward with units := [1] }
+  let .error wrong := s.apply (.batch [make, stale] rows) [] |
+    throw (IO.userError "a new owner forwarded an ordinal it never received")
+  unless wrong.reason.contains "source unit 1 belongs to `forward.mjs`, not `pair.mjs`" &&
+      wrong.implicated == some [2] do
+    throw (IO.userError wrong.reason)
+  let conflicting := [(entry, [first,last]), (entry, listed)]
+  let .error repeated := s.apply (.batch [make, forward] conflicting) [] |
+    throw (IO.userError "a duplicate source row replaced the first order")
+  unless repeated.reason == "forward.mjs: duplicate imports row" do throw (IO.userError repeated.reason)
 
 public def main : IO Unit := do
   earlyRefusals
+  forwardedOrdinal
   for exportHidden in [true, false] do
     let state ← IO.ofExcept (fixture exportHidden)
     for reversed in [false, true] do

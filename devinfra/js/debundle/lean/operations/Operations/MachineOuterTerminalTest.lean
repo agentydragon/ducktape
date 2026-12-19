@@ -47,8 +47,8 @@ public def main : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let original ← IO.ofExcept graph.originalLink
-  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1, 2] }] [] .preserve,
-    .batch [{ source := graph.entry, target := "call.mjs", units := [3] }] [] .preserve]
+  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1, 2], importOrder := .declared [] }] [(graph.entry, ["functions.mjs"])] .preserve,
+    .batch [{ source := graph.entry, target := "call.mjs", units := [3], importOrder := .declared ["functions.mjs"] }] [(graph.entry, ["functions.mjs", "call.mjs"])] .preserve]
   match accepted : applyAll (·.apply · []) graph ops,
       resolved : EntryExports.resolve graph.installed.entry original.link.linked with
   | .error why, _ => throw (IO.userError (toString why))
