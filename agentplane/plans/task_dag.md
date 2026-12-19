@@ -701,7 +701,8 @@ actual internal interfaces (assuming the interfaces are sane)". Review the ownin
 and decide who may create environments and child Identities or grant access to them. The broker now
 writes those records through EnvironmentService and PolicyService. It still exercises its own
 service authority on an Action Decision. [#24213](https://github.com/agentydragon/ducktape/pull/24213)
-removed the broker's Session operations; full retirement is not released.
+removed eight broker Session operations. Only previously admitted `submit_input` requests
+still use the broker for Session commands in staging.
 
 **Original request, operator, 2026-11-01 UTC.** As capabilities are implemented, compare the
 actual workflows and operations in [`orchestration_v1`](../action_service/orchestration_v1/README.md),
@@ -751,9 +752,10 @@ Session Actions left staging discovery (#23646), the broker checks placement thr
 [Identity-scoped Session access](../policy/sessionaccess/README.md) through the service
 [facades](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
 
-Remaining: retire the hidden `submit_input` once existing decisions finish; replace launch and
-preset listing after `AGENT_SANDBOX_LAUNCH`; then remove broker-only roles, tool settings and
-documentation. Track launcher grants in `ORCHESTRATION_V1_BACKEND_GRANTS`.
+Before retiring the hidden `submit_input`, inventory outstanding requests and supported rollback
+versions. Preserve the Sandbox placement check until existing decisions finish. Track launcher
+grants in `ORCHESTRATION_V1_BACKEND_GRANTS`. Replace launch and preset listing after
+`AGENT_SANDBOX_LAUNCH`, then remove broker-only roles, tool settings and documentation.
 
 **Exit:** no production caller depends on the retired group, with positive and denied-authority
 coverage for each replacement.
@@ -923,6 +925,11 @@ converted. [Session grants](../policy/sessionaccess/README.md) cover every curre
 Session of the exact execution Identity, so a Sandbox approval cannot imply that scope. Do not
 reconstruct grants from archived or stopped orchestration. Preserve separate `send_message` grants,
 historical receipts and retry recovery.
+
+[Launcher bindings](../policy_controller/internal/rpc/launcher.go) belong to the launched
+Environment even when the rule targets its Identity. `session_create` also grants Environment
+`read` and `bind_session` on that placement. `send_message` targets the exact Sandbox.
+Inventory persisted broker approvals and their consumers before removing legacy grant names.
 
 Keep approved launch and preset discovery until `AGENT_SANDBOX_LAUNCH` provides a replacement.
 Review wake authority separately. Remove broker-only roles and argument-shaped approvals after
@@ -3096,7 +3103,7 @@ flowchart LR
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
-    DELIVERY_DESTINATION_CONTRACT[In progress: Session-ID command addressing]
+    DELIVERY_DESTINATION_CONTRACT[Verify command fencing across placement changes]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -3759,21 +3766,19 @@ not itself grant access or authorize implementation.
 
 ### `DELIVERY_DESTINATION_CONTRACT` — send commands to a Session ID
 
-**In progress.** Dispatcher submit/model/effort/interrupt requests address the Session by UUID;
-Dispatcher resolves placement and retains exact UID fencing in accepted work and execution. Dispatcher
-RPCs carry no Sandbox UID ([#23682](https://github.com/agentydragon/ducktape/pull/23682)). Legacy
-`orchestration_v1` Session Actions still name an exact Sandbox and verify placement with `GetSession`.
-Accepting a new mailbox message still checks the target Sandbox's inbox tags in the Dispatcher.
-Environment lifecycle and execution APIs name their actual Environment.
-Preserve the retained receipt and exact-incarnation fence across Environment deletion.
+**Public addressing shipped.** Session commands use the Session UUID
+([#23682](https://github.com/agentydragon/ducktape/pull/23682)). Dispatcher resolves placement.
+Creation and attachment select a destination explicitly. The [address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work)
+distinguishes those calls from broker compatibility and inbox authorization.
 
+**Remaining:** verify that accepted work retains its receipt and exact-incarnation fence
+across Environment deletion and placement changes.
 Keep command IDs, no-replay recovery, sender/receiver and wake authorization, and explicit unknown,
 failed and suspended outcomes. Cover unavailable owners, same-name replacement, concurrent deletion,
 conflicting retries and callers with distinct privileges. Follow the reviewed
 [command authority](session_send_authority.md), including queue-acceptance versus Runtime-admission
-semantics and the enforced Gateway proxy boundary. Review remaining Action-facing grant/address contracts and rollout; retain History and actual harness
-stores. This does not decide central attachment policy.
-[Address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work).
+semantics and the enforced Gateway proxy boundary. Retain History and actual harness stores.
+This does not decide central attachment policy.
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
