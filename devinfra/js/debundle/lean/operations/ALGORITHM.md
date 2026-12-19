@@ -1271,8 +1271,8 @@ execution separately. JavaScript startup has no general completion bound.
 ### One layout attempt
 
 **Graph validation.** The graph checks a single request order. The
-[outer selector](#independent-retries) can still change the graph before
-publication. The [target](#representation) fixes all requests up front.
+[selector](#request-order-at-the-two-boundaries) can still infer omitted
+rows during conversion. The [target](#representation) fixes all requests up front.
 
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
@@ -1312,10 +1312,17 @@ hide a reversed request order. The [mixed case](Operations/PreferredAttemptTest.
 now declares both empty owner lists and the complete entry row
 `[side,a,b]` even with owner order `[b,a]`. Reversing the entry row to
 `[side,b,a]` reports the scheduling conflict. Explicit partial diagnostics
-can still report individual steps. Conversion of omitted rows and the
-inner graph retry are separate migration work.
+can still report individual steps. Conversion can still supply omitted rows.
 
 ### Inspecting a fixed batch
+
+A fully declared batch used to discard a construction failure and replay its
+moves serially. This could diagnose a temporary layout even though the authored
+imports describe the final one. The graph planner now validates selections in
+creation order against the current owner of each original file ordinal. It builds
+each touched file once, then checks the declared providers on that graph.
+[The batch regression](batch_move_test.mjs) forwards a unit through a new owner
+and checks the stale owner, duplicate target and omitted provider refusals.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](Operations/Graph.lean)
 once with the current graph, existing paths, moves, import declarations,
@@ -1514,9 +1521,10 @@ thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
 
-**Replacement gates.** Remove the [outer proposal](#independent-retries)
-and the serial fallback after failed declared planning. A failed
-`checkUnder` route currently leads to further shape-specific checks.
+**Replacement gates.** The graph planner selects serial planning only for
+incomplete declarations, before checking any move. Require complete
+declarations and remove that path. A failed `checkUnder` route currently
+leads to further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 
