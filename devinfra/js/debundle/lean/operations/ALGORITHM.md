@@ -881,9 +881,12 @@ the batch for placement, installation and original module exports.
 Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
 the checked readback and runs `ScalarSchedule.check` on the installed
 source and that candidate in the selected mode. `Verified.ofSchedule` uses the witness for
-that linked pair and the reinstallation equality for that tree. It
-transfers the normal source run in `ScalarStartup.world` to the candidate
-at the same display and fuel, both before jobs and after draining them.
+that linked pair and the reinstallation equality for that tree.
+[`InstalledStartup.Receipt.ofExact`](Operations/InstalledStartup.lean)
+uses `FixedLayout.Exact.startup` to transfer the normal source run to
+that candidate. The pre-drain checkpoint and normal post-drain state
+match at the same world, startup display and fuel. The scalar caller
+specializes this receipt to `ScalarStartup.world`.
 The caller still checks the staged files and proves placement with
 `GraphRealization.Checked.strict`.
 
@@ -896,6 +899,13 @@ import `c as a` instead of `a`. The files reparse consistently with that
 input. Owners and request order still match, but the result is 21.
 `GraphRealization.check` compares the decoded program with the unchanged
 `p.final` and refuses promotion, leaving no destination.
+
+The [prepared readback test](Operations/PreparedReadbackTest.lean) instead
+gets the installation equality from `PreparedReadback.Evidence.installed`
+and checks the schedule on the inspected pair. It reads 11 from the
+reinstalled entry's live `result` after startup. Redirecting the import
+of `a` to `b` keeps placement intact but fails readback. Neither inspection
+selects or publishes a batch.
 
 **Queued startup.** In the [joined queue test](Operations/ScalarJoinedQueueTest.lean),
 the staged split changes the linked prefix from `0,1,2,3` to `0,2,1,3`.

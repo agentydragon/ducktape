@@ -3309,6 +3309,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_prepared_readback",
+        ":operations_scalar_joined",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -6320,11 +6321,20 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_installed_startup",
+    testonly = True,
+    srcs = ["Operations/InstalledStartup.lean"],
+    module_system = True,
+    deps = [":operations_fixed_layout_contract"],
+)
+
+lean_library(
     name = "operations_scalar_joined",
     testonly = True,
     srcs = ["Operations/ScalarJoined.lean"],
     module_system = True,
     deps = [
+        ":operations_installed_startup",
         ":operations_scalar_schedule",
         ":operations_scalar_startup",
     ],
@@ -6332,8 +6342,12 @@ lean_library(
 
 lean_proof_test(
     name = "scalar_joined_axioms_test",
-    modules = ["Operations.ScalarJoined"],
+    modules = [
+        "Operations.InstalledStartup",
+        "Operations.ScalarJoined",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.InstalledStartup.Receipt.ofExact",
         "EsmSplit.Approaches.Operations.ScalarJoined.Verified.ofSchedule",
         "EsmSplit.Approaches.Operations.ScalarJoined.verify",
     ],
