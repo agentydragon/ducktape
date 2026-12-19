@@ -41,14 +41,17 @@ private def fifo : IO Unit := do
   let src ← IO.ofExcept (ScalarStartup.source p graph.startupDisplay)
   let pair ← IO.ofExcept (checkProbePair p p)
   let ordered ← IO.ofExcept (checkLinkedMove [.ecmascript] pair)
-  have _both := ScalarStartup.transfer (FixedLayout.ordered pair ordered.placement) src rfl
-  let cells ← IO.ofExcept (EntryExports.resolve p.entry src.linked.linked)
+  let some ⟨family⟩ := MachineFamily.orderedFor? [.ecmascript] pair ordered.placement
+    | throw (IO.userError "missing all-bounds FIFO checkpoint")
+  let dst := MachineStartup.carry src (pair.after.forWorld ScalarStartup.world graph.startupDisplay)
+    (family.before ScalarStartup.world src.admitted graph.startupDisplay 128)
+  let cells ← IO.ofExcept (EntryExports.resolve p.entry dst.linked.linked)
   let some cell := cells.lookup "digits" | throw (IO.userError "missing digits")
-  unless src.evaluated.jobs.size == 2 && src.final.jobs.isEmpty do
+  unless dst.evaluated.jobs.size == 2 && dst.final.jobs.isEmpty do
     throw (IO.userError "expected exactly two jobs to drain")
-  let .fuel := Machine.drainJobs 128 1 src.evaluated | throw (IO.userError "one job budget completed two jobs")
-  let .ok (.num 0) _ := readCell cell src.evaluated | throw (IO.userError "ran a job before the drain")
-  let .ok (.num 12) _ := readCell cell src.final | throw (IO.userError "wrong FIFO order")
+  let .fuel := Machine.drainJobs 128 1 dst.evaluated | throw (IO.userError "one job budget completed two jobs")
+  let .ok (.num 0) _ := readCell cell dst.evaluated | throw (IO.userError "ran a job before the drain")
+  let .ok (.num 12) _ := readCell cell dst.final | throw (IO.userError "wrong FIFO order")
 
 public def main : IO Unit := do
   fifo
