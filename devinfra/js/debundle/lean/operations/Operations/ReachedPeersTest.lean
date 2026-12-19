@@ -24,9 +24,8 @@ private def check (writes : Bool) : Except String Unit := do
     let .error "writer needs a literal peer" := snapshot.cross c.fx | throw "crossed captured read"
   else
     let ⟨_law⟩ ← snapshot.cross c.fx
-  for run in [runUnits 128, Machine.runUnits 128] do
-    let .ok () reached := run [seed, hoist, snap, mark] l.ready | throw "unreached prefix"
-    let some ⟨_⟩ := StateMatch.probe reached marker.next | throw "wrong saved prefix state"
+  let .ok () reached := Machine.runUnits 128 [seed, hoist, snap, mark] l.ready | throw "unreached prefix"
+  let some ⟨_⟩ := StateMatch.probe reached marker.next | throw "wrong saved prefix state"
 
 public def main : IO Unit := do
   IO.ofExcept (check false)

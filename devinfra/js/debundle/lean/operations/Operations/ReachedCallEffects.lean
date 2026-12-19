@@ -1,7 +1,8 @@
 module
 
 public import Operations.ReachedCallCut
-public import Operations.ScalarSchedule
+public import Operations.ScalarKey
+public import Operations.ScheduleIndex
 
 @[expose] public section
 

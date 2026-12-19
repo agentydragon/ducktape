@@ -37,7 +37,7 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
   let some r := SharedPrefix.resolve? sEnv z expr | throw "unexpected lexical snapshot"
   let some ⟨b, done⟩ := MachineDeclaration.lexicalBudget? s si (kind := .const) (by decide) r |
     throw "no reached snapshot budget"
-  have _steps := peerRuns (kind := .const) (by decide) done
+  have _steps := peerRuns b
   let .isTrue keepMark := (inferInstance : Decidable (r.dest ∉ marker.dest :: marker.source.cells)) |
     throw "snapshot overwrites marker inputs"
   let p := carryPeer marker (afterPeer done keepMark marker.dest).bindings
@@ -60,7 +60,7 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
     let held := afterPeer done keep h.call.fn
     let later := carryWriter h held
     have cert := writer (j := mi) later p.bound lit guard
-    have _both := fun fuel => ReachedCallCut.pair cert rfl rfl (w := World.probe) (d := []) rfl fuel
+    have _allBudgets := fun fuel => ReachedCallCut.pair cert rfl rfl (w := World.probe) (d := []) rfl fuel
   else
     if writes then throw "lost reached writer"
     let some c := SharedPrefix.callee? s env f | throw "unrecognized reader"
@@ -82,10 +82,9 @@ private def indexedCut (s : State World.probe) (seed hoist snap mark call : Link
     -- still exists, but the actual dispatch cell now contains a number.
     let redirect : LinkedUnit := (mi, .decl .const y rhs, {mEnv with vars := (y,c.src) :: mEnv.vars})
     have _invalid := dispatchChanged (heapFn := c.fn) (rest := c.summary.cells) 1 c.cell
-    for run in [runUnits 128, Machine.runUnits 128] do
-      let .ok () changed := run [redirect] s | throw "redirected declaration failed"
-      unless (changed.cellAt c.src).bind Binding.value == some (.num 1) do throw "dispatch unchanged"
-      let .throw _ _ := run [callRow ci env f x] changed | throw "call retained the stale dispatch"
+    let .ok () changed := Machine.runUnits 128 [redirect] s | throw "redirected declaration failed"
+    unless (changed.cellAt c.src).bind Binding.value == some (.num 1) do throw "dispatch unchanged"
+    let .throw _ _ := Machine.runUnits 128 [callRow ci env f x] changed | throw "call retained the stale dispatch"
 
 private def check (path : String) (writes : Bool) : IO Unit := do
   let src ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
@@ -107,8 +106,6 @@ private def check (path : String) (writes : Bool) : IO Unit := do
     (b := seed) (vs := [hoist,snapshot,answer,marker]) root whole start
   let pre := [seed, hoist, snapshot]
   let .ok () cut := Machine.runUnits 128 pre l.ready | throw (IO.userError "unreached call")
-  let .ok () ecut := runUnits 128 pre l.ready | throw (IO.userError "unreached evaluator cut")
-  let some ⟨_⟩ := StateMatch.probe ecut cut | throw (IO.userError "different reached stores")
   let .ok () earlier := Machine.runUnits 128 [seed,hoist] l.ready | throw (IO.userError "unreached snapshot")
   IO.ofExcept (indexedCut earlier seed hoist snapshot marker answer writes)
   if !writes then return
@@ -121,12 +118,11 @@ private def check (path : String) (writes : Bool) : IO Unit := do
   let alias : LinkedUnit := (marker.id, marker.stmt, {marker.env with vars := (name,cell) :: marker.env.vars})
   if (ConstantCallPlacement.exchanged? cut [alias,answer] [answer,alias]).isSome then
     throw (IO.userError "crossed a captured write")
-  for run in [runUnits 128, Machine.runUnits 128] do
-    let .ok () first := run [alias,answer] cut | throw (IO.userError "marker-first refused")
-    let .ok () last := run [answer,alias] cut | throw (IO.userError "call-first refused")
-    unless (first.cellAt cell).bind Binding.value == some (.num 2) &&
-        (last.cellAt cell).bind Binding.value == some (.num 1) do
-      throw (IO.userError "expected the two different captured counter values")
+  let .ok () first := Machine.runUnits 128 [alias,answer] cut | throw (IO.userError "marker-first refused")
+  let .ok () last := Machine.runUnits 128 [answer,alias] cut | throw (IO.userError "call-first refused")
+  unless (first.cellAt cell).bind Binding.value == some (.num 2) &&
+      (last.cellAt cell).bind Binding.value == some (.num 1) do
+    throw (IO.userError "expected the two different captured counter values")
 
 
 public def main (args : List String) : IO Unit := do

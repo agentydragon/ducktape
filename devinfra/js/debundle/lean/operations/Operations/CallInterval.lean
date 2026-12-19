@@ -111,12 +111,10 @@ def cuts (h : Shape p lo c) (steps : Steps p lo c row run s) : Cuts p row run s 
     · have ne : i ≠ j := fun eq => Nat.lt_irrefl _ (eq ▸ inv)
       exact (ej.1 (ei.2 _ (h.ordered j hj i hi (by omega) (Nat.le_of_lt inv)))).elim
 
-theorem both (h : Shape p lo c) (n : Nat)
-    (eval : Steps p lo c row (runUnits n) s)
-    (machine : Steps p lo c row (Machine.runUnits n) s) :
-    runUnits n (p.source.map row) s = runUnits n (p.target.map row) s ∧
+theorem machine (h : Shape p lo c) (n : Nat)
+    (steps : Steps p lo c row (Machine.runUnits n) s) :
     Machine.runUnits n (p.source.map row) s = Machine.runUnits n (p.target.map row) s :=
-  ⟨ProjectedSchedule.eval n (cuts h eval), ProjectedSchedule.machine n (cuts h machine)⟩
+  ProjectedSchedule.machine n (cuts h steps)
 
 end EsmSplit.Approaches.Operations.CallInterval
 

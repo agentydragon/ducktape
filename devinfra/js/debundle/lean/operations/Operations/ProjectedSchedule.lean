@@ -2,7 +2,6 @@ module
 
 public import Operations.ScheduleFrontier
 public import Operations.SemanticCut
-public import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -56,10 +55,6 @@ theorem common (cuts : Cuts a row run s) (empty : run [] = pure ())
     exact cuts.step x (before.1.mem_iff.mpr (List.mem_append_left _ mem))
   exact (transferOfScan a.accepted.perm a.accepted.ordered a.accepted.scanned
     closed ⟨.refl _, a.legal, rfl⟩).2.2.symm
-
-theorem eval (fuel : Nat) (cuts : Cuts a row (runUnits fuel) s) :
-    runUnits fuel (a.source.map row) s = runUnits fuel (a.target.map row) s :=
-  common cuts rfl (OrderedRows.append _ (execStmt fuel) (fun _ _ => rfl) rfl)
 
 theorem machine (fuel : Nat) (cuts : Cuts a row (Machine.runUnits fuel) s) :
     Machine.runUnits fuel (a.source.map row) s = Machine.runUnits fuel (a.target.map row) s :=

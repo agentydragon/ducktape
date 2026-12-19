@@ -951,8 +951,8 @@ these obligations for occurrences 2 and 5 after the prefix `0134`. The
 **Reached calls (test only).** At a checked cut, [call effects](Operations/ReachedCallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
 and a lexical peer, or a captured counter writer and a literal marker.
-[ReachedCallCut](Operations/ReachedCallCut.lean) proves equality in each
-runner at every fuel. Below two ticks the machine proof checks emptiness
+[ReachedCallCut](Operations/ReachedCallCut.lean) proves machine equality
+at every budget. Below two ticks the machine proof checks emptiness
 at zero and both original starts at one, before filtering inert rows.
 
 The [guard](Operations/ReachedCallGuard.lean) survives a lexical write
@@ -966,9 +966,9 @@ source slot that arrived there. Checking the remaining ranks rules out an
 unrelated swap later, without rescanning effects. Moving slot 5 to slot 2
 crosses precisely slots 2, 3 and 4, regardless of their occurrence IDs.
 
-[CallInterval](Operations/CallInterval.lean) uses the same plan for both
-runners. Each supplies its own invariant after successful prefix steps and
-pair equality at the original fuel for enabled crossings. After the moved
+[CallInterval](Operations/CallInterval.lean) lifts an invariant on successful
+prefix steps and equality at enabled crossings to machine equality at the
+original budget. After the moved
 row runs or the last peer passes, no inversion remains. The tail may throw:
 in the [writer test](Operations/CallIntervalTest.lean), moving the writer
 across a snapshot changes its value from 0 to 1 despite the same throw.
@@ -978,7 +978,8 @@ takes the dense source slot of a nullary call. It uses the prepared lookup
 to save each prefix step and its effects. After the common scan, it checks
 that this call moved earlier. At each crossed peer it checks the call in
 that peer's input state and compares its effects with the scheduled ones.
-The local exchange law and scan evidence then give both cuts. The
+The common validator still needs both cuts. [ReachedPeers](Operations/ReachedPeers.lean)
+supplies the recursive audit separately from the machine proof. The
 [sparse test](Operations/ReachedCallIntervalTest.lean) moves occurrence
 105 from slot 5 past two markers. Only the reader can also cross the snapshot.
 

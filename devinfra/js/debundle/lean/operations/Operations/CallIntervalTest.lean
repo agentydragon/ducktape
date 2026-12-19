@@ -25,9 +25,6 @@ private def mark? : (u : LinkedUnit) → Option (Mark u)
     return ⟨i,env,x,e,dest,v,rfl,bound,lit⟩
   | _ => none
 
-private abbrev engine (machine : Bool) (n : Nat) : List LinkedUnit → M w Unit :=
-  if machine then Machine.runUnits n else runUnits n
-
 /-- One saved writer; its checked closure and live counter survive each
 successful literal peer. There is no budget or other premise on the tail. -/
 private def writerSteps {s : State World.probe} {i env f x} (h : Writer s i env f x)
@@ -36,8 +33,8 @@ private def writerSteps {s : State World.probe} {i env f x} (h : Writer s i env 
     (marks : ∀ k, k < c → Mark (row k))
     (effects : ∀ k hk, p.effect k = effect [] [(marks k hk).dest])
     (safe : ∀ k hk, (marks k hk).dest ∉ [h.src,h.call.cell])
-    (machine : Bool) (w : World) (d : Display) (n : Nat) :
-    CallInterval.Steps p lo c row (engine machine n) (linkState w d s) where
+    (w : World) (d : Display) (n : Nat) :
+    CallInterval.Steps p lo c row (Machine.runUnits n) (linkState w d s) where
   R := fun _ t => ∃ q, t = linkState w d q ∧ Guard s q [h.src,h.call.cell] h.call.fn
   start := fun _ => ⟨s, rfl, ⟨fun _ _ => rfl, rfl⟩⟩
   advance := by
@@ -49,13 +46,9 @@ private def writerSteps {s : State World.probe} {i env f x} (h : Writer s i env 
     let step := ScalarFrames.Write.literal (id := m.id) (kind := .const) (by decide) m.bound m.lit
     rw [m.row] at hit
     have post : u = linkState w d next := by
-      cases machine
-      · rw [show engine false n = runUnits (W := w) n from rfl, step.evalStep] at hit
-        split at hit <;> cases hit
-        rfl
-      · rw [show engine true n = Machine.runUnits (W := w) n from rfl, step.machineStep] at hit
-        split at hit <;> cases hit
-        rfl
+      rw [step.machineStep] at hit
+      split at hit <;> cases hit
+      rfl
     exact ⟨next,post,⟨fun a ha => (q.cellAt_assign_other m.dest m.v a fun eq =>
       safe k hk (eq ▸ ha)).trans (g.bindings _ ha),g.object⟩⟩
   pair := by
@@ -68,9 +61,7 @@ private def writerSteps {s : State World.probe} {i env f x} (h : Writer s i env 
     have cert := writer (j := m.id) (carryWriter h g) m.bound m.lit guard
     have swap := ReachedCallCut.pair cert rfl rfl (w := w) (d := d) rfl n
     rw [m.row,call]
-    cases machine
-    · exact swap.1.symm
-    · exact swap.2.symm
+    exact swap.symm
 
 private def table (a b d call : Effect) : Nat → Effect
   | 0 => a | 1 => b | 2 => d | 3 => call | _ => none
@@ -108,10 +99,9 @@ public def main : IO Unit := do
   for lo in List.range 4 do
     let idx := ScheduleIndex.ofKeys (List.range 5) (order lo)
     let .isTrue ok := decEq (idx.validate fx) true | throw (IO.userError "index rejected literal peers")
-    for run in [runUnits 128, Machine.runUnits 128] do
-      let .throw (.num n) t := run (idx.target.map row) s | throw (IO.userError "lost throwing tail")
-      unless n == 11 && (t.cellAt h.call.cell).bind Binding.value == some (.num 1) do
-        throw (IO.userError "wrong counter or throw value")
+    let .throw (.num n) t := Machine.runUnits 128 (idx.target.map row) s | throw (IO.userError "lost throwing tail")
+    unless n == 11 && (t.cellAt h.call.cell).bind Binding.value == some (.num 1) do
+      throw (IO.userError "wrong counter or throw value")
     if lo == 3 then
       if (EarlierMove.check? idx ok).isSome then throw (IO.userError "identity moved a row")
       continue
@@ -124,16 +114,15 @@ public def main : IO Unit := do
     have provide := writerSteps (p := p) (row := row) h move.lo 3 rfl rfl marks
       (fun k hk => by match k with | 0 | 1 | 2 => rfl | n+3 => omega)
       (fun k hk => by match k with | 0 => exact safeA | 1 => exact safeB | 2 => exact safeD | n+3 => omega)
-    have _both := fun w d n => CallInterval.both shape n (provide false w d n) (provide true w d n)
+    have _allBudgets := fun w d n => CallInterval.machine shape n (provide w d n)
     if lo < 2 then
       -- A snapshot into b's destination would read the writer's counter.
       let snapshot := table (effect [] [ma.dest]) (peerEffects captured) (effect [] [md.dest]) h.effects
       if idx.validate snapshot then throw (IO.userError "index ignored crossed snapshot")
       let changed := fun k => if k = 1 then snap else row k
-      for run in [runUnits 128, Machine.runUnits 128] do
-        let .throw (.num first) original := run (idx.source.map changed) s | throw (IO.userError "source did not throw")
-        let .throw (.num second) moved := run (idx.target.map changed) s | throw (IO.userError "candidate did not throw")
-        unless first == 11 && second == 11 &&
-            (original.cellAt captured.dest).bind Binding.value == some (.num 0) &&
-            (moved.cellAt captured.dest).bind Binding.value == some (.num 1) do
-          throw (IO.userError "lost the snapshot counterexample")
+      let .throw (.num first) original := Machine.runUnits 128 (idx.source.map changed) s | throw (IO.userError "source did not throw")
+      let .throw (.num second) moved := Machine.runUnits 128 (idx.target.map changed) s | throw (IO.userError "candidate did not throw")
+      unless first == 11 && second == 11 &&
+          (original.cellAt captured.dest).bind Binding.value == some (.num 0) &&
+          (moved.cellAt captured.dest).bind Binding.value == some (.num 1) do
+        throw (IO.userError "lost the snapshot counterexample")

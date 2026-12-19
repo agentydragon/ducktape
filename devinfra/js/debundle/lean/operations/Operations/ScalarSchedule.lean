@@ -3,6 +3,7 @@ module
 public import Operations.AlignedScalarRows
 public import Operations.ProjectedSchedule
 public import Operations.ScalarFrames
+public import Operations.ScalarKey
 public import Operations.ScheduleIndex
 public import EsmSplit.CoreJS.OrderedRun
 
@@ -11,13 +12,6 @@ public import EsmSplit.CoreJS.OrderedRun
 namespace EsmSplit.Approaches.Operations.ScalarSchedule
 
 open CoreJS CoreJS.LinkedBehavior SemanticCut ScheduleFrontier AlignedScalarRows ScalarFrames
-
-/-- Number cells along diagonals of constant region + index. For diagonal
-d, the keys lie between d² and d² + d. The proof only needs equal cells
-to give equal keys: a collision could reject a valid crossing. -/
-def key (cell : Addr) : Nat :=
-  let d := cell.region + cell.index
-  d * d + cell.index
 
 def effect (u : LinkedUnit) : Effect :=
   (Write.check? u).map fun x => ⟨[], [key x.cell]⟩
@@ -135,6 +129,13 @@ private theorem liftRuns {a b : List LinkedUnit} (perm : a.Perm b)
     · intro k
       rw [OrderedMachine.filter_inert k a s root, OrderedMachine.filter_inert k b s root, machine]
 
+/-- The scalar and guarded layout adapters still require a recursive
+audit. Keep it out of the shared schedule and interval proofs. -/
+theorem auditCuts {a : ProjectedSchedule.Plan} {row : Nat → LinkedUnit} {s : State w}
+    (fuel : Nat) (cuts : ProjectedSchedule.Cuts a row (runUnits fuel) s) :
+    runUnits fuel (a.source.map row) s = runUnits fuel (a.target.map row) s :=
+  ProjectedSchedule.common cuts rfl (OrderedRows.append _ (execStmt fuel) (fun _ _ => rfl) rfl)
+
 private theorem scannedRuns (h : Witness pair mode) (s : State w) (n : Nat) :
     let a := (mode.keys (row pair) (source pair)).map (row pair)
     let b := (mode.keys (row pair) (target pair)).map (row pair)
@@ -142,7 +143,7 @@ private theorem scannedRuns (h : Witness pair mode) (s : State w) (n : Nat) :
   dsimp only
   have projection := projectSlots h.ok
   rw [← projection.1, ← projection.2]
-  exact ⟨ProjectedSchedule.eval n (h.cuts s (runUnits n) (fun x y ne => x.evaluator y ne n)),
+  exact ⟨auditCuts n (h.cuts s (runUnits n) (fun x y ne => x.evaluator y ne n)),
     ProjectedSchedule.machine n (h.cuts s (Machine.runUnits n) (fun x y ne => x.machine y ne n))⟩
 
 theorem Witness.runs (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
