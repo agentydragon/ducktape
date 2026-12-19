@@ -163,8 +163,20 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "event_block_profile.compression", "enum.defined_only"},
 		{"model header timeout", func(c *samplerconfig.Settings) { c.Models["test-model"].ResponseHeaderTimeout = durationpb.New(0) }, "models.response_header_timeout", "duration.gt"},
 		{"unsupported api", func(c *samplerconfig.Settings) { c.Models["test-model"].Api = proto.String("unknown") }, "models.api", "string.in"},
-		{"unsupported dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.Dialect = proto.String("unknown") }, "models.responses.dialect", "string.in"},
-		{"unsupported exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecEncoding = proto.String("yaml") }, "models.exec_encoding", "string.in"},
+		{"missing dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.ApiDialect = nil }, "models.responses.api_dialect", "required"},
+		{"unspecified dialect", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED.Enum()
+		}, "models.responses.api_dialect", "enum.not_in"},
+		{"unsupported dialect", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect(99).Enum()
+		}, "models.responses.api_dialect", "enum.defined_only"},
+		{"missing exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecToolEncoding = nil }, "models.exec_tool_encoding", "required"},
+		{"unspecified exec encoding", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_UNSPECIFIED.Enum()
+		}, "models.exec_tool_encoding", "enum.not_in"},
+		{"unsupported exec encoding", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum()
+		}, "models.exec_tool_encoding", "enum.defined_only"},
 		{"no efforts", func(c *samplerconfig.Settings) { c.Models["test-model"].ReasoningEfforts = nil }, "models.reasoning_efforts", "repeated.min_items"},
 		{"missing provider model", func(c *samplerconfig.Settings) { c.Models["test-model"].ProviderModel = nil }, "models.provider_model", "required"},
 		{"missing base URL", func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = nil }, "connections.base_url", "required"},
@@ -233,7 +245,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "", "model.anthropic_messages_api"},
 		{"chat with freeform exec", func(c *samplerconfig.Settings) {
 			c.Models["chat"] = chatModel()
-			c.Models["chat"].ExecEncoding = proto.String("freeform")
+			c.Models["chat"].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
 		}, "", "model.json_exec_encoding"},
 		{"Anthropic default effort", func(c *samplerconfig.Settings) {
 			c.Models["claude"] = anthropicModel()
@@ -243,7 +255,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Models["test-model"].Responses.Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 		}, "", "responses.continuation_store"},
 		{"automatic compaction on standard Responses", func(c *samplerconfig.Settings) {
-			c.Models["test-model"].Responses.Dialect = proto.String("standard")
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
 			c.Models["test-model"].AutoCompactTokens = proto.Int32(250)
 		}, "", "model.auto_compact_tokens"},
 		{"empty chat sampling", func(c *samplerconfig.Settings) {
@@ -315,7 +327,7 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 		"group name untrimmed":     {groups(map[string]*structpb.ListValue{" a": routes("test-model")}), "context_compatibility_groups"},
 		"group mixes Responses dialects": {func(c *samplerconfig.Settings) {
 			standard := responsesModel()
-			standard.Responses.Dialect = proto.String("standard")
+			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
 			c.Models["standard"] = standard
 			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("test-model", "standard")}
 		}, "context_compatibility_groups"},
@@ -533,10 +545,9 @@ func TestContextCompatibleRoutes(t *testing.T) {
 func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 	groups := func(members map[string][]string) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) {
-			other, standard, enumLite := responsesModel(), responsesModel(), responsesModel()
-			standard.Responses.Dialect = proto.String("standard")
-			enumLite.Responses.Dialect, enumLite.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
-			c.Models["other"], c.Models["standard"], c.Models["enum-lite"], c.Models["chat"] = other, standard, enumLite, chatModel()
+			other, standard := responsesModel(), responsesModel()
+			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+			c.Models["other"], c.Models["standard"], c.Models["chat"] = other, standard, chatModel()
 			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{}
 			for name, routes := range members {
 				c.ContextCompatibilityRouteGroups[name] = &samplerconfig.RouteGroup{Routes: routes}
@@ -549,7 +560,6 @@ func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 		rule   string
 	}{
 		{"one API shape", groups(map[string][]string{"a": {"test-model", "other"}, "b": {"chat"}}), ""},
-		{"one dialect in both forms", groups(map[string][]string{"a": {"test-model", "enum-lite"}}), ""},
 		{"beside the legacy form", func(c *samplerconfig.Settings) {
 			groups(map[string][]string{"a": {"test-model"}})(c)
 			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"b": routes("other")}
@@ -557,7 +567,7 @@ func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 		{"unknown route", groups(map[string][]string{"a": {"unknown"}}), "settings.context_group_routes"},
 		{"route in two groups", groups(map[string][]string{"a": {"test-model"}, "b": {"test-model"}}), "settings.context_group_membership"},
 		{"group mixes APIs", groups(map[string][]string{"a": {"test-model", "chat"}}), "settings.context_group_shape"},
-		{"group mixes Responses dialects", groups(map[string][]string{"a": {"enum-lite", "standard"}}), "settings.context_group_shape"},
+		{"group mixes Responses dialects", groups(map[string][]string{"a": {"test-model", "standard"}}), "settings.context_group_shape"},
 		{"group repeats a route", groups(map[string][]string{"a": {"test-model", "test-model"}}), "repeated.unique"},
 		{"empty group", groups(map[string][]string{"a": {}}), "repeated.min_items"},
 		{"group name untrimmed", groups(map[string][]string{" a": {"test-model"}}), "string.pattern"},
@@ -822,86 +832,6 @@ func TestChatReplacementRoleRules(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy forms once the deprecated strings are reserved.
-func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
-	route := func(c *samplerconfig.Settings) *samplerconfig.Model { return c.Models["test-model"] }
-	for _, tc := range []struct {
-		name         string
-		legacy, enum func(*samplerconfig.Settings)
-		clear        func(*samplerconfig.Settings)
-		undefined    func(*samplerconfig.Settings)
-		unspecified  func(*samplerconfig.Settings)
-		read         func(*samplerconfig.Model) string
-		want         string
-	}{
-		{
-			name:   "exec_tool_encoding",
-			legacy: func(c *samplerconfig.Settings) { route(c).ExecEncoding = proto.String("json") },
-			enum: func(c *samplerconfig.Settings) {
-				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
-			},
-			clear:     func(c *samplerconfig.Settings) { route(c).ExecEncoding = nil },
-			undefined: func(c *samplerconfig.Settings) { route(c).ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum() },
-			unspecified: func(c *samplerconfig.Settings) {
-				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string { return string(ExecEncoding(m)) },
-			want: "json",
-		},
-		{
-			name:   "api_dialect",
-			legacy: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = proto.String("standard") },
-			enum: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-			},
-			clear: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = nil },
-			undefined: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect(99).Enum()
-			},
-			unspecified: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string { return string(Dialect(m)) },
-			want: "standard",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			then := func(steps ...func(*samplerconfig.Settings)) func(*samplerconfig.Settings) {
-				return func(c *samplerconfig.Settings) {
-					for _, step := range steps {
-						step(c)
-					}
-				}
-			}
-			for form, mutate := range map[string]func(*samplerconfig.Settings){
-				"legacy": tc.legacy, "enum": then(tc.clear, tc.enum),
-			} {
-				s, err := newSettings(mutate)
-				if err != nil {
-					t.Fatalf("%s form: %v", form, err)
-				}
-				if got := tc.read(s.Models["test-model"]); got != tc.want {
-					t.Errorf("%s form read as %q, want %q", form, got, tc.want)
-				}
-			}
-			for _, refused := range []struct {
-				mutate func(*samplerconfig.Settings)
-				rule   string
-			}{
-				{tc.enum, "message.oneof"},
-				{tc.clear, "message.oneof"},
-				{then(tc.clear, tc.undefined), "enum.defined_only"},
-				{then(tc.clear, tc.unspecified), "enum.not_in"},
-			} {
-				_, err := newSettings(refused.mutate)
-				if _, rules := validationError(t, err); !slices.Equal(rules, []string{refused.rule}) {
-					t.Errorf("violated rules %v, want [%s]", rules, refused.rule)
-				}
-			}
-		})
-	}
-}
-
 func TestAnthropicThinkingModeRules(t *testing.T) {
 	adaptive := func(binding *samplerconfig.AnthropicBlockBinding) *samplerconfig.AnthropicThinking {
 		return &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{BlockBinding: binding}}}
@@ -944,42 +874,6 @@ func TestAnthropicThinkingModeRules(t *testing.T) {
 		}
 		if _, rules := validationError(t, err); !slices.Equal(rules, tc.rules) {
 			t.Errorf("%s: violated rules %v, want %v", tc.name, rules, tc.rules)
-		}
-	}
-}
-
-func TestModelRulesReadTheEnumForms(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(*samplerconfig.Model)
-		rule   string
-	}{
-		{"freeform Anthropic", func(m *samplerconfig.Model) {
-			*m = *anthropicModel()
-			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
-		}, "model.json_exec_encoding"},
-		{"JSON Anthropic", func(m *samplerconfig.Model) {
-			*m = *anthropicModel()
-			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
-		}, ""},
-		{"standard dialect compaction", func(m *samplerconfig.Model) {
-			m.AutoCompactTokens = proto.Int32(1000)
-			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-		}, "model.auto_compact_tokens"},
-		{"lite dialect compaction", func(m *samplerconfig.Model) {
-			m.AutoCompactTokens = proto.Int32(1000)
-			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
-		}, ""},
-	} {
-		_, err := newSettings(func(c *samplerconfig.Settings) { tc.mutate(c.Models["test-model"]) })
-		if tc.rule == "" {
-			if err != nil {
-				t.Errorf("%s: %v", tc.name, err)
-			}
-			continue
-		}
-		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
-			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
 		}
 	}
 }

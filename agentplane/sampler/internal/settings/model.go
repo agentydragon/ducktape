@@ -63,7 +63,7 @@ func API(model *samplerconfig.Model) protocol.APIStyle {
 	return protocol.APIStyle(model.GetApi())
 }
 
-// ExecEncoding is the model route's exec tool encoding: exec_tool_encoding, else the deprecated exec_encoding.
+// ExecEncoding is the model route's exec tool encoding, or "" when exec_tool_encoding is unset.
 func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	switch model.GetExecToolEncoding() {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM:
@@ -71,24 +71,19 @@ func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_JSON:
 		return protocol.ExecEncodingJSON
 	default:
-		return protocol.ExecEncoding(model.GetExecEncoding())
+		return ""
 	}
 }
 
-// Dialect is the Responses dialect of a responses route, or "" for another API: api_dialect, else the deprecated
-// dialect.
+// Dialect is the Responses dialect of a responses route, or "" for another API.
 func Dialect(model *samplerconfig.Model) responses.Dialect {
-	return responsesDialect(model.GetResponses())
-}
-
-func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
-	switch settings.GetApiDialect() {
+	switch model.GetResponses().GetApiDialect() {
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE:
 		return responses.DialectLite
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD:
 		return responses.DialectStandard
 	default:
-		return responses.Dialect(settings.GetDialect())
+		return ""
 	}
 }
 
