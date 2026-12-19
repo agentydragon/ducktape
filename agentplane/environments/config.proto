@@ -53,6 +53,10 @@ message Settings {
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
 
+  // Set only after GatewayLifecycle is deployed. Uses the controller certificate
+  // from runner_gateway_tls and pins the standalone Runtime Proxy service.
+  string lifecycle_gateway_target = 12 [(buf.validate.field).string.min_len = 1];
+
   reserved 10;
   reserved runner_gateway_token_file;
 }

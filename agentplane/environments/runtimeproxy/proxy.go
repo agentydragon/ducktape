@@ -29,19 +29,28 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
 	}
+	ctx, cancel := context.WithTimeout(ctx, p.gateway.timeout)
+	defer cancel()
 	observer := p.gateway.observer
+	if err := observer.waitForDrain(ctx, req.EnvironmentUid, req.AssignmentGeneration); err != nil {
+		return nil, err
+	}
+	if err := p.authorize(ctx, req.Fence, req.EnvironmentUid, req.AssignmentGeneration, environmentruntimepb.LifecycleFence_QUIESCE); err != nil {
+		return nil, err
+	}
 	connection, err := observer.admitQuiesce(req)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, p.gateway.timeout)
-	defer cancel()
 	response, err := connection.runtime.Quiesce(ctx, req.Request)
 	if err != nil {
 		return nil, err
 	}
 	// The command may have taken effect. Never retry it or accept a late receipt
 	// after a withdrawal or reconnect, even if the same boot reappears.
+	if err := p.authorize(ctx, req.Fence, req.EnvironmentUid, req.AssignmentGeneration, environmentruntimepb.LifecycleFence_QUIESCE); err != nil {
+		return nil, err
+	}
 	current, err := observer.admitQuiesce(req)
 	if err != nil {
 		return nil, err
@@ -149,3 +158,11 @@ func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*environmentRuntimeProxy)(nil)
+
+func (p *gatewayLifecycle) authorize(ctx context.Context, fence *environmentruntimepb.LifecycleFence, uid string, generation uint64, operation environmentruntimepb.LifecycleFence_Operation) error {
+	if fence.GetEnvironmentUid() != uid || fence.GetAssignmentGeneration() != generation || fence.GetOperation() != operation {
+		return status.Error(codes.InvalidArgument, "lifecycle fence does not match request")
+	}
+	_, err := p.gateway.Authority.Check(ctx, fence)
+	return err
+}
