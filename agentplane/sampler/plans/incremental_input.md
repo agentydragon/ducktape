@@ -5,8 +5,9 @@ does, instead of the full context on every call. Route setting; default stays fu
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
-  The sampler's WebSocket client is implemented (`responses.transport`); remaining: the relay and
-  LiteLLM hops below, then a canary route.
+  The WebSocket transport (`responses.transport`) runs through LLM ingress and LiteLLM 1.114.2, and
+  continues on the `chatgpt-sub/oai-responses/gpt-6-luna` canary on staging (2026-12-19). Remaining:
+  [the order below](#responses-order).
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
   routes on staging. Remaining: check the unverified points below.
@@ -71,14 +72,15 @@ A provider call stays one request and its response: one `response.create` frame 
 `response.completed` ([SPEC](../SPEC.md)). LiteLLM logs each frame as its own call, so the pairing holds in
 Langfuse too.
 
-Every hop needs work:
+What each hop does and still lacks:
 
-1. **Sampler:** implemented. Remaining: `response.interrupt` (Codex `responses_websocket.rs`), so a
-   turn interrupt keeps the socket; today it closes it and the next call sends in full.
-2. **LLM ingress:** today it deletes `Upgrade` (`internal/server/server.go`). It needs to
-   authenticate the handshake (SVID + delegation), stamp the Session attribution headers on the
-   upstream handshake, and relay frames. Step and attempt IDs cannot be headers, and LiteLLM
-   drops them from frames (step 3).
+1. **Sampler:** remaining: `response.interrupt` (Codex `responses_websocket.rs`), so a turn
+   interrupt keeps the socket; today it closes it and the next call sends in full. The provider
+   event metrics (`sampler_provider_events_total`, pending events, terminal wire reads) are fed only
+   by the SSE reader (`providerio/sse.go`), not by the socket.
+2. **LLM ingress:** relays the handshake with the Session's attribution
+   ([README](../../llm_ingress/README.md#responses-websockets)). Step and attempt IDs cannot be
+   handshake headers, and LiteLLM drops them from frames (step 3).
 3. **LiteLLM 1.114.2:** has native Responses WebSocket mode
    (`proxy/response_api_endpoints/endpoints.py`, `responses/streaming_iterator.py`). Each
    `response.create` becomes its own logged call with the frame as input; socket attribution
@@ -121,11 +123,11 @@ Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full
 
 ### Responses order
 
-1. LiteLLM 1.114.2, so each WebSocket turn logs its whole frame input.
-2. Ingress relay, then the sampler client and LiteLLM route config. Exit: a fake upstream behind
-   real ingress and LiteLLM sees only new items, with Session attribution on each logged turn.
-3. Canary on `chatgpt-sub/oai-responses/gpt-6-luna` (operator, 2026-12-19): checks CLIProxyAPI
-   forwarding and the Lite flag. Open: how a WebSocket turn gets step and attempt attribution.
+1. Verify the luna canary in a luna Session: `sampler_provider_continuations_total` shows
+   `continued` for the route, CLIProxyAPI forwards `client_metadata` (the Lite flag), and Langfuse
+   shows each turn's new items under the Session.
+2. Open: how a WebSocket turn gets step and attempt attribution (DAG
+   `SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
 
 ## Anthropic message threads
 
