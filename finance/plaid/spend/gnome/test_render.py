@@ -607,7 +607,7 @@ def test_sparkline_options(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
     def sparkline_image() -> Image.Image:
-        x, y, width, height = session.geometry("GetSparklineGeometry")
+        x, y, width, height = session.geometry("GetSparklineGeometry", interface=session.destination)
         return Image.open(BytesIO(session.screenshot())).convert("RGB").crop((x, y, x + width, y + height))
 
     try:

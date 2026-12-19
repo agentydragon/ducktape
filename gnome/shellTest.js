@@ -28,24 +28,30 @@ export function actorTree(actor) {
   };
 }
 
-// The caller gates this interface on fixture or test mode.
+// The caller gates this interface on fixture or test mode. `methods` implements the extension's own
+// `shell-test.xml`; the menu controls shared by every extension are `shell-test-common.xml`, exported
+// on the same object path.
 export function exportShellTest(menu, methods) {
-  return exportTestControl("shell-test.xml", {
-    ...methods,
-    OpenMenu: () => menu.open(false),
-    CloseMenu: () => menu.close(false),
-    GetMenuGeometry: () => actorGeometry(menu.actor),
-    GetActorTree: () => JSON.stringify(actorTree(menu.actor)),
-    WaitForPaintAsync(_params, invocation) {
-      const signal = global.stage.connect("after-paint", () => {
-        global.stage.disconnect(signal);
-        // Reply once the shell has returned to the main loop after painting.
-        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-          invocation.return_value(null);
-          return GLib.SOURCE_REMOVE;
-        });
-      });
-      global.stage.queue_redraw();
+  return exportTestControl("shell-test.xml", methods, [
+    {
+      filename: "shell-test-common.xml",
+      methods: {
+        OpenMenu: () => menu.open(false),
+        CloseMenu: () => menu.close(false),
+        GetMenuGeometry: () => actorGeometry(menu.actor),
+        GetActorTree: () => JSON.stringify(actorTree(menu.actor)),
+        WaitForPaintAsync(_params, invocation) {
+          const signal = global.stage.connect("after-paint", () => {
+            global.stage.disconnect(signal);
+            // Reply once the shell has returned to the main loop after painting.
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+              invocation.return_value(null);
+              return GLib.SOURCE_REMOVE;
+            });
+          });
+          global.stage.queue_redraw();
+        },
+      },
     },
-  });
+  ]);
 }
