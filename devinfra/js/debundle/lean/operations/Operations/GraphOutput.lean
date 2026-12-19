@@ -30,9 +30,9 @@ abbrev OutputLayout.For (state : GraphState) :=
   { layout : OutputLayout // layout.program = state.checked.program }
 
 /-- Prepare all source parts of the checked graph before staging any files. -/
-def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
+def graphOutputParts (state : GraphState)
     (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
-    Except String (OutputLayout.For state) := do
+    Except String (List OutputPart) := do
   let graph := state.checked
   let mut parts := #[]
   let mut offset := 0
@@ -69,16 +69,20 @@ def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
         parsed := parsed
         leading }
     parts := parts.push output
-  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
-  return ⟨{
-    profile
-    program := graph.program
-    literalWriter := literalSplit? state.parts
-    parts := parts.toList
-    nodes := { nodes := graph.nodes, paths }
-    restoredFiles := GraphRealization.restoredFiles state
-    pinned := graph.parts.map (·.file.name)
-    standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
+  return parts.toList
+
+/-- The decoder reads the original lowering context. On fully lowered input
+these are definitionally the same files and occurrence sites as the site scan. -/
+def graphOutput (input : GraphInput) (state : GraphState) (parts : List OutputPart) : OutputLayout.For state :=
+  ⟨{ profile := input.profile
+     program := state.checked.program
+     parts
+     nodes := GraphRealization.originals input
+     pinned := GraphRealization.pinned input
+     restoredFiles := GraphRealization.restoredFiles state
+     literalWriter := literalSplit? state.parts
+     standIns := if input.standIns = [] then [] else
+       state.checked.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
 end EsmSplit.Approaches.Operations
 
