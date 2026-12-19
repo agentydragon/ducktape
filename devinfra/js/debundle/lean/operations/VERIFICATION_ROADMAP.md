@@ -157,8 +157,9 @@ and the two orders must finish with different counts (2 versus 1).
 
 For [S](PLAN.md#stage-s),
 verify the linked startup witness even when the exchange proof succeeds.
-Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
-[standalone witness](ALGORITHM.md#publication). Check the one-tick
+Run `scalar_startup_axioms_test`, `scalar_startup_test` and
+`scalar_startup_no_legacy_test` for the [standalone witness](ALGORITHM.md#publication).
+Require the saved all-bound checkpoint and read 14 through both links. Check the one-tick
 refusal on the split and the one-job cutoff on the separate FIFO control.
 Run `scalar_joined_axioms_test` and `scalar_tree_test` for the
 [staged split](Operations/ScalarTreeTest.lean).

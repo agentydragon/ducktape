@@ -1,22 +1,10 @@
 module
 
 import Operations.ScalarStartup
-import Operations.LegacyHolds
 import Operations.StartupTransfer
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
-
-private def exactFor {p q : Program} (pair : CheckedProbePair p q)
-    (checked : Checked [.ecmascript] p q true)
-    (full : checked.proof.strength = .allOutcomes) : FixedLayout.Exact [.ecmascript] p q where
-  pair := pair
-  exports := checked.exports
-  rows := by
-    have h := checked.proof.holds
-    rw [full] at h
-    intro w hw d n l r
-    exact (run_after_link n l).symm.trans ((h w hw d n).trans (run_after_link n r))
 
 private def checkResult {p d} (run : MachineStartup.Evidence [.ecmascript] p ScalarStartup.world d 128)
     (expected : List Nat) : IO Unit := do
@@ -76,10 +64,9 @@ public def main : IO Unit := do
     let .error "machine evaluation exhausted" := ScalarStartup.source prog d 1
       | throw (IO.userError "low budget counted as a normal startup")
   let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-  let .isTrue full := decEq checked.proof.strength .allOutcomes
-    | throw (IO.userError "missing all-outcomes evidence")
-  let c := exactFor pair checked full
-  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs src.admitted src.linked (pair.after.forWorld ScalarStartup.world d)
-    120 (some ⟨pair, checked.proof⟩))
-  have _both := ScalarStartup.transfer c src same
-  checkResult (← IO.ofExcept (ScalarStartup.source q d)) [0,2,1,3]
+  unless checked.proof.strength == .allOutcomes do throw (IO.userError "missing all-outcomes evidence")
+  let schedule : CheckedSchedule [.ecmascript] p q := ⟨pair, checked.proof⟩
+  let some ⟨family⟩ := schedule.checkedFor? | throw (IO.userError "missing all-bounds scalar checkpoint")
+  let dst := MachineStartup.carry src (pair.after.forWorld ScalarStartup.world d)
+    (family.before ScalarStartup.world src.admitted d 128)
+  checkResult dst [0,2,1,3]
