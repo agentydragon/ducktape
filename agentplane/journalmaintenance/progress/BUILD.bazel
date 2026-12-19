@@ -5,6 +5,7 @@ go_library(
     srcs = ["progress.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress",
     visibility = [
+        "//agentplane/history_service/cmd:__pkg__",
         "//agentplane/sampler/cmd:__pkg__",
     ],
 )

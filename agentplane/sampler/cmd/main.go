@@ -268,6 +268,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
+		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler Code Mode frame scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "audit-journal" {
 		if err := runAuditJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler journal audit stopped", "error", err)

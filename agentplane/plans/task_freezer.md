@@ -376,7 +376,8 @@ reached ~69 GiB, 38% of each PostgreSQL instance
 ([census](../debug/2026_11_25_staging_storage.md#inside-postgresql-december-19)). Before turning
 the setting back on, store each distinct catalog once per Session journal and record only its
 SHA-256 digest in each frame. That removes ~62% of each journal in the December 19 sample and keeps
-History's copy self-contained. Interning in `sampler_content` or a shared table would not reach
+History's copy self-contained. [Draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
+tried shared catalogs before. Interning in `sampler_content` or a shared table would not reach
 History, whose digests would then point at nothing.
 
 ### `CENTRAL_SAMPLER_RELIABILITY_FOLLOWUP` — investigate instability observed in normal use

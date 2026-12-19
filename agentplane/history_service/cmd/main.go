@@ -331,6 +331,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
+		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
+			slog.Error("History Code Mode frame scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
 		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History settlement backfill stopped", "error", err)

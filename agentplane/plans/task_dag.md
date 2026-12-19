@@ -2764,6 +2764,8 @@ flowchart TD
     HTTP_BODY_MIGRATION -->|clean scans and stopped workers| HTTP_BODY_LEGACY_RETIREMENT[Retire the handoff and detached tables]
     HTTP_BODY_MIGRATION -->|save evidence before pruning| HTTP_BODY_JOB_CLEANUP[Remove completed cleanup Jobs and Pods]
     HTTP_BODY_MIGRATION -->|after the last rewrite| HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
+    HTTP_BODY_MIGRATION -->|shared Job name free| CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
+    CODE_MODE_FRAME_PRUNE -->|after the last rewrite| HTTP_BODY_VACUUM
     HTTP_BODY_MIGRATION -->|resolve inline differences| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|verified coverage and exclusions| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
@@ -2772,7 +2774,6 @@ flowchart TD
     LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
     SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
-    JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
@@ -2852,13 +2853,6 @@ content once. Report unique bytes pinned by old items, frozen requests and compl
 Identify which references retry, model changes, inspection and recovery need and when each can
 expire. Measure optional diagnostics and the exported journal tail separately.
 
-### `JOURNAL_TOOL_CATALOG_DEDUP` — compare shared tool catalogs with packed events
-
-**Unscheduled.** Compare [draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
-with current packing on the same `javascript/send` events. Count `enabled_tools`, reference and
-index bytes and WAL in both stores. Recommend whether to pursue sharing after verifying
-byte-exact replay across catalog changes, caller isolation and independent Session deletion.
-
 ### `HISTORY_BODY_SHARING` — measure repeated bodies in History
 
 **Ready, read-only.** Follow a [tool output](storage_representations.md#measured-targets)
@@ -2918,6 +2912,18 @@ Resolve every failure, pending HTTP fragment and unexplained skip. If bodies rem
 the affected HTTP copies and verify those ranges again. Close when both scans reconcile
 and the Job and Pod have stopped. Preserve journal entries and digests.
 
+### `CODE_MODE_FRAME_PRUNE` — empty stored Code Mode host frames in both stores
+
+**Ready after rollout.** The operator turned Code Mode frame journaling off on 2026-12-19 and
+asked to rewrite the stored frames out of the Sampler journal and History; reconsidering them is
+[frozen](task_freezer.md#code_mode_frame_evidence--reconsider-keeping-code-mode-host-frames).
+Start once a `central-sampler` image with `journal_code_mode_frames` runs on staging and
+`HTTP_BODY_MIGRATION` has freed the shared Job name. Follow
+[the procedure](../journalmaintenance/README.md#empty-stored-code-mode-host-frames): both dry
+runs, then the Sampler apply and the History apply. Payloads cannot be restored; entries,
+cursors and digests stay. Close when both apply scans finish without failed Sessions, a second
+dry run of each finds no frames, and the Job and Pod have stopped.
+
 ### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
 **Hold [#26443](https://github.com/agentydragon/ducktape/pull/26443) for clean scans.**
@@ -2939,7 +2945,7 @@ Keep the [journal guard](../journalmaintenance/README.md), monitor role, Secret 
 
 ### `HTTP_BODY_VACUUM` — check PostgreSQL space reuse after pruning
 
-**After the last HTTP rewrite.** Check [vacuum progress and physical space](storage_representations.md#check-space-after-http-pruning)
+**After the last HTTP and Code Mode frame rewrites.** Check [vacuum progress and physical space](storage_representations.md#check-space-after-http-pruning)
 in both databases. Use targeted ordinary vacuum only where autovacuum has left work.
 Report dead tuple estimates, observed reuse, relation sizes and disk headroom separately.
 Keep vacuum traffic out of the steady-state WAL and export measurements.
