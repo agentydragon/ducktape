@@ -178,22 +178,86 @@ metrics are `{mode}`-style. `collection` appears only on volume counts, read-onl
 `total_disk_size` and `vacuuming_dropped_needles`. The S3 gateway's `bucket` labels are
 logical and carry no node.
 
-- [ ] Upstream patch (not drafted, only the code read): add new counters such as
-      `volumeServer_collection_requests_total{collection,type}` and
-      `volumeServer_collection_bytes_total{collection,direction}`, leaving existing metrics
-      alone. Resolve the collection from the volume id in the URL path (`GetVolume` /
-      `FindEcVolume`) in `privateStoreHandler` and `publicReadOnlyHandler`
-      (`weed/server/volume_server_handlers.go`); read bytes via the existing `onReadSizeFn`,
-      write bytes in `PostHandler`. Estimated 60-100 lines with a test. Precedent for the
-      cardinality: the master and volume-server size gauges already carry `collection`.
-      Gives logical per-collection request counts and bytes, not physical IOPS (page cache,
-      vacuum and index writes are not in it). Reaches us only after a SeaweedFS upgrade.
-- [ ] Check for an existing upstream issue or PR before filing (GitHub search timed out
-      on 2026-12-19).
-- [ ] Meanwhile, a storage-I/O dashboard can attribute per replica and PVC (node-exporter
-      `node_disk_*` on the `dm-N` thin LVs, joined through `node_disk_device_mapper_info`
-      `lv_name` and `kube_persistentvolumeclaim_info`), with SeaweedFS volume-server PVCs
-      shown as one row each and S3 per-bucket traffic beside them, labelled not disk I/O.
+Interim: the `volume-io` dashboard
+(`cluster/cdk8s/monitoring/dashboards/volume_io.py`) attributes disk I/O per volume replica
+and PVC. SeaweedFS volume servers are one row each there, and S3 per-bucket traffic sits
+beside them, labelled not disk I/O. The patch below is what would split those rows by bucket.
+
+### Upstream PR: per-collection request and byte counters on the volume server
+
+Everything below comes from reading `master` on 2026-12-19; nothing was built or run.
+Our pin is `chrislusf/seaweedfs:4.58` (`cluster/cdk8s/seaweedfs/cluster.py`); re-read the
+code at the tag you branch from, since line numbers will have moved.
+
+Design (additive; existing metrics and their label sets stay untouched):
+
+- Two new counters in `weed/stats/metrics.go`, namespace `SeaweedFS`, subsystem
+  `volumeServer`, next to `VolumeServerRequestCounter`, each registered in `init()` with
+  `Gather.MustRegister(...)`:
+  - `collection_requests_total{collection, type}`, where `type` is the HTTP method as in
+    `request_total` (`GET`, `PUT`, `POST`, `DELETE`).
+  - `collection_bytes_total{collection, direction}`, `direction` being `read` or `write`
+    (needle data bytes, not wire bytes).
+- Do not add `collection` to `request_total` or `request_seconds`: it changes a label set
+  that existing dashboards and alerts use, and multiplies the histogram's series.
+- Resolve the collection where the handler already has the volume:
+  - Reads, `GetOrHeadHandler` in `weed/server/volume_server_handlers_read.go`: the volume id
+    is parsed near `:218`, the local-volume check is near `:232`, and `onReadSizeFn`
+    (`:255`) already receives the needle size. Count bytes there. Look up the collection
+    with `vs.store.GetVolume(volumeId)`, or `vs.store.FindEcVolume(volumeId)` for erasure
+    coded volumes.
+  - Writes, `PostHandler` in `volume_server_handlers_write.go` (volume id parsed near
+    `:85`): count the stored data size after a successful write.
+  - Deletes, `DeleteHandler` (near `:159`; it already calls `FindEcVolume` near `:175`):
+    count the request only.
+  - Skip the proxy and redirect branches of the read handler (near `:82`-`:182`): that
+    volume is not on this server.
+  - Unknown volume: collection `""` is acceptable, but decide this with the maintainers
+    rather than silently.
+- Replicated writes reach each peer as normal `PUT`/`POST` requests, so each node counts
+  them. Open question for the PR: whether a `replicate` marker label is worth doubling
+  the series. It would separate origin writes from replica writes; leave it out first.
+
+Work items:
+
+- [ ] Search upstream for an existing issue or PR first. GitHub search timed out from this
+      machine on 2026-12-19, so this is unchecked. Also search for `request_total` consumers
+      in the repo (shipped Grafana dashboards, metrics docs) to update alongside.
+- [ ] Fork, branch from the `4.58` tag (or `master` if the maintainers prefer), read
+      `CONTRIBUTING`/PR template, find how existing `weed/server` handler tests are
+      written, and follow that pattern.
+- [ ] Open an issue with this design and the evidence below before the PR, since it adds a
+      metric family. Say that per-bucket physical I/O cannot be measured without it.
+- [ ] Implement the two counters and the hooks above (estimated 60-100 lines plus a test).
+- [ ] Test: in a volume-server test, write, read and delete needles in two collections and
+      assert both counters per collection with `prometheus/testutil`. Include an EC
+      volume and a read of a volume the server does not hold, if existing fixtures allow.
+- [ ] Measure overhead: the lookup takes the store lock per request. Run an existing
+      volume-server benchmark, or a local `weed benchmark`, before and after, and put the
+      numbers in the PR. If a maintainer objects to cardinality, offer a volume-server flag
+      that turns the counters on.
+- [ ] Submit the PR. Link the issue and state what the metric does not measure: physical
+      IOPS, page cache, vacuum, index writes.
+
+Evidence for the issue (observed 2026-12-19):
+
+- Live Mimir: `SeaweedFS_volumeServer_request_total` has labels `code`, `type` only;
+  `handler_total` and `request_seconds_*` have `type` only.
+- Upstream `weed/stats/metrics.go`: `collection` is on `volumeServer_volumes`,
+  `read_only_volumes`, `total_disk_size`, `vacuuming_dropped_needles` and the master's
+  volume-layout gauges, and on no volume-server I/O counter.
+- The S3 gateway has `bucket` labels (`s3_request_total`, `bucket_traffic_*`) but they
+  carry no node or disk.
+
+After it lands and we upgrade the volume servers:
+
+- [ ] Scrape check: the new series appear on all six volume servers for every collection.
+- [ ] Add a "SeaweedFS volume servers by bucket" section to the `volume-io` dashboard:
+      per node and bucket request rate and bytes from the new counters. Estimate each
+      volume server's LV I/O per bucket by the bucket's share of the counters, and label
+      it an estimate: counters are logical, and page cache and vacuum skew the split.
+- [ ] Remove the interim note above and the "not disk I/O" caveat on the S3 bucket panels
+      where the new panels replace them.
 
 ## Slim down `authentik-jwt-rotation` image
 

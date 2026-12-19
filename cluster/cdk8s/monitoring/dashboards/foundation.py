@@ -29,12 +29,17 @@ _SYSTEM_DISK_DEVICE_INFO = (
 _SYSTEM_DISK_NODES = f"max by (node) ({_SYSTEM_DISK_DEVICE_INFO})"
 
 
+def data_physical_disk_series(expression: str) -> str:
+    """Keep the series of whole disks other than the Talos /var disk, on nodes where that disk is known."""
+    return (
+        f"(({expression}) and on (node) ({_SYSTEM_DISK_NODES})) unless on (node, device) ({_SYSTEM_DISK_DEVICE_INFO})"
+    )
+
+
 def classify_physical_disk_series(expression: str) -> str:
     """Add system/data roles from Talos /var metadata, leaving unmapped nodes unclassified."""
     system = f"({expression}) and on (node, device) ({_SYSTEM_DISK_DEVICE_INFO})"
-    data = (
-        f"(({expression}) and on (node) ({_SYSTEM_DISK_NODES})) unless on (node, device) ({_SYSTEM_DISK_DEVICE_INFO})"
-    )
+    data = data_physical_disk_series(expression)
     unclassified = f"({expression}) unless on (node) ({_SYSTEM_DISK_NODES})"
     return " or ".join(
         f'label_replace(({series}), "disk_role", "{role}", "device", ".*")'
