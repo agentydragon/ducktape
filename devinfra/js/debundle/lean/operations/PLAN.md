@@ -109,9 +109,9 @@ for the [contract and limits](ALGORITHM.md#publication). A stays open for
 general authored layouts. This test neither authenticates the input's
 history nor changes the [CLI publication gates](#publication-gates).
 
-Next, bind the candidate and parts prepared before motion checking to
-the actual emitted slots. Prove that reinstalling the checked readback
-yields that candidate without assuming legacy `applyAll` succeeded.
+The [prepared readback test](Operations/PreparedReadbackTest.lean) binds
+the reread files to one inspected candidate without assuming `applyAll`
+succeeded. Require this equality on the selected attempt in the strict caller.
 Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
 a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 
@@ -119,7 +119,12 @@ a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 
 **M · Differential migration · Integration owner · Blocked on S and A.**
 The [private preparation step](ALGORITHM.md#one-layout-attempt) links
-one candidate before the existing motion check. It runs no comparison.
+one candidate before the existing motion check. In separate test overlays,
+the old selector chose [six staged layouts](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback)
+that passed the common checker after readback, and 11 library attempts
+plus two raw attempts agreed on direct verdicts and accepted strengths.
+Neither comparison replaces the strict caller.
+
 Bind both proofs to the same published graph. Run old and new routes on
 identical inputs and assumptions for every attempt, including refusals
 and retries. Check which attempt wins. Compare verdicts, refusal reasons,
@@ -127,15 +132,12 @@ owners, emitted files, native observations and cost across the [controls and
 libraries](#test-inputs). Require a reviewed report explaining every delta
 before switching callers. A wrong acceptance blocks migration immediately.
 
-The [closed-declaration crossings](ALGORITHM.md#closed-declarations-crossing-a-guarded-subtrace-proposal)
-are **six M blockers**: three arithmetic layouts and three call layouts
-that the old route accepts and the scalar scan refuses. Each stays open
-until the same validator accepts it on the actual linked rows. R supplies
-aligned slots; E owes guarded
-arithmetic and call-frame laws for both runners. V must consume those laws
-through one checked interface. Then recheck S and A on that same candidate
-and replay the safe and changing-snapshot controls at M. Neither matching
-exports nor a passing fixture closes an edge; require independent review.
+The three arithmetic and three call layouts remain **six M blockers**.
+The [single-scan design](ALGORITHM.md#choosing-one-scan) recovered three
+lost scalar controls in separate focused tests. Integrate one validator
+and replay both sets, the changing-snapshot controls and a layout needing
+both inert projection and guarded exchanges. Recheck S and A on the same
+candidate. Keep M open through differential and cost review.
 
 <a id="stage-d"></a>
 

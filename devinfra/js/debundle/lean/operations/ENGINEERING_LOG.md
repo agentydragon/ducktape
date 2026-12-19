@@ -5,6 +5,89 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-18: six selected layouts pass the common checker after readback
+
+In a private test overlay, [three focused tests passed](https://app.buildbuddy.io/invocation/b4dfddcc-a086-428e-b0de-935d56cb3a7b):
+`common_stage_test` and the common-entry and installed-startup axiom audits.
+Reproduce the unmerged run from [driver `afe8a6b6`](https://github.com/agentydragon-agent/ducktape/commit/afe8a6b6e3585d70e9ead05dc8c608a7adb3b622)
+(parent `7a0b1485`) with the [runner's patch and command](https://app.buildbuddy.io/invocation/643bd89e-d621-4452-977c-084643665ef7).
+
+For each promotion, the legacy selector still chose the request. The driver
+required an all-outcomes plain attempt with the same installed program and
+startup display. It emitted the modules to a work directory and used
+[`PreparedReadback.check`](Operations/PreparedReadback.lean) to compare the
+reread files with the planned layout. `InstalledStartup.check` reinstalled
+the templates on that readback and passed the newly linked source/candidate
+pair to the same [`CommonValidator.check` at `2898f50e`](https://github.com/agentydragon-agent/ducktape/commit/2898f50e9439758b7eaac87ad41a1dc63b2d9f28).
+The callback required both an exact layout and a machine checkpoint.
+It transferred the source's normal startup through job drain at fuel 128
+before promoting the test directory.
+
+| Selected layouts (original unit IDs in target order)              | Node observations on the promoted modules                                                                         |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Arithmetic snapshot `120`, cross `2013456`, independent `0134526` | All exported `area=42, before=10`; snapshot ended at `balance=10`, the others at `balance=15, after=15`.          |
+| Constant, read-only capture and writing call, each `01243`        | Final `(calls, snapshot, answer)` was `(0,0,42)`, `(3,3,3)` and `(1,0,42)` respectively; all exported `marker=1`. |
+
+Arithmetic used the standalone ECMAScript profile with no promises; the
+calls used open-world references with the ECMAScript promise. Redirecting the
+`before` export to `balance` or the `twice` import to `calls` preserved unit
+placements but failed physical readback. Moving the arithmetic snapshot too
+early, advancing its write, or calling the writer before the snapshot failed
+the common check with `conflicting schedule`; the selector named the units
+it could not exchange. None of the five controls left a destination.
+
+For `01423`, the common checker certified the constant and read-only call
+pairs. The legacy selector selected the constant layout; the [strict CLI](https://app.buildbuddy.io/invocation/e82a1819-54c9-4429-ade5-9d78543b6e4a)
+reported normal reference startup but only an `up-to-stop` guarantee.
+For the read-only capture the selector itself refused the exchange
+of units 3 and 4. Neither pair was staged or run in
+Node at that order. The [strict publication test](https://github.com/agentydragon-agent/ducktape/commit/c7af2a462805385e674df8e0ac17756eee4d0bbe)
+left no output for any of the three `01423` requests. The six promotions
+above exercise a test callback; the CLI still uses the legacy checks.
+
+A [separate comparison](https://github.com/agentydragon-agent/ducktape/commit/0737659441373133eca46f4e82b02414887a755f)
+used the same checker in a different overlay. The [pilot](https://app.buildbuddy.io/invocation/21b49487-e79c-4335-b22d-96afee7636e0)
+and [remaining tests](https://app.buildbuddy.io/invocation/4f501256-2e65-4817-967a-66cb34684bfc)
+matched direct verdicts and accepted strengths on 11 library attempts and
+two attempts on the final raw operation. The test reconstructed the first
+crossing from a mirror of the effect summary. The checker returned only
+the refusal reason. These 13 comparisons do not establish matching
+diagnostics, retry selection or publication.
+
+## 2026-12-18: Three scalar controls lost and recovered
+
+The [linked cases](https://github.com/agentydragon-agent/ducktape/commit/72c5095f83712cccc12b7e92f3a41d06da87d7c7)
+pass each pair once to the [full and mixed scalar checks](https://github.com/agentydragon-agent/ducktape/commit/b517ed68100485c6886bb40f718391db1fa8c52c)
+and the common checker at `2898f50e` in a private overlay. The
+[`common_loss_matrix_test` log](https://app.buildbuddy.io/invocation/aa9155a4-a860-4cf5-a4dc-0e0bc9a48cf9)
+shows three lost acceptances, each with a fixed trailing throw:
+
+- Both scalar checks accepted swapping two numeric literals after a fixed
+  `queueMicrotask` call. The common checker reported `missing source arithmetic budget`.
+- Both accepted swapping two boolean literals. The common checker reported
+  `conflicting schedule`.
+- Only the mixed scalar check accepted moving `const b = 3;` ahead of
+  `const a = 2; var idle;`. The other two reported `conflicting schedule`.
+
+The [successor on `2898f50e`](https://github.com/agentydragon-agent/ducktape/commit/077fa8be0f231d84de21f9935b957c7b27144126)
+passed [seven focused checks](https://app.buildbuddy.io/invocation/517d62b2-48b9-4e38-a3ad-6f8d73e27823).
+`common_prefix_test` recovered all three and still refused moving a read
+before initialization. `literal_start_test` rejected moving an inert row
+ahead of a pause: at one tick the original stops and the candidate runs
+out of fuel. This tests [dispatch before the scan](ALGORITHM.md#choosing-one-scan)
+separately from the staging and library overlays. These controls require
+exact results even on throws; they supply no normal startup witness.
+
+The [four-way comparison](https://github.com/agentydragon-agent/ducktape/commit/1123e6a1e56f060144519480fe7184d1eda9f1c2)
+used the same seven linked pairs for all four checks
+([runner](https://app.buildbuddy.io/invocation/03247cb2-a67c-4d60-a29f-b163e6595663),
+[`four_release_matrix_test`](https://app.buildbuddy.io/invocation/0b3214d4-df55-490f-9415-f5e659be5602)).
+Full scalar, mixed scalar, `2898f50e` and `077fa8be` gave 3, 4, 1 and 4
+exact certificates respectively. Mixed scalar and the successor agreed
+on every verdict, including refusals for the early read, first tick and
+changed tail. Their early-read reasons differed: `active order conflict`
+versus `conflicting schedule`.
+
 ## 2026-12-18: Nine library splits and two losing proposals
 
 [Nine library tests and one refusal control passed](https://app.buildbuddy.io/invocation/7b095563-b0c2-4520-9c54-00e98740087b)
