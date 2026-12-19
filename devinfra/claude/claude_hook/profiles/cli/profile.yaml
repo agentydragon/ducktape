@@ -8,6 +8,10 @@ git_shim:
   block_stash: false
   block_add_all: true
 idle_watchdog: true
+# Use the user's own Bazel config and its default per-workspace output base (shared with
+# the interactive shell; `--noblock_for_lock` still makes a busy server fail fast). The
+# per-session base leaked several GB per session under `~/.claude/session-env`.
+isolate_bazel_output_base: false
 env_exports: |
   # Ansible tmp dir: Claude Code sandbox makes /tmp read-only; redirect to $TMPDIR.
   export ANSIBLE_LOCAL_TEMP="${TMPDIR:-/tmp}/ansible-tmp"
