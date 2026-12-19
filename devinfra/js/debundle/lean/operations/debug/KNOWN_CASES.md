@@ -48,6 +48,19 @@ renaming off. Check the requested owner and compare both entries to the
 listed values using `assert.deepStrictEqual` so that `-0` differs from
 `0` and `NaN` compares equal to itself.
 
+## Preview compatibility when migrating batch checks
+
+In the [WeakMap batch](../Operations/RetainedSelectionTest.lean), requesting
+`key.mjs` then `alias.mjs` gives the plain and retained plans the same
+evaluation order. The batch installs with an `up-to-stop` guarantee and
+keep-going records the move. Requiring `PairedComparison.certify` here
+would reject the plain plan and lose an existing preview.
+
+The [CLI regression](../retained_requests_test.mjs) checks both modes.
+Strict startup refuses without writing output even though the source
+finishes normally. `--placement-only` emits an importable preview, reports
+`up-to-stop` and omits `certificateStartup`.
+
 ## Defect in an unmerged candidate
 
 The [raw closure mismatch](const_writer/README.md) concerns the evidence
