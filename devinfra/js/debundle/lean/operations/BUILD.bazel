@@ -13256,3 +13256,45 @@ executable_test(
     module_system = True,
     deps = [":operations_offer_tree_fixture"],
 )
+
+lean_library(
+    name = "operations_offer_graph",
+    testonly = True,
+    srcs = ["Operations/OfferGraph.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_next",
+        ":operations_offer_tree",
+        ":operations_paired_comparison",
+    ],
+)
+
+executable_test(
+    name = "offer_graph_test",
+    src = "Operations/OfferGraphTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_offer_graph",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "offer_graph_axioms_test",
+    modules = [
+        "Operations.CommonNextFacts",
+        "Operations.OfferGraph",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonNext.Step.checked",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.install",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.plainRefusedOfOffered",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.run_winner",
+        "EsmSplit.Approaches.Operations.BatchSelection.OfferGraph.Installed.fromPlan",
+    ],
+    deps = [
+        ":operations_common_next_facts",
+        ":operations_offer_graph",
+    ],
+)
