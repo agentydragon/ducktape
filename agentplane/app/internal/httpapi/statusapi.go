@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
-	"google.golang.org/protobuf/types/known/emptypb"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
@@ -38,7 +37,7 @@ func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) error {
 	return nil
 }
 
-func (h *SystemStatusHandler) GetJournalStats(context.Context, *emptypb.Empty) (*apppb.GetJournalStatsResponse, error) {
+func (h *SystemStatusHandler) GetJournalStats(context.Context, *apppb.GetJournalStatsRequest) (*apppb.GetJournalStatsResponse, error) {
 	return h.stats.Snapshot(), nil
 }
 

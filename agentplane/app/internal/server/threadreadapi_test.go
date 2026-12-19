@@ -219,7 +219,7 @@ func TestThreadRenameWithoutHistorySession(t *testing.T) {
 	if _, err := handler.RenameThread(t.Context(), &apppb.RenameThreadRequest{ThreadId: id.String(), Name: proto.String("test-renamed")}); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
+	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.GetThreadMetadataRequest{ThreadId: id.String()})
 	if err != nil || metadata.GetName() != "test-renamed" {
 		t.Fatalf("metadata %v, %v", metadata, err)
 	}
@@ -303,7 +303,7 @@ func TestDraftAndNoticeScope(t *testing.T) {
 			if status.Code(err) != tc.code {
 				t.Fatalf("history: %v", err)
 			}
-			_, err = h.ListThreadDrafts(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
+			_, err = h.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{ThreadId: id.String()})
 			if status.Code(err) != tc.code {
 				t.Fatalf("list drafts: %v", err)
 			}

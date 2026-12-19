@@ -155,7 +155,7 @@ func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadR
 	return threadMetadataProto(thread), nil
 }
 
-func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadMetadata, error) {
+func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThreadMetadataRequest) (*apppb.ThreadMetadata, error) {
 	id, err := threadTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
