@@ -3317,6 +3317,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_erase",
         "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_parts",
         "EsmSplit.Approaches.Operations.GraphState.observeBeforeMotion_placement",
+        "EsmSplit.Approaches.Operations.PairedComparison.entryCovers",
         "EsmSplit.Approaches.Operations.PairedComparison.certify",
         "EsmSplit.Approaches.Operations.PairedComparison.certify_motion",
     ],
@@ -3331,6 +3332,7 @@ executable_test(
     src = "Operations/PairedComparisonTest.lean",
     module_system = True,
     deps = [
+        ":operations_aligned_scalar_fixture",
         ":operations_mixed_batch_fixture",
         ":operations_paired_comparison",
     ],
