@@ -12879,6 +12879,8 @@ executable_test(
     deps = [
         ":operations_batch_selection",
         ":operations_machine_checkpoint",
+        ":operations_paired_comparison",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

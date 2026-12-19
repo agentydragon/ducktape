@@ -25,7 +25,7 @@ test("an importer keeps an earlier request whose last named use moved into third
   }
 });
 
-function splitLastUse({ batch = false, graph = false, imports, blockers = false } = {}) {
+function splitLastUse({ batch = false, graph = false, imports, blockers = false, flags = [] } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "last-use-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -57,7 +57,7 @@ function splitLastUse({ batch = false, graph = false, imports, blockers = false 
       batch ? { op: "batch", moves: [last], imports } : { ...last, imports },
     ])
   );
-  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", ...flags, entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -107,6 +107,25 @@ test("declared imports can require a weaker order", () => {
   assert.equal(verdict.certificateStartup, undefined);
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
   assert.equal(existsSync(out), false);
+});
+
+test("a weak batch with equal retry order produces a preview only", async () => {
+  const plan = { batch: true, imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } };
+  const strict = splitLastUse(plan);
+  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
+  assert.equal(strict.verdict.reference.end, "normal");
+  assert.equal(strict.verdict.guarantee, "up-to-stop");
+  assert.match(strict.verdict.reason, /startup requires all-outcomes/);
+  assert.equal(existsSync(strict.out), false);
+
+  const preview = splitLastUse({ ...plan, flags: ["--placement-only"] });
+  assert.equal(preview.status, 0, JSON.stringify(preview.verdict));
+  assert.equal(preview.verdict.mode, "placement-only");
+  assert.equal(preview.verdict.guarantees.at(-1).level, "up-to-stop");
+  assert.equal(preview.verdict.certificateStartup, undefined);
+  const { pair } = await import(path.join(preview.out, "entry.mjs"));
+  assert.equal(pair[0].id, 7);
+  assert.equal(pair[1].has(pair[0]), false);
 });
 
 for (const [name, options] of [
