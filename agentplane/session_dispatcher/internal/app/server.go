@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
@@ -57,6 +58,13 @@ func reportUnexpected(ctx context.Context, failed chan<- error, role string, err
 func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
+	}
+	if shadow := c.settings.GetEnvironmentShadow(); shadow != nil {
+		return runTogether(ctx, func(ctx context.Context) error {
+			return listenAndServe(ctx, c)
+		}, func(ctx context.Context) error {
+			return controlplane.Shadow(ctx, c.settings.GetSandboxNamespace(), shadow.GetInterval().AsDuration(), shadow.GetPageSize())
+		})
 	}
 	if c.environments == nil {
 		return listenAndServe(ctx, c)
