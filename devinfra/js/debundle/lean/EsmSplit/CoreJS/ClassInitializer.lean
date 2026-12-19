@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.AllocationShape
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.ReadyCompletion
 
@@ -12,9 +13,6 @@ promise discharges the ambient read and ECMAScript fixes the iterator key. -/
 namespace CoreJS
 
 variable {W : World}
-
-def iteratorExpr : Expr :=
-  .get (.prim (.globalRef "Symbol") []) (.str "iterator")
 
 abbrev StableSymbol (w : World) :=
   w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
@@ -41,31 +39,6 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
   simp only [hostMember, notObserved, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
     symbolMember, iterator]
   rfl
-
-inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
-  | literal {text : JSString} {name : String} : text.toString? = some name →
-      (static = true → name ≠ "prototype") → MethodKey static (.str text) (.str name)
-  | iterator : MethodKey static iteratorExpr (.symbol (.wellKnown .iterator))
-
-def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
-  | .str text => do
-    match h : text.toString? with
-    | none => none
-    | some name =>
-      if allowed : static = true → name ≠ "prototype" then
-        some ⟨.str name, .literal h allowed⟩
-      else none
-  | .get (.prim (.globalRef "Symbol") []) (.str key) =>
-    if h : key = "iterator" then
-      some ⟨.symbol (.wellKnown .iterator), by rw [h]; exact MethodKey.iterator⟩
-    else none
-  | _ => none
-
-def validMembers : List ClassMember → Bool
-  | [] => true
-  | .method s k _ :: ms | .getter s k _ :: ms | .setter s k _ :: ms =>
-    (methodKey? s k).isSome && validMembers ms
-  | _ :: _ => false
 
 private theorem validMembers_noFields {ms : List ClassMember} (h : validMembers ms = true) :
     fieldInits ms = [] ∧ ∀ keys, staticInitializers ms keys = [] := by
@@ -276,22 +249,6 @@ theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
   have keep7 := initSelf_keeps (.obj c) run1 (Extends.refl s) keep6
   rw [run7] at keep7
   exact ⟨.obj c, s7, rfl, hs7.1, keep7⟩
-
-/-- A class with just literal and ambient iterator keys, under the existing
-promise that keeps the intrinsic Symbol binding stable. -/
-def classInitializer? (promises : List HostPromise) (e : Expr) :
-    Option (PLift ((∀ w, HostPromise.Worlds promises w → ∀ r fuel env,
-      Local r (fun _ => False) (evalExpr (W := w) fuel env e)) ∧
-      ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ fuel env (s : State w), bound ≤ fuel → Sized s →
-        ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t ∧ Extends s t)) :=
-  match e with
-  | .cls _ _ _ ms =>
-    if h : validMembers ms = true ∧ HostPromise.intrinsic .unreplacedSymbol ∈ HostPromise.closure promises then
-      some ⟨fun _ hw => classInitializer_local ((HostPromise.closure_worlds hw _ h.2).1) h.1,
-        ms.length + 4, fun _ hw fuel env s enough hs =>
-          classInitializer_completes ((HostPromise.closure_worlds hw _ h.2).1) h.1 env fuel enough s hs⟩
-    else none
-  | _ => none
 
 end CoreJS
 

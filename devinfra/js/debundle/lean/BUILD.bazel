@@ -2476,7 +2476,10 @@ lean_library(
     name = "corejs_string_initializer",
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
     module_system = True,
-    deps = [":corejs_eval_literal_value"],
+    deps = [
+        ":corejs_eval_literal_value",
+        ":corejs_string_initializer_shape",
+    ],
 )
 
 lean_library(
@@ -3128,6 +3131,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ClassInitializer.lean"],
     module_system = True,
     deps = [
+        ":corejs_allocation_shape",
         ":corejs_host_promise",
         ":corejs_ready_completion",
     ],
@@ -3149,6 +3153,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_scope_kernel",
     ],
 )
@@ -3159,6 +3164,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_eval_fuel",
         ":corejs_fresh_property_write",
         ":corejs_linked_cells",
@@ -3228,6 +3234,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_ready_completion",
         ":corejs_scope_kernel",
     ],
@@ -3239,6 +3246,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_ready_completion",
     ],
 )
@@ -3249,6 +3257,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_allocation_shape",
         ":corejs_class_initializer",
         ":corejs_eval_literal_value",
         ":corejs_freeze_initializer",
@@ -3282,6 +3291,47 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_total_initializer_shape",
+    srcs = ["EsmSplit/CoreJS/TotalInitializerShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+    ],
+)
+
+lean_library(
+    name = "corejs_string_initializer_shape",
+    srcs = ["EsmSplit/CoreJS/StringInitializerShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_syntax",
+    ],
+)
+
+lean_library(
+    name = "corejs_allocation_shape",
+    srcs = ["EsmSplit/CoreJS/AllocationShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_primitive_literal",
+        ":corejs_total_initializer_shape",
+    ],
+)
+
+lean_library(
+    name = "corejs_local_pivot_shape",
+    srcs = ["EsmSplit/CoreJS/LocalPivotShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_allocation_shape",
+        ":corejs_linked_pivot_structure",
+        ":corejs_stable_intrinsic_recognition",
+        ":corejs_string_initializer_shape",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_structure",
     srcs = ["EsmSplit/CoreJS/LinkedPivotStructure.lean"],
     module_system = True,
@@ -3305,9 +3355,20 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot_structure",
+        ":corejs_local_pivot_shape",
         ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
     ],
+)
+
+lean_proof_test(
+    name = "local_pivot_shape_axioms_test",
+    modules = ["EsmSplit.CoreJS.LinkedPivotCheck"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.LocalPivotShape.localFor",
+        "CoreJS.LinkedBehavior.checkedLocal?_isSome",
+    ],
+    deps = [":corejs_linked_pivot_check"],
 )
 
 executable_test(
@@ -5185,7 +5246,10 @@ lean_library(
     name = "corejs_ready_completion",
     srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
     module_system = True,
-    deps = [":corejs_quiet_ahead"],
+    deps = [
+        ":corejs_quiet_ahead",
+        ":corejs_total_initializer_shape",
+    ],
 )
 
 lean_library(
@@ -5246,19 +5310,34 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_check",
+        ":corejs_local_pivot_shape",
         ":corejs_ordinary_enum_admission",
         ":corejs_prefix_read_shape",
     ],
 )
 
+executable_test(
+    name = "corejs_run_ahead_test",
+    src = "EsmSplit/CoreJS/RunAheadTest.lean",
+    module_system = True,
+    deps = [":corejs_run_ahead"],
+)
+
 assert_no_deps(
-    name = "corejs_run_ahead_no_prefix_projection_test",
+    name = "corejs_run_ahead_no_eval_test",
     forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_eval_frame$",
+        "//devinfra/js/debundle/lean:corejs_eval_fuel$",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check$",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic$",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_reads$",
         "//devinfra/js/debundle/lean:corejs_prefix_projection$",
     ],
-    targets = ["//devinfra/js/debundle/lean:corejs_run_ahead"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_run_ahead",
+        "//devinfra/js/debundle/lean:corejs_run_ahead_test",
+    ],
 )
 
 lean_library(

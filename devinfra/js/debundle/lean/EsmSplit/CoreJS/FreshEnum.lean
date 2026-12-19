@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.AllocationShape
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.LinkedCells
@@ -9,12 +10,6 @@ public import EsmSplit.CoreJS.ScopeKernel
 public section
 
 namespace CoreJS.FreshEnum
-
-private def body (param : Name) (key value : JSString) : Expr :=
-  .seq (.assign (.member (.var param) (.str key)) (.str value)) (.var param)
-
-private def arrow (name : DisplayName) (param : Name) (key value : JSString) : Func :=
-  .mk name .arrow false [param] [.ret (body param key value)]
 
 open FreshPropertyWrite (literal allocate created)
 
@@ -80,11 +75,6 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     simp only [cell]
   | _ => rfl
 
-/-- A proof-only sequence consumes the same depth as a short-circuiting
-self-read. Its first operand has no effects. -/
-private def argument (padded : Bool) : Expr :=
-  if padded then .seq .undef literal else literal
-
 private theorem args (padded : Bool) (n : Nat) (env : Env) :
     evalArgs (W := w) (n + 5) env [argument padded] = (allocate >>= fun a => pure [Val.obj a]) := by
   cases padded <;> simp only [argument, evalArgs, literal, Expr.argument, evalExpr, evalProps,
@@ -121,9 +111,6 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
     simp only [M.bind_apply, eval]
     cases writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) t <;> rfl
   | _ => rfl
-
-private def expression (padded : Bool) (fname : DisplayName) (param : Name) (key value : JSString) : Expr :=
-  .call (.func (arrow fname param key value)) [argument padded]
 
 private def run (f : Func) (env : Env) (key : String) (value : JSString) : M w Val := do
   let _ ← alloc (funcObject env f)
@@ -165,7 +152,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   change Res.fuel = .ok result t at done_
   contradiction
 
-private theorem frames (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
+theorem frames (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
     {name : String} (decodes : k.toString? = some name) (fuel r : Nat) :
     Local r (fun _ => False) (evalExpr (W := w) fuel env (expression padded fname param k value)) := by
   if enough : 8 ≤ fuel then
@@ -182,7 +169,7 @@ private theorem frames (padded : Bool) (env : Env) (fname : DisplayName) (param 
     · rw [h] at exhausted; contradiction
     · exact (short padded env fname param k value (same ▸ h)).elim
 
-private theorem completes (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
+theorem completes (padded : Bool) (env : Env) (fname : DisplayName) (param : Name) {k value : JSString}
     {name : String} (decodes : k.toString? = some name) (n : Nat) (s : State w) (hs : Sized s) :
     ∃ v final, evalExpr (n + 8) env (expression padded fname param k value) s = .ok v final ∧
       Sized final ∧ Extends s final := by
@@ -204,32 +191,6 @@ private theorem completes (padded : Bool) (env : Env) (fname : DisplayName) (par
   simp only [run, M.bind_apply, allocates, allocatesReceiver, cell, writeObj_of_region outside,
     show FreshPropertyWrite.insertField (.str name) (.str value) = update from rfl, hw]
   rfl
-
-private def paddedArgument? : (e : Expr) → Option ((padded : Bool) ×' e = argument padded)
-  | .obj [.proto .null] => some ⟨false, rfl⟩
-  | .seq .undef (.obj [.proto .null]) => some ⟨true, rfl⟩
-  | _ => none
-
-/-- An inline arrow writes one string-valued member of a fresh null-prototype
-argument, then returns the same parameter. The padded argument arises when
-a linked-prefix certificate removes a read of the still-undefined self cell. -/
-def check {promises : List HostPromise} (e : Expr) :
-    Option (PLift (AllocatingInitializer promises e)) :=
-  match e with
-  | .call (.func (.mk fname .arrow false [p]
-      [.ret (.seq (.assign (.member (.var target) (.str key)) (.str value)) (.var result))])) [arg] => do
-    let ⟨padded, argEq⟩ ← paddedArgument? arg
-    if same : target = p ∧ result = p then
-      match h : key.toString? with
-      | none => none
-      | some name => some ⟨by
-        obtain ⟨rfl, rfl⟩ := same
-        subst arg
-        exact ⟨fun _ _ r fuel env => frames padded env fname _ h fuel r, 8, fun _ _ fuel env s enough hs => by
-          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 8 := ⟨fuel - 8, by omega⟩
-          exact completes padded env fname _ h n s hs⟩⟩
-    else none
-  | _ => none
 
 /-- Preserve the callee, its captured environment, its argument and all body
 effects. A checked undefined self cell selects the fallback at the same fuel

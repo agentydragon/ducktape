@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.EvalLiteralValue
+public import EsmSplit.CoreJS.StringInitializerShape
 
 @[expose] public section
 
@@ -22,28 +23,18 @@ structure StringInitializer (known : Name → Option JSString) (e : Expr) where
       ReadsStrings known env s →
         ∀ fuel, evalExpr fuel env e s = if depth ≤ fuel then .ok (.str text) s else .fuel
 
-/-- Recognize the string additions and conversions produced by an untagged
-template. A name contributes only the value supplied by a checked cell read.
-This does not evaluate a getter or convert an object to a primitive. -/
-def stringInitializer? (known : Name → Option JSString) :
-    (e : Expr) → Option (StringInitializer known e)
-  | .str text =>
-    some
-      ⟨text, 1, by
-        intro w env s h fuel; cases fuel <;> rfl⟩
-  | .var x => do
-    match h : known x with
-    | none =>
-      none
-    | some text =>
-      return ⟨text, 1, by
-          intro w env s reads fuel
-          cases fuel with
-          | zero => rfl
-          | succ n => exact reads x text h⟩
-  | .unary .toString e => do
-    let a ← stringInitializer? known e
-    return ⟨a.text, a.depth + 1, by
+/-- Interpret the recognized tree using the supplied reads of initialized
+string cells. Neither a getter nor an object conversion is admitted. -/
+def StringShape.interpret {known} {e} : StringShape (KnownString known) e → StringInitializer known e
+  | .literal text => ⟨text, 1, by intro w env s h fuel; cases fuel <;> rfl⟩
+  | .named ⟨text, h⟩ => ⟨text, 1, by
+      intro w env s reads fuel
+      cases fuel with
+      | zero => rfl
+      | succ n => exact reads _ text h⟩
+  | .convert arg =>
+    let a := arg.interpret
+    ⟨a.text, a.depth + 1, by
         intro w env s reads fuel
         cases fuel with
         | zero => rfl
@@ -51,10 +42,10 @@ def stringInitializer? (known : Name → Option JSString) :
           n =>
           simp only [evalExpr, M.bind_apply, a.run env s reads n, Nat.add_le_add_iff_right]
           by_cases h : a.depth ≤ n <;> simp only [h, ite_true, ite_false] <;> rfl⟩
-  | .binary .add left right => do
-    let a ← stringInitializer? known left
-    let b ← stringInitializer? known right
-    return ⟨a.text ++ b.text, max a.depth b.depth + 1, by
+  | .append left right =>
+    let a := left.interpret
+    let b := right.interpret
+    ⟨a.text ++ b.text, max a.depth b.depth + 1, by
         intro w env s reads fuel
         cases fuel with
         | zero => rfl
@@ -66,7 +57,9 @@ def stringInitializer? (known : Name → Option JSString) :
             simp only [ha, hb, b.run env s reads n, and_self, and_false, and_true, ite_true,
               ite_false] <;>
             rfl⟩
-  | _ => none
+
+def stringInitializer? (known : Name → Option JSString) (e : Expr) : Option (StringInitializer known e) :=
+  (knownStringShape? known e).map StringShape.interpret
 
 /-- The proof-only literal consumes the same fuel as the expression it replaces. -/
 def paddedString (depth : Nat) (s : JSString) : Expr := paddedValue depth (.str s)

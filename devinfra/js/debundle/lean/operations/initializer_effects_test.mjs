@@ -494,7 +494,10 @@ function checkEnumCrossing(name, promises, observation, Kind) {
         promises.filter((p) => p !== key)
       )
     );
-    assert.deepEqual(refused.refusal.scheduleFailure.missingHostPromises, [key]);
+    const { obligationCode, pivotUnit, missingHostPromises } = refused.refusal.scheduleFailure;
+    assert.equal(obligationCode, "structural_initializer_may_throw_ahead");
+    assert.equal(pivotUnit, initializer);
+    assert.deepEqual(missingHostPromises, [key]);
   }
 }
 
