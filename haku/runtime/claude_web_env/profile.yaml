@@ -32,7 +32,7 @@ background_commands:
     # TODO: investigate why git clone of haku-state takes 4+ minutes over web-home
     # egress (observed 11th run 2026-06-26). 90s timed out every run; bumped to 600s
     # as a stopgap. Root cause unknown — may be egress throttling on large initial
-    # clone, or Forgejo slow on cold start. Check with a fresh clone + timing.
+    # clone, or GitLab slow on cold start. Check with a fresh clone + timing.
     timeout: 600
     after_env: true
   - name: creds banner
