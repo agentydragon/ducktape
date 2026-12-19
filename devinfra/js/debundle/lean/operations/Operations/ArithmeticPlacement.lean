@@ -130,7 +130,9 @@ structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop wh
   machine : ∀ w d fuel, Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
 
 def check? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Comparison s us vs)) := do
-  guard (us.any fun u => u.stmt matches .decl _ _ (.assign (.var _) _))
+  -- A closed product can move across a read even when the assignment
+  -- lies entirely in the unchanged suffix.
+  guard (us.any fun u => u.stmt matches .decl _ _ (.assign (.var _) _) | .decl _ _ (.binary ..))
   let l ← budget? s us
   let r ← budget? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? l.toPrefixBudget r.toPrefixBudget

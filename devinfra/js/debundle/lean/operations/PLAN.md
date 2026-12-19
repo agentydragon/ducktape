@@ -57,9 +57,10 @@ results before jobs and through FIFO drain, live entry exports and
 each original module's public cells. Separately transfer a witnessed
 normal startup. No recursive fuel comparison remains a goal.
 
-**Current gap.** Only strict files with an ordered final proof require
-the all-bound machine family. Behavioral layouts can transfer startup at
-one bound. Require machine agreement at every budget for these layouts too.
+**Strict files.** Ordered and reordered layouts must both carry the
+[all-budget machine proof](Operations/StartupTransfer.lean) through
+[reinstallation](Operations/GraphTrace.lean). A bounded startup check
+alone can still serve an AST-only client.
 The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
@@ -82,8 +83,7 @@ Keep both cases as controls for deletion.
 The [linked step](Operations/LinkedExchange.lean) now checks array
 allocations, redundant private resets and protected constant calls in
 the same traversal as literal and alias writes. The [exchange fixtures](Operations/MachineExchangeTest.lean)
-require the installed machine family after suspension. Requiring that
-family for every strict publication remains open.
+require the installed machine family after suspension.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)

@@ -121,9 +121,9 @@ public def main : IO Unit := do
   let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
     (split [stash, helper] [seed, append, twin]))
   let checked ← IO.ofExcept (checkLinkedMove [] op true)
-  let .exchanged _ (.retained _) _ (.script ..) := checked | throw (IO.userError "lost retained-prefix script")
+  let .exchanged _ (.retained _) _ (.machine _) := checked | throw (IO.userError "lost retained-prefix machine proof")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
-  if layout.checkedFor?.isSome then throw (IO.userError "exposed unconditional retained-prefix startup")
+  unless layout.checkedFor?.isSome do throw (IO.userError "lost retained-prefix machine family")
   IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"
   for n in [0, 2, 24] do
     let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)

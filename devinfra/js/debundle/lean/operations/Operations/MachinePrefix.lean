@@ -4,6 +4,7 @@ public import Operations.MachineDeclaration
 public import Operations.MachineDenseSpread
 public import Operations.MachineBaseClass
 public import Operations.MachineObject
+public import Operations.MachineLiteralBudget
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.StateMatch
 
@@ -160,7 +161,7 @@ def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
     | _ => false
   MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
-    MachineDeclaration.literalObject? s u <|> MachineObject.check? s u <|>
+    MachineDeclaration.literalObject? s u <|> MachineLiteralBudget.check? s u <|> MachineObject.check? s u <|>
     MachineDeclaration.baseClass? s u <|>
     (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
     <|> MachineDeclaration.function? s u

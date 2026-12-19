@@ -140,26 +140,34 @@ def check? (initial : State w) (us vs : List LinkedUnit) (n : Nat) (script : Opt
       let ⟨low⟩ ← low? m.pre m.pivot (n+2) m.cost initial
       return ⟨m.runs n initial low⟩) us vs script
 
-/-- Supply the original-row comparison for an already admitted placement.
-The prefix and declaration budgets make the low-fuel premise independent of
-world and display. The caller still owns the prepared common suffix. -/
+/-- Check the already oriented insertion, including the actual target captures. -/
+def preparedLeft? (ready : State World.probe) (a b : List LinkedUnit) (steps : Option (List Nat)) :
+    Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready a b)) := do
+  let m ← insertion? a b steps
+  let pre ← MachinePrefix.prefixBudget? ready m.pre false
+  let decl ← MachineDeclaration.scalar? pre.next m.pivot
+  return ⟨by
+    intro w _ d n
+    apply m.runs
+    intro t ok _
+    rw [pre.run _ _ trivial] at ok
+    split at ok <;> cases ok
+    have ran := decl.run (n+2) w trivial d
+    split at ran
+    · exact Or.inl ran
+    · exact Or.inr ⟨_, _, ran⟩⟩
+
+/-- The first crossed pair determines which side contains the declaration.
+A rejected insertion cannot try the positions again in reverse. -/
 def prepared? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready work.left work.right)) := do
-  eitherDirection? (R := MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready)
-    (fun eq w hw d n => (eq w hw d n).symm) (fun a b steps => do
-    let m ← insertion? a b steps
-    let pre ← MachinePrefix.prefixBudget? work.pair.before.ready m.pre false
-    let decl ← MachineDeclaration.scalar? pre.next m.pivot
-    return ⟨by
-      intro w _ d n
-      apply m.runs
-      intro t ok _
-      rw [pre.run _ _ trivial] at ok
-      split at ok <;> cases ok
-      have ran := decl.run (n+2) w trivial d
-      split at ran
-      · exact Or.inl ran
-      · exact Or.inr ⟨_, _, ran⟩⟩) work.left work.right plan.get
+  let some (i :: steps) := plan.get | none
+  let u ← work.left[i]?
+  if u.stmt matches .expr .. then
+    preparedLeft? work.pair.before.ready work.left work.right (some (i :: steps))
+  else
+    let ⟨rev⟩ ← preparedLeft? work.pair.before.ready work.right work.left (some (i :: steps).reverse)
+    return ⟨fun w hw d n => (rev w hw d n).symm⟩
 
 /-- Lift a comparison of the actual prepared prefixes across their checked
 common suffix. This proves only the requested pre-job checkpoint. -/

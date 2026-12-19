@@ -76,62 +76,65 @@ theorem ReferenceRun.strictSource_iff (run : ReferenceRun ps p d w referenceFuel
     (run.strictSource strength).isOk ↔ run.certificate.isOk ∧ strength = .allOutcomes := by
   cases cert : run.certificate <;> cases strength <;> simp [strictSource, cert, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure, throw, MonadExceptOf.throw]
 
-/-- Keep the reference world's identity while transferring the checked
-schedule. The CLI packages this witness existentially for readback. -/
-def checkStartupAt
-    (completed : StartupCompletes ps p d w referenceFuel)
-    (layout : CheckedSchedule ps p q)
-    (_exactLevel : layout.proof.strength = .allOutcomes) :
-    Except String (PLift (StartupAt ps p q d w referenceFuel)) := do
-  match layout.proof with
-  | .ordered saved => completed.orderedAtReference layout.pair saved.machine
-  | .behavioral _ _ plan =>
-    if let some ⟨checked⟩ := plan.checkedFor? layout.pair then
-      return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
-    let l := layout.pair.before.forWorld w d
-    let r := layout.pair.after.forWorld w d
-    let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
-    return ⟨completed.transfer same⟩
+/-- One decision for the two consumers of the same installed schedule. The
+bounded startup can succeed even when the saved family is absent. -/
+structure StartupDecision (ps : List HostPromise) (p q : Program) (d : Display) (w : World) where
+  atReference : Except String (PLift (StartupAt ps p q d w referenceFuel))
+  publicationFamily : atReference.isOk = true →
+    Except String (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q))
 
-/-- At the reference bound, strict ordered startup accepts exactly the
-placements that carry a machine witness. Structural order alone is insufficient. -/
+def CheckedSchedule.prepareStartup (layout : CheckedSchedule ps p q)
+    (completed : StartupCompletes ps p d w referenceFuel)
+    (_level : layout.proof.strength = .allOutcomes) : StartupDecision ps p q d w :=
+  match layout.proof with
+  | .ordered saved =>
+    ⟨completed.orderedAtReference layout.pair saved.machine, fun accepted => do
+      have present : saved.machine.isSome = true := by
+        cases h : saved.machine <;> simp_all [StartupCompletes.orderedAtReference, Except.isOk,
+          Except.toBool, bind, pure, Except.pure, throw]
+      let some ⟨family⟩ := MachineFamily.orderedFromWitness? ps layout.pair saved present
+        | throw "cannot publish ordered layout: first machine tick not certified"
+      return ⟨family⟩⟩
+  | .behavioral _ _ plan =>
+    match plan.checkedFor? layout.pair with
+    | some ⟨family⟩ =>
+      ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
+    | none =>
+      ⟨(do
+          let l := layout.pair.before.forWorld w d
+          let r := layout.pair.after.forWorld w d
+          let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
+          return ⟨completed.transfer same⟩), fun _ =>
+        .error "cannot publish behavioral layout: machine agreement not certified at every fuel"⟩
+
+def checkStartupAt (completed : StartupCompletes ps p d w referenceFuel)
+    (layout : CheckedSchedule ps p q) (level : layout.proof.strength = .allOutcomes) :=
+  (layout.prepareStartup completed level).atReference
+
 theorem checkStartupAt_ordered_iff (completed : StartupCompletes ps p d w referenceFuel)
     (pair : CheckedProbePair p q) (saved : OrderedPlacement p q) :
     (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl).isOk ↔ saved.machine.isSome := by
-  cases h : saved.machine <;> simp [checkStartupAt, StartupCompletes.orderedAtReference, h,
-    Except.isOk, Except.toBool, pure, Except.pure, throw]
+  cases h : saved.machine <;> simp [checkStartupAt, CheckedSchedule.prepareStartup,
+    StartupCompletes.orderedAtReference, h, Except.isOk, Except.toBool, pure, Except.pure, throw]
 
-/-- The shared startup check already established the saved machine witness.
-Only physical publication needs the remaining one-tick comparison. -/
-def CheckedSchedule.publicationFamily (layout : CheckedSchedule ps p q)
-    {completed : StartupCompletes ps p d w referenceFuel}
-    {level : layout.proof.strength = .allOutcomes}
-    (accepted : (checkStartupAt completed layout level).isOk = true) :
-    Except String (PLift (layout.proof.OrderedFamily q)) := do
-  match tag : layout.proof with
-  | .ordered saved =>
-    have present : saved.machine.isSome = true := by
-      apply (checkStartupAt_ordered_iff completed layout.pair saved).mp
-      cases layout with
-      | mk pair proof =>
-        simp only at tag
-        subst proof
-        exact accepted
-    let some ⟨family⟩ := MachineFamily.orderedFromWitness? ps layout.pair saved present
-      | throw "cannot publish ordered layout: first machine tick not certified"
-    return ⟨fun _ => family⟩
-  | .behavioral .. => return ⟨by simp [MoveProof.OrderedFamily, tag]⟩
-
-/-- The additional ordered obligation is exactly the first tick. It can
-fail even though the reference run and its transfer both succeeded. -/
 theorem publicationFamily_ordered_iff (completed : StartupCompletes ps p d w referenceFuel)
     (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
     (accepted : (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl).isOk = true) :
-    (CheckedSchedule.publicationFamily ⟨pair, .ordered saved⟩
-      (completed := completed) (level := rfl) accepted).isOk ↔ linkedStart pair = true := by
+    ((CheckedSchedule.prepareStartup ⟨pair, .ordered saved⟩ completed rfl).publicationFamily accepted).isOk
+      ↔ linkedStart pair = true := by
   cases h : linkedStart pair <;>
-    simp [CheckedSchedule.publicationFamily, MachineFamily.orderedFromWitness?, h, Except.isOk, Except.toBool,
-      pure, Except.pure, throw]
+    simp [CheckedSchedule.prepareStartup, MachineFamily.orderedFromWitness?, h, Except.isOk, Except.toBool, pure, Except.pure, throw]
+
+/-- A successful reference transfer cannot upgrade a bounded exchange
+script to a publication proof. The saved evidence must cover all budgets. -/
+theorem publicationFamily_behavioral_iff (completed : StartupCompletes ps p d w referenceFuel)
+    (pair : CheckedProbePair p q) (evidence : BehaviorEvidence ps p q .allOutcomes)
+    (plan : ExchangePlan ps p q)
+    (accepted : (checkStartupAt completed ⟨pair, .behavioral .allOutcomes evidence plan⟩ rfl).isOk = true) :
+    ((CheckedSchedule.prepareStartup ⟨pair, .behavioral .allOutcomes evidence plan⟩ completed rfl).publicationFamily
+      accepted).isOk ↔ (plan.checkedFor? pair).isSome := by
+  cases h : plan.checkedFor? pair <;>
+    simp [CheckedSchedule.prepareStartup, h, Except.isOk, Except.toBool]
 
 /-- A strict publication also requires an exact placement and a
 completed reference run in the admitted world. -/

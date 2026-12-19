@@ -46,7 +46,7 @@ machine agreement at every budget.
    a script alone from a saved family at the weaker displayed level, and
    `preview_receipt_axioms_test` for the staged guarantee.
 4. **Normal startup.** `ReportSink.checkRun` requires
-   [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
+   [`strictSource` and `prepareStartup`](Operations/StartupTransfer.lean).
    The source must finish normally in an admitted world. The checker
    proves equality before the job drain at the startup bound, reusing
    a saved machine proof when available. [`StartupAt`](Operations/StartupCheckpoint.lean) retains that
@@ -62,7 +62,7 @@ machine agreement at every budget.
    freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
    checks any physical slices against accepted moves. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
-   For strict files with an ordered final proof, [`PublishedStartup`](Operations/GraphTrace.lean)
+   For all strict files, [`PublishedStartup`](Operations/GraphTrace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 

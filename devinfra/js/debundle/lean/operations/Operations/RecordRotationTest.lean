@@ -100,10 +100,11 @@ public def main : IO Unit := do
     let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
     let bounded := (checkBeforeJobs admitted l r 4 (some layout)).isOk
     let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
-    let .behavioral .allOutcomes _ (.script _ steps) := layout.proof
+    let .behavioral .allOutcomes _ (.conditional family _ steps) := layout.proof
       | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
+    have _all (n : Nat) := family.before w admitted [] n
     let steps := steps.materialize
-    unless steps == plan && !layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
+    unless steps == plan && layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
         low && !stripped && bounded && started do
       throw (IO.userError s!"record route: steps={steps}, raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}, low={low}, stripped={stripped}, bounded={bounded}, startup={started}")
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")

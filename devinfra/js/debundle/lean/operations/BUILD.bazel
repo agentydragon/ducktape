@@ -2837,6 +2837,7 @@ lean_library(
     deps = [
         ":operations_machine_construction",
         ":operations_machine_exchange",
+        ":operations_machine_literal_budget",
         ":operations_machine_prefix",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_host_admission",
@@ -2969,9 +2970,11 @@ lean_library(
         ":operations_dense_decision",
         ":operations_joint_decision",
         ":operations_linked_exchange",
+        ":operations_linked_pivot_placement",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
+        ":operations_machine_literal_script",
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
@@ -6093,6 +6096,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_literal_budget",
+    testonly = False,
+    srcs = ["Operations/MachineLiteralBudget.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_region",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
     name = "operations_machine_object",
     testonly = False,
     srcs = ["Operations/MachineObject.lean"],
@@ -6100,8 +6117,39 @@ lean_library(
     deps = [
         ":operations_machine_class_world",
         ":operations_machine_declaration",
+        ":operations_machine_literal_budget",
         ":operations_machine_projection",
         ":operations_machine_region",
+    ],
+)
+
+executable_test(
+    name = "machine_literal_budget_test",
+    src = "Operations/MachineLiteralBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_literal_budget",
+        ":operations_machine_object",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_literal_budget_axioms_test",
+    modules = [
+        "Operations.MachineLiteralBudget",
+        "Operations.MachineObject",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLiteralBudget.allocated",
+        "EsmSplit.Approaches.Operations.MachineLiteralBudget.regexp",
+        "EsmSplit.Approaches.Operations.MachineLiteralBudget.plain?",
+        "EsmSplit.Approaches.Operations.MachineLiteralBudget.check?",
+        "EsmSplit.Approaches.Operations.MachineObject.initStep",
+        "EsmSplit.Approaches.Operations.MachineObject.check?",
+    ],
+    deps = [
+        ":operations_machine_literal_budget",
+        ":operations_machine_object",
     ],
 )
 
@@ -6114,6 +6162,7 @@ lean_library(
         ":operations_machine_base_class",
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
+        ":operations_machine_literal_budget",
         ":operations_machine_object",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -6451,8 +6500,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CheckedSchedule.checkedFor?",
         "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartupAt_ordered_iff",
-        "EsmSplit.Approaches.Operations.CheckedSchedule.publicationFamily",
+        "EsmSplit.Approaches.Operations.CheckedSchedule.prepareStartup",
         "EsmSplit.Approaches.Operations.publicationFamily_ordered_iff",
+        "EsmSplit.Approaches.Operations.publicationFamily_behavioral_iff",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
         "EsmSplit.Approaches.Operations.checkLinkedStartup",

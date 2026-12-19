@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineClassWorld
 public import Operations.MachineDeclaration
+public import Operations.MachineLiteralBudget
 public import Operations.MachineProjection
 public import Operations.MachineRegion
 
@@ -39,17 +40,18 @@ private theorem writeStep (made : createData a (.str key) v s = .ok () t)
 /-- A function literal captures bindings without reading their values.
 Its allocation must be visible when the property is defined. -/
 private structure Value (s : State World.probe) (env : Env) (rhs : Expr) where
+  cost : Nat
   result : Val
   next : State World.probe
   operand : ∀ w r, MachineRegion.Operand w r (fun _ => False) env rhs
   function : ∀ f, rhs = .func f → makeFunc env f f.display s = .ok result next
-  step : ∀ w d k n, Machine.run (n+1) (.expr env rhs, k) (linkState w d s) =
+  step : ∀ w d k n, Machine.run (n+cost) (.expr env rhs, k) (linkState w d s) =
     Machine.run n (.ret (.val result), k) (linkState w d next)
 
 private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
   | .func f =>
     match made : makeFunc env f f.display s with
-    | .ok v t => some ⟨v, t, fun _ _ => MachineRegion.Operand.func f, by intro g h; cases h; exact made, by
+    | .ok v t => some ⟨1, v, t, fun _ _ => MachineRegion.Operand.func f, by intro g h; cases h; exact made, by
         intro w d k n
         have linked := makeFunc_from_probe made w d
         change ((Next.over k <$> guarded (do
@@ -58,25 +60,25 @@ private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option
         rfl⟩
     | _ => none
   | rhs => do
-    let some v := rhs.literalValue?.attach | none
-    return ⟨v.val, s, fun _ _ => MachineRegion.Operand.literal v.property, by
-      intro f h
-      subst rhs
-      have hit := v.property
-      contradiction, fun _ _ => MachineProjection.Reads.literal v.property⟩
+    let v ← MachineLiteralBudget.plain? s rhs
+    return ⟨v.cost, v.value, s, fun w r => v.operand w r env,
+      fun f h => (v.notFunc f h).elim, fun w d => v.run (linkState w d s) env⟩
 
-theorem initStep {mid : State w} (hit : text.toString? = some key)
-    (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
+theorem initStep {mid : State w} {cost : Nat} (hit : text.toString? = some key)
+    (read : ∀ k n, Machine.run (n+cost) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
     (made : createData a (.str key) v mid = .ok () t) (ps : List PropDef) (k : List Frame) (n : Nat) :
     Machine.run n (.props env a (.init (.str text) rhs :: ps), k) s =
-      if n < 6 then .fuel else Machine.run (n-6) (.props env a ps, k) t := by
-  match n with
-  | 0 | 1 | 2 => rfl
-  | 3 => rw [keyStep hit]; rfl
-  | 4 => rw [keyStep hit, read]; rfl
-  | 5 => rw [keyStep hit, read, writeStep made]; rfl
-  | n+6 =>
-    rw [ite_eq_right (by omega), keyStep hit, read, writeStep made]
+      if n < cost+5 then .fuel else Machine.run (n-(cost+5)) (.props env a ps, k) t := by
+  have advance (m : Nat) : Machine.run (m+1+cost+3) (.props env a (.init (.str text) rhs :: ps), k) s =
+      Machine.run m (.ret .unit, .propsRest env a ps :: k) t := by
+    rw [keyStep hit, read, writeStep made]
+  by_cases low : n < cost+5
+  · rw [ite_eq_left low]
+    have le := (Machine.Suspending.mono (W := w) n (0+1+cost+3) (by omega)).run
+      (.props env a (.init (.str text) rhs :: ps), k) s
+    exact le.elim (fun h => h) (fun h => h.trans (advance 0))
+  · rw [ite_eq_right low, show n = (n-(cost+5))+1+1+cost+3 by omega, advance]
+    rw [show n-(cost+5)+1+1+cost+3-(cost+5) = n-(cost+5) by omega]
     rfl
 
 /-- The declaration publishes the finished object. A var declaration
@@ -118,15 +120,15 @@ inductive Fields (kind : DeclKind) (env : Env) (x : Name) (a : Addr) :
 The empty tail consumes four ticks: props, objectDone, the declaration and return. -/
 private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     (bound : env.vars.lookup x = some dest) (own : a.region ≠ 0) (s : State World.probe) :
-    (ps : List PropDef) → Option {t : State World.probe //
+    (ps : List PropDef) → Option ((cost : Nat) × {t : State World.probe //
       Fields kind env x a s ps t ∧
       (∀ w r, MachineRegion.Fields w r (fun _ => False) env ps) ∧
       ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
         Ret.flow?) (linkState w d s) =
-        if n < ps.length * 6 + 4 then .fuel else .ok .normal (linkState w d t)}
+        if n < cost then .fuel else .ok .normal (linkState w d t)})
   | [] => do
     let some ⟨_, written⟩ := publish? s kind env x dest a bound | none
-    return ⟨s.assign dest (.obj a), .done written, fun _ _ => MachineRegion.Fields.nil, by
+    return ⟨4, s.assign dest (.obj a), .done written, fun _ _ => MachineRegion.Fields.nil, by
       intro w d n
       match n with
       | 0 | 1 | 2 => rfl
@@ -147,18 +149,17 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     let value ← value? s env rhs
     match made : createData a (.str key.val) value.result value.next with
     | .ok () mid =>
-      let some ⟨t, trace, fields, tail⟩ := properties? kind env x dest a bound own mid ps | none
-      return ⟨t, .init key.property value.function made trace,
+      let some ⟨cost, t, trace, fields, tail⟩ := properties? kind env x dest a bound own mid ps | none
+      return ⟨value.cost+5+cost, t, .init key.property value.function made trace,
         fun w r => MachineRegion.Fields.init (MachineRegion.Operand.literal (v := .str text) rfl)
           (value.operand w r) (fields w r), by
         intro w d n
         have written := createData_from_probe own made w d
         rw [M.bind_apply, initStep key.property (value.step w d) written]
-        simp only [List.length_cons]
-        by_cases short : n < 6
+        by_cases short : n < value.cost+5
         · rw [ite_eq_left short, ite_eq_left (by omega)]
         rw [ite_eq_right short, ← M.bind_apply, tail]
-        simp only [show n-6 < ps.length * 6 + 4 ↔ n < (ps.length + 1) * 6 + 4 by omega]⟩
+        simp only [show n-(value.cost+5) < cost ↔ n < value.cost+5+cost by omega]⟩
     | _ => none
   | _ => none
 
@@ -180,7 +181,7 @@ inductive Publication (s : State World.probe) : LinkedUnit → State World.probe
       (own : a.region ≠ 0) (fields : Fields kind env x a t ps u) :
       Publication s (id, .decl kind x (.obj ps), env) {u with region := 0}
 
-/-- Two entry ticks, six per property and four for the final continuation. -/
+/-- Two entry ticks, five plus the value cost per property and four for the final continuation. -/
 private def object? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Name)
     (ps : List PropDef) (env : Env) : Option
       {b : MachineDeclaration.Budget s (id, .decl kind x (.obj ps), env) //
@@ -191,8 +192,8 @@ private def object? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Na
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a t =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨u, trace, fields, done⟩ ← properties? kind env x dest.val a dest.property own t ps
-      return ⟨⟨ps.length * 6 + 6, {u with region := 0}, by
+      let ⟨cost, u, trace, fields, done⟩ ← properties? kind env x dest.val a dest.property own t ps
+      return ⟨⟨cost + 2, {u with region := 0}, by
         intro fuel w _ d
         match fuel with
         | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
@@ -205,8 +206,8 @@ private def object? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Na
           change Machine.execStmt (n+2) env (.decl kind x (.obj ps))
             {linkState w d s with region := id+1} = _ at ran
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
-            modifyState, M.bind_apply, ran, show n+2 < ps.length * 6 + 6 ↔ n < ps.length * 6 + 4 by omega]
-          by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩,
+            modifyState, M.bind_apply, ran, show n+2 < cost + 2 ↔ n < cost by omega]
+          by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩,
         .put made own trace, fun w => MachineRegion.Operand.record (fields w (id+1))⟩
     | _ => none
 
