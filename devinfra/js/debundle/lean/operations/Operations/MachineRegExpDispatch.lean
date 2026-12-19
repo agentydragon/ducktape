@@ -30,6 +30,8 @@ def dispatch? (ps : List HostPromise) (s : State World.probe)
     | .decl _ _ (.new ..), .decl .const _ (.num _)
     | .decl .const _ (.num _), .decl _ _ (.new ..) =>
       (directSwap? ps s [a,b] vs plan).map fun swap => .direct swap.down
+    | .decl .var _ (.call ..), .decl .var _ (.num _)
+    | .decl .var _ (.call ..), .decl .var _ (.obj _)
     | .decl .var _ (.call ..), .decl .var _ (.regexp _) =>
       (factorySwap? ps s [a,b] vs plan).map fun swap => .factory swap.down
     | _, _ => none
@@ -37,6 +39,8 @@ def dispatch? (ps : List HostPromise) (s : State World.probe)
     match b.stmt, c.stmt with
     | .decl .var _ (.new ..), .decl .var _ (.regexp _) =>
       (directReader? ps s [a,b,c] vs plan).map fun swap => .directReader swap.down
+    | .decl .var _ (.call ..), .decl .var _ (.num _)
+    | .decl .var _ (.call ..), .decl .var _ (.obj _)
     | .decl .var _ (.call ..), .decl .var _ (.regexp _) =>
       (factoryReader? ps s [a,b,c] vs plan).map fun swap => .factoryReader swap.down
     | _, _ => none

@@ -1770,7 +1770,6 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
     targets = [
         "//devinfra/js/debundle/lean:corejs_allocating_initializer",
-        "//devinfra/js/debundle/lean:corejs_callee_read_prefix",
         "//devinfra/js/debundle/lean:corejs_freeze_initializer",
         "//devinfra/js/debundle/lean:corejs_fresh_enum",
         "//devinfra/js/debundle/lean:corejs_invocation_frame",
@@ -4513,42 +4512,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_callee_interference",
-    srcs = ["EsmSplit/CoreJS/CalleeInterference.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_fragment",
-        ":corejs_program_link",
-    ],
-)
-
-assert_no_deps(
-    name = "corejs_callee_interference_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean:corejs_callee_interference"],
-)
-
-lean_library(
-    name = "corejs_callee_read_prefix",
-    srcs = ["EsmSplit/CoreJS/CalleeReadPrefix.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_callee_interference",
-        ":corejs_move_local",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_callee_read_prefix_axioms_test",
-    modules = ["EsmSplit.CoreJS.CalleeReadPrefix"],
-    required_theorems = ["CoreJS.CalleeReadPrefix.preserves"],
-    deps = [":corejs_callee_read_prefix"],
-)
-
-lean_library(
     name = "corejs_string_append_prefix",
     srcs = ["EsmSplit/CoreJS/StringAppendPrefix.lean"],
     module_system = True,
@@ -4635,30 +4598,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_schedule$",
     ],
     targets = ["//devinfra/js/debundle/lean:corejs_regexp_factory_runtime"],
-)
-
-lean_library(
-    name = "corejs_regexp_factory",
-    srcs = ["EsmSplit/CoreJS/RegExpFactory.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_callee_read_prefix",
-        ":corejs_evaluator_frame",
-        ":corejs_exact_projected_swap",
-        ":corejs_fresh_cell",
-        ":corejs_host_promise",
-        ":corejs_link_world",
-        ":corejs_opaque_frame",
-        ":corejs_ready_completion",
-        ":corejs_regexp_factory_runtime",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_regexp_factory_axioms_test",
-    modules = ["EsmSplit.CoreJS.RegExpFactory"],
-    required_theorems = ["CoreJS.RegExpFactory.check?"],
-    deps = [":corejs_regexp_factory"],
 )
 
 lean_library(

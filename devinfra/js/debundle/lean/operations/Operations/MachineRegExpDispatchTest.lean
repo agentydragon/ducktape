@@ -64,4 +64,10 @@ public def main : IO Unit := do
     check filtered s [box,row,lit] [lit,box,row] [1,0] .miss
     check ps s [box,row,lit] [lit,box,tail] [1,0] .miss
     check ps s [tail,row,lit] [lit,tail,row] [1,0] .miss
+  let record : LinkedUnit := (lit.id, .decl .var "item" (.obj [.init (.str "tag") (.num 1)]), lit.env)
+  for peer in [tail,record] do
+    check ps s [call,peer] [peer,call] [0] .factory
+    check ps s [box,call,peer] [peer,box,call] [1,0] .factoryReader
+    check filtered s [box,call,peer] [peer,box,call] [1,0] .miss
+    check ps s [box,call,peer] [peer,box,call] [0,1] .miss
   check ps s [box,tail,lit] [lit,box,tail] [1,0] .miss

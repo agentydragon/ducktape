@@ -2628,7 +2628,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_stable_projection",
-        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
 
@@ -2812,7 +2812,6 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_regexp",
-        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )

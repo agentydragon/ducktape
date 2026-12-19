@@ -109,8 +109,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     let resolve := MachineRegExp.resolveFactory? moved.promises initial
     unless (resolve none (some (lit.id+1)) readerBudget.next aliasCall).isSome do
       throw (IO.userError "expected a live factory at the reached state")
-    if (resolve (some (box.id+1)) (some (lit.id+1)) readerBudget.next aliasCall).isSome ||
-        (RegExpFactory.check? moved.promises initial [box] aliasCall lit).isSome then
+    if (resolve (some (box.id+1)) (some (lit.id+1)) readerBudget.next aliasCall).isSome then
       throw (IO.userError "accepted a callee cell in the reader region")
     for n in [:13] do
       have _machine := budget.run n world trivial []
@@ -122,8 +121,6 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     let vs := work.rows.after.units
     let script := ExactProjectedSwap.scriptFor us vs
     unless script == some [1,0] do throw (IO.userError s!"unexpected reader script: {repr script}")
-    unless (StableRead.check moved.promises original.link.ready us vs script).isOk do
-      throw (IO.userError "reader move does not pass the original projection")
     let plan := Thunk.mk fun _ => script
     let check := MachineRegExp.factoryReader? moved.promises original.link.ready work.left work.right
     let some ⟨swap⟩ := check plan | throw (IO.userError "missing reader factory exchange")

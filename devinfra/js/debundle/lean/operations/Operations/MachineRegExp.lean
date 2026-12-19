@@ -159,7 +159,7 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
     (resolveFactory? ps s none none s (id, .decl .var x (.call (.var f) [.str text]), env)).map fun row => row.val
   | u => (direct? ps s u).map fun row => row.budget
 
-/-- As in RegExpFactory.check?, the call precedes the local pivot.
+/-- The call precedes the local pivot.
 The pivot must leave both the callee binding and the closure untouched. -/
 structure FactorySwap (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
   rows : ∃ a b c d l r t, us = [a,b] ∧ vs = [c,d] ∧
@@ -173,11 +173,11 @@ def factorySwap? (ps : List HostPromise) (s : State World.probe) :
     guard (a.id != b.id && owned s a && owned s b)
     let native := nativeRead ps
     let ⟨call, first⟩ ← resolveFactoryWith? ps s native none (some (b.id+1)) s a
-    let lit ← directWith? ps native call.next b
+    let lit ← pivot? ps native a call.next b
     let .isTrue literal := (inferInstance : Decidable (lit.native = false)) | none
     guard (plan.get == some [0])
     let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
-    let moved ← directWith? ps native s c
+    let moved ← pivot? ps native a s c
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
     let ⟨last, finalCall⟩ ← resolveFactoryWith? ps s native none none moved.budget.next d
     let left := MachinePrefix.pair call lit.budget

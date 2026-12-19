@@ -1,7 +1,6 @@
 module
 
 import Operations.MachineRegExp
-import Operations.StableRead
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -19,7 +18,7 @@ public def main : IO Unit := do
   let [_, box, call, lit, tail] := unitsOf linked | throw (IO.userError "missing factory rows")
   let us := [call,lit]
   let vs := [lit,call]
-  let script := ExactProjectedSwap.scriptFor (us ++ [tail]) (vs ++ [tail])
+  let script := ExchangeScript.scriptFor (us ++ [tail]) (vs ++ [tail])
   let plan := Thunk.mk fun _ => script
   let ps := [HostPromise.ecmascript]
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
@@ -27,8 +26,8 @@ public def main : IO Unit := do
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) ps)
   let .ok () reached := Machine.runUnits 27 [box] s | throw (IO.userError "reader failed")
   for start in [s, reached] do
-    unless (StableRead.check ps start (us ++ [tail]) (vs ++ [tail]) script).isOk do
-      throw (IO.userError "promoted a refused factory exchange")
+    unless (MachineRegExp.compare? ps start (us ++ [tail]) (vs ++ [tail])).isSome do
+      throw (IO.userError "factory exchange changed the suffix run")
     let some ⟨swap⟩ := MachineRegExp.factorySwap? ps start us vs plan
       | throw (IO.userError "lost factory exchange")
     let ready := linkState w [] start
@@ -41,11 +40,10 @@ public def main : IO Unit := do
         | _ => throw (IO.userError "unexpected machine result")
   let some src := call.env.vars.lookup "build" | throw (IO.userError "missing factory cell")
   let .ok fn _ := readVar box.env "box" reached | throw (IO.userError "missing reader object")
-  unless (RegExpFactory.check? ps s [box] call lit).isSome do
+  unless (MachineRegExp.resolveFactory? ps s (some (box.id+1)) (some (lit.id+1)) reached call).isSome do
     throw (IO.userError "lost factory exchange after a preserving prefix")
   let replaced := reached.assign src fn
-  if (RegExpFactory.check? ps replaced [] call lit).isSome ||
-      (MachineRegExp.factorySwap? ps replaced us vs plan).isSome then
+  if (MachineRegExp.factorySwap? ps replaced us vs plan).isSome then
     throw (IO.userError "trusted the declaration after replacing the callee")
   if (MachineRegExp.factorySwap? [] reached us vs plan).isSome then
     throw (IO.userError "accepted a call without the native promise")
@@ -60,7 +58,5 @@ public def main : IO Unit := do
   let after := [lit,redirected]
   unless (MachineRegExp.compare? ps s before after).isSome do
     throw (IO.userError "expected matching machine budgets for the aliased parameter")
-  if (RegExpFactory.check? ps s [] redirected lit).isSome then
-    throw (IO.userError "old factory rule accepted a missing destination")
   if (MachineRegExp.factorySwap? ps s before after plan).isSome then
     throw (IO.userError "used the parameter allocation to initialize the destination")

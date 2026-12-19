@@ -49,6 +49,11 @@ inductive Write (ps : List HostPromise) (s : State World.probe) :
       (r : SharedPrefix.ResolvedWrite env x (.num n)) (value : r.source.Value s v) :
       Write ps s (id, .decl .const x (.num n), env) false {s.assign r.dest v with region := 0}
 
+  | marker {u : LinkedUnit} (b : MachineDeclaration.Budget s u)
+      (shape : match u.stmt with
+        | .decl .var _ (.num _) | .decl .var _ (.obj _) => True
+        | _ => False) : Write ps s u false b.next
+
 structure Direct (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) where
   budget : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u
   native : Bool
@@ -103,6 +108,18 @@ def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State Worl
           intro w hw r t a made k n
           exact constructed (read w hw) h made env k n)
   | _ => none
+
+/-- A factory can also cross an ordinary numeric or object declaration.
+Check its actual write in each order with no native spread assumption. -/
+def pivot? (ps : List HostPromise) (native : NativeRead ps) (middle : LinkedUnit)
+    (s : State World.probe) (u : LinkedUnit) : Option (Direct ps s u) := do
+  if middle.stmt matches .decl .var _ (.call ..) then
+    match h : u.stmt with
+    | .decl .var _ (.num _) | .decl .var _ (.obj _) =>
+      let b ← MachinePrefix.ordinary? false s u
+      return ⟨⟨b.threshold, b.next, fun n w _ => b.run n w trivial⟩, false, .marker b (by rw [h]; trivial)⟩
+    | _ => pure ()
+  directWith? ps native s u
 
 @[expose] def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (Direct ps s u) :=

@@ -1,7 +1,7 @@
 module
 
 public import Operations.StableProjection
-public import EsmSplit.CoreJS.RegExpFactory
+public import EsmSplit.CoreJS.ExactProjectedSwap
 
 public section
 
@@ -46,7 +46,6 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
     | _ => false
   let rule (pre : List LinkedUnit) (x y : LinkedUnit) :
       Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) :=
-      ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩) <|>
       (if eligible then projectedPair? ps ready pre x y else none)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)
     (Step := Step ps ready) Step.exactRuns
