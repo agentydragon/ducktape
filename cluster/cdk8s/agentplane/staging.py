@@ -813,6 +813,7 @@ def environment() -> Environment:
         independent_volume_defaults=True,
         native_session_handoff=True,
         embed_environment_api=True,
+        route_environment_api=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

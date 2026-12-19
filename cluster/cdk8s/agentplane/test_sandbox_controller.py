@@ -69,7 +69,16 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
         for doc in staging_manifests
         if doc["kind"] == "Service" and selector.items() <= doc["metadata"].get("labels", {}).items()
     )
-    assert service["metadata"]["name"] == sandbox_controller.NAME
+    controller = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    assert service["spec"]["selector"].items() <= controller["spec"]["template"]["metadata"]["labels"].items()
+    management = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
+    sessions = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]
+    selector = management["spec"]["selector"]
+    assert selector.items() <= sessions["metadata"]["labels"].items()
+    assert not selector.items() <= controller["spec"]["template"]["metadata"]["labels"].items()
+    assert one(management["spec"]["ports"])["targetPort"] in {
+        p["containerPort"] for p in one(sessions["spec"]["containers"])["ports"]
+    }
     endpoint = one(monitor["spec"]["endpoints"])
     port = one(port for port in service["spec"]["ports"] if port["name"] == endpoint["port"])
     assert port["targetPort"] == int(controller_settings.metrics_bind_address.rsplit(":", 1)[1])
