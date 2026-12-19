@@ -1281,6 +1281,52 @@ flowchart LR
     CLAUDE_CUSTOM_SAMPLER[Stale PR: custom Claude sampler evidence]
 ```
 
+### CI cost and Session resilience
+
+The following TODOs are independently ready unless a prerequisite is named. The CI reports
+can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
+[test tiers](../docs/test_tiers.md) when choosing a fixture.
+
+- **`CI_CRITICAL_PATH` — profile PR latency.** Sample a documented range of BuildBuddy PR
+  invocations. Rank targets separately by wall time on the critical path and total executor
+  time. Separate queueing, image builds, fixture startup, test bodies, teardown and retries
+  where measured; flag unknowns. Publish reproducible queries and a before/after measurement
+  for the largest actionable contributor.
+- **`CI_FLAKE_REPORT` — expose retries hidden by green builds.** Produce a rolling report
+  by target, shard and failure signature, with attempt counts, affected invocations, failure
+  fractions and retry cost. Check against a known fail-then-pass run and a permanent failure;
+  distinguish cancellations and intentional repeated runs.
+- **`K3S_FIXTURE_LIFECYCLE` — bound stack setup and cleanup.** Reproduce the trust-manager
+  webhook with no ready endpoints and a namespace stuck terminating. Check readiness before
+  applying Bundles. On timeout capture remaining objects, finalizers and relevant controller
+  diagnostics without masking the original test failure. Cover recovery and permanent failure.
+- **`BROWSER_FIXTURE_COST` — account for thread browser timeouts.** Measure database, app
+  and browser startup, per-case time and teardown separately. Reproduce the case where all
+  pass markers precede the target timeout. Compare repeated runs before and after reducing
+  the dominant cost, preserving isolated logins, storage and databases across cases.
+- **`K3S_CASE_PLACEMENT` — finish the scenario inventory.** Record the concrete Kubernetes
+  operation each remaining cluster case proves. Prioritize high-cost cases from
+  `CI_CRITICAL_PATH` when available. Separate Action replay, Dispatcher admission and retry
+  budget semantics from workload identity, Pod replacement and Service routing. Move portable
+  assertions to host fixtures, preserving denial and recovery coverage; compare Pod starts
+  and suite times before and after.
+- **`SESSION_FAILURE_MATRIX` — prove recovery at Session boundaries.** Map existing tests
+  before filling gaps. Cover Dispatcher loss between admission and reply, Gateway loss during
+  execution, sampler restart with a pending tool, History outage and catch-up, replacement
+  after suspension, and interruption racing notification delivery. Inject faults deterministically
+  on the host where possible. Require durable settlement or an explicit unknown outcome,
+  no replay of side effects, retained History and acceptance of the next input. Link each row
+  to a passing test or a concrete unresolved defect.
+- **`RUNTIME_GATEWAY_SIGNAL_CHECK` — verify staging signals.** Deployment prerequisite:
+  Flux has synchronized the [Gateway dashboard](https://github.com/agentydragon/ducktape/pull/26478).
+  Verify the live queries against actual replica labels and compare freshness, reconnects,
+  connection counts and rejection reasons with Pod readiness. Distinguish an absent scrape,
+  a replica awaiting its first snapshot and zero traffic. Record expected idle behavior.
+- **`RUNTIME_GATEWAY_ALERTS` — actionable Gateway alerts.** Requires
+  `RUNTIME_GATEWAY_SIGNAL_CHECK`. Use observed baselines and the configured freshness deadline
+  to distinguish sustained routing loss from ordinary rolls. Test firing and recovery with
+  synthetic inputs, and link each alert to concrete diagnostic and recovery steps.
+
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
 **Selected alongside P0/P1; operator, 2026-10-30 PDT.** Make creating a Session on an existing
