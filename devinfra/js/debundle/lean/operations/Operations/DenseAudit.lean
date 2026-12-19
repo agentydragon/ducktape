@@ -1,11 +1,9 @@
 module
 
 public import Operations.DenseDecision
-public import Operations.JointPlacement
 public import Operations.RecordRotationAudit
+public import EsmSplit.CoreJS.LinkedStep
 public import EsmSplit.CoreJS.LinkedRun
-public import EsmSplit.CoreJS.OrderedRun
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
 
@@ -115,25 +113,6 @@ theorem Trace.run (rows : Trace s us t n cost) (w : World) (d : Display) (fuel :
     · simp only [Nat.max_le, h, true_and, ↓reduceIte]
       exact ih
     · simp only [Nat.max_le, h, false_and, ↓reduceIte]
-
-theorem Checked.holds {ps p q} (checked : Checked ps p q) :
-    Strength.allOutcomes.Holds (HostPromise.Worlds ps) p q := by
-  cases checked with
-  | mk work _ saved left right =>
-    have runs := saved.extendRuns (by
-      intro w _ d fuel
-      rw [left.run, right.run])
-    intro w _ d fuel
-    refine work.pair.run_of_active saved.prefixLift.schedule.ready saved.prefixLift.schedule.root
-      saved.boundary.empty w d runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-    · intro units s
-      cases units with
-      | nil => rfl
-      | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-    · intro n
-      have ran := runs w trivial d (n+1)
-      rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
-      exact ran
 
 end EsmSplit.Approaches.Operations.DenseDecision
 

@@ -95,7 +95,13 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
   | @replayed effective work ready boundary replay admitted =>
     let saved : ExactRows (HostPromise.Worlds effective) work := ⟨ready, boundary, replay.runs⟩
     exact saved.holds.mono admitted
-  | dense checked admitted => exact checked.holds.mono admitted
+  | dense checked _ =>
+    obtain ⟨work, _, placed, left, right⟩ := checked
+    let saved : ExactRows (fun _ => True) work :=
+      ⟨placed.prefixLift.schedule.ready, placed.boundary, placed.extendRuns (by
+        intro w _ d fuel
+        rw [left.run, right.run])⟩
+    exact saved.holds.mono (fun _ _ => trivial)
   | @placed worlds work placed admitted =>
     let saved : ExactRows worlds work := ⟨placed.saved.prefixLift.schedule.ready, placed.saved.boundary, placed.runs⟩
     exact saved.holds.mono admitted

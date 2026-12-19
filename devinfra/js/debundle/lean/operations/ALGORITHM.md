@@ -1492,13 +1492,17 @@ and the serial fallback after failed declared planning. A failed
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 
-Replace duplicate proof lenses with projections from the same checked
-pair. For example, `DenseDecision.joint?` and `JointDecision.aggregates?`
-both cast the target trace and recover machine equality. Share the
-state and cost comparison. Keep local capture and supplier checks.
-Eliminate the duplicate row lifts in `DenseAudit` and `LegacyHolds` as
-their consumers move to the common evidence. Ensure the [production and
-fixture paths](PLAN.md#stage-a) use the same checked artifact.
+`DenseDecision.joint?` and `JointDecision.aggregates?` now share the
+[state and cost comparison](Operations/DenseDecision.lean) while keeping
+their local capture and supplier checks. The resulting checkpoint covers
+every machine budget through the common suffix and FIFO drain. The
+[placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
+normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
+the reached exchange exhausts at 18 ticks and completes at 19.
+The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
+uses the common row lift instead of repeating it in `DenseAudit`.
+Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
+checked artifact.
 
 ## Design updates
 

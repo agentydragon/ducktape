@@ -1,6 +1,6 @@
 module
 
-import Operations.DenseAudit
+import Operations.DenseDecision
 import EsmSplit.CoreJS.LinkedPivotCertificate
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -33,9 +33,9 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
       throw (IO.userError "unexpected result from original projection")
     unless (MachineFamily.checkPair work ps).isOk do
       throw (IO.userError "missing machine checkpoint")
-  if let some (machine, ⟨checked⟩) := result then
+  if let some (machine, _) := result then
     have _checkpoint := machine.before
-    have _all := checked.holds
+    have _allBudgets := machine.run
     if let some proposed := positions then
       if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome ||
           (DenseDecision.joint? ps work (some proposed.dropLast) boundary).isSome then
@@ -100,14 +100,14 @@ public def main : IO Unit := do
   for rows in [[m,c], [c,m]] do
     let .fuel := Machine.runUnits 18 rows reached | throw (IO.userError "iterator completed at 18 ticks")
     let .ok () _ := Machine.runUnits 19 rows reached | throw (IO.userError "iterator exhausted at 19 ticks")
-    -- Pin the depth of the same reached rows in the all-fuel audit.
-    let some ⟨last, 15, _, _, _, ⟨trace⟩⟩ := DenseDecision.trace? none reached [first, second] rows
-      | throw (IO.userError "expected a dense trace with first success at depth 15")
-    have runs := trace.run World.probe reached.display
-    have _short : runUnits 14 rows reached = .fuel := by
-      simpa only [same, show ¬15 ≤ 14 by decide, ↓reduceIte] using runs 14
-    have _first : runUnits 15 rows reached = .ok () (linkState World.probe reached.display last) := by
-      simpa only [same, Nat.le_refl, ↓reduceIte] using runs 15
+    -- Check the machine witness at the last exhausted and first successful budget.
+    let some ⟨last, _, 19, _, _, ⟨trace⟩⟩ := DenseDecision.trace? none reached [first, second] rows
+      | throw (IO.userError "expected a machine trace with first success at 19 ticks")
+    have runs := trace.machine World.probe reached.display
+    have _short : Machine.runUnits 18 rows reached = .fuel := by
+      simpa only [same, show 18 < 19 by decide, ↓reduceIte] using runs 18
+    have _first : Machine.runUnits 19 rows reached = .ok () (linkState World.probe reached.display last) := by
+      simpa only [same, Nat.lt_irrefl, ↓reduceIte] using runs 19
   -- A copied table may supply another spread only where the original
   -- depth checker can retain its dense shape for the following rows.
   let reuse := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "copy")]))

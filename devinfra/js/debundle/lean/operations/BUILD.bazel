@@ -5969,32 +5969,22 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_dense_decision",
-        ":operations_joint_placement",
         ":operations_record_rotation_audit",
         "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:corejs_linked_step",
     ],
 )
 
 lean_proof_test(
     name = "dense_decision_axioms_test",
-    modules = [
-        "Operations.DenseDecision",
-        "Operations.DenseAudit",
-    ],
+    modules = ["Operations.DenseDecision"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DenseDecision.joint?",
         "EsmSplit.Approaches.Operations.DenseDecision.native_after_writes",
         "EsmSplit.Approaches.Operations.DenseDecision.joint_without_native",
         "EsmSplit.Approaches.Operations.DenseDecision.Trace.machine",
-        "EsmSplit.Approaches.Operations.DenseDecision.Trace.run",
-        "EsmSplit.Approaches.Operations.DenseDecision.Checked.holds",
     ],
-    deps = [
-        ":operations_dense_audit",
-        ":operations_dense_decision",
-    ],
+    deps = [":operations_dense_decision"],
 )
 
 executable_test(
@@ -6002,7 +5992,7 @@ executable_test(
     src = "Operations/DenseDecisionTest.lean",
     module_system = True,
     deps = [
-        ":operations_dense_audit",
+        ":operations_dense_decision",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
     ],
 )
@@ -6012,8 +6002,9 @@ executable_test(
     src = "Operations/DensePlacementTest.lean",
     module_system = True,
     deps = [
-        ":operations_dense_audit",
+        ":operations_dense_decision",
         ":operations_graph",
+        ":operations_machine_family",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
