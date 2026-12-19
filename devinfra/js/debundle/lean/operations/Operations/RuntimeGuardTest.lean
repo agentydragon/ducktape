@@ -20,6 +20,11 @@ run_cmd do
       decls := decls.insert d.name d
       if evaluator then recursive := recursive.insert d.name
 
+  -- A renamed module or a missing IR body must not silently disable the guard.
+  for runner in [`CoreJS.runProgram, `CoreJS.runUnits] do
+    unless recursive.contains runner && (decls[runner]? matches some (.fdecl ..)) do
+      throwError "Missing recursive evaluator body in EsmSplit.CoreJS.Eval: {runner}"
+
   -- Breadth first, so the first failure shows a shortest dependency path.
   let mut queue := #[[`main]]
   let mut seen : NameSet := {}
