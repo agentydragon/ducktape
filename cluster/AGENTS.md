@@ -40,7 +40,7 @@ Getting these wrong is destructive or silently corrupting.
 ## Key files (`terraform/main/`)
 
 `ovh-nodes.tf` (OVH bare metal), `home-nodes.tf` (home Talos workers), `proxmox-nodes.tf`
-(Proxmox VMs), `talos-machine-secrets.tf` (persistent), `cilium.tf`, `infrastructure.tf`
+(Talos VMs on Proxmox: none running, kept for posterity/revival), `talos-machine-secrets.tf` (persistent), `cilium.tf`, `infrastructure.tf`
 (Talos bootstrap, registry mirrors), `persistent-auth.tf` (`prevent_destroy`),
 `nebula.tf` (per-node config + endpoint drift check).
 
