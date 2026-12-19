@@ -3177,6 +3177,7 @@ lean_library(
         ":operations_record_scalar_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
+        ":operations_scalar_frames_audit",
         ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
         ":operations_string_append_audit",
@@ -12472,24 +12473,45 @@ lean_library(
     testonly = True,
     srcs = ["Operations/ScalarFrames.lean"],
     module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
+assert_no_deps(
+    name = "scalar_frames_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_literal_chain",
+        "//devinfra/js/debundle/lean/operations:operations_scalar_frames",
+    ],
+)
+
+lean_library(
+    name = "operations_scalar_frames_audit",
+    testonly = True,
+    srcs = ["Operations/ScalarFramesAudit.lean"],
+    module_system = True,
     deps = [
-        ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_binding_update",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+        ":operations_lexical_exchange",
+        ":operations_scalar_frames",
     ],
 )
 
 lean_proof_test(
     name = "scalar_frames_axioms_test",
-    modules = ["Operations.ScalarFrames"],
+    modules = [
+        "Operations.ScalarFrames",
+        "Operations.ScalarFramesAudit",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluator",
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluatorFrame",
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.machine",
         "EsmSplit.Approaches.Operations.ScalarFrames.Write.machineFrame",
     ],
-    deps = [":operations_scalar_frames"],
+    deps = [
+        ":operations_scalar_frames",
+        ":operations_scalar_frames_audit",
+    ],
 )
 
 executable_test(
@@ -12663,7 +12685,7 @@ lean_library(
     deps = [
         ":operations_aligned_scalar_rows",
         ":operations_projected_schedule",
-        ":operations_scalar_frames",
+        ":operations_scalar_frames_audit",
         ":operations_scalar_key",
         ":operations_schedule_index",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
@@ -12825,7 +12847,7 @@ lean_library(
     deps = [
         ":operations_constant_call_audit",
         ":operations_reached_call_guard",
-        ":operations_scalar_frames",
+        ":operations_scalar_frames_audit",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
@@ -13297,7 +13319,7 @@ executable_test(
     deps = [
         ":operations_aligned_scalar_fixture",
         ":operations_projected_suffix",
-        ":operations_scalar_frames",
+        ":operations_scalar_frames_audit",
     ],
 )
 

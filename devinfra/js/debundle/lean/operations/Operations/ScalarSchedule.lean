@@ -2,7 +2,7 @@ module
 
 public import Operations.AlignedScalarRows
 public import Operations.ProjectedSchedule
-public import Operations.ScalarFrames
+public import Operations.ScalarFramesAudit
 public import Operations.ScalarKey
 public import Operations.ScheduleIndex
 public import EsmSplit.CoreJS.OrderedRun

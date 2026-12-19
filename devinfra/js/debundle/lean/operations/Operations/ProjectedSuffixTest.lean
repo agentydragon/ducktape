@@ -2,7 +2,7 @@ module
 
 import Operations.AlignedScalarFixture
 import Operations.ProjectedSuffix
-import Operations.ScalarFrames
+import Operations.ScalarFramesAudit
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations AlignedScalarRows
 
