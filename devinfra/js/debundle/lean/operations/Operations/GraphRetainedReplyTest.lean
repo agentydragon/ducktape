@@ -570,10 +570,10 @@ def test : IO Unit := do
       "if (result) live; else throw 'false reply';")
   let graph := initializedGraph.state
   let batchMoves : List MoveOperation := [
-    ⟨graph.entry, "callback.mjs", [0, 1, 2], .exact []⟩,
-    ⟨graph.entry, "saved.mjs", [3], .exact []⟩,
+    ⟨graph.entry, "callback.mjs", [0, 1, 2], .declared []⟩,
+    ⟨graph.entry, "saved.mjs", [3], .declared []⟩,
   ]
-  let batchOp : Operation := .batch batchMoves []
+  let batchOp : Operation := .batch batchMoves [(graph.entry, ["callback.mjs", "saved.mjs"])]
   let refusedMove : Operation := .move ⟨graph.entry, "refused.json", [4], .exact []⟩
   let acceptedRename : RenameOperation := ⟨"callback.mjs", "read", "reader"⟩
   let renameOp : Operation := .rename acceptedRename
