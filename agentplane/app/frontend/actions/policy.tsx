@@ -3,7 +3,7 @@ import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useMemo } from "react";
 
 import {
-  GetActionPolicyResponseSchema,
+  WatchActionPolicyResponseSchema,
   type CallerActionPolicy,
   type EffectivePolicy,
 } from "../../../action_service/api/contracts/action_service_pb";
@@ -126,7 +126,7 @@ export function ActionPolicyWatch({
       followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
         onOpen: handlers.onOpen,
         onFrame: (result) => {
-          const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
+          const policy = fromJson(WatchActionPolicyResponseSchema, result as JsonValue).actionPolicy;
           if (
             !policy ||
             policy.subject ||

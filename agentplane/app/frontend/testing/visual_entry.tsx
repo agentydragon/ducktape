@@ -102,7 +102,7 @@ import {
   McpLifecycle,
   McpHealthSchema,
   McpUnavailableReason,
-  GetActionPolicyResponseSchema,
+  WatchActionPolicyResponseSchema,
   Verdict,
   type ActionGroup,
   type ActionRequest,
@@ -2967,7 +2967,7 @@ routes.unshift(
       ndjsonWatch(
         [
           toJson(
-            GetActionPolicyResponseSchema,
+            WatchActionPolicyResponseSchema,
             actionPolicy(
               query.has("identityUid")
                 ? {

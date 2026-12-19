@@ -205,7 +205,7 @@ async def test_action_policy_watch_uses_generated_facade(
     federation_review: FederationReview, select_identity: bool
 ) -> None:
     review = federation_review
-    expected_request = action_service_pb2.GetActionPolicyRequest()
+    expected_request = action_service_pb2.WatchActionPolicyRequest()
     expected_policy = review.service.policy.action_policy
     expected_policy.synced = True
     if select_identity:
@@ -224,14 +224,14 @@ async def test_action_policy_watch_uses_generated_facade(
     ):
         assert response.status_code == 200
         lines = response.aiter_lines()
-        initial = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.GetActionPolicyResponse())
+        initial = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.WatchActionPolicyResponse())
         assert initial.action_policy == expected_policy
-        changed = action_service_pb2.GetActionPolicyResponse()
+        changed = action_service_pb2.WatchActionPolicyResponse()
         changed.CopyFrom(initial)
         changed.action_policy.synced = False
         await review.service.policy_watch_frames.put(changed)
         async with asyncio.timeout(10):
-            frame = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.GetActionPolicyResponse())
+            frame = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.WatchActionPolicyResponse())
         assert frame == changed
         calls = [call for call in review.service.calls if call.method == "WatchActionPolicy"]
         assert len(calls) == 1

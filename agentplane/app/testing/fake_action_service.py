@@ -32,7 +32,7 @@ class FakeActionService(action_service_pb2_grpc.ActionServiceServicer):
     def __init__(self) -> None:
         self.calls: list[ActionCall] = []
         self.policy = action_service_pb2.GetActionPolicyResponse()
-        self.policy_watch_frames: asyncio.Queue[action_service_pb2.GetActionPolicyResponse] = asyncio.Queue()
+        self.policy_watch_frames: asyncio.Queue[action_service_pb2.WatchActionPolicyResponse] = asyncio.Queue()
         self.policy_watch_cancelled = asyncio.Event()
         self.requests = action_service_pb2.ListActionRequestsResponse()
 
@@ -48,11 +48,11 @@ class FakeActionService(action_service_pb2_grpc.ActionServiceServicer):
 
     @override
     async def WatchActionPolicy(
-        self, request: action_service_pb2.GetActionPolicyRequest, context: grpc.aio.ServicerContext
-    ) -> AsyncIterator[action_service_pb2.GetActionPolicyResponse]:
+        self, request: action_service_pb2.WatchActionPolicyRequest, context: grpc.aio.ServicerContext
+    ) -> AsyncIterator[action_service_pb2.WatchActionPolicyResponse]:
         self._record("WatchActionPolicy", request, context)
         try:
-            yield self.policy
+            yield action_service_pb2.WatchActionPolicyResponse(action_policy=self.policy.action_policy)
             while True:
                 yield await self.policy_watch_frames.get()
         except asyncio.CancelledError:

@@ -36,7 +36,7 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	set := namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	request := &action_servicepb.GetActionPolicyRequest{Subject: accountView(callerAccount)}
+	request := &action_servicepb.WatchActionPolicyRequest{Subject: accountView(callerAccount)}
 	stream, err := s.client.WatchActionPolicy(as(t, s.operatorToken), request)
 	if err != nil {
 		t.Fatal(err)
@@ -95,22 +95,21 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 		"operator": {s.operatorToken, accountView(callerAccount)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := &action_servicepb.GetActionPolicyRequest{Subject: tc.subject}
-			want, err := s.client.GetActionPolicy(as(t, tc.token), request)
+			want, err := s.client.GetActionPolicy(as(t, tc.token), &action_servicepb.GetActionPolicyRequest{Subject: tc.subject})
 			if err != nil {
 				t.Fatal(err)
 			}
-			stream, err := s.client.WatchActionPolicy(as(t, tc.token), request)
+			stream, err := s.client.WatchActionPolicy(as(t, tc.token), &action_servicepb.WatchActionPolicyRequest{Subject: tc.subject})
 			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := stream.Recv()
-			if err != nil || !proto.Equal(got, want) {
+			if err != nil || !proto.Equal(got.GetActionPolicy(), want.GetActionPolicy()) {
 				t.Fatalf("watch = %v, %v; get = %v", got, err, want)
 			}
 		})
 	}
-	invalid, err := s.client.WatchActionPolicy(as(t, s.operatorToken), &action_servicepb.GetActionPolicyRequest{})
+	invalid, err := s.client.WatchActionPolicy(as(t, s.operatorToken), &action_servicepb.WatchActionPolicyRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +127,7 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	frame := &action_servicepb.GetActionPolicyResponse{}
+	frame := &action_servicepb.WatchActionPolicyResponse{}
 	grpcstream.Gateway(t, response).Read(frame)
 	if !proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
 		t.Fatalf("HTTP watch = %v", frame)
@@ -152,7 +151,7 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := as(t, tc.token)
 			want, getErr := s.client.GetActionPolicy(ctx, request)
-			watch, err := s.client.WatchActionPolicy(ctx, request)
+			watch, err := s.client.WatchActionPolicy(ctx, &action_servicepb.WatchActionPolicyRequest{IdentityUid: request.IdentityUid})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +161,7 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 			if tc.code != codes.OK || getErr != nil || watchErr != nil {
 				return
 			}
-			if !proto.Equal(got, want) {
+			if !proto.Equal(got.GetActionPolicy(), want.GetActionPolicy()) {
 				t.Fatalf("watch = %v, get = %v", got, want)
 			}
 			policy := got.GetActionPolicy()
@@ -200,7 +199,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: &identity.UID}
 	ctx := as(t, s.operatorToken)
-	watch, err := s.client.WatchActionPolicy(ctx, request)
+	watch, err := s.client.WatchActionPolicy(ctx, &action_servicepb.WatchActionPolicyRequest{IdentityUid: &identity.UID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,25 +218,22 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 			len(got.GetActionPolicy().GetAutoApproveIf()) != 0
 	})
 	cleared, err := watch.Recv()
-	empty := &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{
-		Identity: &identitypb.Identity{Uid: identity.UID}, Synced: true,
-	}}
+	empty := &action_servicepb.CallerActionPolicy{Identity: &identitypb.Identity{Uid: identity.UID}, Synced: true}
 	// Binding deletion may arrive before the Identity deletion, while the
 	// display name is still available. Both frames must clear the grants.
-	if err != nil || (!proto.Equal(cleared, empty) && !proto.Equal(cleared, &action_servicepb.GetActionPolicyResponse{
-		ActionPolicy: &action_servicepb.CallerActionPolicy{Identity: initial.GetActionPolicy().GetIdentity(), Synced: true},
-	})) {
+	if err != nil || (!proto.Equal(cleared.GetActionPolicy(), empty) && !proto.Equal(cleared.GetActionPolicy(),
+		&action_servicepb.CallerActionPolicy{Identity: initial.GetActionPolicy().GetIdentity(), Synced: true})) {
 		t.Fatalf("watch after replacement = %v, %v; want %v", cleared, err, empty)
 	}
 	got, err := s.client.GetActionPolicy(ctx, request)
-	if err != nil || !proto.Equal(got, empty) {
+	if err != nil || !proto.Equal(got.GetActionPolicy(), empty) {
 		t.Fatalf("get after replacement = %v, %v; want %v", got, err, empty)
 	}
 }
 
 func TestIdleActionPolicyWatchEndsWhenCredentialIsRevoked(t *testing.T) {
 	s := serve(t)
-	stream, err := s.client.WatchActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})
+	stream, err := s.client.WatchActionPolicy(as(t, callerCertificate), &action_servicepb.WatchActionPolicyRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +383,7 @@ func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 				ctx := as(t, token)
 				_, err := s.client.GetActionPolicy(ctx, request)
 				wantCode(t, "get", err, codes.InvalidArgument)
-				watch, err := s.client.WatchActionPolicy(ctx, request)
+				watch, err := s.client.WatchActionPolicy(ctx, &action_servicepb.WatchActionPolicyRequest{Subject: request.Subject, IdentityUid: request.IdentityUid})
 				if err != nil {
 					t.Fatal(err)
 				}
