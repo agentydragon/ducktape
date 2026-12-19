@@ -136,6 +136,11 @@ control, change the body to `return f();` and the last declaration to
 `export var later = "later";`. The source now exports `early === undefined`.
 Advancing the initializer would change it to `"later"`. Require refusal.
 
+For [one arithmetic row](Operations/ArithmeticFrame.lean), run
+`arithmetic_frame_test` and `arithmetic_frame_axioms_test`. Check that
+replay preserves an unrelated cell and the two runner thresholds. A
+read-only assignment target and an uninitialized operand must throw.
+
 For arithmetic, start with `base = 3`, `fee = base + 2`, `area = 6 * 7`,
 `balance = 10`, `before = balance`, `posted = (balance = balance + fee)`
 and `after = balance` in that order. Export each as a separate `const`

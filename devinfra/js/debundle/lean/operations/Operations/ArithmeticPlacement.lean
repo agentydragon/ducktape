@@ -60,7 +60,7 @@ private theorem Init.machine {s env e v t cost depth} (h : Init s env e v t cost
       SharedPrefix.writeLive bound (show a.cellAt c = _ from live) v]
     rfl
 
-private theorem declBudget {s t : State World.probe} {env e v cost depth id dest kind x}
+theorem declBudget {s t : State World.probe} {env e v cost depth id dest kind x}
     (h : Init s env e v t cost depth) (bound : env.vars.lookup x = some dest)
     (lex : kind ≠ .var) (w : World) (d : Display) (fuel : Nat) :
     CoreJS.inRegion id (Machine.execStmt fuel env (.decl kind x e)) (linkState w d s) =
@@ -110,6 +110,20 @@ private def budget? (s : State World.probe) : (us : List LinkedUnit) → Option 
       ⟨cost+3, next, fun fuel w _ d => declBudget h bound lex w d fuel⟩
     return ⟨.prepend row rest.toPrefixBudget, max (depth+1) rest.depth, .cons (.decl h bound lex) rest.rows⟩
   | _ => none
+
+/-- Build a one-row budget from a checked initializer at this state. Replay
+can use this constructor without rechecking syntax or repeating the machine proof. -/
+@[expose] def single {s mid : State World.probe} {env e v cost depth id dest kind x}
+    (h : Init s env e v mid cost depth) (bound : env.vars.lookup x = some dest) (lex : kind ≠ .var) :
+    Budget s [(id,.decl kind x e,env)] :=
+  let next := {mid.assign dest v with region := 0}
+  let step : MachineDeclaration.Budget s (id,.decl kind x e,env) :=
+    ⟨cost+3, next, fun n w _ d => declBudget h bound lex w d n⟩
+  ⟨.prepend step (.empty next), max (depth+1) 0, .cons (.decl h bound lex) .nil⟩
+
+/-- Check one declaration using the same derivation as the prefix checker. -/
+def singleton? (s : State World.probe) (u : LinkedUnit) : Option (Budget s [u]) :=
+  budget? s [u]
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
   trace : ∃ last depth, Rows s us last depth ∧ Rows s vs last depth
