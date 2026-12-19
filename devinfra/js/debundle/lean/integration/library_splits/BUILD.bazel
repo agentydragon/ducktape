@@ -102,6 +102,25 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
     for library in _LIBRARY_VARIANTS
 ]
 
+# The setup prefix runs before the location constructors and prototype write.
+js_test(
+    name = "acorn_location_setup_test",
+    size = "medium",
+    args = [
+        "$(rootpath :real_bundles/acorn.mjs)",
+        "$(rootpath acorn/location_setup.json)",
+        "$(rootpath acorn/location_without_setup.json)",
+    ],
+    data = [
+        "acorn/location_setup.json",
+        "acorn/location_without_setup.json",
+        ":real_bundles/acorn.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "acorn_location_setup_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 js_library(
     name = "lint_sources",
     testonly = True,
