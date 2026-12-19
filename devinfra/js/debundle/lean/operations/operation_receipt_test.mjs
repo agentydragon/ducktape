@@ -80,17 +80,19 @@ ${owners.length ? "import_order: {main: " + JSON.stringify(owners) + "}" : "chun
 for (const flags of [[], ["--lower-all"]]) {
   test("startup failure retains the log and refuses publication " + flags, () => {
     const source = "const a = 1; const b = 2; typeof unknownHost; export {a,b};";
-    const move = { source: "main.mjs", target: "numbers.mjs", units: [0] };
-    const duplicate = { ...move, units: [1] };
-    const { verdict } = fixture(source).run(1, [...flags, "--keep-going"], [move, duplicate]);
+    const move = { source: "main.mjs", target: "numbers.mjs", units: [0], importOrder: [] };
+    const imports = { "main.mjs": ["numbers.mjs"] };
+    const request = { ...move, imports };
+    const duplicate = { ...request, units: [1] };
+    const { verdict } = fixture(source).run(1, [...flags, "--keep-going"], [request, duplicate]);
     assert.match(verdict.reason, /unknownHost/);
     assert.deepEqual(verdict.accepted, [1]);
     assert.deepEqual(
       verdict.refused.map((r) => [r.operation, r.request]),
       [[2, duplicate]]
     );
-    assert.deepEqual(verdict.checks, [{ operation: 1, ids: [1], request: move }]);
-    const strict = fixture(source).run(1, flags, [move]);
+    assert.deepEqual(verdict.checks, [{ operation: 1, ids: [1], request: { op: "batch", moves: [move], imports } }]);
+    const strict = fixture(source).run(1, flags, [request]);
     assert.match(strict.verdict.reason, /unknownHost/);
     assert.deepEqual(strict.verdict.checks, verdict.checks);
   });
