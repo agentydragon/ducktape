@@ -26,17 +26,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # Follow `linuxPackages_latest`; the current locked alias resolves to the same
-    # Linux 7.2.7 derivation validated on `rugged` on 2026-09-28. The Cilium
-    # FnSetRetval probe failure was fixed in Cilium 1.19.8, so the old kernel ceiling
-    # no longer applies. The incident record is
-    # `cluster/docs/lessons_learned/2026_07_16_cilium_set_retval_probe_kernel_7_2.md`.
-    #
-    #   >= 6.17   IPU7 camera driver mainlined in 6.17.
-    #   >= 7.1.8  drm/xe TTM `beneficial_order` fix `ba7fd1634228`; without it this
-    #             host hits a kswapd/Xe-shrinker swap storm. Confirmed present in
-    #             7.1.8 by reverse-patch test (<../../../../nix/debug/rugged/stalls/README.md>).
-    boot.kernelPackages = pkgs.linuxPackages_latest;
+    # The kernel series, and this host's floors for it, are in `../../modules/kernel-series.nix`.
 
     # Firmware for IPU and Intel Visual Sensing Controller
     hardware.firmware = with pkgs; [

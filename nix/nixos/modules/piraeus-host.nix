@@ -3,6 +3,7 @@
 # drbd.conf brought up by `drbdadm up all`).
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -15,8 +16,14 @@ in
     enable = lib.mkEnableOption "DRBD 9 kernel support for a Piraeus satellite";
     drbdPackage = lib.mkOption {
       type = lib.types.package;
-      default = config.boot.kernelPackages.drbd;
-      defaultText = lib.literalExpression "config.boot.kernelPackages.drbd";
+      # The stable channel's DRBD 9.2.16 fails to build against kernel 7.2+ (`struct
+      # sockaddr_unsized`, 2026-10-27); unstable's 9.3.3 builds. Its protocol range 118-124
+      # overlaps the other satellites' 9.2.16 (118-123). The kernel series is pinned in
+      # `kernel-series.nix`.
+      default =
+        config.boot.kernelPackages.callPackage "${inputs.nixpkgs-unstable}/pkgs/by-name/dr/drbd/driver.nix"
+          { };
+      defaultText = lib.literalExpression "nixpkgs-unstable's drbd/driver.nix built for the host's kernel";
       description = "Out-of-tree DRBD 9 kernel module, built for the host's kernel.";
     };
   };
