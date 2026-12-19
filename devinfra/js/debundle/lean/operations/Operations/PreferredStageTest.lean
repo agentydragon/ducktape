@@ -76,11 +76,11 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
         unless source a.pair == List.range c.ids.length && target a.pair == c.ids do throw "different staged rows"
         let cert ← CommonValidator.check a.pair
         let installed := physical.installed (GraphState.inspectBatch_checked seen).1
-        let run := InstalledStartup.Receipt.ofExact installed (cert.exactLayout ps) src
-          (cert.checkpoint w v.startupDisplay 128)
+        let run := InstalledStartup.Receipt.ofMachine installed
+          ⟨a.entryExports, fun w _ => cert.checkpoint w⟩ src
         let some ⟨full⟩ := strict | throw "integrated checker accepted a rejected control"
         let bound : StageChoice.Bound steps moves imports ord a run :=
-          ⟨nonempty, op, seen, full, cert.checkpoint w v.startupDisplay, physical⟩
+          ⟨nonempty, op, seen, full, physical⟩
         for n in [0,1] do
           let .fuel := beforeJobs w v.startupDisplay n s.installed | throw "expected source fuel exhaustion"
           let .fuel := beforeJobs w v.startupDisplay n run.program | throw "changed staged low-fuel checkpoint"

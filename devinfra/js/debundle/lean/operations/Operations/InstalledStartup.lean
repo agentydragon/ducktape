@@ -1,6 +1,9 @@
 module
 
-public import Operations.FixedLayoutContract
+public import Operations.GraphRealization
+public import Operations.GraphTrace
+public import Operations.MachineSchedule
+public import Operations.MachineStartupEvidence
 
 public section
 
@@ -15,21 +18,27 @@ structure Receipt (ps : List HostPromise) (input : GraphInput) (initial final : 
   program : Program
   installed : reinstall (GraphRealization.decode input final tree) final.templates = .ok program
   source : MachineStartup.Evidence ps initial.installed w final.startupDisplay fuel
-  outcomes : Strength.Holds .allOutcomes (HostPromise.Worlds ps) initial.installed program
+  family : MachineFamily.CheckedFor (HostPromise.Worlds ps) initial.installed program
   checkpoint : beforeJobs w final.startupDisplay fuel program = .ok () source.evaluated
   normal : Machine.runProgram w final.startupDisplay fuel program = .ok () source.final
 
-/-- Use the installation equality to require the very same target in
-the evaluator proof and the machine checkpoint. The source evidence
-includes the normal drain at this world, display and bound. -/
-def Receipt.ofExact {ps input initial final tree w fuel q}
+/-- Execution agreement for the installed program includes suspended jobs
+at the original budget, even away from the selected normal startup. -/
+theorem Receipt.outcomes {ps input initial final tree w fuel}
+    (r : Receipt ps input initial final tree w fuel)
+    (u : World) (hw : HostPromise.Worlds ps u) (d : Display) (n : Nat) :
+    Machine.runProgram u d n initial.installed = Machine.runProgram u d n r.program :=
+  MachineCheckpoint.transfer (r.family.before u hw d n)
+
+/-- The normal source startup selects one checkpoint of the family for
+the exact program reinstalled from this tree. -/
+def Receipt.ofMachine {ps input initial final tree w fuel q}
     (installed : reinstall (GraphRealization.decode input final tree) final.templates = .ok q)
-    (layout : FixedLayout.Exact ps initial.installed q)
-    (src : MachineStartup.Evidence ps initial.installed w final.startupDisplay fuel)
-    (same : beforeJobs w final.startupDisplay fuel initial.installed =
-      beforeJobs w final.startupDisplay fuel q) : Receipt ps input initial final tree w fuel :=
-  ⟨q, installed, src, layout.allOutcomes, same.symm.trans src.beforeJobs_eq,
-    (layout.startup src same).choose_spec.2.2⟩
+    (family : MachineFamily.CheckedFor (HostPromise.Worlds ps) initial.installed q)
+    (src : MachineStartup.Evidence ps initial.installed w final.startupDisplay fuel) :
+    Receipt ps input initial final tree w fuel :=
+  let same := family.before w src.admitted final.startupDisplay fuel
+  ⟨q, installed, src, family, same.symm.trans src.beforeJobs_eq, (MachineCheckpoint.transfer same).symm.trans src.normal⟩
 
 end EsmSplit.Approaches.Operations.InstalledStartup
 
