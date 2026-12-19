@@ -7782,6 +7782,8 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.inRegion_result",
         "CoreJS.inRegion_ok_state",
+        "CoreJS.initFunction_unhoisted",
+        "CoreJS.initFunctions_eq_indexed",
         "CoreJS.CellFootprint.inRegion_replay",
         "CoreJS.CellFootprint.inRegion_commute",
         "CoreJS.CellFootprintExamples.omitted_write_rejected",

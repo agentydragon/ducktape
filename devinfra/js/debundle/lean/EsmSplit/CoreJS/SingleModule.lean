@@ -160,13 +160,7 @@ theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
   induction units with
   | nil => rfl
   | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    have row := unhoisted (id, stmt, env) List.mem_cons_self
-    have head : (initFunction (id, stmt, env) : M W Unit) = pure () := by
-      change stmt.unhoisted = true at row
-      cases stmt with
-      | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
-      | _ => simp_all [Stmt.unhoisted, initFunction]
+    have head := initFunction_unhoisted (W := W) (unhoisted u List.mem_cons_self)
     simp only [initFunctions, head, pure_bind,
       ih (fun u hu => unhoisted u (List.mem_cons_of_mem _ hu))]
 

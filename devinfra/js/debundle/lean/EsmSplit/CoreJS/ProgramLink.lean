@@ -480,23 +480,44 @@ theorem initFunctionIndexedBy_eq {index : ScopeIndex} {u : LinkedUnit} (h : inde
       simp only [initFunctionIndexedBy, initFunction, initOpaque, opaqueCells, index.exact, h,
         setBinding]
 
-/-- `initFunctions`, sharing one index of a scope between consecutive units that have it. -/
+/-- Whether the modeled linker leaves this statement for execution without
+installing any function value at link time. -/
+def Stmt.unhoisted : Stmt → Bool
+  | .funDecl _ => false
+  | .opaque _ _ funs _ _ => funs.isEmpty
+  | _ => true
+
+theorem initFunction_unhoisted {u : LinkedUnit} (h : u.stmt.unhoisted = true) :
+    initFunction (W := W) u = pure () := by
+  obtain ⟨id, stmt, env⟩ := u
+  change stmt.unhoisted = true at h
+  cases stmt with
+  | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
+  | _ => simp_all [Stmt.unhoisted, initFunction]
+
+/-- Cache the scope of the last hoist. Intervening rows need no name lookup
+and leave the cache intact. The next hoist checks its own ordered bindings. -/
 def initFunctionsIndexed (us : List LinkedUnit) : M W Unit :=
   go none us
 where
   go (prev : Option ScopeIndex) : List LinkedUnit → M W Unit
     | [] => pure ()
-    | u :: rest => do
-      let ⟨index, _⟩ := ScopeIndex.of u.env.vars prev
-      initFunctionIndexedBy index u
-      go (some index) rest
+    | u :: rest =>
+      if u.stmt.unhoisted then go prev rest
+      else do
+        let ⟨index, _⟩ := ScopeIndex.of u.env.vars prev
+        initFunctionIndexedBy index u
+        go (some index) rest
 
 private theorem initFunctionsIndexed_go (prev : Option ScopeIndex) :
     ∀ us : List LinkedUnit, initFunctionsIndexed.go (W := W) prev us = initFunctions us
   | [] => rfl
   | u :: rest => by
-    simp only [initFunctionsIndexed.go, initFunctions,
-      initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars prev).2, initFunctionsIndexed_go]
+    cases h : u.stmt.unhoisted with
+    | true => simp [initFunctionsIndexed.go, h, initFunctions, initFunction_unhoisted h, initFunctionsIndexed_go]
+    | false =>
+      simp [initFunctionsIndexed.go, h, initFunctions,
+        initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars prev).2, initFunctionsIndexed_go]
 
 @[csimp] theorem initFunctions_eq_indexed : @initFunctions = @initFunctionsIndexed := by
   funext W us
