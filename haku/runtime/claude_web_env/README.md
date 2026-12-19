@@ -66,6 +66,8 @@ What it cannot do without a checkout:
   `haku-state` from GitLab into `~/haku-state`, repointing an older Forgejo checkout.
 - `run.md` — the web entrypoint: bootstrap recap + concrete paths, then defers
   to the run procedure in Haku's own state, `memory/procedures/run.md`.
+- `night_shift.md` — the overnight entrypoint (proposed; <../../plans/night_shift.md>),
+  deferring to `memory/procedures/night_shift.md` in Haku's state.
 
 ## How a session boots
 
