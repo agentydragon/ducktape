@@ -45,6 +45,16 @@ let
   );
   nodeIp = lib.head (lib.splitString "/" (lib.head certInfo.details.networks));
 
+  # Kubernetes minor of the Talos API servers: must equal `kubernetes_version` in
+  # cluster/terraform/main/variables.tf. Bump Talos first, then this.
+  apiServerMinor = "1.35";
+  # Kubernetes skew policy: a kubelet is no newer than the API server and at most three minors older.
+  kubeletMinor = lib.toInt (lib.versions.minor pkgs.kubernetes.version);
+  kubeletWithinSkew =
+    lib.versions.major pkgs.kubernetes.version == lib.versions.major apiServerMinor
+    && kubeletMinor <= lib.toInt (lib.versions.minor apiServerMinor)
+    && kubeletMinor >= lib.toInt (lib.versions.minor apiServerMinor) - 3;
+
   kubeletDeps = with pkgs; [
     kubernetes
     iptables
@@ -153,6 +163,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # CLEANUP(added 2026-12-18): Make this an `assertions` entry once the Talos `kubernetes_version`
+    #   in cluster/terraform/main/variables.tf is 1.37 and `apiServerMinor` above matches it. Today
+    #   it is 1.35 against 1.37 kubelets, so an assertion would block every rebuild.
+    warnings = lib.optional (!kubeletWithinSkew) (
+      "kubelet ${pkgs.kubernetes.version} is outside the supported skew of the Talos API server"
+      + " (${apiServerMinor}; cluster/terraform/main/variables.tf `kubernetes_version`)"
+    );
+
     # Plaintext nebula certs deployed via /etc/nebula/
     environment.etc."nebula/ca.crt".text = builtins.readFile (nebulaDir + "/ca.crt");
     environment.etc."nebula/host.crt".text = builtins.readFile (nebulaDir + "/${hostname}.crt");
