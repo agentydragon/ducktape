@@ -48,11 +48,11 @@ let
     space=$(${pkgs.coreutils}/bin/stat --file-system --format '%a %d %c' "$dataDir")
     read -r blocks inodes total_inodes <<< "$space"
     if [ "$blocks" = 0 ] || { [ "$total_inodes" != 0 ] && [ "$inodes" = 0 ]; }; then
-      echo "ActivityWatch bucket reads returned HTTP 503; waiting for free space in $dataDir" >&2
+      echo "<4>ActivityWatch bucket reads returned HTTP 503; waiting for free space in $dataDir" >&2
       exit 0
     fi
 
-    echo "ActivityWatch bucket reads repeatedly returned HTTP 503; recycling the server process" >&2
+    echo "<4>ActivityWatch bucket reads repeatedly returned HTTP 503; recycling the server process" >&2
     # Let systemd's automatic restart bring back the server without an explicit
     # stop job.
     exec ${systemctl} kill --kill-whom=main --signal=SIGTERM ${serverUnit}
@@ -211,6 +211,9 @@ in
           Service = {
             Type = "oneshot";
             ExecStart = serverHealthScript;
+            # A healthy run is silent. notice drops the manager's Starting/Finished lines, which were
+            # ~1.5 MB/day of journal; failures (err/warning) and the script's <4> messages still log.
+            LogLevelMax = "notice";
           };
         };
 
@@ -218,7 +221,7 @@ in
           Unit.Description = "Check local ActivityWatch datastore health";
           Timer = {
             OnActiveSec = "1min";
-            OnUnitInactiveSec = "1min";
+            OnUnitInactiveSec = "5min";
             AccuracySec = "5s";
           };
           Install.WantedBy = [ "timers.target" ];
