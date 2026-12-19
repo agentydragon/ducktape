@@ -3884,6 +3884,7 @@ test_runner(
     deps = [
         ":operations_startup_transfer",
         ":operations_suspend_exchange",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -5627,6 +5628,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -5711,6 +5713,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStepsFor?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.step?",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
     ],
     deps = [
         ":operations_machine_dense_spread",

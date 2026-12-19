@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.MachineCallIsolation
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -310,6 +311,22 @@ public def main (args : List String) : IO Unit := do
     return
   if aliasCase then
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
+    -- Both destinations exist before start(). Only a hoisted var is writable:
+    -- transport that guard across the compiled call and seed, at every budget.
+    for u in [spare, alias] do
+      let (_, .decl kind name _, env) := u | throw (IO.userError "expected a declaration")
+      let some c := env.vars.lookup name | throw (IO.userError s!"missing {name}")
+      if h : writableAt probe.ready c then
+        unless kind == .var do throw (IO.userError s!"unexpected writable lexical destination {name}")
+        have atCut (w : World) (d : Display) (n : Nat) (t : State w)
+            (ran : Machine.runUnits n [start, seed] (linkState w d probe.ready) = .ok () t) :
+            Writable t c := Machine.runUnits_preservesWritable ran (writable_of_writableAt h)
+        match ran : Machine.runUnits 256 [start, seed] left.ready with
+        | .ok () t =>
+          have _guard := atCut world [] 256 t ran
+          unless writableAt t c do throw (IO.userError s!"lost writable {name} after start()")
+        | _ => throw (IO.userError "async prefix did not complete")
+      else if kind == .var then throw (IO.userError s!"uninitialized var destination {name}")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)
@@ -318,14 +335,20 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    let lexicalPair := (spare.stmt matches .decl .const ..) && (alias.stmt matches .decl .const ..)
-    if mode == "alias" && lexicalPair then
+    if mode == "alias" then
       let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
       let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
-      unless layout.checkedFor?.isSome do throw (IO.userError "missing family after the seed write")
+      unless layout.checkedFor?.isSome do throw (IO.userError "missing family for the installed alias exchange")
+      for row in [spare,alias] do
+        if let (id,.decl .var name rhs,env) := row then
+          let some readonly := env.vars.lookup "result" | throw (IO.userError "missing lexical control")
+          let redirected : LinkedUnit := (id,.decl .var name rhs,{env with vars := (name,readonly) :: env.vars})
+          let peer := if row.id == spare.id then alias else spare
+          if (MachineLiveBindings.linkedStep? probe.ready [start,seed] redirected peer).isSome then
+            throw (IO.userError "linked write accepted a redirected immutable destination")
     else
       let .behavioral _ _ (.script _ saved) := next.layout.proof
-        | throw (IO.userError "unproved live destination received a family")
+        | throw (IO.userError "unchecked lexical seed received a family")
       unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")

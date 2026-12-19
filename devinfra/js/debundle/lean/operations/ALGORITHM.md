@@ -1575,6 +1575,14 @@ its evaluator dependency; the two bounds cannot be substituted.
 
 ## Design updates
 
+A `var` destination in a swap after an async call needs to be writable at the
+swap, even if the call changed its value. The [machine frame](../EsmSplit/CoreJS/MachineCallIsolation.lean)
+preserves initialized, mutable bindings at every budget. A successful linked
+prefix transports that guard from the linked start; exhaustion does not reach
+the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
+`var` literal and a `var` alias, and rejects a write redirected to a lexical
+destination. Reading the alias source and proving independence remain separate.
+
 Change this document when a rule, invariant, proof boundary or cost
 assumption changes. Give the smallest distinguishing example, the old
 premise, its replacement and the evidence needed at the production

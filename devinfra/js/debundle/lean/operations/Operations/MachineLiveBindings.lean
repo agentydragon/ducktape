@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineExchange
+import EsmSplit.CoreJS.MachineCallIsolation
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section
@@ -73,43 +74,45 @@ private def scan (before : List Addr) : (us : List LinkedUnit) → Prefix us bef
       | ok result mid => cases result; rw [eq] at ok; exact tail.holds f mid t (step.holds f s mid h eq) ok
       | _ => rw [eq] at ok; contradiction⟩
 
-private structure Row (known : List Addr) (u : LinkedUnit) where
+private structure Row (known : List Addr) (initial : Addr → Bool) (u : LinkedUnit) where
   cell : Addr
   reads : List Addr
-  frame : ∀ {w} (s : State w), Live known s →
+  frame : ∀ {w} (s : State w), Live known s → (∀ c, initial c = true → Writable s c) →
     ∃ x : Framed u s, x.cell = cell ∧ x.reads = reads
 
-private def row? (known : Thunk (List Addr)) : (u : LinkedUnit) → Option (Row known.get u)
+private def row? (known : Thunk (List Addr)) (initial : Addr → Bool) :
+    (u : LinkedUnit) → Option (Row known.get initial u)
   | (id,.decl kind x e,env) => do
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
-    if writable : kind ≠ .var ∨ dst ∈ known.get then
+    if writable : kind ≠ .var ∨ initial dst = true ∨ dst ∈ known.get then
       let destReads := if kind == .var then [dst] else []
-      have live {w} (s : State w) (h : Live known.get s) (var : kind = .var) :=
-        h dst (writable.resolve_left (fun ne => ne var))
+      have live {w} (s : State w) (h : Live known.get s)
+          (kept : ∀ c, initial c = true → Writable s c) (var : kind = .var) : Writable s dst :=
+        (writable.resolve_left (fun ne => ne var)).elim (kept dst) (h dst)
       match shape : e with
       | .var y =>
         let ⟨src,linked⟩ ← (env.vars.lookup y).attach
         if mem : src ∈ known.get then
           return ⟨dst, destReads ++ [src], by
-            intro w s h
+            intro w s h kept
             subst e
             obtain ⟨v,hv⟩ := h src mem
             let p : MachineProjection.Projection s env (.var y) :=
               ⟨[src], v, 1, fun t same _ => MachineProjection.Reads.named (by
                 simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans hv]
                 rfl)⟩
-            refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
+            refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
             · intro a ha; exact ⟨src, by simp [p], by change v = .obj a at ha; simp [hv, ha]⟩
             · cases kind <;> rfl⟩
         else none
       | rhs =>
         let ⟨v,lit⟩ ← rhs.literalValue?.attach
         return ⟨dst, destReads, by
-          intro w s h
+          intro w s h kept
           subst rhs
           let p : MachineProjection.Projection s env e :=
             ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
-          refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
+          refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
           · intro a ha; exact (literalPrimitive lit a ha).elim
           · cases kind <;> rfl⟩
     else none
@@ -117,20 +120,35 @@ private def row? (known : Thunk (List Addr)) : (u : LinkedUnit) → Option (Row 
 
 /-- Literal initializers need no prefix scan. Both rows share the same
 deferred facts if either reads a cell or assigns to a mutable destination. -/
-def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def stepWith? {starts : (w : World) → State w → Prop} (initially : Addr → Bool)
+    (pre : List LinkedUnit)
+    (preserves : ∀ w (initial mid : State w) fuel, starts w initial →
+      Machine.runUnits fuel pre initial = .ok () mid → ∀ c, initially c = true → Writable mid c)
+    (a b : LinkedUnit) :
     Option (PLift (PairAt starts pre a b)) := do
   let facts := Thunk.mk fun _ => scan [] pre
   let known := Thunk.mk fun _ => facts.get.after
-  let x ← row? known a
-  let y ← row? known b
+  let x ← row? known initially a
+  let y ← row? known initially b
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
-      intro w n initial _ mid ran
+      intro w n initial admitted mid ran
       have h := facts.get.holds _ initial mid (by simp [Live]) ran
-      obtain ⟨l,lcell,lreads⟩ := x.frame mid h
-      obtain ⟨r,rcell,rreads⟩ := y.frame mid h
+      obtain ⟨l,lcell,lreads⟩ := x.frame mid h (preserves w initial mid _ admitted ran)
+      obtain ⟨r,rcell,rreads⟩ := y.frame mid h (preserves w initial mid _ admitted ran)
       exact l.commute r (by simpa only [Framed.Independent,lcell,rcell,lreads,rreads] using safe) (n+2)⟩
   else none
+
+def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  stepWith? (starts := starts) (fun _ => false) pre (by simp) a b
+
+/-- Only initially writable destinations get the extra evidence. The alias
+source still comes from the successful prefix, with its current value. -/
+def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  stepWith? (starts := fun w s => ∃ d, s = linkState w d ready) (writableAt ready) pre (by
+    intro w initial mid fuel start ran c ok
+    obtain ⟨d,rfl⟩ := start
+    exact Machine.runUnits_preservesWritable ran (writable_of_writableAt (s := linkState w d ready) ok)) a b
 
 end EsmSplit.Approaches.Operations.MachineLiveBindings
 end
