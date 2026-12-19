@@ -90,6 +90,7 @@ live_openai_py_test(
     # A real model samples several times per turn over the network; bounded by the test's turn timeout.
     size = "large",
     srcs = ["test_live_provider.py"],
+    live_env = ["OPENAI_API_MODEL"],
     requires_docker = True,
     tags = ["manual"],
     deps = [
