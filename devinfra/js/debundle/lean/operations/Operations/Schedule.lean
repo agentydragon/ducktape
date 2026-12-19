@@ -457,15 +457,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if let some (machine, ⟨evidence⟩) := checkDenseWork? promises work.get plan then
       return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports, evidence⟩) none (.machine machine)
     let firstFailure : Thunk AllOutcomesFailure := Thunk.mk fun _ =>
-      let locate := locateScheduleUnit source candidate before after
-      { reason := exact
-        namedUnits := refusal.units.eraseDups.map locate
-        exchangeInventory := Thunk.mk fun _ => do
-          guard (!refusal.units.isEmpty)
-          let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
-            rows.before.units (← plan.get)
-          let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
-          return { checked, refusals, units := ids.eraseDups.map locate } }
+      AllOutcomesFailure.ofExchange refusal (locateScheduleUnit source candidate before after)
+        (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)

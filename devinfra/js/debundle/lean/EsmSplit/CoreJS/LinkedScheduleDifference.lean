@@ -34,11 +34,18 @@ def LinkedScheduleDifference.reason : LinkedScheduleDifference → String
 
 namespace ExactProjectedSwap
 
+/-- The pair the checker actually refused. The remaining requested pairs
+are diagnostic data, computed only when the caller requests the inventory. -/
+structure RefusedExchange where
+  pair : Nat × Nat
+  untested : Thunk (Option (Array (Nat × Nat)))
+
 /-- Why a schedule was refused, and the units it names. -/
 structure ExchangeRefusal where
   reason : String
   units : List Nat := []
   scheduleDifference : Option LinkedScheduleDifference := none
+  exchange : Option RefusedExchange := none
 
 instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 

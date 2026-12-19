@@ -63,7 +63,10 @@ def replay {Step : List LinkedUnit → List LinkedUnit → Prop}
         throw ("exchange index outside linked schedule" : ExchangeRefusal)
       let some ⟨step⟩ := pair pos.pre pos.left pos.right |
         throw { reason := s!"move changes executable source order: cannot exchange units {pos.left.id} and {pos.right.id}"
-                units := [pos.left.id, pos.right.id] }
+                units := [pos.left.id, pos.right.id]
+                exchange := some ⟨(pos.left.id, pos.right.id), Thunk.mk fun _ =>
+                  ExchangeScript.requestedPairs ((pos.pre ++ pos.right :: pos.left :: pos.tail).map (·.id))
+                    rest.toList⟩ }
       let next := pos.pre ++ pos.right :: pos.left :: pos.tail
       let (steps, ⟨more⟩) ← replay group pair target next rest
       return (steps + 1, ⟨.adjacent pos step more⟩)

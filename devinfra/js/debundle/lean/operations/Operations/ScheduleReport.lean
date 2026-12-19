@@ -34,6 +34,7 @@ private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json
   Lean.Json.mkObj [
     ("checked", Lean.toJson inventory.checked),
     ("refusals", Lean.toJson inventory.refusals),
+    ("untested", Lean.toJson inventory.untested),
     ("units", Lean.toJson (inventory.units.map ScheduleUnit.toJson))]
 
 def AllOutcomesFailure.toJson (failure : AllOutcomesFailure) (reportExchanges := false) : Lean.Json :=
