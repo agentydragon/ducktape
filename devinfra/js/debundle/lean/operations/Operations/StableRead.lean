@@ -1,8 +1,5 @@
 module
 
-public import Operations.EffectBridge
-public import Operations.MachinePrefix
-public import Operations.SharedPrefix
 public import Operations.StableProjection
 public import EsmSplit.CoreJS.RegExpFactory
 
@@ -27,40 +24,12 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | append {pre a b} (cert : AppendExchange.Certificate ready pre a b) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
-  | lexical {pre i j} {k l : DeclKind} {x y e f env env' next known}
-      (a : SharedPrefix.ResolvedWrite env x e) (b : SharedPrefix.ResolvedWrite env' y f)
-      (left : k ≠ .var) (right : l ≠ .var)
-      (safe : a.dest ≠ b.dest ∧ b.dest ∉ a.source.reads ∧ a.dest ∉ b.source.reads)
-      (prefixRun : MachinePrefix.Lexical ready [] pre next known)
-      (live : ∀ c ∈ a.source.reads ++ b.source.reads, c ∈ known ∧
-        ((next.cellAt c).bind Binding.value).isSome) :
-      Step ps ready (pre ++ [(i, .decl k x e, env), (j, .decl l y f, env')])
-        (pre ++ [(j, .decl l y f, env'), (i, .decl k x e, env)])
 
 abbrev Trace (ps : List HostPromise) (ready : State World.probe) :=
   ExactProjectedSwap.ExchangeTrace (Step ps ready)
 
 inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Type where
   | raw (trace : Trace ps ready a b)
-
-/-- Keep the resolved pair and its actual lexical prefix. A live input
-from outside the prefix is insufficient evidence for a reordered read. -/
-def lexical? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) :
-    (a b : LinkedUnit) → Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a])))
-  | a@(_, .decl k x e, env), b@(_, .decl l y f, env') => do
-    let left ← EffectBridge.derive? a.stmt
-    let right ← EffectBridge.derive? b.stmt
-    let .isTrue ha := (inferInstance : Decidable (k ≠ .var)) | none
-    let u ← SharedPrefix.resolve? env x e
-    let .isTrue hb := (inferInstance : Decidable (l ≠ .var)) | none
-    let v ← SharedPrefix.resolve? env' y f
-    let ⟨safe⟩ ← EffectBridge.check? [left,right] 0 1 a b u.dest v.dest u.source.reads v.source.reads
-    let budget ← MachinePrefix.lexicalBudget? ready pre
-    if live : ∀ c ∈ u.source.reads ++ v.source.reads, c ∈ budget.known ∧
-        ((budget.next.cellAt c).bind Binding.value).isSome then
-      return ⟨.lexical u v ha hb safe budget.lexical live⟩
-    else none
-  | _, _ => none
 
 /-- A proof-only replacement may justify one crossing. The trace still
 advances the original rows and compares the submitted target verbatim. -/
@@ -86,7 +55,6 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
     | _ => false
   let rule (pre : List LinkedUnit) (x y : LinkedUnit) :
       Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) :=
-    lexical? ps ready pre x y <|>
       ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩) <|>
       (if eligible then projectedPair? ps ready pre x y else none)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)

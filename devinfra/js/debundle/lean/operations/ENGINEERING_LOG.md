@@ -314,8 +314,8 @@ At budget 100, compare each program with itself:
   second request as a model stop rejects the pair.
 
 Even an empty plan must run the remaining statements. For one literal
-declaration, [the recursive proof](Operations/LexicalExchange.lean)
-succeeds at two ticks. [The machine](Operations/RecordPrefixTest.lean)
+declaration, the former recursive proof
+succeeded at two ticks. [The machine](Operations/RecordPrefixTest.lean)
 exhausts at three and finishes at four. The [empty plan comparison](https://app.buildbuddy.io/invocation/e6e102ce-a904-4f26-b250-86deb6403041)
 confirms the split at three ticks on a linked declaration.
 

@@ -2627,9 +2627,6 @@ lean_library(
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
-        ":operations_effect_bridge",
-        ":operations_machine_prefix",
-        ":operations_shared_prefix",
         ":operations_stable_projection",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
     ],
@@ -2641,7 +2638,6 @@ lean_library(
     srcs = ["Operations/StableProjectionAudit.lean"],
     module_system = True,
     deps = [
-        ":operations_lexical_exchange",
         ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
@@ -2657,7 +2653,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
         "EsmSplit.Approaches.Operations.StableRead.check",
-        "EsmSplit.Approaches.Operations.StableRead.lexical?",
         "EsmSplit.Approaches.Operations.StableRead.projectedRows",
         "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
@@ -5518,8 +5513,10 @@ lean_library(
     srcs = ["Operations/LinkedExchange.lean"],
     module_system = True,
     deps = [
+        ":operations_effect_bridge",
         ":operations_kept_crossing",
         ":operations_machine_live_bindings",
+        ":operations_machine_prefix",
         ":operations_machine_private_reset",
         ":operations_machine_region_exchange",
     ],
@@ -5672,6 +5669,7 @@ executable_test(
     src = "Operations/EffectBridgeTest.lean",
     module_system = True,
     deps = [
+        ":operations_linked_exchange",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_prefix",
@@ -11895,45 +11893,15 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
-lean_library(
-    name = "operations_lexical_write_audit",
-    testonly = True,
-    srcs = ["Operations/LexicalWriteAudit.lean"],
-    module_system = True,
-    deps = [
-        ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-        "//devinfra/js/debundle/lean:corejs_linked_step",
-    ],
-)
-
-lean_library(
-    name = "operations_lexical_exchange",
-    testonly = True,
-    srcs = ["Operations/LexicalExchange.lean"],
-    module_system = True,
-    deps = [
-        ":operations_lexical_write_audit",
-        ":operations_machine_prefix",
-        ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_binding_update",
-        "//devinfra/js/debundle/lean:corejs_linked_image",
-    ],
-)
-
 lean_proof_test(
     name = "operations_lexical_exchange_axioms_test",
     modules = [
-        "Operations.LexicalExchange",
+        "Operations.LinkedExchange",
         "Operations.MachineDeclaration",
         "Operations.MachinePrefix",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.LexicalExchange.commute",
-        "EsmSplit.Approaches.Operations.LexicalExchange.postWrite",
-        "EsmSplit.Approaches.Operations.LexicalExchange.ofWrite",
-        "EsmSplit.Approaches.Operations.LexicalExchange.lexicalRun",
-        "EsmSplit.Approaches.Operations.LexicalExchange.runs",
+        "EsmSplit.Approaches.Operations.LinkedExchange.lexical?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",
         "EsmSplit.Approaches.Operations.MachinePrefix.compareBudgets?",
@@ -11942,7 +11910,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudgetFor?",
         "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",
     ],
-    deps = [":operations_lexical_exchange"],
+    deps = [
+        ":operations_linked_exchange",
+        ":operations_machine_declaration",
+        ":operations_machine_prefix",
+    ],
 )
 
 executable_test(

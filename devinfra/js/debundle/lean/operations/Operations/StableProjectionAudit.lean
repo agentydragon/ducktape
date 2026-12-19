@@ -1,7 +1,6 @@
 module
 
 public import Operations.StableRead
-import Operations.LexicalExchange
 import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.StableIntrinsic
 
@@ -81,9 +80,6 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
   | batch checked | single checked | constant checked | partner checked => exact fun w _ => checked.runs w
   | aliases pre cert => exact fun w _ => cert.runs pre w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
-  | lexical a b left right safe prefixRun live =>
-    exact fun w _ => LexicalExchange.runs (LexicalExchange.ofWrite a left)
-      (LexicalExchange.ofWrite b right) safe prefixRun live w
 
 theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by

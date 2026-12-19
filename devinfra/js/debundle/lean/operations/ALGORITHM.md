@@ -1696,6 +1696,13 @@ checks the same obligations in reverse order. The [test](Operations/PropertyRead
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
 
+[Lexical crossings](Operations/LinkedExchange.lean) resolve reads and
+writes to cells and reject conflicts. Both orders must initialize the
+reads in their own prefixes and have the same machine threshold and
+result. For `seed, copy, left, marker, right`, moving `right` across
+`marker` works with either input. It may then cross `left` if it reads
+`copy`, but not if it reads `left`.
+
 [Prefix checks](Operations/EffectBridgeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](Operations/InstalledPropertyReadTest.lean) check
