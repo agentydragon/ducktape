@@ -120,8 +120,6 @@ class CentralSampler(Construct):
             provider_idle_timeout=props.provider_idle_timeout,
             provider_batch_events=props.provider_batch_events,
             provider_read_buffer_bytes=props.provider_read_buffer_bytes,
-            provider_retry_initial_backoff=props.provider_retry_initial_backoff,
-            provider_retry_max_backoff=props.provider_retry_max_backoff,
             provider_retry_window=props.provider_retry_window,
             provider_attempt_budget=props.provider_attempt_budget,
             lease=props.lease,

@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -502,7 +504,9 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	const coalescingSeconds, retrySeconds = 61, 45
 	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
 		ProviderProgressLeaseCoalescing: durationpb.New(time.Duration(coalescingSeconds) * time.Second),
-		ProviderRetryMaxBackoff:         durationpb.New(time.Duration(retrySeconds) * time.Second),
+		ProviderRetry: &backoffpb.ExponentialBackoff{
+			Initial: durationpb.New(time.Second), Max: durationpb.New(time.Duration(retrySeconds) * time.Second),
+		},
 	}})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
@@ -1556,7 +1560,8 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 }
 
 func TestProviderRetryDelayDoublesUpToTheCap(t *testing.T) {
-	policy := providerRetryPolicy{initialBackoff: 2 * time.Second, maxBackoff: 7 * time.Second}
+	backoff := protosettings.Backoff{Initial: 2 * time.Second, Max: 7 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt}
+	policy := providerRetryPolicy{backoff: backoff}
 	for _, tc := range []struct {
 		attempt int
 		hint    time.Duration
@@ -1572,8 +1577,13 @@ func TestProviderRetryDelayDoublesUpToTheCap(t *testing.T) {
 			t.Errorf("attempt %d hint %s: delay %s, want %s", tc.attempt, tc.hint, got, tc.want)
 		}
 	}
-	policy = providerRetryPolicy{initialBackoff: (math.MaxInt32/2 + 1) * time.Second, maxBackoff: math.MaxInt32 * time.Second}
-	if got := policy.delay(16, 0); got != policy.maxBackoff {
-		t.Fatalf("large delay %s, want the cap %s", got, policy.maxBackoff)
+	backoff.Initial, backoff.Max = (math.MaxInt32/2+1)*time.Second, math.MaxInt32*time.Second
+	policy = providerRetryPolicy{backoff: backoff}
+	if got := policy.delay(16, 0); got != backoff.Max {
+		t.Fatalf("large delay %s, want the cap %s", got, backoff.Max)
+	}
+	policy = providerRetryPolicy{backoff: protosettings.Backoff{Initial: time.Second, Max: time.Second, Multiplier: 2, MaxAttempts: 2}}
+	if !policy.allows(2) || policy.allows(3) {
+		t.Fatalf("max_attempts 2: allows(2)=%t allows(3)=%t, want true, false", policy.allows(2), policy.allows(3))
 	}
 }

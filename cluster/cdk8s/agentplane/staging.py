@@ -835,8 +835,6 @@ def environment() -> Environment:
             provider_read_buffer_bytes=512 * 1024,
             provider_response_header_timeout=duration_pb2.Duration(seconds=120),
             provider_idle_timeout=duration_pb2.Duration(seconds=600),
-            provider_retry_initial_backoff=duration_pb2.Duration(seconds=1),
-            provider_retry_max_backoff=duration_pb2.Duration(seconds=30),
             provider_retry_window=duration_pb2.Duration(seconds=600),
             provider_attempt_budget=10,
             history_export_page_entries=512,
