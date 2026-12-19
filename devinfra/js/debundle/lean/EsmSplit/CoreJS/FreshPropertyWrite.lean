@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.AllocationShape
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.ScopeKernel
 
@@ -11,8 +12,6 @@ namespace CoreJS.FreshPropertyWrite
 def emptyObject : Obj := { proto := some objectProto, props := [] }
 
 def withoutPrototype (o : Obj) : Obj := { o with proto := none }
-
-def literal : Expr := .obj [.proto .null]
 
 def allocate : M w Addr := do
   let a ← alloc emptyObject
@@ -74,9 +73,6 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     SetOutcome.requireSuccess) s = writeObj a (insertField k v) s
   simp only [M.bind_apply]
   cases writeObj a (insertField k v) s <;> rfl
-
-def expression (key value : JSString) : Expr :=
-  .assign (.member literal (.str key)) (.str value)
 
 private def run (k : PropertyKey) (v : Val) : M w Val := do
   let a ← allocate
@@ -153,18 +149,5 @@ theorem completes {text : JSString} {key : String} (decodes : text.toString? = s
   refine ⟨.str value, final, ?_, hfinal, kept⟩
   simp only [run, M.bind_apply, ha, writeObj_of_region region, show Obj.withWrite _ = f from rfl, hw]
   rfl
-
-/-- This assignment creates its own receiver. Every linked position evaluates
-the prototype initializer before putting the field, with no intervening call. -/
-def check {promises : List HostPromise} (e : Expr) : Option (PLift (AllocatingInitializer promises e)) :=
-  match e with
-  | .assign (.member (.obj [.proto .null]) (.str key)) (.str value) =>
-    match h : key.toString? with
-    | none => none
-    | some name =>
-      some ⟨⟨fun _ _ => frames h value, 5, fun _ _ fuel env s enough hs => by
-        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 5 := ⟨fuel - 5, by omega⟩
-        exact completes h value n env s hs⟩⟩
-  | _ => none
 
 end CoreJS.FreshPropertyWrite

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.AllocationShape
 public import EsmSplit.CoreJS.ClassInitializer
 public import EsmSplit.CoreJS.EvalLiteralValue
 public import EsmSplit.CoreJS.FreezeInitializer
@@ -18,9 +19,6 @@ ambient reads are stable and effect-free under the given host promises. -/
 namespace CoreJS
 
 namespace CollectionKind
-
-@[expose] def newExpr (k : CollectionKind) : Expr :=
-  .new (.prim (.globalRef k.global) []) []
 
 private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
     constructHost fallback k.identity (.host k.identity) [] =
@@ -96,18 +94,6 @@ end CollectionKind
 
 namespace HostPromise
 
-/-- The collection kind `e` constructs, if `e` is `new X()` for a collection
-constructor whose binding `promises` keep unreplaced. -/
-def newCollection? (promises : List HostPromise) (e : Expr) :
-    Option ((k : CollectionKind) ×' (e = k.newExpr ∧ unreplacedCollection k ∈ closure promises)) :=
-  match e with
-  | .new (.prim (.globalRef b) []) [] =>
-    CollectionKind.all.findSome? fun k =>
-      if h : b = k.global ∧ unreplacedCollection k ∈ closure promises then
-        some ⟨k, by rw [h.1]; rfl, h.2⟩
-      else none
-  | _ => none
-
 theorem newCollection_read {promises : List HostPromise} {w : World} (hw : Worlds promises w)
     {k : CollectionKind} (mem : unreplacedCollection k ∈ closure promises) :
     w.StableRead (.binding k.global) (.identity k.identity) :=
@@ -152,54 +138,58 @@ private theorem evalSymbol {w : World}
   rw [h.readObservedRef_eq_pure (by decide), pure_bind]
   rfl
 
-private def checkCollection (promises : List HostPromise) (e : Expr) :
-    Option (PLift (AllocatingInitializer promises e)) := do
-  let ⟨k, eq, mem⟩ ← HostPromise.newCollection? promises e
-  return ⟨eq ▸ ofAllocation (collectionObject k) Val.obj
+private theorem collection {ps k} (mem : HostPromise.unreplacedCollection k ∈ HostPromise.closure ps) :
+    AllocatingInitializer ps k.newExpr :=
+  ofAllocation (collectionObject k) Val.obj
     (fun _ fuel _ hf => by
       obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
       all_goals rfl)
-    (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)⟩
+    (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)
 
-private def checkDataValue (promises : List HostPromise) (e : Expr) :
-    Option (PLift (AllocatingInitializer promises e)) :=
-  if h : e.literalValue?.isSome then
-    some ⟨by
-      obtain ⟨v, literal⟩ := Option.isSome_iff_exists.mp h
-      constructor
-      · intro w _ r fuel env
-        cases fuel with
-        | zero => exact local_outOfFuel
-        | succ n =>
-          rw [evalExpr_literalValue literal n env]
-          exact local_pure v
-      · refine ⟨1, ?_⟩
-        intro w _ fuel env s enough sized
-        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by omega⟩
-        exact ⟨v, s, by rw [evalExpr_literalValue literal n env]; rfl, sized, Extends.refl s⟩⟩
-  else checkCollection promises e
+private theorem dataValue {ps e} (data : InitialData ps e) : AllocatingInitializer ps e := by
+  cases data with
+  | collection mem => exact collection mem
+  | literal h =>
+    obtain ⟨v, literal⟩ := Option.isSome_iff_exists.mp h
+    constructor
+    · intro w _ r fuel env
+      cases fuel with
+      | zero => exact local_outOfFuel
+      | succ n =>
+        rw [evalExpr_literalValue literal n env]
+        exact local_pure v
+    · refine ⟨1, ?_⟩
+      intro w _ fuel env s enough sized
+      obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by omega⟩
+      exact ⟨v, s, by rw [evalExpr_literalValue literal n env]; rfl, sized, Extends.refl s⟩
 
-/-- Only the direct ambient `Symbol` call with a string literal is a candidate.
-The same region rule proves zero-argument intrinsic collection constructors,
-including in records, and base classes with intrinsic iterator keys. -/
-def check (promises : List HostPromise) (e : Expr) :
-    Option (PLift (AllocatingInitializer promises e)) :=
-  match e with
-  | .call (.prim (.globalRef "Symbol") []) [.str text] =>
-    if h : HostPromise.intrinsic .unreplacedSymbol ∈ HostPromise.closure promises then
-      some ⟨ofAllocation { proto := none, props := [] } (fun a => Val.symbol (.fresh a))
-        (fun _ fuel _ hf => by
-          obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
-          all_goals rfl)
-        (fun _ hw n env => evalSymbol ((HostPromise.closure_worlds hw _ h).1) n env)⟩
-    else none
-  | .callMethod base key args => FreezeInitializer.check promises (.callMethod base key args)
-  | .call (.func f) args => FreshEnum.check (.call (.func f) args)
-  | .assign target rhs => FreshPropertyWrite.check (.assign target rhs)
-  | .cls name self ctor members =>
-    (classInitializer? promises (.cls name self ctor members)).map fun ⟨frames, completes⟩ => ⟨frames, completes⟩
-  | .obj props => RecordInitializer.check (checkDataValue promises) props
-  | other => checkCollection promises other
+theorem ofShape {ps e} (shape : AllocationShape ps e) : AllocatingInitializer ps e := by
+  cases shape with
+  | symbol text h =>
+    exact ofAllocation { proto := none, props := [] } (fun a => Val.symbol (.fresh a))
+      (fun _ fuel _ hf => by
+        obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
+        all_goals rfl)
+      (fun _ hw n env => evalSymbol ((HostPromise.closure_worlds hw _ h).1) n env)
+  | freeze mem total alloc reads keys => exact FreezeInitializer.checked mem total alloc reads keys
+  | enumInit padded fn p value valid =>
+    exact ⟨fun _ _ r fuel env => FreshEnum.frames padded env fn p valid fuel r, 8,
+      fun _ _ fuel env s enough hs => by
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 8 := ⟨fuel - 8, by omega⟩
+        exact FreshEnum.completes padded env fn p valid n s hs⟩
+  | write value valid =>
+    exact ⟨fun _ _ => FreshPropertyWrite.frames valid value, 5, fun _ _ fuel env s enough hs => by
+      obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 5 := ⟨fuel - 5, by omega⟩
+      exact FreshPropertyWrite.completes valid value n env s hs⟩
+  | @cls name self ctor ms valid mem =>
+    exact ⟨fun _ hw => classInitializer_local ((HostPromise.closure_worlds hw _ mem).1) valid,
+      ms.length + 4, fun _ hw fuel env s enough hs =>
+        classInitializer_completes ((HostPromise.closure_worlds hw _ mem).1) valid env fuel enough s hs⟩
+  | record fields unique => exact RecordInitializer.checked dataValue fields unique
+  | collection mem => exact collection mem
+
+def check (promises : List HostPromise) (e : Expr) : Option (PLift (AllocatingInitializer promises e)) :=
+  (allocationShape? promises e).map fun ⟨shape⟩ => ⟨ofShape shape⟩
 
 end AllocatingInitializer
 

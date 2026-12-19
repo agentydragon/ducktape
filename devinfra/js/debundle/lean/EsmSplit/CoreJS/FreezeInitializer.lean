@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.AllocationShape
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
@@ -24,9 +25,6 @@ theorem frozen_object {s t : State w} {a : Addr} {o : Obj} (before : s.objAt a =
     cases returned
     cases u
     exact ⟨rfl, Obj.withWrite_freeze o ▸ modifyObj_self before (writeObj_ok wrote).2⟩
-
-private def expression (ps : List PropDef) : Expr :=
-  .callMethod (.prim (.globalRef "Object") []) (.str "freeze") [.obj ps]
 
 /-- An object literal cannot install a host-dependent descriptor, even
 when a later member overwrites an earlier key. -/
@@ -187,7 +185,7 @@ private theorem eval (env : Env) (ps : List PropDef)
   cases returned
   rfl
 
-private theorem checked {ps : List PropDef} {promises : List HostPromise}
+theorem checked {ps : List PropDef} {promises : List HostPromise}
     (promised : .intrinsic .objectFreeze ∈ HostPromise.closure promises)
     (total : (Expr.obj ps).total = true) (allocates : (Expr.obj ps).allocOnly = true)
     (reads : (Expr.obj ps).readsNow = []) (keys : (Expr.obj ps).keyReads = []) :
@@ -228,20 +226,5 @@ private theorem checked {ps : List PropDef} {promises : List HostPromise}
     refine ⟨.obj a, final, ?_, hs, kept⟩
     simp only [M.bind_apply, evaluated, objectFreeze, getNonProxyObj, found, ordinary, noProxy, observed, Option.isSome_none, Option.any_none, Bool.false_eq_true, ↓reduceIte, writeObj_of_region nonzero, wrote]
     rfl
-
-/-- The ambient method and its receiver are read at the actual call. The
-existing total, allocation-only fragment proves the record argument itself. -/
-def check (promises : List HostPromise) (e : Expr) : Option (PLift (AllocatingInitializer promises e)) :=
-  match e with
-  | .callMethod (.prim (.globalRef global) []) (.str key) [.obj ps] =>
-    if h : global = "Object" ∧ key = "freeze" ∧ .intrinsic .objectFreeze ∈ HostPromise.closure promises ∧
-        (Expr.obj ps).total = true ∧ (Expr.obj ps).allocOnly = true ∧
-        (Expr.obj ps).readsNow.isEmpty && (Expr.obj ps).keyReads.isEmpty then
-      some ⟨by
-        obtain ⟨rfl, rfl, premise, total, allocs, noReads⟩ := h
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at noReads
-        exact checked premise total allocs noReads.1 noReads.2⟩
-    else none
-  | _ => none
 
 end CoreJS.FreezeInitializer

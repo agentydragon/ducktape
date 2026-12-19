@@ -993,6 +993,18 @@ the first failing scan occurrence in the differential report. A missing
 summary keeps the barrier. Compare both retention settings separately
 and check which attempts the caller actually tries and selects.
 
+The schedule scan asks whether either the advancing unit or a crossed unit
+can be a pivot. Its local-declaration arm used to import the recursive
+evaluator to test whether a locality proof existed. It now shares the
+[recognizer](../EsmSplit/CoreJS/LocalPivotShape.lean) that produces the
+locality checker's input. For example, a closed string concatenation
+needs no host promise; reading `Math.PI / 2` requires the selected
+descriptor and a write local to the pivot. An ordinary enum can still
+need a separate promise about each inherited key. The
+[run-ahead tests](../EsmSplit/CoreJS/RunAheadTest.lean) exercise these
+distinctions. Nomination does not establish completion, safety across
+the intervening units, or permission to publish the staged layout.
+
 ## Publication
 
 **One execution semantics (target).** Use [Machine](../EsmSplit/CoreJS/Machine.lean)
