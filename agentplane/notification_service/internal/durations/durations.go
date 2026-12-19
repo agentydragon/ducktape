@@ -2,9 +2,11 @@
 package durations
 
 import (
+	"math"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -54,6 +56,12 @@ func AppPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
 // AppClosedPRRepairInterval is at least an hour, and never shorter than AppPRRepairInterval, when unset.
 func AppClosedPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetClosedPrRepairInterval(), max(time.Hour, AppPRRepairInterval(app)))
+}
+
+func AppPRAPIRetry(app *notificationconfig.GitHubApp) protosettings.Backoff {
+	return protosettings.BackoffOr(app.GetPrApiRetry(), protosettings.Backoff{
+		Initial: 5 * time.Second, Max: 300 * time.Second, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt,
+	})
 }
 
 func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {

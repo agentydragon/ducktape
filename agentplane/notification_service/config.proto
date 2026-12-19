@@ -7,6 +7,7 @@ package agentplane.notification_service;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/backoff.proto";
 import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -260,4 +261,7 @@ message GitHubApp {
     gte: {seconds: 60}
     lte: {seconds: 604800}
   }];
+  // A PR refresh the request budget turns away retries after the budget's next slot plus a delay for its wait so far
+  // (protosettings.Backoff.AfterWait; max_attempts does not apply). Absent means 5s to 300s, multiplier 2, jitter 0.5.
+  agentplane.proto.ExponentialBackoff pr_api_retry = 17;
 }

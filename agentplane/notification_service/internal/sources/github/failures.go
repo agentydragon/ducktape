@@ -18,10 +18,11 @@ import (
 func (p *Provider) refreshFailed(ctx context.Context, lease githubstate.RefreshLease, cause error) error {
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(cause, &deferred) {
-		if err := p.state.ReleaseDeferred(ctx, lease, deferred); err != nil {
+		retry, err := p.state.ReleaseDeferred(ctx, lease, deferred, p.apiRetry)
+		if err != nil {
 			return err
 		}
-		return deferred
+		return retry
 	}
 	failure, ok := classify(cause)
 	if !ok {

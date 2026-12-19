@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 func TestRefreshOfASharedRowIsSingleFlight(t *testing.T) {
@@ -539,7 +541,7 @@ func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
 	}
 	deferScope := func(held RefreshLease, installation int64) {
 		t.Helper()
-		if err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}); err != nil {
+		if _, err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}, testAPIRetry); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -566,6 +568,63 @@ func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
 	checkWait(next, g.installation, true)
 }
 
+var testAPIRetry = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt}
+
+func TestBudgetDenialsRetrySpreadOutGrowAndResetOnAdmission(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	slot := time.Now().Add(time.Second)
+	deny := func() time.Duration {
+		t.Helper()
+		held, err := g.state.Acquire(ctx, g.access())
+		if err != nil || held == nil {
+			t.Fatalf("acquire access = %v, %v", held, err)
+		}
+		deferred, err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{Until: slot, budgetInstallation: &g.installation}, testAPIRetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deferred.Until.Before(slot) {
+			t.Fatalf("retry at %v is before the budget's next slot %v", deferred.Until, slot)
+		}
+		return deferred.Until.Sub(slot)
+	}
+	within := func(name string, got, base time.Duration) {
+		t.Helper()
+		// The database clock adds a little to the recorded wait.
+		if low, high := time.Duration(float64(base)*(1-testAPIRetry.Jitter)), base+time.Second; got < low || got > high {
+			t.Fatalf("%s delay = %v, want within [%v, %v]", name, got, low, high)
+		}
+	}
+
+	// Refreshes turned away in the same instant spread out instead of all retrying at the next slot.
+	delays := map[time.Duration]bool{}
+	for range 20 {
+		delay := deny()
+		within("first denial", delay, testAPIRetry.Initial)
+		delays[delay] = true
+		postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = NULL")
+	}
+	if len(delays) < 15 {
+		t.Fatalf("20 first denials retried at only %d distinct times", len(delays))
+	}
+
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = now() - interval '20 seconds'")
+	within("after a 20s wait", deny(), 20*time.Second)
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET api_wait_since = now() - interval '1 hour'")
+	within("after an hour's wait", deny(), testAPIRetry.Max)
+
+	held, err := g.state.Acquire(ctx, g.access())
+	if err != nil || held == nil {
+		t.Fatalf("acquire access = %v, %v", held, err)
+	}
+	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait == 0 {
+		t.Fatalf("admission wait = %v, %v", wait, err)
+	}
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET claim_until = now() - interval '1 second'")
+	within("first denial after admission", deny(), testAPIRetry.Initial)
+}
+
 func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
 	g := newFixture(t)
 	ctx := t.Context()
@@ -578,7 +637,7 @@ func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
 	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait != 0 {
 		t.Fatalf("wait after a newer success = %v, %v", wait, err)
 	}
-	if err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}); err != nil {
+	if _, err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}, testAPIRetry); err != nil {
 		t.Fatal(err)
 	}
 	if count := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository_access WHERE api_wait_since > last_success_at"); count != 1 {

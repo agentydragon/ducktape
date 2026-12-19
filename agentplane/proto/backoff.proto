@@ -1,0 +1,43 @@
+// An exponential retry schedule an Agentplane service settings file configures.
+edition = "2023";
+
+package agentplane.proto;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/proto/backoff;backoffpb";
+
+// Retry n (counting from 0) waits initial times multiplier^n, at most max, then shortened by up to jitter of itself
+// at random. agentplane/protosettings.Backoff computes it.
+message ExponentialBackoff {
+  option (buf.validate.message).cel = {
+    id: "exponential_backoff.bounds"
+    message: "max must be at least initial"
+    expression: "this.max >= this.initial"
+  };
+
+  google.protobuf.Duration initial = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration max = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // 1 keeps every delay at initial.
+  float multiplier = 3 [
+    default = 2.0,
+    (buf.validate.field).float = {
+      gte: 1
+      lte: 100
+    }
+  ];
+  // The largest fraction of each delay removed at random.
+  float jitter = 4 [(buf.validate.field).float = {
+    gte: 0
+    lte: 1
+  }];
+  // Absent means unlimited; zero disables retries.
+  int32 max_attempts = 5 [(buf.validate.field).int32.gte = 0];
+}
