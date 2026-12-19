@@ -59,6 +59,10 @@ one bound. Require machine agreement at every budget for these layouts too.
 The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
+The [private-throw fixture](Operations/PrivateThrowPivotTest.lean) now checks
+the suspending machine's abrupt observations. Removing the CLI dependency
+on recursive literal evaluation still needs the projected-swap checker to
+stop requesting evaluator runs, including depth-padded record and string reads.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)

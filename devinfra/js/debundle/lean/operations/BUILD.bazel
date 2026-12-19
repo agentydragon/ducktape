@@ -4543,7 +4543,7 @@ lean_library(
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         ":operations_ordered_global_read",
-        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_ordered_rows",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
@@ -5746,8 +5746,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_class_world",
-        "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
     ],
 )
 
@@ -11931,9 +11930,18 @@ lean_library(
     deps = [
         ":operations_private_throw",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_literal_consumers_no_eval_literal_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_literal_value$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_class_static",
+        "//devinfra/js/debundle/lean/operations:operations_machine_projection",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
+        "//devinfra/js/debundle/lean/operations:operations_private_throw_audit",
     ],
 )
 
@@ -11941,7 +11949,7 @@ lean_proof_test(
     name = "private_throw_audit_axioms_test",
     modules = ["Operations.PrivateThrowAudit"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.holds",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.equivalent",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machine",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machineFrom",
     ],

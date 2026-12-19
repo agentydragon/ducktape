@@ -24,9 +24,7 @@ expression's own transitions, preserving the state and the saved frames. -/
   Evaluates s env a cost v s
 
 theorem Reads.literal (hit : a.literalValue? = some v) : Reads s env a 1 v := by
-  intro k n
-  cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-    subst v <;> rfl
+  exact fun k n => congrFun (Machine.literalStep hit env k n) s
 
 /-- ToString on a String is identity. Entering the operand and resuming its
 frame still consume two transitions. -/

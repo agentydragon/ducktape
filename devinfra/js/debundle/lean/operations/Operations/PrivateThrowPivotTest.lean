@@ -44,8 +44,7 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
   let some ⟨cert⟩ := PrivateThrow.check? work steps | throw (IO.userError "missing private throw certificate")
-  have _recursive := cert.holds []
-  have _machine := cert.rows.machine World.probe [] 0
+  have _observations : Equivalent .upToStop (HostPromise.Worlds []) p q := cert.equivalent []
   if (PrivateThrow.check? work none).isSome || (PrivateThrow.check? work (some [1])).isSome then
     throw (IO.userError "accepted an absent or stale swap script")
   let some inventory := refusal.get.exchangeInventory.get | throw (IO.userError "lost exchange diagnostics")

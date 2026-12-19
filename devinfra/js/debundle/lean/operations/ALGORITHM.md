@@ -1489,6 +1489,17 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
+A primitive literal takes one transition to put its value on the pending
+frames. [Ordered declarations](Operations/OrderedExecution.lean),
+[projections](Operations/MachineProjection.lean) and
+[static fields](Operations/MachineClassStatic.lean) use the same
+[machine law](../EsmSplit/CoreJS/MachineExpression.lean). An empty expression
+stack still needs a tick to return the value. For a throw, use the throw frame:
+[the private-write check](Operations/PrivateThrowAudit.lean) compares the
+thrown value and reachable state, including queued callbacks. A callback
+that captures the changed cell defeats that frame. The check proves a common
+observation, not equality of private cells or a successful startup.
+
 **Replacement gates.** Remove the [outer proposal](#independent-retries)
 and the serial fallback after failed declared planning. A failed
 `checkUnder` route currently leads to further shape-specific checks.
