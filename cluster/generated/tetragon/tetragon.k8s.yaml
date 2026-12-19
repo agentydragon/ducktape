@@ -1,0 +1,53 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: cilium
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://helm.cilium.io
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tetragon
+  namespace: kube-system
+spec:
+  chart:
+    spec:
+      chart: tetragon
+      sourceRef:
+        kind: HelmRepository
+        name: cilium
+        namespace: flux-system
+      version: 1.8.0
+  install:
+    remediation:
+      retries: 3
+  interval: 30m
+  values:
+    export:
+      mode: stdout
+      resources:
+        limits:
+          memory: 128Mi
+        requests:
+          cpu: 10m
+          memory: 32Mi
+    tetragon:
+      exportAllowList: '{"event_set":["PROCESS_EXEC","PROCESS_EXIT"]}'
+      exportDenyList: '{"health_check":true}'
+      fieldFilters: '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}'
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 50m
+          memory: 128Mi
+    tetragonOperator:
+      resources:
+        limits:
+          memory: 128Mi
+        requests:
+          cpu: 10m
+          memory: 64Mi

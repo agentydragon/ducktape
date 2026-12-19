@@ -74,6 +74,7 @@ from cluster.cdk8s import (
     talos_cloud_controller_manager,
     tana_mcp,
     terraform,
+    tetragon,
     tofu_controller_release,
     tofu_state,
     user_agentydragon,
@@ -524,6 +525,15 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         reloader.NAME,
         write_directory(root, reloader_artifact, reloader.chart),
+        interval="10m0s",
+        timeout="5m",
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
+    )
+    tetragon_artifact = artifact("tetragon", tetragon.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        tetragon.NAME,
+        write_directory(root, tetragon_artifact, tetragon.chart),
         interval="10m0s",
         timeout="5m",
         depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
@@ -2361,6 +2371,7 @@ def generate_manifests(root: Path) -> None:
             study_casino_artifact,
             study_casino_vpa_artifact,
             talos_cloud_controller_manager_artifact,
+            tetragon_artifact,
             user_agentydragon_artifact,
             vpa_artifact,
             flux_system_vpa_artifact,

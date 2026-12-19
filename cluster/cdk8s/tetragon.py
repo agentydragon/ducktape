@@ -1,0 +1,59 @@
+"""Tetragon (https://tetragon.io), the eBPF agent that records every process exec and exit on each
+node, host processes included. The agent writes JSON events to a file, and the chart's
+`hubble-export-stdout` sidecar prints them, so the node-local Alloy's pod-log collection ships them
+to Loki with no extra scrape or hostPath wiring.
+
+Spike scope: exec and exit events only, no `TracingPolicy`, no metrics scrape. Event-field and
+export-volume settings are in `_values`."""
+
+from __future__ import annotations
+
+from cdk8s import App, Chart
+
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+
+NAME = "tetragon"
+NAMESPACE = "kube-system"
+OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
+
+
+def _values() -> dict[str, object]:
+    return {
+        "tetragon": {
+            # Exec and exit only: with no TracingPolicy installed nothing else is emitted, and
+            # naming the set keeps a later policy's events out of Loki until someone opts in.
+            "exportAllowList": '{"event_set":["PROCESS_EXEC","PROCESS_EXIT"]}',
+            # The chart's default deny list drops host processes (namespace "") and kube-system,
+            # which is the whole point here: "which programs does this machine run" is the host
+            # namespace. Only Kubernetes probe execs are noise.
+            "exportDenyList": '{"health_check":true}',
+            # Command lines can carry tokens and passwords; a program inventory needs only the
+            # binary. Dropping `arguments` also cuts event size.
+            "fieldFilters": '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}',
+            "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}},
+        },
+        "export": {
+            "mode": "stdout",
+            "resources": {"requests": {"cpu": "10m", "memory": "32Mi"}, "limits": {"memory": "128Mi"}},
+        },
+        "tetragonOperator": {
+            "resources": {"requests": {"cpu": "10m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}}
+        },
+    }
+
+
+def chart(app: App) -> Chart:
+    chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    helm_release(
+        chart,
+        NAME,
+        NAMESPACE,
+        repository=https_helm_repository(chart, "cilium", "flux-system", url="https://helm.cilium.io"),
+        chart=NAME,
+        version="1.8.0",
+        interval="30m",
+        install=RETRY_FAILED_INSTALL,
+        values=_values(),
+    )
+    return chart

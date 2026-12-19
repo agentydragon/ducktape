@@ -435,7 +435,7 @@ CNPG is 2-instance primary+standby. Low priority -- survives single-node failure
 
 ### Future Services
 
-- [ ] Jellyfin, \*arr stack, Paperless-ngx, File sync, Tetragon
+- [ ] Jellyfin, \*arr stack, Paperless-ngx, File sync
 
 ### Low Priority
 

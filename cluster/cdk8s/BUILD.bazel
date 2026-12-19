@@ -1598,6 +1598,16 @@ py_library(
 )
 
 py_library(
+    name = "tetragon",
+    srcs = ["tetragon.py"],
+    deps = [
+        ":helm",
+        ":manifest_roots",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
     name = "flux_system_vpa",
     srcs = ["flux_system_vpa.py"],
     deps = [
@@ -1746,6 +1756,7 @@ py_library(
         ":talos_cloud_controller_manager",
         ":tana_mcp",
         ":terraform",
+        ":tetragon",
         ":tofu_controller_release",
         ":tofu_state",
         ":user_agentydragon",
