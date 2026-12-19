@@ -31,7 +31,7 @@ theorem GraphState.CertifiedOutput.machineRegistrationWrite {state : GraphState}
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {w : World} {display fuel name cell value outcome} {final : State w}
     (same : Machine.runProgram w display fuel state.installed =
-      Machine.runProgram w display fuel state.layout.installed)
+      Machine.runProgram w display fuel candidate)
     (source : RegistrationWrite state.installed display fuel original.name name cell value outcome final) :
     RegistrationWrite candidate display fuel original.name name cell value outcome final := by
   have targetEq := checked.target
@@ -48,7 +48,7 @@ theorem GraphState.CertifiedOutput.checkpointRegistrationWrite {state : GraphSta
     (after : CheckedLink candidate World.probe [])
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {w : World} {display fuel name cell value outcome} {final : State w}
-    (same : beforeJobs w display fuel state.installed = beforeJobs w display fuel state.layout.installed)
+    (same : beforeJobs w display fuel state.installed = beforeJobs w display fuel candidate)
     (source : RegistrationWrite state.installed display fuel original.name name cell value outcome final) :
     RegistrationWrite candidate display fuel original.name name cell value outcome final :=
   checked.machineRegistrationWrite after member (MachineCheckpoint.transfer same) source
@@ -89,11 +89,11 @@ theorem RegistrationFrame.Corresponds.entryWrite {p q : Program} (names : SameEx
       (agree cell ⟨name, found⟩).symm.trans read⟩, rest⟩
 
 /-- Transfer a public write through the reinstalled files even when the
-schedule changed. Requires exact placement, not just normal equivalence.
+schedule changed. The family belongs to that reinstalled candidate.
 The admitted world need not be the successful startup witness. -/
 theorem GraphState.CertifiedOutput.registrationWrite {state : GraphState}
     {actual : Except String Program} {candidate : Program} (checked : state.CertifiedOutput actual candidate)
-    (family : MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed state.layout.installed)
+    (family : MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed candidate)
     (after : CheckedLink candidate World.probe [])
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {w : World} (admitted : HostPromise.Worlds state.promises w)

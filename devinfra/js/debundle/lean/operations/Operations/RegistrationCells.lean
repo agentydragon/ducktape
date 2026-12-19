@@ -11,8 +11,8 @@ open CoreJS
 variable {w : World}
 
 /-- A stranded write is possible only on abrupt exit. Even a zero-fuel
-stop or a violation must match exactly. Patches are semantic witnesses
-from the frame proof, never inferred by comparing two test runs. -/
+stop or a violation must match exactly. A patch names the private cells
+that account for the difference between the two reached states. -/
 def stranded (patch : CellPatch) : Res w Unit → Res w Unit
   | .throw e t => .throw e (patch.apply t)
   | .unknown why t => .unknown why (patch.apply t)

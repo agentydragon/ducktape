@@ -61,36 +61,45 @@ private def localThrow : IO Unit := do
   let q := { p with modules := p.modules.map fun part =>
     if part.name == p.entry then {part with body := [call, flag]} else part }
   let pair ← IO.ofExcept (checkProbePair p q)
-  let some proof := checkAt? pair 2 | throw (IO.userError "refused private crossing")
-  have _preserved := proof.transfer.preserves
+  let some unit := (unitsOf pair.before.linked).find? (·.id == flag.1) | throw (IO.userError "missing flag")
+  let some hidden := unit.env.vars.lookup "flag" | throw (IO.userError "missing private binding")
+  let .isTrue names := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
+    | throw (IO.userError "entry bindings differ")
   match resolved : EntryExports.resolve p.entry pair.before.linked with
   | .error why => throw (IO.userError why)
   | .ok cells =>
     let some live := cells.lookup "live" | throw (IO.userError "missing live")
+    let .isTrue privateCell := (inferInstance : Decidable (hidden ∉ cells.map Prod.snd))
+      | throw (IO.userError "flag is exported")
     let machine ← IO.ofExcept (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit))
-      [] 86 call.1 proof.cell)
+      [] 86 call.1 hidden)
     unless machine.err == .str "failed" do throw (IO.userError "caught the wrong writer exception")
     if write : machine.early.cellAt live = some ⟨some (.bool true), true⟩ then
       have relation : ∀ xs, exports World.probe p = some xs → Corresponds xs
           (Machine.runProgram World.probe [] 100 p) (Machine.runProgram World.probe [] 100 q) := by
         intro xs hx
+        have rows : exports World.probe p = some cells := by
+          unfold exports
+          rw [pair.before.equation]
+          exact congrArg Except.toOption resolved
+        cases hx.symm.trans rows
         rw [machine.programs.1, machine.programs.2]
-        refine ⟨[(proof.cell, .bool true)], ?_, ?_⟩
+        refine ⟨[(hidden, .bool true)], ?_, ?_⟩
         · intro row mem
           obtain rfl := List.mem_singleton.mp mem
-          exact proof.hidden _ _ hx
+          exact fun name hit => privateCell (List.mem_map.mpr ⟨(name, hidden), hit, rfl⟩)
         · exact congrArg (Res.throw machine.err) machine.replay
       for name in ["live", "alias"] do
         let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
           | throw (IO.userError "missing source writer alias")
         have source : RegistrationWrite p [] 100 p.entry name live (.bool true) (.error machine.err) machine.early :=
           ⟨⟨pair.before, cells, resolved, found⟩, machine.programs.1, write⟩
-        have _transferred := Corresponds.entryWrite proof.exports pair.after relation source
+        have _transferred := Corresponds.entryWrite (pair.sameExports names) pair.after relation source
         pure ()
       if (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit)) [] 86 call.1 live).isOk then
         throw (IO.userError "treated a public write as the private flag difference")
     else throw (IO.userError "throwing writer did not update live")
-  let failed := atThrow (w := World.probe) proof.cell (.str "failed")
+  let failed := atThrow (w := World.probe) hidden (.str "failed")
   unless failed (Machine.runProgram World.probe [] 100 p) == some (some (.bool true)) &&
       failed (Machine.runProgram World.probe [] 100 q) == some none do
     throw (IO.userError "expected different private states")
@@ -205,6 +214,8 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
     (checked : state.Readback false actual)
     (empty : state.promises = [])
     (pair : CheckedProbePair state.installed state.layout.installed)
+    (family? : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds state.promises)
+      state.installed state.layout.installed)))
     (layout : LayoutCase) (fail : Bool) : IO Unit := do
   let world := host fail
   have allowed : HostPromise.Worlds state.promises world := empty.symm ▸ admitted world
@@ -242,11 +253,11 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         | _ => throw (IO.userError "unexpected registration outcome")
       match layout, state.layout.proof with
       | .ordered, .ordered _ | .literal, .behavioral .allOutcomes _ (.machine _) =>
-        let layout : CheckedSchedule _ _ _ := ⟨pair, state.layout.proof⟩
-        let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-budget write transfer")
+        let some ⟨family⟩ := family? | throw (IO.userError "missing all-budget write transfer")
         verify (checked.certified.registrationWrite family pair.after member allowed)
       | .reset, .behavioral .allOutcomes _ _ =>
-        -- The reset crosses the call, so transfer at this reply's world and budget.
+        -- A reset script proves only this reached checkpoint. It cannot publish a family.
+        if family?.isSome then throw (IO.userError "unexpected all-budget reset certificate")
         let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
           (pair.after.forWorld world display) (100 - 8) (some ⟨pair, state.layout.proof⟩))
         verify (checked.certified.checkpointRegistrationWrite pair.after member same)
@@ -384,8 +395,10 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
         | _ => throw (IO.userError "the registration source did not complete normally")
       let ⟨startup⟩ ← IO.ofExcept (checkStartup completed.down ⟨pair, state.layout.proof⟩ strength)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+      let schedule : CheckedSchedule _ _ _ := ⟨pair, state.layout.proof⟩
+      let family? := schedule.checkedFor?
       for fail in [false, true] do
-        checkWrite state checkedFiles empty pair layout fail
+        checkWrite state checkedFiles empty pair family? layout fail
         observe state.installed fail
         observe state.layout.installed fail
       pure (.ok ())
