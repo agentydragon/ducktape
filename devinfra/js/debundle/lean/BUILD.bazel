@@ -5255,17 +5255,17 @@ lean_library(
 assert_no_deps(
     name = "corejs_guarded_property_write_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean:corejs_guarded_property_write"],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_guarded_property_write"],
 )
 
 lean_library(
-    name = "corejs_guarded_property_write_eval",
+    name = "corejs_machine_guarded_property_write",
     testonly = True,
-    srcs = ["EsmSplit/CoreJS/GuardedPropertyWriteEval.lean"],
+    srcs = ["EsmSplit/CoreJS/MachineGuardedPropertyWrite.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_guarded_property_write",
+        ":corejs_machine_expression",
     ],
 )
 
@@ -5273,15 +5273,15 @@ lean_proof_test(
     name = "guarded_property_write_axioms_test",
     modules = [
         "EsmSplit.CoreJS.GuardedPropertyWrite",
-        "EsmSplit.CoreJS.GuardedPropertyWriteEval",
+        "EsmSplit.CoreJS.MachineGuardedPropertyWrite",
     ],
     required_theorems = [
         "CoreJS.setProp_after_absent",
-        "CoreJS.eval_guardedPropertyWrite",
+        "CoreJS.Machine.guardedPropertyWrite",
     ],
     deps = [
         ":corejs_guarded_property_write",
-        ":corejs_guarded_property_write_eval",
+        ":corejs_machine_guarded_property_write",
     ],
 )
 
@@ -8554,23 +8554,18 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_const_writer_entry_audit",
-    srcs = ["EsmSplit/CoreJS/ConstWriterEntryAudit.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_const_writer_entry",
-        ":corejs_eval",
-    ],
+assert_no_deps(
+    name = "corejs_const_writer_entry_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_const_writer_entry_test_runner_modules"],
 )
 
 lean_proof_test(
     name = "corejs_const_writer_entry_axioms_test",
-    modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
+    modules = ["EsmSplit.CoreJS.ConstWriterEntry"],
     required_theorems = [
         "CoreJS.ConstWriterEntry.Source.dispatch",
         "CoreJS.ConstWriterEntry.Source.entry",
-        "CoreJS.ConstWriterEntry.Source.evaluator",
         "CoreJS.ConstWriterEntry.Source.initialized",
         "CoreJS.ConstWriterEntry.Source.machine",
         "CoreJS.ConstWriterEntry.Source.write",
@@ -8578,12 +8573,12 @@ lean_proof_test(
         "CoreJS.ConstWriterEntry.machineAssignment",
         "CoreJS.ConstWriterEntry.put",
     ],
-    deps = [":corejs_const_writer_entry_audit"],
+    deps = [":corejs_const_writer_entry"],
 )
 
 executable_test(
     name = "corejs_const_writer_entry_test",
     src = "EsmSplit/CoreJS/ConstWriterEntryTest.lean",
     module_system = True,
-    deps = [":corejs_const_writer_entry_audit"],
+    deps = [":corejs_const_writer_entry"],
 )
