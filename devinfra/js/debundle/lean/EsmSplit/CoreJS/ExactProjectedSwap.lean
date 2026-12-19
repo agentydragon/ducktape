@@ -609,129 +609,6 @@ private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (
         exact indep.swapWith (pure ()) s ⟨display, pre, run⟩⟩
   else none
 
-private theorem trackInit_sound {w : World} {n : Nat} {c : Addr} {units : List LinkedUnit}
-    {s t : State w} {known : Bool}
-    (live : (s.cellAt c).isSome = true) (prior : known = true → CellInit s c)
-    (run : runUnits n units s = .ok () t) (done : units.foldl (trackInit c) known = true) :
-    CellInit t c := by
-  induction units generalizing s known with
-  | nil => cases run; exact prior done
-  | cons u us ih =>
-    obtain ⟨flow, next, step, rest⟩ := bind_ok run
-    obtain ⟨middle, ran, rfl⟩ := runUnit_ok step
-    let active := { s with region := u.id + 1 }
-    have keeps := execStmt_preservesLiveAndSealed n u.env u.stmt { s with region := u.id + 1 }
-    rw [ran] at keeps
-    refine ih (s := { middle with region := 0 }) (known := trackInit c known u)
-      (keeps.1 c live) ?_ rest done
-    intro yes
-    simp only [trackInit, Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne] at yes
-    rcases yes with declares | ⟨⟨earlier, localOk⟩, away⟩
-    · obtain ⟨kind, x, e, shape, alloc, lookup⟩ := declaresCell_spec declares
-      have actual : execStmt n u.env (.decl kind x e) active = .ok flow middle := by
-        rw [← shape]; exact ran
-      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp live
-      obtain ⟨_, v, _, _, b', found, value⟩ := decl_stores (s := active) alloc lookup hb actual
-      exact ⟨b', v, found, value⟩
-    · have sees : Sees (u.id + 1) (fun _ => False) active active :=
-        ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-      obtain ⟨H, C, rfl, _⟩ := localPivotOk_sound localOk n active active flow middle sees ran
-      have same : (active.put (u.id + 1) H C).cellAt c = s.cellAt c := by
-        simp only [State.cellAt_put, away, ↓reduceIte]; rfl
-      obtain ⟨b, v, hb, hv⟩ := prior earlier
-      exact ⟨b, v, same.trans hb, hv⟩
-
-private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
-    {env : Env} {name input : Name} {target source : Addr}
-    (targetLinked : env.vars.lookup name = some target)
-    (sourceLinked : env.vars.lookup input = some source)
-    (targetWritable : kind = .var → Writable ready target)
-    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
-    Uniform ready (id, .decl kind name (.var input), env) (fun pre => readable ready source pre = true) := by
-  intro w n
-  match n with
-  | 0 => exact .inl (fun _ _ _ _ => rfl)
-  | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
-  | n + 2 =>
-    right
-    intro display pre s run eligible
-    have beforeWrite : kind = .var → Writable (linkState w display ready) target := targetWritable
-    have init : CellInit s source := by
-      simp only [readable, Bool.or_eq_true, Bool.and_eq_true] at eligible
-      rcases eligible with early | ⟨present, known⟩
-      · have initial : Writable (linkState w display ready) source := writable_of_writableAt early
-        obtain ⟨v, found⟩ := runUnits_preservesWritable run initial
-        exact ⟨_, v, found, rfl⟩
-      · exact trackInit_sound (c := source) (known := false) present (by simp) run known
-    obtain ⟨binding, value, found, stored⟩ := init
-    let active : State w := { s with region := id + 1 }
-    have own : DeclReady env kind name active :=
-      ⟨target, targetLinked, fun hk => (show Writable s target from runUnits_preservesWritable run (beforeWrite hk))⟩
-    have initialized : Initialized active env [input] := by
-      intro x member
-      have eq : x = input := by simpa [Expr.readsNow] using member
-      subst x
-      exact ⟨source, binding, value, sourceLinked, found, stored⟩
-    obtain ⟨flow, state, finished, _⟩ := decl_completes (e := .var input) rfl rfl
-      (n := n + 2) (by change 1 + 1 ≤ n + 2; omega) env active
-      (sizedAfterPrefix rows.1 rows.2 run) initialized (by simp [Keyed, Expr.keyReads]) own
-    exact ⟨flow, _, runUnit_of finished⟩
-
-private theorem Alias.uniform {ready u} (a : Alias ready u) :
-    Uniform ready u (fun pre => readable ready a.source pre = true) := by
-  obtain ⟨id, kind, name, input, env, target, rfl, dst, src, writable, _, bounds⟩ := a.row
-  exact uniformAlias dst src writable bounds
-
-private theorem Alias.frames {ready u} (a : Alias ready u) (w : World) (n : Nat) :
-    Local (u.id + 1) (fun c => c = a.source) (execStmt n u.env u.stmt : M w Flow) := by
-  obtain ⟨id, kind, name, input, env, target, rfl, dst, src, _, region, _⟩ := a.row
-  exact decl_local (W := w) (r := id + 1) (R := fun c => c = a.source) (e := .var input) rfl n env kind name
-    (by
-      intro x member c lookup
-      have eq : x = input := by simpa [Expr.readsNow] using member
-      subst x
-      exact Or.inl (Option.some.inj (lookup.symm.trans src)))
-    (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans dst))).trans region)
-
-/-- Audit the alias at the exact prefix for which its source was proved ready. -/
-theorem AliasLocal.runs {ready pre a b} (cert : AliasLocal ready pre a b) :
-    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
-  cases cert with
-  | checked alias apart away owns live partner =>
-    obtain ⟨kind, name, e, cell, shape, linked, writable, checked⟩ := partner
-    have other : Uniform ready b := by
-      have unit : b = (b.id, .decl kind name e, b.env) := by rw [← shape]
-      rw [unit]
-      exact checked.uniform linked writable
-    exact swapUniform pre alias.uniform other live ⟨trivial, trivial⟩ fun w n =>
-      local_units_commute apart (alias.frames w n) (localPivotOk_sound owns n)
-        (fun _ equal => equal ▸ away) nofun
-
-/-- The linked prefix is the same whichever side contains the alias. -/
-inductive AliasLocalPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
-  | forward (cert : AliasLocal ready pre a b)
-  | backward (cert : AliasLocal ready pre b a)
-
-theorem AliasLocalPair.runs {ready pre a b} (pair : AliasLocalPair ready pre a b) :
-    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
-  cases pair with
-  | forward cert => exact cert.runs
-  | backward cert => exact fun w d n => (cert.runs w d n).symm
-
-/-- Audit both orientations at every fuel bound, including early exhaustion. -/
-theorem AliasPair.runs {ready a b} (cert : AliasPair ready a b) (pre : List LinkedUnit) :
-    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
-  cases cert with
-  | checked x y apart left right liveX liveY =>
-    exact swapUniform pre x.uniform y.uniform (by simp [readable, liveX])
-      (by simp [readable, liveY]) fun w n =>
-      local_units_commute apart (x.frames w n) (y.frames w n)
-        (fun _ equal => equal ▸ left) (fun _ equal => equal ▸ right)
-
-def checkAliasPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
-  (aliasPair? ready a b).map fun ⟨cert⟩ => ⟨cert.runs pre⟩
-
 /-- A client rule must prove the entire exchange, including its current
 prefix, for every world, display and fuel. -/
 abbrev ExchangeRule :=
@@ -801,17 +678,12 @@ theorem uniformAppendPeer {ready pivot} (peer : AppendExchange.Closure ready piv
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
-    (append : AppendExchange.Certificate ready pre a b → Option α)
-    (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre))
-    (partner : AliasLocalPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
+    (append : AppendExchange.Certificate ready pre a b → Option α) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
-    ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>
-    ((aliasLocal? ready pre a b).map fun ⟨cert⟩ => partner (.forward cert)) <|>
-    ((aliasLocal? ready pre b a).map fun ⟨cert⟩ => partner (.backward cert)) <|>
     use (checkKeyedWrite ready pre a b <|>
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
@@ -835,8 +707,6 @@ abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
 def checkTraceWith {P : World → Prop} {ready : State World.probe}
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
-    (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
-    (partner : ∀ {pre a b}, AliasLocalPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Option (PLift (Step (pre ++ [a,b]) (pre ++ [b,a]))))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
@@ -848,8 +718,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
   replay (Step := Step)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        append
-        (fun cert => ⟨aliases pre cert⟩) (fun pair => ⟨partner pair⟩))
+        append)
     after before script
 
 /-- Retain the checked steps. Extra rules take precedence over ordinary adjacent exchanges. -/
@@ -860,7 +729,6 @@ def checkTraceUsing {P : World → Prop} (extra : RuleFor P) (ready : State Worl
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
-    (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
     append (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws

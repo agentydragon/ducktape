@@ -1530,6 +1530,12 @@ and alias steps. A successful prefix establishes which mutable cells are
 initialized. An unrecognized row discards those facts. The two declarations
 must write different cells and neither may read the other's destination.
 A prefix that stops before the pair has the same outcome in both schedules.
+The [alias pair](alias_pair_test.mjs) checks that the two exported
+bindings refer to one object in either order. A read of the other
+alias before its initialization would instead copy `undefined`.
+When both the linked machine and projected replay refuse a pair, report
+the refusal farther into the script. Compare the counts of remaining
+positions without constructing the inventory of untested pairs.
 
 [LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
 from the two linked statements at each position. Three more cases use

@@ -9,14 +9,6 @@ namespace CoreJS.ExactProjectedSwap
 
 open LinkedBehavior
 
-/-- A successful declaration supplies the cell. Keep that fact through
-local steps in other regions; forget it at an unrecognized step. -/
-@[expose] def trackInit (c : Addr) (known : Bool) (u : LinkedUnit) : Bool :=
-  declaresCell c u || (known && localPivotOk u && c.region != u.id + 1)
-
-@[expose] def readable (ready : State World.probe) (c : Addr) (pre : List LinkedUnit) : Bool :=
-  writableAt ready c || ((ready.cellAt c).isSome && pre.foldl (trackInit c) false)
-
 /-- A record field holds a primitive literal or a minified boolean. -/
 inductive LiteralFieldValue : Expr → Prop where
   | primitive {e} : e.isLiteral = true → LiteralFieldValue e
@@ -68,39 +60,6 @@ def partnerInit? (ready : State World.probe) (id : Nat) :
     else none
   | e => if ok : e.isLiteral then some ⟨.literal ok⟩
     else if ok : e.literalArithmetic then some ⟨.arithmetic ok⟩ else none
-
-private def aliasPartner (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ _ (.obj _) | .decl _ _ (.func _) | .decl _ _ (.regexp _) => true
-  | .decl _ _ e => e.isLiteral || e.literalArithmetic
-  | _ => false
-
-/-- Source readiness belongs to this prefix, not to the pair in isolation. -/
-inductive AliasLocal (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
-  | checked (alias : Alias ready a)
-      (apart : a.id ≠ b.id) (away : alias.source.region ≠ b.id + 1)
-      (owns : localPivotOk b = true) (live : readable ready alias.source pre = true)
-      (partner : ∃ kind name e cell, b.stmt = .decl kind name e ∧
-        b.env.vars.lookup name = some cell ∧ (kind = .var → Writable ready cell) ∧
-        PartnerInit ready b.id e)
-
-def aliasLocal? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (AliasLocal ready pre a b)) := do
-  guard (aliasPartner b)
-  let alias ← alias? ready a
-  if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true ∧
-      readable ready alias.source pre = true then
-    match shape : b.stmt with
-    | .decl kind name e =>
-      match linked : b.env.vars.lookup name with
-      | some cell => do
-        let ⟨writable⟩ ← declWritable? kind ready cell
-        let ⟨init⟩ ← partnerInit? ready b.id e
-        return ⟨.checked alias valid.1 valid.2.1 valid.2.2.1 valid.2.2.2
-          ⟨kind, name, e, cell, shape, linked, writable, init⟩⟩
-      | none => none
-    | _ => none
-  else none
 
 end CoreJS.ExactProjectedSwap
 

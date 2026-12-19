@@ -5673,7 +5673,6 @@ executable_test(
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_prefix",
-        ":operations_stable_read",
     ],
 )
 

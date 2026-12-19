@@ -647,22 +647,27 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
 
 /-- Fold precisely the supplied positions. The caller chooses what to keep
 from each crossing. All callers compare the final captures and scopes. -/
-def foldScript? {R : List LinkedUnit → List LinkedUnit → Prop}
+def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
     {S : List LinkedUnit → List LinkedUnit → Prop}
     (done : ∀ {us vs}, Ordered us vs → R us vs)
     (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (R us vs)) :=
+    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (R us vs)) :=
   go us script
 where
-  go (current : List LinkedUnit) : List Nat → Option (PLift (R current vs))
+  go (current : List LinkedUnit) : List Nat → Except ExactProjectedSwap.ExchangeRefusal (PLift (R current vs))
     | [] => do
-      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
+      let ⟨ordered⟩ ← (checkOrdered current vs).mapError fun reason => {reason}
       return ⟨done ordered⟩
     | index :: rest => do
-      let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
-      let ⟨swap⟩ ← step pre a b tail
+      let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? current index |
+        throw ("exchange index outside linked schedule" : ExactProjectedSwap.ExchangeRefusal)
+      let some ⟨swap⟩ := step pre a b tail |
+        throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+                units := [a.id, b.id]
+                exchange := some ⟨(a.id, b.id), rest.length, Thunk.mk fun _ =>
+                  ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest⟩ }
       let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨cut ▸ next swap more⟩
 
@@ -670,8 +675,8 @@ private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (observe us = observe vs)) :=
-  foldScript? (R := fun a b => observe a = observe b) (S := fun a b => observe a = observe b)
+    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (observe us = observe vs)) :=
+  foldScript (R := fun a b => observe a = observe b) (S := fun a b => observe a = observe b)
     (fun h => project h.runs) Eq.trans step us vs script
 
 /-- Verify the pair at a certified prefix state. A caller that has already
@@ -715,8 +720,8 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (Machine.runUnits (n+8) us initial =
       Machine.runUnits (n+8) vs initial)) := do
-  replay (fun units => Machine.runUnits (n+8) units initial)
-    (fun same => congrFun (same w (n+6)) initial) (reachedStep? contract rows n initial) us vs (← plan)
+  (replay (fun units => Machine.runUnits (n+8) units initial)
+    (fun same => congrFun (same w (n+6)) initial) (reachedStep? contract rows n initial) us vs (← plan)).toOption
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -812,11 +817,12 @@ abbrev PairAt (starts : (w : World) → State w → Prop) (pre : List LinkedUnit
 
 /-- Each script position has one local obligation. The terminal check still
 compares the resulting rows with the actual target, including captures. -/
-def checkStepsFor? {starts : (w : World) → State w → Prop}
+def checkStepsFor {starts : (w : World) → State w → Prop}
     (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
     (us vs : List LinkedUnit) (plan : Option (List Nat)) :
-    Option (PLift (∀ w n (s : State w), starts w s →
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w n (s : State w), starts w s →
       Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
+  let some positions := plan | throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
   let observe := fun (units : List LinkedUnit) (w : World) (n : Nat) (s : {s // starts w s}) =>
     Machine.runUnits (n+2) units s.val
   let ⟨same⟩ ← replay observe (fun h => by
@@ -830,8 +836,15 @@ def checkStepsFor? {starts : (w : World) → State w → Prop}
         intro mid ran
         change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
         rw [append, append, M.bind_apply, M.bind_apply, pair w n s.val s.property mid ran]⟩)
-    us vs (← plan)
+    us vs positions
   return ⟨fun w n s hs => congrFun (congrFun (congrFun same w) n) ⟨s,hs⟩⟩
+
+def checkStepsFor? {starts : (w : World) → State w → Prop}
+    (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
+    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
+    Option (PLift (∀ w n (s : State w), starts w s →
+      Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) :=
+  (checkStepsFor step us vs plan).toOption
 
 /-- The standalone static checker needs no facts about the prefix. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :

@@ -82,6 +82,8 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   | .decl _ _ (.arr _), _ | _, .decl _ _ (.arr _)
   | .decl _ _ (.prim (.sparseArray _) _), _
   | _, .decl _ _ (.prim (.sparseArray _) _) => MachineRegionExchange.step? ready pre a b
+  | .decl _ _ (.var _), .decl .. | .decl .., .decl _ _ (.var _) =>
+    MachineLiveBindings.linkedStep? ready pre a b <|> prefixPair? ready pre a b
   | _, _ => MachineLiveBindings.linkedStep? ready pre a b <|> lexical? ready pre a b
 
 end EsmSplit.Approaches.Operations.LinkedExchange
