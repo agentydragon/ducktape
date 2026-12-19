@@ -7,8 +7,8 @@ import type { Identity } from "../../../proto/identity_pb";
 import {
   BatchGetEnvironmentResourceSummariesRequestSchema,
   BatchGetEnvironmentResourceSummariesResponseSchema,
-  EnvironmentResourcesSchema,
-  type EnvironmentResources,
+  GetEnvironmentResourcesResponseSchema,
+  type GetEnvironmentResourcesResponse,
   type EnvironmentResourceSummary,
   CreateVolumeRequestSchema,
   ListVolumesResponseSchema,
@@ -20,8 +20,8 @@ import {
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
   type RuntimeAssignment,
-  EnvironmentMutationRequestSchema,
-  EnvironmentIdentityRecordSchema,
+  SuspendEnvironmentRequestSchema,
+  GetEnvironmentIdentityRecordResponseSchema,
   GetRuntimeDiagnosticsResponseSchema,
   ListRuntimeAssignmentsResponseSchema,
   ListEnvironmentTemplatesResponseSchema,
@@ -42,9 +42,9 @@ export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
 export async function getEnvironmentResources(
   target: EnvironmentRef,
   signal: AbortSignal
-): Promise<EnvironmentResources> {
+): Promise<GetEnvironmentResourcesResponse> {
   const result = fromJson(
-    EnvironmentResourcesSchema,
+    GetEnvironmentResourcesResponseSchema,
     await environmentJSON(`${environmentPath(target)}:resources`, {
       signal,
     })
@@ -179,10 +179,10 @@ export async function launchEnvironment(
 }
 
 export async function suspendEnvironment(target: EnvironmentRef): Promise<void> {
-  const request = create(EnvironmentMutationRequestSchema, {});
+  const request = create(SuspendEnvironmentRequestSchema, {});
   await environmentJSON(
     `${environmentPath(target)}:suspend`,
-    environmentPost("POST", toJsonString(EnvironmentMutationRequestSchema, request))
+    environmentPost("POST", toJsonString(SuspendEnvironmentRequestSchema, request))
   );
 }
 
@@ -211,7 +211,7 @@ export async function deleteEnvironment(target: EnvironmentRef): Promise<void> {
 /** Only the current Environment-owned credential survives; older acting identities are not retained. */
 export async function getEnvironmentIdentityRecord(target: EnvironmentRef): Promise<string | null> {
   const record = fromJson(
-    EnvironmentIdentityRecordSchema,
+    GetEnvironmentIdentityRecordResponseSchema,
     await environmentJSON(`${environmentPath(target)}:identity-record`)
   );
   return record.identity?.name || null;

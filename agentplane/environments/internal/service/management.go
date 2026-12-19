@@ -71,7 +71,7 @@ func (s *Service) templateLister(ctx context.Context) error {
 	}
 }
 
-func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
+func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *environmentpb.ListEnvironmentTemplatesRequest) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
 	if err := s.templateLister(ctx); err != nil {
 		return nil, err
 	}
@@ -102,47 +102,55 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 
 func (s *Service) mutateEnvironment(
 	ctx context.Context, request environmentRequest, apply func(*management.Access, string, string) error,
-) (*emptypb.Empty, error) {
+) error {
 	access, err := s.manager(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := apply(access, target.Name, target.Uid); err != nil {
-		return nil, managementError(ctx, err)
+		return managementError(ctx, err)
 	}
-	return &emptypb.Empty{}, nil
+	return nil
 }
 
-func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+// mutated returns response when the mutation succeeded.
+func mutated[T any](response *T, err error) (*T, error) {
+	if err != nil {
+		return nil, err
+	}
+	return response, nil
+}
+
+func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.SuspendEnvironmentRequest) (*environmentpb.SuspendEnvironmentResponse, error) {
+	return mutated(&environmentpb.SuspendEnvironmentResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Suspend(ctx, name, uid)
-	})
+	}))
 }
 
-func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
+	return mutated(&emptypb.Empty{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Delete(ctx, name, uid)
-	})
+	}))
 }
 
-func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
+	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
-	})
+	}))
 }
 
-func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*environmentpb.SetEnvironmentIdleSuspendResponse, error) {
+	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
-	})
+	}))
 }
 
-func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
+	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		// Never interpret a retired wire field as an instruction to unbind.
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
 			return &management.InvalidSandboxError{Reason: "unknown Identity binding fields"}
@@ -166,7 +174,7 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
 		}
 		return access.SetIdentity(ctx, name, uid, identity)
-	})
+	}))
 }
 
 func managementError(ctx context.Context, err error) error {

@@ -603,7 +603,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     if intervals && run.state.startupUnits != init.startupUnits then
       let reason := "split_intervals could not preserve exact startup order"
-      let detail := (SelectorReadback.interleavedOwners? init run.state.parts).map (": interleaved modules: " ++ ·)
+      let detail := (SelectorReadback.interleavedOwners? init run.moves).map (": interleaved modules: " ++ ·)
       throw (IO.userError (reason ++ detail.getD ""))
     let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
@@ -653,9 +653,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error r => do
       let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
       let why ← explain [] r.refusal
-      return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
+      let why := ({ moves := refused, imports := [] } : Resolved.Step).hint why
+      if intervals then
+        if let some detail := SelectorReadback.interleavedOwners? init refused then
+          return .error { r with refusal := { why with reason := why.reason ++ ": interleaved modules: " ++ detail } }
+      return .error { r with refusal := why }
   unless keepGoing do
-    let result ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing sequentialMode chunks steps))
+    let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing sequentialMode steps))
     if let .error _ := result then
       report.set { index, moves := resolved
                    batchAttempt := if sequentialMode then none else Receipt.attempt index steps }
@@ -707,7 +711,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
     pure ⟨true, run, failed, checked⟩
   let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
-    match ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing false chunks steps)) with
+    match ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps)) with
     | .ok (run, found) =>
       let checks := Receipt.checks index false run.steps.toList
       pure ⟨false, run, SelectorCoverage.noneRefused run,

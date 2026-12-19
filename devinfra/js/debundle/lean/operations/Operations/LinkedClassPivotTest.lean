@@ -18,8 +18,10 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program [seed,read,cls]) (program [seed,cls,read]))
   let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
-  let .script work steps := plan | throw (IO.userError "class already has a family")
-  let steps := steps.materialize
+  let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
+  have _all := machine.run
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
   let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "class pivot was not an accepted linked schedule")
@@ -40,7 +42,7 @@ public def main : IO Unit := do
   for route in [none, some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")
-  unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isNone do
+  unless result.strength == .upToStop && steps == some [1] && (plan.checkedFor? pair).isSome do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do

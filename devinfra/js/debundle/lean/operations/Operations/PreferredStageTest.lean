@@ -34,10 +34,10 @@ private def altered (p : ESTree.Program) : ESTree.Program :=
 private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : World) (profile : HostProfile)
     (evidence : ∀ p d, Except String (MachineStartup.Evidence ps p w d 128))
     (c : Case) (stale : Option String) (reject : Bool) : IO Unit := do
-  let (input,s,chunk,steps) ← CorpusBatchFixture.loadWithInput fixture c.entry c.config ps profile
+  let (input,s,_,steps) ← CorpusBatchFixture.loadWithInput fixture c.entry c.config ps profile
   if reject then
-    let .error why := SelectorReadback.executePreferred s [] false [chunk] steps |
-      throw (IO.userError "unexpected legacy acceptance")
+    let .error why := SelectorReadback.execute s [] false steps |
+      throw (IO.userError "unexpected selector acceptance")
     unless why.refusal.scheduleFailure.isSome do throw (IO.userError why.refusal.reason)
     IO.println s!"{c.entry}/{c.config}: selector refused: {why.refusal.reason}"
   match op : Resolved.Step.batch steps with
@@ -49,20 +49,13 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
       let .isFalse empty := (inferInstance : Decidable (steps.isEmpty = true)) |
         throw (IO.userError "empty selector request")
       have nonempty : steps ≠ [] := by intro eq; simp [eq] at empty
-      let strict : Option (StageChoice.Gate s [chunk] steps (.batch moves imports ord) ×
-          PLift (a.resume.get = .ok .allOutcomes)) ←
+      let strict : Option (PLift (a.resume.get = .ok .allOutcomes)) ←
         if reject then pure none else do
           match full : a.resume.get with
           | .ok .allOutcomes =>
-            let gate ← IO.ofExcept (StageChoice.gate s [chunk] steps moves imports ord)
-            let branch := match gate with
-              | .absent _ => "no proposal"
-              | .equivalent .. => "same batch"
-              | .missed .. => "distinct proposal missed"
-            IO.println s!"{c.entry}/{c.config}: ordinary ({branch})"
-            pure (some (gate, ⟨full⟩))
+            pure (some ⟨full⟩)
           | .error why => throw (IO.userError why.reason)
-          | .ok _ => throw (IO.userError "expected full plain legacy receipt")
+          | .ok _ => throw (IO.userError "expected full batch receipt")
       let outputs ← a.parts.toList.mapM fun part => do
         let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
           s.nodes part.file.source (some part.file.name) part.renames.display)
@@ -85,9 +78,9 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
         let installed := physical.installed (GraphState.inspectBatch_checked seen).1
         let run := InstalledStartup.Receipt.ofExact installed (cert.exactLayout ps) src
           (cert.checkpoint w v.startupDisplay 128)
-        let some (gate, ⟨full⟩) := strict | throw "integrated checker accepted a rejected control"
-        let bound : StageChoice.Bound [chunk] steps moves imports ord a run :=
-          ⟨nonempty, op, ⟨gate⟩, seen, full, cert.checkpoint w v.startupDisplay, physical⟩
+        let some ⟨full⟩ := strict | throw "integrated checker accepted a rejected control"
+        let bound : StageChoice.Bound steps moves imports ord a run :=
+          ⟨nonempty, op, seen, full, cert.checkpoint w v.startupDisplay, physical⟩
         for n in [0,1] do
           let .fuel := beforeJobs w v.startupDisplay n s.installed | throw "expected source fuel exhaustion"
           let .fuel := beforeJobs w v.startupDisplay n run.program | throw "changed staged low-fuel checkpoint"
@@ -98,7 +91,7 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
             run.source.final.jobs.isEmpty do throw "unexpected post-drain observation"
         return (⟨tree, run, ⟨bound⟩⟩ : (t : Readback) ×
           (r : InstalledStartup.Receipt ps input s v t w 128) ×
-          PLift (StageChoice.Bound [chunk] steps moves imports ord a r))
+          PLift (StageChoice.Bound steps moves imports ord a r))
       match result with
       | .ok _ =>
         unless !reject && stale.isNone && (← (out / c.entry).pathExists) do throw (IO.userError "unexpected promotion")
@@ -113,13 +106,13 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
 /-- The constant/read-only 01423 controls may satisfy the integrated motion laws.
 Inspect the fixed pair but never turn that observation into a selected graph. -/
 private def disjointEarly (fixture : System.FilePath) (file : String) : IO Unit := do
-  let (_,s,chunk,steps) ← CorpusBatchFixture.loadWithInput fixture file "unsafe.yaml" [.ecmascript]
+  let (_,s,_,steps) ← CorpusBatchFixture.loadWithInput fixture file "unsafe.yaml" [.ecmascript]
   let .batch ms imports ord := Resolved.Step.batch steps | throw (IO.userError "expected batch")
   let a ← IO.ofExcept ((s.inspectBatch [] ms imports ord false).mapError (·.reason))
   unless target a.pair == [0,1,4,2,3] do throw (IO.userError "unexpected early request")
   let cert ← IO.ofExcept (CommonValidator.check a.pair)
   have _full := (cert.exactLayout [.ecmascript]).allOutcomes
-  match file, SelectorReadback.executePreferred s [] false [chunk] steps with
+  match file, SelectorReadback.execute s [] false steps with
   | "constant.mjs", .ok (sel,_) =>
     unless sel.state.startupUnits == [0,1,4,2,3] &&
         (SyntaxMatch.programEq a.candidate sel.state.layout.installed).isSome do

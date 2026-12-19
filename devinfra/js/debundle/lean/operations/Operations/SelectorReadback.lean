@@ -37,44 +37,23 @@ def execute (initial : GraphState) (existing : List String) (sequential : Bool) 
 
 /-- A physical module executes in one run. Report the first return to a module
 after leaving it in the required startup order, only on failed interval plans. -/
-def interleavedOwners? (initial : GraphState) (parts : Array GraphPart) : Option String := do
-  let owners : Std.HashMap Nat String := (parts.toList.flatMap (·.modules)).foldl (fun index m =>
-    m.body.foldl (fun acc (id, _) => acc.insert id m.name) index) {}
+def interleavedOwners? (initial : GraphState) (moves : List Move) : Option String := do
+  let owners := Std.HashMap.ofList <| moves.flatMap fun m =>
+    m.operation.units.map fun ordinal => ((m.operation.source, ordinal), m.operation.target)
   let describe (id : Nat) (owner : String) := match initial.locateUnit (GraphUnitId.ofNat id) with
     | some (file, ordinal) => s!"{file} unit {ordinal.toNat} (linked {id}) in {owner}"
     | none => s!"linked unit {id} in {owner}"
   let mut previous : Option (String × Nat) := none
   let mut left : Std.HashMap String (Nat × Nat × String) := {}
   for id in initial.startupUnits do
-    let owner ← owners[id]?
+    let (file, ordinal) ← initial.locateUnit (GraphUnitId.ofNat id)
+    let owner := owners.getD (file, ordinal.toNat) file
     if let some (a, b, other) := left[owner]? then
       return s!"{describe a owner} → {describe b other} → {describe id owner}"
     if let some (prior, last) := previous then
       if prior != owner then left := left.insert prior (last, id, owner)
     previous := some (owner, id)
   none
-
-/-- Keep an already ordered batch. Otherwise prefer a checked source-order
-proposal without changing authored request lists. Explicit sequential steps keep their
-own boundaries and the original refusal remains available for recovery. -/
-def executePreferred (initial : GraphState) (existing : List String) (sequential : Bool)
-    (chunks : List ChunkPlacement) (steps : List Step) :
-    Except LogRefusal (Selection initial existing sequential × Array (Option Level)) := do
-  let ordinary := execute initial existing sequential steps
-  if sequential then return ← ordinary
-  if let .ok (run, _) := ordinary then
-    if run.state.startupUnits == initial.startupUnits then return ← ordinary
-  if let some (proposal, parts?) := sourceOrder? initial existing chunks steps then
-    if let .ok (run, levels) := execute initial existing sequential [proposal] then
-      if run.state.startupUnits == initial.startupUnits then return (run, levels)
-    -- Only inferred plans have physical owners. Preserve the original refusal
-    -- and use the already planned bodies only to explain an exact-order conflict.
-    if let (.error r, some parts) := (ordinary, parts?) then
-      if chunks.any (·.intervalCatchall.isSome) then
-        if let some detail := interleavedOwners? initial parts then
-          let why := { r.refusal with reason := r.refusal.reason ++ ": interleaved modules: " ++ detail }
-          throw { r with refusal := why }
-  ordinary
 
 def empty (initial : GraphState) (existing : List String) : Selection initial existing true :=
   ⟨#[], initial, applyAll_nil _ _⟩

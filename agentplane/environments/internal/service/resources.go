@@ -34,7 +34,7 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) GetEnvironmentResources(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentResources, error) {
+func (s *Service) GetEnvironmentResources(ctx context.Context, request *environmentpb.GetEnvironmentResourcesRequest) (*environmentpb.GetEnvironmentResourcesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (s *Service) GetEnvironmentResources(ctx context.Context, request *environm
 		return nil, err
 	}
 	if s.hostResources == nil {
-		return &environmentpb.EnvironmentResources{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
+		return &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
 	}
 	results, err := s.hostResources.ReadBatch(ctx, []hostresources.Target{hostResourceTarget(target, snapshot.status)})
 	if err != nil || len(results) != 1 {
@@ -182,8 +182,8 @@ func hostResourceTarget(target *identitypb.EnvironmentTarget, observed sandboxap
 	return hostTarget
 }
 
-func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.EnvironmentResources, error) {
-	result := &environmentpb.EnvironmentResources{EnvironmentUid: target.GetUid(), Status: unavailableResources}
+func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.GetEnvironmentResourcesResponse, error) {
+	result := &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: unavailableResources}
 	result.Readings = append(result.Readings, host.Readings...)
 	observed := snapshot.status
 	credential := observed.RunnerCredential

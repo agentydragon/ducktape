@@ -2,7 +2,6 @@ module
 
 import Operations.ExchangeTransfer
 import Operations.Schedule
-import Operations.SeedReadPivotAudit
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -25,12 +24,14 @@ public def main : IO Unit := do
   let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing first exact refusal")
   let .seed _ := verdict | throw (IO.userError "mixed crossing still used the legacy decision")
-  let .script work steps := plan | throw (IO.userError "expected a saved script")
-  let steps := steps.materialize
+  let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
+  have _all := machine.run
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "fixture no longer needs weak placement")
   unless raw.reason == first.get.reason && steps == some [3,2,1] && verdict.strength == .upToStop &&
-      (plan.checkedFor? pair).isNone do throw (IO.userError "changed refusal, strength, or startup route")
+      (plan.checkedFor? pair).isSome do throw (IO.userError "changed refusal, strength, or startup route")
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
   let missing := {work with initial := none}
   if (SeedReadPivot.check? missing steps index).isSome then
@@ -38,7 +39,6 @@ public def main : IO Unit := do
   let saved := SeedReadPivot.check? work
   let some ⟨hit⟩ := saved steps index | throw (IO.userError "missing mixed seed evidence")
   have _machine := hit.rows.machine World.probe trivial [] 0
-  have _audit := hit.holds []
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (before (some (.script work steps))).isSome && (before none).isNone &&
       (before (some (.script work (some [3,2])))).isNone &&

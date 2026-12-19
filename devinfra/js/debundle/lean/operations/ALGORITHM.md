@@ -1271,8 +1271,8 @@ execution separately. JavaScript startup has no general completion bound.
 ### One layout attempt
 
 **Graph validation.** The graph checks a single request order. The
-[outer selector](#independent-retries) can still change the graph before
-publication. The [target](#representation) fixes all requests up front.
+[selector](#request-order-at-the-two-boundaries) can still infer omitted
+rows during conversion. The [target](#representation) fixes all requests up front.
 
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
@@ -1299,20 +1299,20 @@ the child move and the existing modules' rows; [pin](Operations/OrderedDelivery.
 matches the accepted positions against that batch followed by the rename.
 Strict replay applies those operations unchanged before comparing decoded files.
 
-### Independent retries
+### Request order at the two boundaries
 
 An earlier graph check could retry with retained requests and choose by
 strength. The graph no longer does so. To preserve a bare dependency,
 list it explicitly even after its last named use moves.
 
-**Legacy outer choice.** [executePreferred](Operations/SelectorReadback.lean)
-keeps sequential execution and an already ordered ordinary success.
-Otherwise it can check one [sourceOrder?](Operations/Resolved.lean)
-proposal using the same owners and changing inferred requests. Only a
-success matching the initial startup units wins. In the [mixed case](Operations/PreferredAttemptTest.lean)
-the ordinary entry `[side,b,a]` fails and the inferred `[side,a,b]`
-succeeds. An explicit reversed entry still fails. In the target the
-author specifies the desired order up front or gets the conflict.
+**Selector execution.** [execute](Operations/SelectorReadback.lean)
+checks the converted batch once. A second proposal used to replace
+inferred rows after a refusal or a change of startup order. That could
+hide a reversed request order. The [mixed case](Operations/PreferredAttemptTest.lean)
+now declares both empty owner lists and the complete entry row
+`[side,a,b]` even with owner order `[b,a]`. Reversing the entry row to
+`[side,b,a]` reports the scheduling conflict. Explicit partial diagnostics
+can still report individual steps. Conversion can still supply omitted rows.
 
 ### Inspecting a fixed batch
 
@@ -1388,13 +1388,11 @@ reread tree. The [authored test](Operations/SelectedReceiptTest.lean)
 inspects the resolved moves and effective import rows once, resumes once,
 and uses the inspected pair for the schedule and startup receipt. The
 callback uses the display of the prepared parts; the accepted graph stays
-in the proof. This covers one batch, not the choice between proposals in
-`executePreferred`. A weaker plain success cannot use this shortcut.
+in the proof. A weaker plain success cannot use this shortcut.
 
-The [staging proof](Operations/StageChoiceProof.lean) goes further.
-For a nonempty ordinary batch, rule out a winning alternative: the
-proposal is absent, resolves to the same batch, or fails to produce an
-ordered success. Bind that plain winner to the actual reread tree.
+The [staging proof](Operations/StageChoiceProof.lean) uses
+`execute_picked` to identify the single nonempty selector batch and
+its original steps directly from the tagged winner.
 Its installed program and display are the receipt's. The checkpoint
 equality holds at every fuel in that world; normal startup through
 drain uses the source run at the receipt bound.
@@ -1497,10 +1495,21 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Remove the [outer proposal](#independent-retries).
-The graph planner selects serial planning only for incomplete declarations,
-before checking any move. Require complete declarations and remove that path.
-A failed `checkUnder` route currently leads to further shape-specific checks.
+A primitive literal takes one transition to put its value on the pending
+frames. [Ordered declarations](Operations/OrderedExecution.lean),
+[projections](Operations/MachineProjection.lean) and
+[static fields](Operations/MachineClassStatic.lean) use the same
+[machine law](../EsmSplit/CoreJS/MachineExpression.lean). An empty expression
+stack still needs a tick to return the value. For a throw, use the throw frame:
+[the private-write check](Operations/PrivateThrowAudit.lean) compares the
+thrown value and reachable state, including queued callbacks. A callback
+that captures the changed cell defeats that frame. The check proves a common
+observation, not equality of private cells or a successful startup.
+
+**Replacement gates.** The graph planner selects serial planning only for
+incomplete declarations, before checking any move. Require complete
+declarations and remove that path. A failed `checkUnder` route currently
+leads to further shape-specific checks.
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 
@@ -1515,6 +1524,23 @@ The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
 uses the common row lift instead of repeating it in `DenseAudit`.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
+
+A stable property read and a call through that property have different
+machine costs. For example, reading the promised `Symbol.for` costs seven
+transitions; calling it with one string literal costs thirteen. The
+[machine law](../EsmSplit/CoreJS/MachineStableIntrinsic.lean) accounts for
+the receiver, observed property, argument and saved continuation. The
+[projection checker](Operations/MachineProjection.lean) uses the selected
+descriptor from the effective promises; a written binding, a written
+method or a key needing conversion cannot justify this call.
+[Registry declarations](Operations/MachineRegistryTest.lean) exercise
+the live destination and the completion boundary in either order.
+
+The old `LinkedPivotCheck.pureInitializer?` still supplies a depth-indexed
+locality and completion proof to `ExactProjectedSwap`. For the same
+property read, depth three suffices there, while three machine ticks
+do not reach the property. Retire that caller's contract before removing
+its evaluator dependency; the two bounds cannot be substituted.
 
 ## Design updates
 

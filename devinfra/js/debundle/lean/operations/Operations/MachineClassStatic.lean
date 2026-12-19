@@ -1,8 +1,7 @@
 module
 
 public import Operations.MachineClassWorld
-public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.PrimitiveLiteral
+public import EsmSplit.CoreJS.MachineExpression
 
 public section
 
@@ -13,14 +12,12 @@ open CoreJS CoreJS.LinkedBehavior
 private theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (w : World) (env : Env) (n : Nat) (s : State w) :
     (Machine.hooks w n).expr env e s = if n < 2 then .fuel else .ok v s := by
-  match n with
-  | 0 | 1 =>
-    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-      subst hit <;> rfl
-  | k + 2 =>
-    rw [ite_eq_right (by omega)]
-    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-      subst hit <;> rfl
+  cases n with
+  | zero => rfl
+  | succ n =>
+    change ((Machine.run (n+1) (.expr env e, []) >>= Machine.Ret.val?) s) = _
+    rw [Machine.literalStep hit]
+    cases n <;> rfl
 
 /-- Each field uses the same nested budget. At zero and one tick the
 first literal exhausts it; an empty sequence needs no expression tick. -/

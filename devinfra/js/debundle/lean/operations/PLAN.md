@@ -59,6 +59,10 @@ one bound. Require machine agreement at every budget for these layouts too.
 The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
+The [private-throw fixture](Operations/PrivateThrowPivotTest.lean) now checks
+the suspending machine's abrupt observations. Removing the CLI dependency
+on recursive literal evaluation still needs the projected-swap checker to
+stop requesting evaluator runs, including depth-padded record and string reads.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
@@ -66,6 +70,14 @@ can prove exhaustion separately for each full schedule. For a leading
 block, loop initializer or `for…of` binding it checks scope entry in
 the statement's region at the linked probe state. Success exhausts the
 tick before the body, initializer or source expression runs.
+
+The [caught allocation control](Operations/CaughtAllocationTest.lean) compares the
+installed schedules in the probe world at an empty display. Exhaustion at 28
+ticks and equal pre-drain states at 29 cover every budget by machine monotonicity.
+The rethrow leaves different heaps. Production still consumes recursive schedule
+equality in [the exchange callback](../EsmSplit/CoreJS/ExactProjectedSwap.lean).
+Migrate that callback and its schedule consumers before removing the recursive
+completion and projection proofs. The probe does not cover every admitted world.
 
 <a id="stage-r"></a>
 
@@ -75,11 +87,10 @@ Reject omitted, duplicate or unknown rows and uncovered imports. Check
 explicit empty lists, side-effect edges and interleaved owners. Replace
 `split_intervals` and inferred helper splits with authored owners and
 their exact requests. Missing is different from `[]` even for a raw move.
-[Resolved](Operations/Resolved.lean) still offers `mixedEntryOrder?`
-through `sourceOrder?`. [Graph](Operations/Graph.lean) checks each move
-or batch once. It builds each touched file once for a fully declared batch
-and reports failures directly. Remove the outer proposal and require
-complete rows so that the remaining serial planner can be deleted.
+[Resolved](Operations/Resolved.lean) still derives omitted rows during
+conversion. [Graph](Operations/Graph.lean) checks each move or batch once.
+It builds each touched file once for a fully declared batch and reports
+failures directly. Require complete rows so the serial planner can be deleted.
 
 **Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
 entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):

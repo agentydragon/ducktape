@@ -118,7 +118,7 @@ func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environment
 }
 
 // WatchRuntimeAssignments sends full replacement snapshots on record changes and every five seconds.
-func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
+func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	ctx := stream.Context()
 	if err := checkRuntimeAssignmentCaller(ctx, true); err != nil {
 		return err

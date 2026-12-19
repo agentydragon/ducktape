@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
@@ -72,7 +71,7 @@ func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
-	stream, err := rpc.WatchRuntimeAssignments(ctx, &emptypb.Empty{})
+	stream, err := rpc.WatchRuntimeAssignments(ctx, &environmentpb.WatchRuntimeAssignmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +102,7 @@ func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
 	}))
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.RuntimeProxyURI), time.Second)
 	defer cancel()
-	stream, err := rpc.WatchRuntimeAssignments(ctx, &emptypb.Empty{})
+	stream, err := rpc.WatchRuntimeAssignments(ctx, &environmentpb.WatchRuntimeAssignmentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

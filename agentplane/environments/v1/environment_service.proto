@@ -16,7 +16,7 @@ import "google/protobuf/timestamp.proto";
 
 // EnvironmentService discovers existing managed environments and authorizes explicit lifecycle changes.
 service EnvironmentService {
-  rpc ListEnvironmentTemplates(google.protobuf.Empty) returns (ListEnvironmentTemplatesResponse) {
+  rpc ListEnvironmentTemplates(ListEnvironmentTemplatesRequest) returns (ListEnvironmentTemplatesResponse) {
     option (google.api.http) = {get: "/v1/environment-templates"};
   }
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
@@ -26,7 +26,7 @@ service EnvironmentService {
     option (google.api.http) = {get: "/v1/environments"};
   }
   // Sends an initial caller-visible snapshot, then coalesced updates and removals.
-  rpc WatchEnvironments(google.protobuf.Empty) returns (stream WatchEnvironmentsResponse) {
+  rpc WatchEnvironments(WatchEnvironmentsRequest) returns (stream WatchEnvironmentsResponse) {
     option (google.api.http) = {get: "/v1/environments:watch"};
   }
   // Select an Environment by UID.
@@ -45,7 +45,7 @@ service EnvironmentService {
       get: "/v1/environment-uids/{environment_uid}:runtime-diagnostics"
     };
   }
-  rpc GetEnvironmentResources(GetEnvironmentRequest) returns (EnvironmentResources) {
+  rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
     option (google.api.http) = {
       get: "/v1/environment-uids/{environment_uid}:resources"
     };
@@ -56,7 +56,7 @@ service EnvironmentService {
   }
   // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
-  rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
+  rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
     option (google.api.http) = {
       get: "/v1/environment-uids/{environment_uid}:identity-record"
     };
@@ -74,7 +74,7 @@ service EnvironmentService {
   rpc GetRuntimeAssignment(GetRuntimeAssignmentRequest) returns (GetRuntimeAssignmentResponse) {
     option (google.api.http) = {get: "/v1/runtime-assignments/{environment_uid}"};
   }
-  rpc WatchRuntimeAssignments(google.protobuf.Empty) returns (stream WatchRuntimeAssignmentsResponse) {
+  rpc WatchRuntimeAssignments(WatchRuntimeAssignmentsRequest) returns (stream WatchRuntimeAssignmentsResponse) {
     option (google.api.http) = {get: "/v1/runtime-assignments:watch"};
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
@@ -87,27 +87,27 @@ service EnvironmentService {
   // wake generation only while it still equals expected_wake_generation. The executor owns the wake
   // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
   rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
-  rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
+  rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
     option (google.api.http) = {
       post: "/v1/environment-uids/{environment_uid}:suspend" body: "*"
     };
   }
-  rpc DeleteEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       delete: "/v1/environment-uids/{environment_uid}"
     };
   }
-  rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (google.protobuf.Empty) {
+  rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
     option (google.api.http) = {
       patch: "/v1/environment-uids/{environment_uid}:wake-policy" body: "*"
     };
   }
-  rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (google.protobuf.Empty) {
+  rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (SetEnvironmentIdleSuspendResponse) {
     option (google.api.http) = {
       patch: "/v1/environment-uids/{environment_uid}:idle-suspend" body: "*"
     };
   }
-  rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (google.protobuf.Empty) {
+  rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
     option (google.api.http) = {
       patch: "/v1/environment-uids/{environment_uid}:identity" body: "*"
     };
@@ -167,11 +167,17 @@ message CreateEnvironmentResponse {
   string uid = 3;
 }
 
+message ListEnvironmentTemplatesRequest {}
+
 message ListEnvironmentTemplatesResponse {
   repeated string names = 1;
 }
 
-message EnvironmentMutationRequest {
+message SuspendEnvironmentRequest {
+  string environment_uid = 3;
+}
+message SuspendEnvironmentResponse {}
+message DeleteEnvironmentRequest {
   string environment_uid = 3;
 }
 
@@ -179,17 +185,20 @@ message SetEnvironmentWakeOnSendRequest {
   bool wake_on_send = 2;
   string environment_uid = 4;
 }
+message SetEnvironmentWakeOnSendResponse {}
 
 message SetEnvironmentIdleSuspendRequest {
   google.protobuf.Duration idle_suspend_after = 2;
   string environment_uid = 4;
 }
+message SetEnvironmentIdleSuspendResponse {}
 
 message SetEnvironmentIdentityRequest {
   // Omit to clear the binding.
   optional string acting_identity_uid = 6;
   string environment_uid = 7;
 }
+message SetEnvironmentIdentityResponse {}
 
 message ListEnvironmentsRequest {
   // Required, bounded to 1..100. Broad readers receive one page of the inventory.
@@ -253,6 +262,8 @@ message RuntimeAssignmentsSnapshot {
   repeated RuntimeAssignment assignments = 1;
 }
 
+message WatchRuntimeAssignmentsRequest {}
+
 message WatchRuntimeAssignmentsResponse {
   reserved 3;
   reserved "gateways";
@@ -262,6 +273,8 @@ message WatchRuntimeAssignmentsResponse {
     google.protobuf.Empty snapshot_complete = 2;
   }
 }
+
+message WatchEnvironmentsRequest {}
 
 message WatchEnvironmentsResponse {
   // Snapshot chunks replace the previous view only when snapshot_complete arrives. Afterwards,
@@ -285,6 +298,12 @@ message EnvironmentChunk {
 }
 
 message GetEnvironmentRequest {
+  string environment_uid = 3;
+}
+message GetEnvironmentResourcesRequest {
+  string environment_uid = 3;
+}
+message GetEnvironmentIdentityRecordRequest {
   string environment_uid = 3;
 }
 
@@ -324,7 +343,7 @@ message EnvironmentResourceSummary {
   repeated string sampled_resource_ids = 4;
 }
 
-message EnvironmentResources {
+message GetEnvironmentResourcesResponse {
   string environment_uid = 4;
   ResourceStatus status = 2;
   repeated ResourceReading readings = 3;
@@ -396,7 +415,7 @@ message EnvironmentResourceWarning {
   bool critical = 4;
 }
 
-message EnvironmentIdentityRecord {
+message GetEnvironmentIdentityRecordResponse {
   // Present only when the current Environment-owned WorkloadCredential acts as an Identity.
   agentplane.proto.Identity identity = 1;
 }
