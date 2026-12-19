@@ -2,9 +2,11 @@
 
 ## Current priorities
 
-**Prove the checker correct for one fixed, authored split.** Start with a
-static graph, handwritten YAML and renaming off. Keep owners and imports
-fixed. [Placement search](../../SPEC.md#placement-planning-is-out-of-scope)
+**Move JavaScript into readable files under one exact authored spec.**
+Start with [full Acorn](#stage-r), renaming off. The author supplies
+owners, names, exports, ordered requests and any phase boundaries.
+Show the files and their behavior, or the first blocker for that layout.
+[Placement search](../../SPEC.md#placement-planning-is-out-of-scope)
 and [host features](#deferred-work) remain outside scope.
 
 [ALGORITHM.md](ALGORITHM.md) owns the design. The [verification roadmap](VERIFICATION_ROADMAP.md)
@@ -20,9 +22,9 @@ flowchart LR
   E --> V
   V --> S[S: Linked startup]
   V --> A[A: Actual readback]
-  S --> M[M: Differential migration]
-  A --> M
-  M --> D[D: Delete old routes]
+  S --> D[D: Retire old paths in candidate]
+  A --> D
+  D --> M[M: Migrate callers]
 ```
 
 Proof discovery can start now in parallel. For example, prove composition
@@ -45,12 +47,36 @@ for specific inputs or callers. It cannot unblock migration on its own.
 module. Neither check proves startup from another entry.
 See the [ordered instance](Operations/OrderedAliasTest.lean) and
 [live alias and snapshot](corpus_exports_test.mjs).
-The strict caller still needs to supply the [contract premises](ALGORITHM.md#contract)
-for the captured input and staged files.
+Agree on the [machine contract](ALGORITHM.md#contract) and record
+which callers still need recursive results before changing any promise.
 
 <a id="stage-r"></a>
 
 **R · Checked representation and fixed layout · Frontend owner · Partial.**
+Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
+entry (`e2478dfe…`). This is the requested tree, not a publication claim:
+
+| File             | Original units and contents                                           | Requests in order    |
+| ---------------- | --------------------------------------------------------------------- | -------------------- |
+| `whitespace.mjs` | 22–23: `isNewLine`, `nextLineBreak`                                   | none                 |
+| `location.mjs`   | 35–38: `Position`, offset assignment, `SourceLocation`, `getLineInfo` | whitespace           |
+| `entry.mjs`      | 0–21, 24–34, 39–446 including the public exports                      | whitespace, location |
+
+Use [exact rows](ALGORITHM.md#representation) in the existing
+[CoreJS program](../EsmSplit/CoreJS/Syntax.lean). Location imports
+`nextLineBreak` and exports the three definitions; offset is an assignment.
+The entry imports both whitespace helpers and the three location exports.
+Reuse the original export list at 446, including aliases. Do not
+add `nextLineBreak` to the entry's public API.
+
+Show the emitted definitions, imports and remaining entry. Compare
+parsing and source locations
+on multiline input against the unsplit entry in Node. Check public names
+and live bindings. The [first strict attempt](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
+on `b520a31de9` refused to exchange units 31 and 35 on move 2.
+It published no files. Explain that crossing on these rows before
+claiming the split works.
+
 [InspectedIntent](Operations/InspectedIntent.lean) checks one captured
 inventory, original occurrences and ordered requests against inspected
 parts. It preserves original public export addresses. Generalize the
@@ -78,8 +104,9 @@ on each side of its snapshot. A read set alone misses the write.
 writes, including inert projection, or a guarded arithmetic or call proof
 on the full order. Keep the [snapshot controls](corpus_arithmetic_test.mjs).
 A layout needing both projection and guarded exchanges still needs a
-composition proof. Carry the graph's effective promises through both
-runner proofs; see [retry selection](ALGORITHM.md#independent-retries).
+composition proof. Prove [machine equality](ALGORITHM.md#contract)
+for the actual linked pair under the effective promises, with the
+advertised worlds admitted, at every common display and original bound.
 
 <a id="stage-s"></a>
 
@@ -116,37 +143,43 @@ succeeded. Require this equality on the selected attempt in the strict caller.
 Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
 a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 
-<a id="stage-m"></a>
-
-**M · Differential migration · Integration owner · Blocked on S and A.**
-The [six staged layouts](Operations/PreferredStageTest.lean) join V, S and A
-on the preferred batch. Keep them as regressions. Each still requires a
-legacy plain `allOutcomes` resume. [InstalledExact](Operations/InstalledExact.lean)
-combines semantic evidence with public export preservation for a fixed
-pair. Selection and physical readback remain separate obligations.
-
-Before switching callers, compare both selectors on identical inputs and
-promises. Let each reach its own retries and source-order proposals.
-Record the result of every reached attempt, including losing attempts:
-refusal, `endings`, `upToStop` or `allOutcomes`. Preserve weaker coverage
-for non-strict callers or explain each loss. Weaker successes cannot
-authorize strict publication.
-
-[An independent comparison](ENGINEERING_LOG.md#2026-12-18-retry-selection)
-changed seven winners despite matching final strengths. Explain each
-change in reach, winner, diagnostic or coverage. Check the actual winning
-requests, owners, emitted files and native observations on the [controls
-and libraries](#test-inputs). Require a reviewed [cost comparison](ALGORITHM.md#cost)
-through publication. A wrong acceptance blocks migration immediately.
-
 <a id="stage-d"></a>
 
-**D · Delete superseded routes · Checker maintainer · Blocked on M.**
-Trace each [legacy proof](PROOF_INVENTORY.md) to all its callers,
-including startup and publication. Remove each old
-route and fallback only after all callers consume the replacement
-theorem. Require a reference audit and [passing checks](VERIFICATION_ROADMAP.md#recheck-after-a-change)
-including axiom audits and rejection without output after deletion.
+**D · Retire superseded paths in the candidate · Checker maintainer · Blocked on S and A.**
+For each [proof and caller](PROOF_INVENTORY.md), record the old claim,
+replacement theorem and test, or an approved contract change. Close
+these gaps **before** migrating production:
+
+1. Replace recursive [Eval](../EsmSplit/CoreJS/Eval.lean) laws in
+   `FixedLayout.Exact`, `CommonValidator` cuts, [saved schedules](Operations/InstalledExact.lean)
+   and [move proofs](Operations/LegacyHolds.lean). Machine equality does
+   not recover recursive depth, synchronous results or weak observations.
+   Prove each required bridge or explicitly revise SPEC and its callers.
+   Remove duplicate row proofs, scripts and fallback checks. A startup
+   transfer at one budget cannot replace all-bound equality.
+2. Audit executable, proof and build dependencies through startup,
+   diagnostics and publication. Remove recursive execution. Verify that no
+   non-suspending or shared program runner remains. The current [frame loop](../EsmSplit/CoreJS/Machine.lean)
+   already suspends. Keep shared primitives. Require instrumented runs
+   to erase to that loop. Test zero and one tick, empty versus inert rows, await
+   resumption, a throw with pending jobs, FIFO enqueue and callback errors.
+3. Exercise explicit [machine preview](ALGORITHM.md#publication) on
+   weak-only layouts. Projecting exact equality alone loses that coverage.
+   Check [WeakMap](retained_requests_test.mjs), revoked host reads and
+   the final display. Require [axiom and dependency audits](VERIFICATION_ROADMAP.md#recheck-after-a-change)
+   and strict refusal without output.
+
+<a id="stage-m"></a>
+
+**M · Switch callers · Integration owner · Blocked on D.**
+Compare the candidate offline against a frozen legacy revision. Record
+each [reached attempt](ALGORITHM.md#independent-retries), strength, request
+list and first refusal there. Compare the single authored case on the
+same source, owners and premises. Account for changed requests, lost
+retry rescues, weak verdicts and diagnostics. Keep the [six staged layouts](Operations/PreferredStageTest.lean)
+as controls. Require matching readback, exports, native behavior and
+reviewed [cost](ALGORITHM.md#cost). Block unexplained differences.
+Ship one checker, with no legacy selection or retry on failure.
 
 **Proof feedback (outside the graph).** On a counterexample or failed proof,
 record the first broken premise and a reproducer in the [log](ENGINEERING_LOG.md).
@@ -156,7 +189,7 @@ in the same PR. Revalidate in dependency order.
 
 ### Exit criteria
 
-Apply these library checks at [M](#stage-m) and again after [D](#stage-d).
+Apply these library checks after [D](#stage-d), before [M](#stage-m).
 Use **one integrated revision** for the following evidence. Record its commit,
 test targets, run links and assumptions in the [engineering log](ENGINEERING_LOG.md)
 or the linked library report.
@@ -296,7 +329,7 @@ literal initializers may commute. Three writes that must remain in
 source order cannot run in that order in two synchronous module bodies.
 Report the conflict so the author can revise the spec.
 
-The [batch planner](Operations/Graph.lean) infers binding and effect edges
+In the current CLI the [batch planner](Operations/Graph.lean) infers binding and effect edges
 from selected units. The CLI spelling `phases` requires exact current order.
 [Import derivation](Operations/Resolved.lean) prefers that order but keeps a
 checked exchange when [interleaved owners](selector_resolution_test.mjs)
