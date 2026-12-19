@@ -2,13 +2,14 @@ syntax = "proto3";
 
 package agentplane.journalstats;
 
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Read-only aggregate over the receiving service's own journal.
 service JournalStatsService {
-  rpc Measure(google.protobuf.Empty) returns (JournalStats);
+  rpc Measure(MeasureRequest) returns (JournalStats);
 }
+
+message MeasureRequest {}
 
 message JournalStats {
   google.protobuf.Timestamp measured_at = 1;
