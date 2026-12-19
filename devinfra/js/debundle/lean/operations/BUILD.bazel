@@ -12177,6 +12177,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
         "EsmSplit.Approaches.Operations.ScalarSchedule.projectSlots",
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.checkPrepared",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.runs",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
@@ -12437,13 +12438,53 @@ lean_proof_test(
     deps = [":operations_guarded_plan"],
 )
 
+lean_library(
+    name = "operations_common_validator",
+    testonly = True,
+    srcs = ["Operations/CommonValidator.lean"],
+    module_system = True,
+    deps = [":operations_guarded_plan"],
+)
+
+lean_library(
+    name = "operations_literal_view",
+    testonly = True,
+    srcs = ["Operations/LiteralView.lean"],
+    module_system = True,
+    deps = [":operations_common_validator"],
+)
+
+lean_proof_test(
+    name = "literal_view_axioms_test",
+    modules = [
+        "Operations.CommonValidator",
+        "Operations.LiteralView",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CommonValidator.checkView",
+        "EsmSplit.Approaches.Operations.LiteralView.choose",
+        "EsmSplit.Approaches.Operations.LiteralView.eligible_of_pairwise",
+    ],
+    deps = [":operations_literal_view"],
+)
+
+executable_test(
+    name = "literal_view_test",
+    src = "Operations/LiteralViewTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_literal_view",
+    ],
+)
+
 executable_test(
     name = "guarded_plan_test",
     src = "Operations/GuardedPlanTest.lean",
     module_system = True,
     deps = [
         ":operations_aligned_scalar_fixture",
-        ":operations_guarded_plan",
+        ":operations_common_validator",
     ],
 )
 
