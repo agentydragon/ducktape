@@ -631,10 +631,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored (routes.map (·.logical)))
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
-      (fun tree actual => NamedSlices.Delivered routes [] resolved run failed plan tree actual ∧
+      (fun tree actual => SelectorRealization.RequestsMatch chunks chunkModules tree ∧
+        NamedSlices.Delivered routes [] resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index false guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
+        let ⟨requests⟩ ← SelectorRealization.checkRequests chunks chunkModules tree
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
           (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
         let ⟨delivered⟩ ← NamedSlices.deliver routes staged
@@ -642,7 +644,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         let ⟨verified⟩ ← if full : files.standIns = [] then
             pure (PLift.up ((staged.files full).readback report.matched))
           else names.state.checkReadback read report.matched
-        return ⟨⟨delivered, by
+        return ⟨⟨requests, delivered, by
           intro config selected
           obtain ⟨route, certified, full, pinned⟩ := permitted config selected
           obtain ⟨v, shared⟩ := report.registered config selected

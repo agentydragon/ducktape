@@ -272,6 +272,14 @@ side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
 checks that the resulting operations reproduce the emitted tree.
 `split_intervals` cannot supply owners or requests.
 
+Before promotion, [checkRequests](Operations/SelectorRealization.lean)
+enumerates authored owner and chunk rows independently of the move log.
+For each file it resolves static imports from the staged syntax in order.
+Publication requires equality of each list, including bare edges and
+empty rows. [Controls](Operations/SelectorRealizationTest.lean) vary the
+entry order between equal literals, omit or add an edge, and insert a
+side-effect import into an empty owner row.
+
 Link this graph and check its actual traversal. On failure name the
 importer, request slot or missing edge, conflicting occurrences and
 the unmet obligation. Never add an edge, reorder requests, split a

@@ -12,6 +12,54 @@ open CoreJS ModuleFiles Resolved SelectorReadback SelectorCoverage
 
 variable {initial : GraphState} {existing : List String} {mode : Bool} {input : GraphInput}
 
+/-- Read each static request from the staged syntax, resolving it relative
+to its physical importer. Do not use the graph planner's import table. -/
+def fileRequests (tree : Readback) (file : String) : Except String (List String) := do
+  let some ast := tree.files[file]? | throw s!"missing authored file {file}"
+  (← GraphModule.fromAST file ast).dependencies
+
+/-- Enumerate the original selector rows independently of the moves, including
+the chunk itself and owners with no requests. -/
+def authoredRequests (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
+    Except String (List (String × List String)) := do
+  let mut result := #[]
+  for c in chunks do
+    let resolve := importPath c.chunk c.file bindings
+    let some row := c.placement.chunkImports | throw s!"missing chunk_imports.{c.chunk}"
+    result := result.push (c.file, ← row.mapM resolve)
+    for owner in c.placement.ownership.owners do
+      let some row := c.placement.imports.lookup owner | throw s!"{c.chunk}::{owner}: missing imports"
+      result := result.push (moduleTarget c.file c.chunk owner, ← row.mapM resolve)
+  return result.toList
+
+def RequestsMatch (chunks : List ChunkPlacement) (bindings : List ChunkModule) (tree : Readback) : Prop :=
+  ∃ rows, authoredRequests chunks bindings = .ok rows ∧
+    ∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2
+
+private def checkRows (tree : Readback) : (rows : List (String × List String)) →
+    Except String (PLift (∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2))
+  | [] => .ok ⟨by simp⟩
+  | (file, expected) :: rest => do
+    match read : fileRequests tree file with
+    | .error why => throw s!"{file}: {why}"
+    | .ok actual =>
+      if same : actual = expected then
+        let ⟨tail⟩ ← checkRows tree rest
+        return ⟨by
+          intro pair mem
+          rcases List.mem_cons.mp mem with rfl | h
+          · exact read.trans (congrArg Except.ok same)
+          · exact tail pair h⟩
+      else throw s!"{file}: expected ordered requests {expected}, read {actual}"
+
+def checkRequests (chunks : List ChunkPlacement) (bindings : List ChunkModule) (tree : Readback) :
+    Except String (PLift (RequestsMatch chunks bindings tree)) := do
+  match found : authoredRequests chunks bindings with
+  | .error why => throw why
+  | .ok rows =>
+    let ⟨checked⟩ ← checkRows tree rows
+    return ⟨rows, found, checked⟩
+
 /-- Require real source scans and collision claims from precisely the retained owners.
 A keep-going move subset can have fewer aliases than the original attempt. -/
 def facts (file : GraphModule) := RenameFacts.ofNodes file.nodes

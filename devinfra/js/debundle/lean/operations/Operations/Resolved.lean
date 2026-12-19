@@ -113,7 +113,7 @@ def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
 /-- An authored `imports:` entry as a graph module path. -/
-private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
+def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
     Except String String := do
   match entry with
   | .module owner => return moduleTarget file chunk owner
