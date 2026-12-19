@@ -7,6 +7,7 @@
 # gazelle:resolve py external_secrets_crds //cluster/cdk8s/providers/external_secrets:externalsecret
 # gazelle:resolve py flux_kustomize //cluster/cdk8s/providers/flux:kustomization
 # gazelle:resolve py source_watcher_crds //cluster/cdk8s/providers/source_watcher:artifactgenerator
+# gazelle:resolve py attic_providerconfig_crds //cluster/cdk8s/providers/crossplane:attic_providerconfig
 # gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
@@ -66,6 +67,20 @@ py_library(
         ":flux",
         ":manifest_roots",
         ":namespaces",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
+    name = "attic_provider",
+    srcs = ["attic_provider.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":crossplane",
+        ":manifest_roots",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "@pypi//cdk8s",
     ],
 )
@@ -1703,6 +1718,7 @@ py_library(
         ":alloy_otlp_bearer",
         ":artifact_generators",
         ":attendant",
+        ":attic_provider",
         ":budget_namespace",
         ":buildbuddy_executor",
         ":buildbuddy_kvm_worker",
@@ -1870,6 +1886,7 @@ py_library(
         "//cluster/cdk8s/monitoring:stack",
         "//cluster/cdk8s/monitoring:tempo",
         "//cluster/cdk8s/nix_cache:attic",
+        "//cluster/cdk8s/nix_cache:attic_crossplane",
         "//cluster/cdk8s/oci_cache:flux_kustomizations",
         "//cluster/cdk8s/oci_cache:zot",
         "//cluster/cdk8s/ollama:app",

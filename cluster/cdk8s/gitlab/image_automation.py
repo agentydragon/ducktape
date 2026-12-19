@@ -68,6 +68,7 @@ GITLAB_IMAGES = (
     "cpap-gateway",
     "cpap-sync",
     "crossplane-provider-agentplane",
+    "crossplane-provider-attic",
     "crossplane-provider-buildbuddy",
     "environment-tools",
     "github-graphql-rate-exporter",
