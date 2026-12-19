@@ -1296,10 +1296,6 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   by target, shard and failure signature, with attempt counts, affected invocations, failure
   fractions and retry cost. Check against a known fail-then-pass run and a permanent failure;
   distinguish cancellations and intentional repeated runs.
-- **`K3S_FIXTURE_LIFECYCLE` — bound stack setup and cleanup.** Reproduce the trust-manager
-  webhook with no ready endpoints and a namespace stuck terminating. Check readiness before
-  applying Bundles. On timeout capture remaining objects, finalizers and relevant controller
-  diagnostics without masking the original test failure. Cover recovery and permanent failure.
 - **`BROWSER_FIXTURE_COST` — account for thread browser timeouts.** Measure database, app
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing

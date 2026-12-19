@@ -1,11 +1,12 @@
 """Retained cert-manager/trust-manager installation and admission readiness."""
 
+import subprocess
 from collections.abc import Callable
 from time import monotonic
 from typing import Any
 
 import yaml
-from tenacity import Retrying, retry_if_exception, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import Retrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s.release_manifests import release_manifest
@@ -19,16 +20,38 @@ def releases() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     return release_manifest("CERT_MANAGER_INSTALL_RLOCATION"), release_manifest("TRUST_MANAGER_INSTALL_RLOCATION")
 
 
+def _admit(kubectl: Kubectl, *command: str, manifest: str, probe: bool) -> None:
+    # A real apply can race a webhook restart after the initial dry-run.
+    # Only replay Bundle applies refused before admission by the missing endpoint.
+    def retryable(error: BaseException) -> bool:
+        return isinstance(error, RuntimeError) and (
+            probe or ("no endpoints available" in str(error) and "trust-manager" in str(error))
+        )
+
+    try:
+        for attempt in Retrying(
+            stop=stop_after_delay(READY_SECONDS), wait=wait_fixed(1), retry=retry_if_exception(retryable), reraise=True
+        ):
+            with attempt:
+                kubectl(*command, "-f", "-", input_text=manifest, timeout=20)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        try:
+            error.add_note(
+                kubectl("get", "deployments,pods,endpointslices", "-n", NAMESPACE, "-o", "wide", check=False, timeout=5)
+            )
+        except Exception as diagnostic:
+            error.add_note(f"PKI diagnostics failed: {diagnostic}")
+        raise
+
+
 def _wait_for_api(kubectl: Kubectl, resource: dict[str, Any]) -> None:
     # Available Pods precede CA injection into webhook configurations. Exercise admission itself.
-    for attempt in Retrying(
-        stop=stop_after_delay(READY_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception_type(RuntimeError),
-        reraise=True,
-    ):
-        with attempt:
-            kubectl("create", "--dry-run=server", "-f", "-", input_text=yaml.safe_dump(resource))
+    _admit(kubectl, "create", "--dry-run=server", manifest=yaml.safe_dump(resource), probe=True)
+
+
+def apply_bundles(kubectl: Kubectl, bundles: list[dict[str, Any]]) -> None:
+    if bundles:
+        _admit(kubectl, "apply", manifest=yaml.safe_dump_all(bundles), probe=False)
 
 
 def _admission_probes() -> tuple[dict[str, Any], dict[str, Any]]:
