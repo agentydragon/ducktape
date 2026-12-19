@@ -23,13 +23,59 @@ const runtimeWatchHeartbeatTimeout = 30 * time.Second
 // RuntimeWatcher observes an Environment Runtime's facts directly. It is passive: reconnect and
 // incarnation-generation decisions belong to its caller.
 type RuntimeWatcher struct {
+	Gateway  *LifecycleGateway
 	Security peertls.Security
 }
 
-// Watch follows one current Runtime incarnation until the stream ends, becomes unhealthy,
+// Watch binds over controller mTLS. Only a fresh frame on the selected transport
+// reaches reconciliation. A failed handoff never falls back to the binding frame.
+func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.RuntimeTarget, receive func(*environmentruntimepb.WatchStateResponse) error) error {
+	if w.Gateway == nil {
+		return w.directWatch(ctx, pin, receive)
+	}
+	if receive == nil {
+		return errors.New("state response receiver is required")
+	}
+	bound := errors.New("Runtime boot bound")
+	var boot string
+	err := w.directWatch(ctx, pin, func(frame *environmentruntimepb.WatchStateResponse) error {
+		boot = frame.GetEnvironmentRuntimeBootId()
+		if boot == "" {
+			return errors.New("Runtime binding lacks boot ID")
+		}
+		return bound
+	})
+	if !errors.Is(err, bound) {
+		return err
+	}
+	peer, err := (workloadid.ID{Namespace: pin.Namespace, Name: pin.Name, CredentialID: pin.CredentialID}).URI()
+	if err != nil {
+		return err
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch, err := w.Gateway.client.Observe(streamCtx, &environmentruntimepb.ObserveBoundRuntimeRequest{
+		EnvironmentUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, Host: pin.Address,
+		ExpectedPeerUri: peer, BootId: boot,
+	})
+	if err != nil {
+		return err
+	}
+	return streaming.ReceiveWithHeartbeat(streamCtx, runtimeWatchHeartbeatTimeout,
+		errors.New("gateway Runtime observation timed out"), watch.Recv, nil,
+		func(frame *environmentruntimepb.WatchStateResponse) error {
+			if frame.GetEnvironmentRuntimeBootId() != boot || frame.GetSandboxUid() != pin.EnvironmentUID ||
+				frame.GetIncarnationUid() != pin.IncarnationUID || frame.GetFacts() == nil {
+				return errors.New("gateway observation does not match controller binding")
+			}
+			return receive(frame)
+		})
+}
+
+// directWatch follows one current Runtime incarnation until the stream ends, becomes unhealthy,
 // or its context is cancelled. The Controller binds the Runtime incarnation without
 // owning Gateway admission or executor lifetimes.
-func (w RuntimeWatcher) Watch(
+func (w RuntimeWatcher) directWatch(
 	ctx context.Context,
 	pin sandboxcontroller.RuntimeTarget,
 	receive func(*environmentruntimepb.WatchStateResponse) error,

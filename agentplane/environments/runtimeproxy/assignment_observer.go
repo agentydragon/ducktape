@@ -166,7 +166,15 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 	var stopping []assignmentWorker
 	for uid, worker := range o.workers {
 		// An admission-only transition must not cancel a held session.
-		if next := assignments[uid]; sameRuntime(worker.assignment, next) {
+		next := assignments[uid]
+		// Accepting the observed boot must not tear down the controller's
+		// evidence stream or readiness will flap on every assignment refresh.
+		if live := o.live[uid]; live != nil && matchesEndpoint(next, live.destination) && next.AcceptedBootId == live.bootID {
+			worker.assignment = next
+			o.workers[uid] = worker
+			continue
+		}
+		if sameRuntime(worker.assignment, next) {
 			continue
 		}
 		worker.cancel()
@@ -415,4 +423,47 @@ func (o *AssignmentObserver) waitForDrain(ctx context.Context, uid string, gener
 		case <-changed:
 		}
 	}
+}
+
+// A controller can observe before admission. Its own authenticated binding
+// supplies the boot; the gateway cannot choose another endpoint or boot.
+func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.ObserveBoundRuntimeRequest) (*runtimeConnection, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	a := o.assignments[req.EnvironmentUid]
+	c := o.live[req.EnvironmentUid]
+	if !time.Now().Before(o.expires) || c == nil || !matchesEndpoint(a, c.destination) ||
+		a.Host != req.Host || a.ExpectedPeerUri != req.ExpectedPeerUri || a.IncarnationUid != req.IncarnationUid ||
+		a.EnvironmentUid != req.EnvironmentUid || req.BootId == "" || c.bootID != req.BootId {
+		return nil, status.Error(codes.Unavailable, "bound Runtime is not currently observed")
+	}
+	return c, nil
+}
+
+func (p *gatewayLifecycle) Observe(req *environmentruntimepb.ObserveBoundRuntimeRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	o := p.gateway.observer
+	c, err := o.boundRuntime(req)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	watch, err := c.runtime.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
+		SandboxUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid,
+	})
+	if err != nil {
+		return err
+	}
+	return streaming.ReceiveWithHeartbeat(ctx, p.gateway.timeout, status.Error(codes.Unavailable, "Runtime observation timed out"),
+		watch.Recv, nil, func(frame *environmentruntimepb.WatchStateResponse) error {
+			current, err := o.boundRuntime(req)
+			if err != nil {
+				return err
+			}
+			if current != c || frame.GetSandboxUid() != req.EnvironmentUid || frame.GetIncarnationUid() != req.IncarnationUid ||
+				frame.GetEnvironmentRuntimeBootId() != req.BootId || frame.GetFacts() == nil {
+				return status.Error(codes.Aborted, "Runtime observation changed")
+			}
+			return stream.Send(frame)
+		})
 }
