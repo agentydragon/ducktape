@@ -47,8 +47,8 @@ _ROLLING_STATUSES = frozenset({HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAI
 
 
 def _no_app_answered(response: httpx.Response) -> bool:
-    """What the public route answers while no app replica is ready: a 502/503/504, and on testing
-    intermittently the proxy's own `403` with a plain-text "Access denied" body. The app's own
+    """Whether the response came from something in front of the app rather than the app: a
+    502/503/504, or a `403` with a plain-text body such as a proxy's "Access denied". The app's own
     refusals are JSON, so a JSON `403` is a verdict, not a gap."""
     return response.status_code in _ROLLING_STATUSES or (
         response.status_code == HTTPStatus.FORBIDDEN
