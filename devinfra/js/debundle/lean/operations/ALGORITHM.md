@@ -6,7 +6,8 @@ dependency now runs the write before a snapshot. Answer two questions:
 does the whole layout link the same operations to the same cells, and
 does the resulting execution order preserve every required dependency?
 
-**Target: one layout, one check, one suspending machine.** Resolve the
+**First consolidate the ordered proof and publication consumer on one
+suspending machine. Then [prove calls after drain](#after-drain).** Resolve the
 authored request lists once and check their binding and effect obligations.
 Compare two complete linked schedules. Derive one
 effect summary per common action. Scan the source once with target positions
@@ -18,11 +19,12 @@ governs acceptance; [migration](#migration) identifies existing checks.
 ## Contract
 
 Start with one captured static entry, its complete reachable JavaScript,
-one handwritten YAML spec, paths and resolution rules, and explicit
-realm assumptions. Use strict file output, `--lower-all --renames=off
+one authored layout of whole top-level statements, paths and resolution
+rules, and explicit realm assumptions. Use strict file output, `--lower-all --renames=off
 --host-promise ecmascript`, no exclusions, stand-ins or partial success.
-Record any additional premises separately. Validate exactly the requested
-ownership, including interleaved owners. Do not search for a placement,
+Use the author's names unchanged. Accept tighter pins on order and
+phase boundaries. Never split a statement. Record extra premises.
+Validate the requested ownership, including interleaved owners. Do not search for a placement,
 change requests to make a proof pass, or assume a library is well behaved.
 
 For every such input that passes, return the staged tree and a verdict
@@ -96,7 +98,35 @@ The strict CLI still needs to instantiate this interface, enforce the flags
 and deployment above, and bind the frozen intent and verified paths and
 bytes to that readback. Changes to source lowering need their own proof.
 
+### After drain
+
+Start from the reinstalled program and its certified normal post-drain
+state. [InstalledExact.observe](Operations/InstalledExact.lean) deals
+with a pre-drain observation. [Ordered clients](Operations/OrderedPublication.lean)
+use a direct-call schedule. Neither supplies this post-drain sequence.
+
+Resolve unique exports on both links. Read two names for the same live
+cell and retain the same callable identity. For each modeled call, fix
+the receiver, arguments, host assumptions, display and original budget.
+Run [Machine.call](../EsmSplit/CoreJS/Machine.lean) from the preceding
+state. Match completion (return or user throw), value and object identity,
+output, host effects and full successor state. Require the source step
+to reach the claimed completion. Equal stops or exhaustion do not suffice.
+
+For example, read 0, call a writer that stores and returns 1, then
+call a writer that stores 2 and throws. Catch the throw and read 2 through both aliases.
+Restarting from the normal startup state, rolling back the write or
+substituting a snapshot fails this test. Restrict the first proof to
+synchronous calls without queued work or reentry. Retained callbacks
+and later drains need their own transitions.
+
 ### Acorn checkpoint
+
+The [four-file case](https://app.buildbuddy.io/invocation/0559e721-163b-436d-a8a7-3b09473655f0)
+uses the actual reinstalled output. It preserves active order and passes
+the full first-step check. Its machine proof supplies the checkpoint
+equation independently of the current strict verdict. The production
+[ordered consumer](PLAN.md#stage-o) still needs to drop recursive evidence.
 
 In the [three-file variant](PLAN.md#stage-r), location requests only
 whitespace. Its units 35–38 move before 29.
@@ -1360,33 +1390,11 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Follow the [proof DAG](PLAN.md#current-priorities). Fix the contract first.
-Develop representation and effect laws in parallel, then connect both
-to validation. Feed the same checked rows into startup and readback.
-Compare the two validators offline on identical linked inputs
-with bounded workloads before changing any publication decision. Compare verdict,
-strength, first failed obligation, owners, requests, public behavior
-and cost for both safe and unsafe controls and complete libraries.
-Explain every difference. A new acceptance needs an independent proof
-and a near miss. A lost safe case needs a missing law, not a passing
-refusal test.
-
-Before switching the CLI or Bazel action, close the
-[retirement gate](PLAN.md#stage-d) on the candidate. Keep ordered
-validation cheap. Reversal has quadratically many swaps and list prefix
-traversal per swap can make replay cubic.
-
-**Cost gate.** Compare baseline and candidate through publication. On a
-covered path require zero calls to `ExchangeScript.planFor` (even compact
-planning searches the remaining list), expansion or replay, including
-deferred diagnostics. Alternate two owners' independent initializers
-in source order, each reading one common immutable seed and writing a
-distinct cell. Group by owner at 256, 512 and 1024 rows. Inversions grow
-quadratically; require a scan hit, roughly twice the row and access
-visits per doubling and no repeated scope build per row. Add a neighbor
-that moves a write across a read and check the conflict. Record hits
-and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
-Zero hits test parity only. These are proposed checks, not measurements.
+**Replacement gates.** Follow the [single plan](PLAN.md#current-priorities).
+Remove the requirement for a recursive proof from the ordered
+contract and its publication consumer first. Keep link and export checks, the original machine bound,
+witnessed startup and physical readback. Require a dependency audit
+through diagnostics as well as the success path.
 
 ## Design updates
 
