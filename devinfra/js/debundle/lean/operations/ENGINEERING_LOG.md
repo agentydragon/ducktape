@@ -27,14 +27,20 @@ legacy diagnostics named `[0,1]` then `[2,3]`; the common checker
 reported `conflicting schedule` for both.
 
 The [offer tree](https://app.buildbuddy.io/invocation/496eb34f-5e52-4541-94d9-bd100ac643e0)
-lets each validator decide when to retry. In the [ten-case probe](https://app.buildbuddy.io/invocation/c7626a5f-516f-4eb1-b466-709bcc9d7cef),
+lets each validator decide when to retry within a batch. In the
+[ten synthetic cases](https://app.buildbuddy.io/invocation/c7626a5f-516f-4eb1-b466-709bcc9d7cef),
 both accepted all ten at `allOutcomes`. They agreed on one plain winner
 and two retained winners. In the other seven the legacy check stopped
 at plain and the common checker retried and chose retained.
 In the [Object.defineProperty control](https://app.buildbuddy.io/invocation/89ae69b5-cc61-478a-aa88-65649e5cc28a)
 the stopped states differ outside the [promised worlds](ALGORITHM.md#independent-retries).
-The [WeakMap test](Operations/RetainedSelectionTest.lean) instead keeps
-the retained winner even under the ECMAScript promise.
+
+Record every reached attempt, including losers, as refusal, `endings`,
+`upToStop` or `allOutcomes`. With `new WeakMap([])` and `{id: 7}`,
+both chose retained at `allOutcomes`. The [legacy check](Operations/RetainedSelectionTest.lean)
+accepted plain at `upToStop`; the common checker refused it with
+`conflicting schedule`. Preserve or account for that weaker acceptance
+for non-strict callers. It cannot authorize strict publication.
 These comparisons establish neither state equality nor a speedup.
 
 To reproduce the private runs, apply each runner artifact to its fork pin:

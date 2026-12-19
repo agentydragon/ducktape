@@ -127,6 +127,11 @@ pair. Selection and physical readback remain separate obligations.
 
 Before switching callers, compare both selectors on identical inputs and
 promises. Let each reach its own retries and source-order proposals.
+Record the result of every reached attempt, including losing attempts:
+refusal, `endings`, `upToStop` or `allOutcomes`. Preserve weaker coverage
+for non-strict callers or explain each loss. Weaker successes cannot
+authorize strict publication.
+
 [An independent comparison](ENGINEERING_LOG.md#2026-12-18-retry-selection)
 changed seven winners despite matching final strengths. Explain each
 change in reach, winner, diagnostic or coverage. Check the actual winning
