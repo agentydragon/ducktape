@@ -12349,3 +12349,29 @@ executable_test(
     module_system = True,
     deps = [":operations_seeded_schedule"],
 )
+
+lean_library(
+    name = "operations_projected_suffix",
+    testonly = True,
+    srcs = ["Operations/ProjectedSuffix.lean"],
+    module_system = True,
+    deps = [":operations_aligned_scalar_rows"],
+)
+
+lean_proof_test(
+    name = "projected_suffix_axioms_test",
+    modules = ["Operations.ProjectedSuffix"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ProjectedSuffix.Split.extend"],
+    deps = [":operations_projected_suffix"],
+)
+
+executable_test(
+    name = "projected_suffix_test",
+    src = "Operations/ProjectedSuffixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_projected_suffix",
+        ":operations_scalar_frames",
+    ],
+)

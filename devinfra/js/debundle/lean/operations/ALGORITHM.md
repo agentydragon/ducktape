@@ -588,6 +588,14 @@ invariant for this swap. Compose with alignment to get
 the synchronous equation. The validator builds neither a swap list nor
 the dependency graph.
 
+[ProjectedSuffix](Operations/ProjectedSuffix.lean) splits off consecutive
+matching occurrence IDs from the end of the two aligned schedules. Each
+runner uses its original fuel bound for both the prefix and the tail.
+After equal prefix results, the same tail can enqueue a callback and
+throw without needing a motion proof. The [test](Operations/ProjectedSuffixTest.lean)
+keeps an unchanged enqueue in the prefix when a later pair swaps.
+Changing a throw under the same ID still fails full row alignment.
+
 `ScheduleFrontier.transfer` carries any property of the source list to
 the target if each adjacent inverted independent pair preserves it at
 its current prefix and suffix (`Closed`). The test-only
