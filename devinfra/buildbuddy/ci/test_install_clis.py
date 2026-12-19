@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.error import URLError
 
 import pytest
 import pytest_bazel
@@ -44,6 +45,31 @@ def test_reject_corrupt_second_download_before_replacing_any_cli(pins: Path, tmp
         install_clis(pins, bin_dir)
 
     assert {path.name: path.read_bytes() for path in bin_dir.iterdir()} == {"bb": b"previous bb"}
+
+
+def test_retry_failed_download(pins: Path, tmp_path: Path) -> None:
+    asset = tmp_path / "bbapi"
+    asset.unlink()
+    delays: list[float] = []
+
+    def publish_asset(delay: float) -> None:
+        delays.append(delay)
+        asset.write_bytes(b"bbapi")
+
+    install_clis(pins, tmp_path / "bin", retry_delays=(3, 7), sleep=publish_asset)
+
+    assert delays == [3]
+    assert (tmp_path / "bin" / "bbapi").read_bytes() == b"bbapi"
+
+
+def test_raise_once_retries_are_spent(pins: Path, tmp_path: Path) -> None:
+    (tmp_path / "bbapi").unlink()
+    delays: list[float] = []
+
+    with pytest.raises(URLError):
+        install_clis(pins, tmp_path / "bin", retry_delays=(3, 7), sleep=delays.append)
+
+    assert delays == [3, 7]
 
 
 if __name__ == "__main__":
