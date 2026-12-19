@@ -20,26 +20,6 @@ of queued jobs do not get attributed to the last synchronous unit. -/
 def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
   traceWith (machineUnit fuel) count units s
 
-/-- Site checks can refuse or record receipts but cannot change a machine step.
-A successful replay proves the exact pre-drain trace, including abrupt exits. -/
-def replayUnits {α : Type} (fuel : Nat)
-    (check : LinkedUnit → State w → Except String (Option α))
-    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
-    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (machineTrace fuel count units s = r)) := do
-  match us : units with
-  | [] => return ⟨.normal count s, sites, ⟨by simp [us, machineTrace, traceWith]⟩⟩
-  | u :: rest =>
-    let site ← check u s
-    let sites := site.elim sites (fun a => sites.push (count, a))
-    match step : machineUnit fuel u s with
-    | .ok _ t =>
-      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel check (count + 1) rest t sites
-      return ⟨out, receipts, ⟨by simpa only [us, machineTrace, traceWith, step] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
-    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
-    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
-    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
-
 theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUnit) (s : State w)
     (next : M w Unit) :
     (machineTrace fuel start units s).thenRun next =

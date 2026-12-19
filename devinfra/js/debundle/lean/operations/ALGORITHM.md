@@ -984,7 +984,11 @@ derive complete machine equality: bind that same result to
 `Machine.drainJobs n n`. Only a normal return drains. A synchronous
 throw retains its pending queue; a stop, violation or fuel exhaustion
 also bypasses the drain. The converse would lose the pre-drain state.
-[Startup tracing](Operations/MachineTrace.lean) must erase to this run.
+[Startup tracing](Operations/MachineTrace.lean) recovers this run by
+`machineTrace_program`. A second traversal for site checks duplicated
+the rules for which unit stopped and which state to retain. To inspect
+a site, trace its preceding units with `machineTrace` and check the site
+in the resulting pre-drain state only if that prefix returned normally.
 
 **Preview (target).** Select the observation explicitly before checking
 this same graph. [Suspending equivalence](../EsmSplit/CoreJS/SuspendingEquivalence.lean)
