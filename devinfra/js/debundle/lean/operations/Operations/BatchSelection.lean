@@ -59,6 +59,44 @@ theorem plain_full {attempt}
       (x := (false, next)) strength
   exact ⟨next, picked, (erase picked).symm, parts, strength⟩
 
+open CoreJS.LinkedBehavior
+
+/-- Suppress the retry for inferred order or when retention leaves evaluation order alone. -/
+def retryGate (order : BatchOrder) (p k : BatchAttempt s) : Bool :=
+  order != .preserve && !(k.program.evalOrder == p.program.evalOrder)
+
+def combined (p k : Refusal) : Refusal :=
+  { p with retainedFailure := some {
+      reason := k.reason, scheduleFailure := k.scheduleFailure, implicated := k.implicated
+      planning := k.planned, importList := k.kind == .importList } }
+
+/-- Prediction from the two observations. The retained verdict is demanded only
+when its retry is reached. Ties, including equal sub-full ranks, keep plain. -/
+def decision (order : BatchOrder) (p k : BatchAttempt s) : Except Refusal (Bool × Strength) :=
+  match p.resume.get with
+  | .ok a =>
+    if a = .allOutcomes || !retryGate order p k then .ok (false, a)
+    else match k.resume.get with
+      | .ok b => if a.meet b ≠ b then .ok (true, b) else .ok (false, a)
+      | .error _ => .ok (false, a)
+  | .error e =>
+    if retryGate order p k then
+      match k.resume.get with
+      | .ok b => .ok (true, b)
+      | .error f => .error (combined e f)
+    else .error e
+
+/-- The success payload includes the exact selected parts, not just the
+program they happen to describe. On failure the entire refusal agrees. -/
+def Agrees (s : GraphState) (existing : List String) (moves : List MoveOperation)
+    (rows : List (String × List String)) (order : BatchOrder) (p k : BatchAttempt s) :
+    Except Refusal (Bool × Strength) → Prop
+  | .ok (tag, rank) => ∃ next, Picked s existing moves rows order (.ok (tag, next)) ∧
+      s.apply (.batch moves rows order) existing = .ok next ∧
+      next.parts = (if tag then k else p).parts ∧ next.layout.strength = rank
+  | .error why => Picked s existing moves rows order (.error why) ∧
+      s.apply (.batch moves rows order) existing = .error why
+
 end EsmSplit.Approaches.Operations.BatchSelection
 
 end

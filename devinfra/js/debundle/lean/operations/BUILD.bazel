@@ -6,6 +6,7 @@ load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":materialize.bzl", "lean_debundle")
+load(":proof_with_private_imports.bzl", "proof_module_test_lib")
 
 package(
     default_testonly = True,
@@ -12578,6 +12579,38 @@ executable_test(
         ":operations_aligned_scalar_fixture",
         ":operations_projected_suffix",
         ":operations_scalar_frames",
+    ],
+)
+
+proof_module_test_lib(
+    name = "operations_batch_inspected_proof",
+    testonly = True,
+    src = "Operations/BatchInspectedProof.lean",
+    module = "Operations.BatchInspectedProof",
+    deps = [
+        ":operations_batch_selection",
+        ":operations_graph",
+        ":operations_move",
+    ],
+)
+
+lean_proof_test(
+    name = "batch_inspected_axioms_test",
+    modules = ["Operations.BatchInspectedProof"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.inspected_offers",
+        "EsmSplit.Approaches.Operations.BatchSelection.inspected_decision",
+    ],
+    deps = [":operations_batch_inspected_proof"],
+)
+
+executable_test(
+    name = "retained_selection_test",
+    src = "Operations/RetainedSelectionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_batch_selection",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
