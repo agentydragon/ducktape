@@ -15701,6 +15701,8 @@ spec:
               readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always
