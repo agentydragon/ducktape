@@ -140,9 +140,18 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 		return idleCheck{}, r.beginFirecrackerSuspend(ctx, sandbox, *facts.IdleSince)
 	}
 	logger := ctrl.LoggerFrom(ctx)
-	result, err := r.Quiescer.Quiesce(ctx, sandbox, facts.IdleSince)
+	if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == string(pod.UID) {
+		if remaining := attempt.AttemptedAt.Add(quiesceDeadline).Sub(now); remaining > 0 {
+			return idleCheck{recheck: remaining}, nil
+		}
+	}
+	if err := r.recordQuiesce(ctx, sandbox, w, string(pod.UID), snapshot); err != nil {
+		return idleCheck{}, err
+	}
+	result, err := r.sendQuiesce(ctx, sandbox, facts.IdleSince)
 	switch {
 	case status.Code(err) == codes.Aborted:
+		sandbox.Status.QuiesceAttempt = nil
 		// The Environment Runtime is busy again, or idle since another instant: its next fact, which enqueues the
 		// Sandbox, says which. Otherwise the timer starts over.
 		notBefore := now.Add(after)
@@ -161,9 +170,8 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = &idle, &generation
 	// The accepted request is the quiesce's first attempt, so the stop path does not repeat it at once.
 	runtimeUID := string(pod.UID)
-	if result.Quiescing {
-		sandbox.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: runtimeUID, AttemptedAt: metav1.NewTime(now)}
-	} else {
+	if !result.Quiescing {
+		sandbox.Status.QuiesceAttempt = nil
 		sandbox.Status.QuiescedIncarnation = &runtimeUID
 	}
 	return idleCheck{}, nil
