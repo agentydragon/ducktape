@@ -78,6 +78,15 @@ message Settings {
   reserved policy_service;
   // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
+  // How long a watch's row outlives its scheduling lease before it is deleted with its checkpoints and snapshots:
+  // 1 hour to 10 years, or indefinitely. Dispatcher renews a live watch's lease every few minutes, so only abandoned
+  // watches reach this; a later renewal recreates the watch from the current position. Absent means 168 hours, the
+  // default github.retention.facts, past which a revived watch has no stored history left to replay.
+  agentplane.proto.Retention expired_subscriptions = 19 [(buf.validate.field).cel = {
+    id: "settings.expired_subscriptions.range"
+    message: "expired_subscriptions.duration must be 1h to 87600h"
+    expression: "!has(this.duration) || this.duration >= duration('1h') && this.duration <= duration('87600h')"
+  }];
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, runner_gateway;

@@ -38,6 +38,16 @@ func RawBodyRetention(s *notificationconfig.GitHub) time.Duration {
 	return orDefault(s.GetRetention().GetRawBodies().GetDuration(), 72*time.Hour)
 }
 
+// ExpiredSubscriptionsKeptIndefinitely is whether expired subscription rows are never deleted.
+func ExpiredSubscriptionsKeptIndefinitely(s *notificationconfig.Settings) bool {
+	return s.GetExpiredSubscriptions().GetIndefinite() != nil
+}
+
+// ExpiredSubscriptionRetention is how long a subscription row outlives its lease unless kept indefinitely.
+func ExpiredSubscriptionRetention(s *notificationconfig.Settings) time.Duration {
+	return orDefault(s.GetExpiredSubscriptions().GetDuration(), 168*time.Hour)
+}
+
 // The GitHub App's durations; an absent one takes its default.
 
 func AppRequestTimeout(app *notificationconfig.GitHubApp) time.Duration {

@@ -12,7 +12,7 @@
 - [ ] Decide how long GitHub watches on merged or closed PRs stay live. On 2026-12-19, 80 of
       staging's 85 live watches were on merged or closed PRs; the subscriber sets their expiry, so
       they keep consuming PR API budget for days. Consider ending or shortening a watch once its PR
-      is merged or closed, and deleting expired `subscription` rows (760 then), which nothing removes.
+      is merged or closed.
 
 - [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
       Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a

@@ -28,6 +28,7 @@ const (
 	OperationSubscriptionClaim
 	OperationSourceStatus
 	OperationSourceSchedule
+	OperationSubscriptionExpiry
 	operationCount
 )
 
@@ -57,6 +58,8 @@ func (operation Operation) String() string {
 		return "subscription.source_status"
 	case OperationSourceSchedule:
 		return "subscription.source_schedule"
+	case OperationSubscriptionExpiry:
+		return "subscription.expiry"
 	default:
 		return "other"
 	}

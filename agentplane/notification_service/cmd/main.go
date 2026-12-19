@@ -191,11 +191,19 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	failed := make(chan error, workers+5)
+	failed := make(chan error, workers+6)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+3, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+4, failed, func(ctx context.Context, index int) error {
+		if index == workers+3 {
+			if durations.ExpiredSubscriptionsKeptIndefinitely(s) {
+				// A returning worker stops the process; this one has nothing to do.
+				<-ctx.Done()
+				return nil
+			}
+			return subscriptions.RunExpiry(ctx, durations.ExpiredSubscriptionRetention(s))
+		}
 		if index == workers+2 {
 			return notifications.RunProvider(ctx, dispatcher)
 		}

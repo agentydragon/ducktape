@@ -6,6 +6,7 @@ go_library(
     name = "subscriptionstore",
     srcs = [
         "claims.go",
+        "expiry.go",
         "mailbox_metrics.go",
         "source_schedule.go",
         "status.go",
@@ -34,6 +35,7 @@ go_test(
     srcs = [
         "claims_integration_test.go",
         "creation_contract_integration_test.go",
+        "expiry_integration_test.go",
         "integration_testmain_test.go",
         "mailbox_metrics_integration_test.go",
         "subscriptions_integration_test.go",

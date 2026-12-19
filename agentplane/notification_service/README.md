@@ -105,6 +105,21 @@ when capacity is exhausted. `sessions_per_account` counts the Sessions with subs
 Identity, across Sandbox incarnations, and `active_subscriptions_per_session` counts a Session's subscriptions that
 are neither cancelled nor expired.
 
+### Expired subscriptions
+
+A watch's `expires_at` is a short scheduling lease Dispatcher renews every few minutes, so a row past it belongs to an
+abandoned watch. Each replica deletes such rows once `expired_subscriptions` has passed since expiry, 500 per
+transaction ([`expiry.go`](internal/subscriptionstore/expiry.go)); their checkpoints, deliveries and snapshots cascade.
+It defaults to 168 hours and accepts 1 to 87600 hours or `indefinite`:
+
+```yaml
+expired_subscriptions: { duration: 168h }
+```
+
+A renewal that finds the row gone recreates the watch through `Follow`, starting from the current position. Past
+`github.retention.facts` there is no stored history to replay anyway, so keep this at least that long. Deletion skips
+rows with a live claim and takes no GitHub lock. It does not touch Dispatcher mailboxes.
+
 ### GitHub event retention
 
 Set both windows under `github`, beside `app` if using the webhook source. Retention
