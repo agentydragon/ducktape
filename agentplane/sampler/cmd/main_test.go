@@ -82,6 +82,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"logs": "/tmp/sampler-logs",
 		"gateway": {"target": "runtime-gateway.fixture.svc:8082", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/runtime-proxy", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},
 		"max_live_sessions": 1,
+		"journal_code_mode_frames": false,
 		"rpc_timeout": "1s",
 		"lease": "60s"
 	}`), config); err != nil {

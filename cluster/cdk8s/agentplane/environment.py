@@ -68,6 +68,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     rpc_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
+    journal_code_mode_frames: bool
     context_compatibility_route_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key

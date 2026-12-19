@@ -22,10 +22,12 @@ type CodeModeHost struct {
 	*codemode.Manager
 	store   *sessionstore.Store
 	actions *actions.Client
+	// journalFrames is the journal_code_mode_frames setting.
+	journalFrames bool
 }
 
-func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actionClient *actions.Client) *CodeModeHost {
-	return &CodeModeHost{Manager: manager, store: store, actions: actionClient}
+func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actionClient *actions.Client, journalFrames bool) *CodeModeHost {
+	return &CodeModeHost{Manager: manager, store: store, actions: actionClient, journalFrames: journalFrames}
 }
 
 func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
@@ -49,7 +51,7 @@ func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, o
 	}
 	var journal codemode.Journal
 	if m.store != nil {
-		journal = codeJournal{store: m.store, owner: owner}
+		journal = codeJournal{store: m.store, owner: owner, frames: m.journalFrames}
 	}
 	session, err := m.Manager.OpenSession(ctx, conversationID, journal, code.delegate)
 	if err != nil {
@@ -61,8 +63,9 @@ func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, o
 
 // The lease owner is captured once for this binding. Every journal write retains Store's fencing.
 type codeJournal struct {
-	store *sessionstore.Store
-	owner sessionstore.Owner
+	store  *sessionstore.Store
+	owner  sessionstore.Owner
+	frames bool
 }
 
 func (j codeJournal) Epoch(ctx context.Context) (int, error) {
@@ -73,7 +76,11 @@ func (j codeJournal) StampHost(ctx context.Context, instanceID string) error {
 	return j.store.StampCodeHostInstance(ctx, j.owner, instanceID)
 }
 
+// ProtocolEvent records nothing when frames are off; the host's cells, tools and epochs are journaled elsewhere.
 func (j codeJournal) ProtocolEvent(ctx context.Context, operationID string, phase eventpb.ExecutionProgress_Phase, object map[string]any) error {
+	if !j.frames {
+		return nil
+	}
 	return j.store.ProtocolEvent(ctx, j.owner, operationID, eventpb.ExecutionProgress_KIND_JAVASCRIPT, phase, object)
 }
 

@@ -223,6 +223,16 @@ Historical `provider_wire/received` records retain their cursors and fragment di
 An empty payload with a digest means that the original bytes are unavailable. No retry,
 recovery or continuation depends on those bytes.
 
+## Code Mode host frames
+
+The required `journal_code_mode_frames` setting journals every frame exchanged with the Code Mode
+host as a `javascript` boundary record. Staging turns it off (operator decision, 2026-12-19):
+each `session/execute` frame repeats the whole tool catalog, ~0.8 MiB with staging's Actions,
+and these frames had grown to ~69 GiB across the Sampler and History journals. With it off, the
+`cell`, `tool` and `executor` records still tie each exec call to its nested effects and result,
+but the host's requests, replies and delegate exchanges are not kept, and the
+`sampler_javascript_send_*` metrics record nothing. No recovery path reads these frames.
+
 ## APB v1 journal repacking and verification
 
 Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
