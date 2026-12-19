@@ -253,9 +253,8 @@ func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 	db := version35Database(t)
 	_, subscription := seedSubscription(t, db, "existing-session")
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	// Migration 51 deletes this legacy-keyed seed.
+	migratetest.UpTo(t, db, schema, 50)
 	assertApplied(t, db, 35)
 	assertApplied(t, db, 36)
 	assertApplied(t, db, 37)
