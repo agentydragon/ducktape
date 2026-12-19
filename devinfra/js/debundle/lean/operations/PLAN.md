@@ -76,9 +76,10 @@ both authored rotations and obtains the installed machine family. The
 `const item = /tag/; const aux = new RegExp("x");` in the installed graph.
 The [direct exchange](Operations/MachineRegExpDirect.lean) checks allocation
 and initialization at each reached cell and compares both orders through
-the 14-tick boundary. The [projection retry](Operations/StableRead.lean)
-still covers a native var crossing a numeric constant. That pair has
-machine budget evidence but still needs original-row admission.
+the 14-tick boundary. It also covers a native constructor crossing a
+numeric constant in either direction on the original rows. Keep checking
+the [projection retry](Operations/StableRead.lean) for longer schedules
+and property reads before deleting it.
 
 The [linked step](Operations/LinkedExchange.lean) now checks array
 allocations, redundant private resets and protected constant calls in

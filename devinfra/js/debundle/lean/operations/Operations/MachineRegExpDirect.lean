@@ -35,8 +35,8 @@ inductive Source (ps : List HostPromise) : Expr → RegExpData → Bool → Prop
       (valid : regexpConstructorData [.str text] = .ok data) :
       Source ps (.new (.prim (.globalRef "RegExp") []) [.str text]) data true
 
-/-- One allocation in the row's own region followed by the write
-to the actual linked cell. Retain the state between the two. -/
+/-- Capture a write to the actual linked cell. For a RegExp retain the
+allocation state; a scalar peer writes directly into its fresh binding. -/
 inductive Write (ps : List HostPromise) (s : State World.probe) :
     LinkedUnit → Bool → State World.probe → Prop where
   | put {id : Nat} {env : Env} {x : Name} {e : Expr} {data : RegExpData} {native : Bool}
@@ -45,6 +45,9 @@ inductive Write (ps : List HostPromise) (s : State World.probe) :
       (made : alloc (regexpObject data) {s with region := id+1} = .ok a t)
       (target : MachineLiteralBudget.Destination t dest kind) :
       Write ps s (id, .decl kind x e, env) native {t.assign dest (.obj a) with region := 0}
+  | scalar {id : Nat} {env : Env} {x : Name} {n : Float} {v : Val}
+      (r : SharedPrefix.ResolvedWrite env x (.num n)) (value : r.source.Value s v) :
+      Write ps s (id, .decl .const x (.num n), env) false {s.assign r.dest v with region := 0}
 
 structure Direct (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) where
   budget : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u
@@ -119,7 +122,7 @@ theorem direct_after_write (ps : List HostPromise) {written : List HostRef}
   · rw [nativeRead_after_write ps hit]
     rfl
 
-/-- One native constructor and one literal, in either order. -/
+/-- One native constructor and one literal or marker, in either order. -/
 inductive Writes (ps : List HostPromise) (s : State World.probe) :
     List LinkedUnit → State World.probe → Prop where
   | pair {a b : LinkedUnit} {mid t : State World.probe} {first second : Bool}
@@ -131,11 +134,26 @@ structure DirectSwap (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
+/-- Only the direct two-row exchange accepts a numeric marker. The
+other row must be a native constructor, checked in its reached state. -/
+private def directOrMarker? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
+    (u : LinkedUnit) → Option (Direct ps s u)
+  | (id, .decl .const x (.num n), env) => do
+    let r ← SharedPrefix.resolve? env x (.num n)
+    guard (s.cellAt r.dest == some ⟨none, false⟩)
+    let ⟨b, realized⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
+    return ⟨⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩, false, by
+      obtain ⟨_, v, value, post⟩ := realized
+      change Write ps s _ false b.next
+      rw [post]
+      exact .scalar r value⟩
+  | u => directWith? ps native s u
+
 private def pair? (ps : List HostPromise) (native : NativeRead ps)
     (s : State World.probe) (a b : LinkedUnit) :
     Option {budget : MachinePrefix.PrefixBudgetFor (HostPromise.Worlds ps) s [a,b] // Writes ps s [a,b] budget.next} := do
-  let first ← directWith? ps native s a
-  let second ← directWith? ps native first.budget.next b
+  let first ← directOrMarker? ps native s a
+  let second ← directOrMarker? ps native first.budget.next b
   if different : first.native ≠ second.native then
     return ⟨MachinePrefix.pair first.budget second.budget, .pair first.write second.write different⟩
   else none
@@ -175,8 +193,11 @@ theorem directSwap_after_write (ps : List HostPromise) {written : List HostRef}
     let ctor : LinkedUnit := (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env)
     let check := directSwap? (HostPromise.withoutReads written ps).1 s
     check [ctor,other] [c,d] plan = none ∧ check [other,ctor] [c,d] plan = none := by
-  have missing := fun r => direct_after_write ps hit r id x text env
-  unfold direct? at missing
+  have missing (r : State World.probe) :
+      directOrMarker? (HostPromise.withoutReads written ps).1
+        (nativeRead (HostPromise.withoutReads written ps).1) r
+        (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) = none :=
+    direct_after_write ps hit r id x text env
   dsimp only
   constructor
   · simp [directSwap?, pair?, missing]

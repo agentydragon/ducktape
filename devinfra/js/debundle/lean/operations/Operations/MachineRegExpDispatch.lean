@@ -26,7 +26,9 @@ def dispatch? (ps : List HostPromise) (s : State World.probe)
   | [a,b] =>
     match a.stmt, b.stmt with
     | .decl _ _ (.new ..), .decl _ _ (.regexp _)
-    | .decl _ _ (.regexp _), .decl _ _ (.new ..) =>
+    | .decl _ _ (.regexp _), .decl _ _ (.new ..)
+    | .decl _ _ (.new ..), .decl .const _ (.num _)
+    | .decl .const _ (.num _), .decl _ _ (.new ..) =>
       (directSwap? ps s [a,b] vs plan).map fun swap => .direct swap.down
     | .decl .var _ (.call ..), .decl .var _ (.regexp _) =>
       (factorySwap? ps s [a,b] vs plan).map fun swap => .factory swap.down
