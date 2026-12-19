@@ -2,7 +2,7 @@ module
 
 public import Operations.DenseDecision
 public import Operations.JointDecision
-public import Operations.MachineLiveBindings
+public import Operations.LinkedExchange
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
@@ -196,10 +196,10 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
       MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
         if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
           return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
-        -- A common prefix can suspend. Independent literal writes commute in
-        -- every state it can leave behind, including one with pending jobs.
+        -- A common prefix can suspend. Check each pair in the state
+        -- reached there, including pending jobs, in one script traversal.
         if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
-            (MachineLiveBindings.linkedStep? work.pair.before.ready) us vs script.get then
+            (LinkedExchange.step? work.pair.before.ready) us vs script.get then
           return .machine (lift (fun _ => True) (fun w _ d n =>
             runs w n (linkState w d work.pair.before.ready) ⟨d,rfl⟩)).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>

@@ -10,6 +10,7 @@ import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.RegistrationFixture
+import Operations.MachinePrivateReset
 import Operations.MachineLocalThrow
 import NativeJs.Input
 
@@ -180,15 +181,10 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
           check (.error (.str "failed")) final run
         | _ => throw (IO.userError "unexpected registration outcome")
       match layout, state.layout.proof with
-      | .ordered, .ordered _ | .literal, .behavioral .allOutcomes _ (.machine _) =>
+      | .ordered, .ordered _ | .literal, .behavioral .allOutcomes _ (.machine _)
+      | .reset, .behavioral .allOutcomes _ (.machine _) =>
         let some ⟨family⟩ := family? | throw (IO.userError "missing all-budget write transfer")
         verify (checked.certified.registrationWrite family pair.after member allowed)
-      | .reset, .behavioral .allOutcomes _ _ =>
-        -- A reset script proves only this reached checkpoint. It cannot publish a family.
-        if family?.isSome then throw (IO.userError "unexpected all-budget reset certificate")
-        let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
-          (pair.after.forWorld world display) (100 - 8) (some ⟨pair, state.layout.proof⟩))
-        verify (checked.certified.checkpointRegistrationWrite pair.after member same)
       | _, _ => throw (IO.userError "registration did not retain its expected placement proof")
 
 private def corrupt (input : GraphInput) (state : GraphState)
@@ -268,6 +264,29 @@ private def callbackReset : IO Unit := do
           throw (IO.userError "lost the pending reader or callback write on throw")
       | _ => throw (IO.userError "unexpected reset outcome")
 
+-- On the same crossed declaration and callback shape, changing the
+-- callback to assign the flag distinguishes the two complete programs.
+private def capturedReset : IO Unit := do
+  let (p, q) ← exchange "var flag = undefined;" "flag = next"
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let rows := OrderedMachine.active pair.before
+  let _ :: call :: reset :: pre := rows.reverse | throw (IO.userError "missing reset and registration")
+  let some cell := reset.env.vars.lookup "flag" | throw (IO.userError "missing reset cell")
+  if (MachinePrivateReset.pair? pair.before.ready pre.reverse reset call).isSome then
+    throw (IO.userError "certified a callback that writes the reset flag")
+  let read : Res (host false) Unit → Option Binding := fun
+    | .ok () t => t.cellAt cell
+    | _ => none
+  let .isTrue l := (inferInstance : Decidable (read (Machine.runProgram (host false) [] 100 p) =
+      some ⟨some (.bool true), true⟩)) | throw (IO.userError "expected a normal callback write")
+  let .isTrue r := (inferInstance : Decidable (read (Machine.runProgram (host false) [] 100 q) =
+      some ⟨some .undef, true⟩)) | throw (IO.userError "delayed reset did not erase the callback write")
+  have _refuted : ¬ MachineFamily.CheckedFor (HostPromise.Worlds []) p q := by
+    intro family
+    rw [MachineCheckpoint.transfer (family.before _ (admitted _) [] 100), r] at l
+    cases l
+  pure ()
+
 private def stagedCrossing (layout : LayoutCase) : IO Unit := do
   let (input, state) ← stage layout
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
@@ -338,6 +357,7 @@ public def main : IO Unit := do
   queuedLocalThrow false
   queuedLocalThrow true
   callbackReset
+  capturedReset
   stagedCrossing .ordered
   stagedCrossing .reset
   stagedCrossing .literal

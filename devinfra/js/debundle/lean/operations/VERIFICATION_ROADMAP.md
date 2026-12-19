@@ -204,7 +204,12 @@ alone could miss.
   sources. Refuse a truncated mixed script and a read before initialization.
   Check both mutable destinations after suspension. Redirecting either
   write to an immutable binding must fail. Audit the prefix proof with
-  `corejs_machine_call_isolation_axioms_test`.
+  `corejs_machine_call_isolation_axioms_test`. Check the installed family
+  for arrays, calls and resets. Refuse a redirected seed, a rebound callee
+  and a callback writing the reset cell. Run `registration_frame_test`
+  through staged readback, plus `machine_region_exchange_axioms_test`,
+  `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
+  and `kept_crossing_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.

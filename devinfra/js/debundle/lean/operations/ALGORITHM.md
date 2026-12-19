@@ -1495,6 +1495,28 @@ initialized. An unrecognized row discards those facts. The two declarations
 must write different cells and neither may read the other's destination.
 A prefix that stops before the pair has the same outcome in both schedules.
 
+[LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
+from the two linked statements at each position. Three more cases use
+the same traversal after a possibly suspending call:
+
+- [Array allocation](Operations/MachineRegionExchange.lean). A successful
+  prefix preserves the number of heap regions and the presence of linked
+  cells. Check distinct, allocated regions for both declarations. For
+  `const b = [seed]` require the last prefix write to initialize the
+  resolved `seed` cell. The other declaration may allocate `a = [1]`,
+  but `b = [a]` cannot move ahead of that initialization.
+- [Private reset](Operations/MachinePrivateReset.lean). Moving
+  `var flag = undefined` across `saved(reader)` requires a mutable
+  binding already holding `undefined` that the prefix and call cannot
+  reach. A callback writing `flag` breaks this proof. The reset takes
+  four ticks. With no preceding write to establish that lower bound,
+  check that the linked nullary call also exhausts at two and three ticks.
+- [Constant call](Operations/KeptCrossing.lean). To move `answer = make()`
+  before `marker = "ready"`, protect the callee binding, function object
+  and return expression's reads through the [initial call](Operations/IsolatedInitializer.lean)
+  and later independent declarations. If `make` becomes a number, the
+  two orders throw with different states of `marker`.
+
 Each crossing can scan its own prefix. After the last crossing the checker
 still compares the resulting rows, including captures, with the actual
 target. A truncated script cannot certify a different target.

@@ -67,6 +67,11 @@ private def deliveryAlias {p : Program} {w : World} {d : Display}
       | throw (IO.userError "initializers exhausted at their fuel bound")
     resume minimum
 
+private def requireFamily (state : GraphState) : IO Unit := do
+  let pair := CheckedProbePair.mk (← IO.ofExcept state.originalLink).link (← IO.ofExcept state.layout.link)
+  let layout : CheckedSchedule state.promises _ _ := ⟨pair, state.layout.proof⟩
+  unless layout.checkedFor?.isSome do throw (IO.userError "missing installed all-budget exchange")
+
 public def main (args : List String) : IO Unit := do
   let [file, mode] := args | throw (IO.userError "expected an entry and mode")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
@@ -83,6 +88,7 @@ public def main (args : List String) : IO Unit := do
   let probe ← IO.ofExcept (checkLink graph.installed)
   let left := probe.forWorld world []
   let us := OrderedMachine.active left
+  let linked := LinkedExchange.step? probe.ready
   if mode == "capture" || mode == "immediate" then
     let [a, b] := us | throw (IO.userError "unexpected region schedule")
     let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
@@ -126,9 +132,18 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
     let accepts := fun before after => (MachineExchange.checkSchedule? before after 248 left.ready).isSome
+    for (a,b) in [(peer,array), (array,peer)] do
+      unless (linked [start,seed] a b).isSome == (mode == "array-element") do
+        throw (IO.userError "wrong linked array element verdict")
     if mode == "array-dependency" then
       if accepts us swapped then throw (IO.userError "array crossed its element initializer")
       return
+    let some other := peer.env.vars.lookup "a" | throw (IO.userError "missing peer cell")
+    let wrong : LinkedUnit := (seed.id,seed.stmt,{seed.env with vars := ("seed",other) :: seed.env.vars})
+    if (linked [start,wrong] peer array).isSome || (linked [start] peer array).isSome then
+      throw (IO.userError "accepted missing or redirected seed")
+    let op := Operation.move ⟨entry.name, "values.mjs", [1,2,4], .exact [entry.name]⟩
+    requireFamily (← IO.ofExcept ((graph.apply op []).mapError (·.reason)))
     unless accepts us swapped && accepts swapped us do
       throw (IO.userError "missing lexical array exchange")
     if accepts [start, peer, array, seed] [start, array, peer, seed] then
@@ -145,7 +160,14 @@ public def main (args : List String) : IO Unit := do
     let swapped := [start, b, a]
     unless (MachineExchange.checkSchedule? us swapped 248 left.ready).isSome == (mode == "arrays") do
       throw (IO.userError "wrong array exchange verdict")
+    unless (linked [start] a b).isSome == (mode == "arrays") do
+      throw (IO.userError "wrong linked array verdict")
     if mode == "array-read" then return
+    let op := Operation.move ⟨entry.name, "values.mjs", [1,3], .exact [entry.name]⟩
+    requireFamily (← IO.ofExcept ((graph.apply op []).mapError (·.reason)))
+    let broken := {probe.ready with heap := probe.ready.heap.extract 0 (max a.id b.id + 1)}
+    if (LinkedExchange.step? broken [start] a b).isSome then
+      throw (IO.userError "accepted an array without its allocation region")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "array exchange bypassed supplied rows")
     deliveryAlias left us 42
@@ -156,6 +178,9 @@ public def main (args : List String) : IO Unit := do
     for (before, after) in [(us, swapped), (swapped, us)] do
       unless (MachineExchange.checkSchedule? before after 248 left.ready).isSome == (mode == "noop") do
         throw (IO.userError "wrong var/call exchange verdict")
+    for (a,b) in [(call,pivot), (pivot,call)] do
+      unless (linked [] a b).isSome == (mode == "noop") do
+        throw (IO.userError "wrong linked reset verdict")
     if mode == "overwrite" then return
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "var/call exchange bypassed supplied rows")
@@ -165,6 +190,7 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == swapped.map (·.id) do
       throw (IO.userError "expected a var/call exchange")
+    requireFamily next
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "missing direct transfer across suspension")
     -- This checks the low-fuel consumer result; the direct common-prefix
@@ -227,6 +253,7 @@ public def main (args : List String) : IO Unit := do
     let moved := [start, seed, alias, call, spare, marker]
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "expected an exact mixed call and alias exchange")
+    requireFamily next
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "suspending prefix unexpectedly accepted by the static proof")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
@@ -241,10 +268,27 @@ public def main (args : List String) : IO Unit := do
     let some source := call.env.vars.lookup "make" | throw (IO.userError "missing callee")
     let some dest := call.env.vars.lookup "answer" | throw (IO.userError "missing result")
     let some other := call.env.vars.lookup "seed" | throw (IO.userError "missing decoy")
+    -- Same linked units, but a different initial store: make is no longer
+    -- callable. The literal is visible in the thrown state in just one order.
+    let damaged := left.ready.assign source (.num 0)
+    let some tag := marker.env.vars.lookup "marker" | throw (IO.userError "missing marker")
+    let pre := [start, seed, alias, spare]
+    let .throw _ after := Machine.runUnits 256 (pre ++ [marker, call]) damaged
+      | throw (IO.userError "expected marker before failed call")
+    let .throw _ before := Machine.runUnits 256 (pre ++ [call, marker]) damaged
+      | throw (IO.userError "expected failed call before marker")
+    unless (before.cellAt tag).bind Binding.value == none &&
+        (after.cellAt tag).bind Binding.value == some (.str "ready") do
+      throw (IO.userError "rebound callee did not distinguish the two thrown states")
+    for (a,b) in [(call,marker), (marker,call)] do
+      unless (linked pre a b).isSome do throw (IO.userError "missing protected call exchange")
+      if (LinkedExchange.step? (probe.ready.assign source (.num 0)) pre a b).isSome then
+        throw (IO.userError "accepted a non-callable callee")
     let rebind := fun (u : LinkedUnit) (name : Name) (cell : Addr) =>
       show LinkedUnit from (u.id, u.stmt, { u.env with vars := (name, cell) :: u.env.vars.filter (·.1 != name) })
     for cell in [source, dest] do
       let conflict := rebind marker "marker" cell
+      if (linked pre call conflict).isSome then throw (IO.userError "certified a conflicting writer")
       if (MachineExchange.checkSchedule? [call, conflict] [conflict, call] 248 left.ready).isSome then
         throw (IO.userError "accepted a literal overwriting the callee or result")
     let changed := rebind call "make" other
@@ -258,6 +302,8 @@ public def main (args : List String) : IO Unit := do
     -- A callee that was a suitable function at link time need not still
     -- be one at the exchange site.
     let overwrite := rebind spare "spare" source
+    if (linked [start,seed,overwrite] call marker).isSome then
+      throw (IO.userError "certified an overwritten callee")
     if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
       throw (IO.userError "used the link-time closure after a prefix write")
     if (MachineExchange.checkSchedule? [call, marker] [marker, call] 7 left.ready).isSome then
@@ -336,9 +382,7 @@ public def main (args : List String) : IO Unit := do
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
     if mode == "alias" then
-      let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
-      let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
-      unless layout.checkedFor?.isSome do throw (IO.userError "missing family for the installed alias exchange")
+      requireFamily next
       for row in [spare,alias] do
         if let (id,.decl .var name rhs,env) := row then
           let some readonly := env.vars.lookup "result" | throw (IO.userError "missing lexical control")
