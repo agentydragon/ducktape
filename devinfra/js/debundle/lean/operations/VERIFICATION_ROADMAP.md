@@ -84,6 +84,13 @@ alone could miss.
   initialization across a barrier and a changed first machine tick.
   Check both families of cuts on the same guarded plan with sparse IDs.
 
+- [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
+  `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,
+  `literal_view_axioms_test` and `installed_exact_axioms_test` audits.
+  Check both batch layouts in an admitted world and the different key
+  stores on an unanswered Object read. Refuse a missing promise and
+  a crossing outside the first two slots.
+
 - [Common entry](Operations/CommonEntryTest.lean): run `common_entry_test`
   and `common_entry_axioms_test` for sparse IDs, aliases, original machine
   starts and unchanged tails. [`common_layouts_test`](Operations/CommonLayoutsTest.lean)

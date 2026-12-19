@@ -12550,6 +12550,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CommonValidator.checkView",
+        "EsmSplit.Approaches.Operations.CommonValidator.checkViewFor",
+        "EsmSplit.Approaches.Operations.CommonValidator.Result.restrict",
         "EsmSplit.Approaches.Operations.LiteralView.choose",
         "EsmSplit.Approaches.Operations.LiteralView.eligible_of_pairwise",
     ],
@@ -13038,6 +13040,7 @@ lean_proof_test(
     modules = ["Operations.InstalledExact"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.InstalledExact.ofResult",
+        "EsmSplit.Approaches.Operations.InstalledExact.ofResultFor",
         "EsmSplit.Approaches.Operations.InstalledExact.observe",
         "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule",
         "EsmSplit.Approaches.Operations.InstalledExact.startup",
@@ -13053,6 +13056,50 @@ executable_test(
     deps = [
         ":operations_installed_exact",
         ":operations_literal_view",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_admitted_capture_cut",
+    testonly = True,
+    srcs = ["Operations/AdmittedCaptureCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_validator",
+        ":operations_reached_call_effects",
+        ":operations_stable_projection_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "admitted_capture_cut_axioms_test",
+    modules = ["Operations.AdmittedCaptureCut"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.AdmittedCaptureCut.pair",
+        "EsmSplit.Approaches.Operations.AdmittedCaptureCut.leading",
+    ],
+    deps = [":operations_admitted_capture_cut"],
+)
+
+executable_test(
+    name = "admitted_capture_cut_test",
+    src = "Operations/AdmittedCaptureCutTest.lean",
+    module_system = True,
+    deps = [":operations_admitted_capture_cut"],
+)
+
+executable_test(
+    name = "promised_cuts_test",
+    src = "Operations/PromisedCutsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_admitted_capture_cut",
+        ":operations_aligned_scalar_fixture",
+        ":operations_common_entry",
+        ":operations_installed_exact",
+        ":operations_scalar_startup",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

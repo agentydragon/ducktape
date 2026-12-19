@@ -23,9 +23,13 @@ variable {ps : List HostPromise} {originals : List CoreJS.Module} {p q : Program
 
 /-- The exact layout already supplies entry export identity. All-original-module
 export preservation is a separate gate, even for a checker valid in every world. -/
+theorem ofResultFor (r : CommonValidator.ResultFor ps p q)
+    (publicNames : PreservesPublicExports originals p q) : InstalledExact ps originals p q :=
+  ⟨r.exactLayout.allOutcomes, ⟨r.exactLayout.exports, r.checkpoint⟩, publicNames⟩
+
 theorem ofResult (r : CommonValidator.Result p q) (publicNames : PreservesPublicExports originals p q) :
     InstalledExact ps originals p q :=
-  ⟨(r.exactLayout ps).allOutcomes, ⟨(r.exactLayout ps).exports, fun w _ => r.checkpoint w⟩, publicNames⟩
+  ofResultFor (r.restrict ps) publicNames
 
 /-- The existing graph startup receipt needs a completed source at the same
 display and fuel; machine equality alone also allows matching throws or fuel. -/
