@@ -332,7 +332,7 @@ func (f policyFixture) launcherIdentity(t *testing.T, name string) string {
 }
 
 func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
-	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString()}
+	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
@@ -341,7 +341,11 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
-	request.Grants = []string{"submit_input", "send_message", "create_session"}
+	request.Grants = []string{"submit_input"}
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, request)
+	wantCode(t, "retired broker grant", err, codes.InvalidArgument)
+	request.ExecutionIdentityUid = f.launcherIdentity(t, "child")
+	request.Grants = []string{"session_read", "send_message"}
 	legacy := proto.CloneOf(request)
 	legacy.Subject = &resourcepb.Subject{Namespace: "agents", Name: "launcher"}
 	legacy.IdentityUid = ""
@@ -366,10 +370,10 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
 	wantCode(t, "different launcher", err, codes.AlreadyExists)
 	changed = proto.CloneOf(request)
-	changed.Grants = []string{"create_session", "submit_input"}
+	changed.Grants = []string{"session_read"}
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
 	wantCode(t, "different operations", err, codes.AlreadyExists)
-	request.Grants = []string{"create_session", "submit_input", "send_message", "create_session"}
+	request.Grants = []string{"session_read", "send_message", "session_read"}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}

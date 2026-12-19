@@ -197,13 +197,9 @@ leaving the current boundary in place.
    inbox delivery and tool availability without first designing a catalog of executor or harness
    objects. A native Session can still require the Environment hosting its harness.
    [Session model and prerequisites](session_environment_model.md#a-central-session-can-use-zero-one-or-many-environments)
-3. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
-   `orchestration_v1/submit_input` reach Dispatcher's command admission. The former delegates the
-   caller's Identity. The latter uses the broker's authority after an Action decision. Start by
-   mapping which callers still need the broker for this operation. Where the grants match, the
-   MCP tool and CLI can use one contract with the same command ID and retry result. Keep the
-   approval path for capabilities such as creating compute. This comparison can start without
-   choosing a Session database.
+3. **Replace broker provisioning.** Session commands now go through the Dispatcher
+   facade. Preserve the approval path for creating compute until the new provisioning
+   contract covers launch and preset discovery.
    [Tool convergence in the DAG](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface) · [Broker authority](../action_service/orchestration_v1/README.md)
 
 ## Which capabilities can run on their own?

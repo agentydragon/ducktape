@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
@@ -125,12 +124,12 @@ func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
 		"test-unknown-tool": {"title": "t", "description": "d", "direct_tools": ["test-unoffered"],
 			"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}
 	}`)
-	if _, err := orchestrationExecutors(groups, nil, nil, nil, 30*time.Second, time.Second, serviceexec.Peers{}); err == nil {
+	if _, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second); err == nil {
 		t.Error("a group whose direct tools name an Action it does not offer was accepted")
 	}
-	groups = newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
+	groups = newCatalog(t, `{"test-orchestration": {"hidden_actions":["submit_input"], "title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
 		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
-	byGroup, err := orchestrationExecutors(groups, nil, nil, nil, 30*time.Second, time.Second, serviceexec.Peers{})
+	byGroup, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

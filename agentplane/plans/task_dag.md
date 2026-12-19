@@ -701,8 +701,7 @@ actual internal interfaces (assuming the interfaces are sane)". Review the ownin
 and decide who may create environments and child Identities or grant access to them. The broker now
 writes those records through EnvironmentService and PolicyService. It still exercises its own
 service authority on an Action Decision. [#24213](https://github.com/agentydragon/ducktape/pull/24213)
-removed eight broker Session operations. Only previously admitted `submit_input` requests
-still use the broker for Session commands in staging.
+removed eight broker Session operations. The [final Session command](../action_service/orchestration_v1/retirement.md) has also retired.
 
 **Original request, operator, 2026-11-01 UTC.** As capabilities are implemented, compare the
 actual workflows and operations in [`orchestration_v1`](../action_service/orchestration_v1/README.md),
@@ -729,9 +728,7 @@ inputs, observable results and backend authorization when choosing its destinati
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Discover and provision | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../environments/internal/service/management.go) |
 
-The broker retains provisioning and a hidden `submit_input` that existing decisions can finish; new
-input goes through `sessions/submit_input`. Its other Session operations were removed in #24213
-after their reads and commands moved to the service facades.
+The broker retains provisioning and preset discovery. Session input uses `sessions/submit_input`.
 
 Before retirement, inventory staged direct tools, approval policies, stored launcher grants and
 clients. Verify replacements through workload CLI and external MCP with the app unavailable. Cover
@@ -752,9 +749,9 @@ Session Actions left staging discovery (#23646), the broker checks placement thr
 [Identity-scoped Session access](../policy/sessionaccess/README.md) through the service
 [facades](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
 
-Before retiring the hidden `submit_input`, inventory outstanding requests and supported rollback
-versions. Preserve the Sandbox placement check until existing decisions finish. Track launcher
-grants in `ORCHESTRATION_V1_BACKEND_GRANTS`. Replace launch and preset listing after
+Keep the [staging hide rule](../action_service/orchestration_v1/retirement.md#rollout-and-rollback)
+until rollback images no longer offer broker submission, then remove it and its catalog exception.
+Replace launch and preset listing after
 `AGENT_SANDBOX_LAUNCH`, then remove broker-only roles, tool settings and documentation.
 
 **Exit:** no production caller depends on the retired group, with positive and denied-authority
@@ -932,7 +929,6 @@ historical receipts and retry recovery.
 [Launcher bindings](../policy_controller/internal/rpc/launcher.go) belong to the launched
 Environment even when the rule targets its Identity. `session_create` also grants Environment
 `read` and `bind_session` on that placement. `send_message` targets the exact Sandbox.
-Inventory persisted broker approvals and their consumers before removing legacy grant names.
 
 Keep approved launch and preset discovery until `AGENT_SANDBOX_LAUNCH` provides a replacement.
 Review wake authority separately. Remove broker-only roles and argument-shaped approvals after

@@ -258,19 +258,10 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
-	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	directWait, patternBudget time.Duration, caller serviceexec.Peers,
+	environment environmentpb.EnvironmentServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		executor, err := orchestrationv1.NewExecutorWithProfiles(
-			key, binding, policy, environment, dispatcher,
-			caller.Environment, caller.Dispatcher, directWait, patternBudget,
-		)
-		if err != nil {
-			return nil, err
-		}
-		group, _ := groups.Group(key)
-		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
+		return orchestrationv1.NewExecutor(key, binding, policy, environment, directWait, patternBudget)
 	})
 }
 
@@ -559,7 +550,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	maps.Copy(byGroup, native)
 	if c.settings.GetSessionDispatcher() != nil {
 		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
-			orchestrationEnvironment, orchestrationDispatcher, c.directWait(), c.argumentPatternBudget(), callerPeers)
+			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
