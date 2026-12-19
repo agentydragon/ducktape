@@ -61,7 +61,7 @@
     "sass": "^1.44.0",
     "semver": "^7.6.0",
     "style-loader": "^3.3.3",
-    "typeface-varela-round": "0.0.54",
+    "typeface-varela-round": "0.0.71",
     "vis-data": "^7.1.2",
     "vis-timeline": "^7.5.0",
     "vis-util": "^5.0.2",
@@ -153,7 +153,7 @@
     "postcss": "^8.5.10",
     "serialize-javascript": "^7.0.5",
     "webpack-dev-server": "^5.2.4",
-    "esbuild": "0.28.1",
+    "esbuild": "0.28.2",
     "cross-spawn": "^7.0.6"
   },
   "pnpm": {
@@ -165,7 +165,7 @@
       "postcss": "^8.5.10",
       "serialize-javascript": "^7.0.5",
       "webpack-dev-server": "^5.2.4",
-      "esbuild": "0.28.1",
+      "esbuild": "0.28.2",
       "cross-spawn": "^7.0.6"
     },
     "onlyBuiltDependencies": [
