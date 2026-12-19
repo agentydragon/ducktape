@@ -1425,7 +1425,9 @@ private def GraphState.planDeclared (state : GraphState) (parts : Array GraphPar
   let result ← parts.mapM fun part => do
     let some draft := drafts[part.file.name]? | return part
     (part.finishDeclared draft order).mapError fun why =>
-      { reason := s!"{part.file.name}: {why}", implicated := some (draft.requests.toList.map Prod.fst) : Refusal }
+      match draft.requests.toList with
+      | [(k, request)] => planningError order k (inFile part request why)
+      | requests => { reason := s!"{part.file.name}: {why}", implicated := some (requests.map Prod.fst) : Refusal }
   return (result, selected.toList)
 
 /-- Non-declared requests on this base still check each move's import contract. -/
