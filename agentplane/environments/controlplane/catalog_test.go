@@ -1,4 +1,4 @@
-package main
+package controlplane
 
 import (
 	"os"
@@ -63,7 +63,7 @@ func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted a harness listing no configured model")
 			}
 		})
@@ -72,7 +72,7 @@ func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+catalogSettings))
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		t.Fatal(err)
 	}
 	if got := catalog.Models.Harnesses; len(got) != 1 || len(got["HARNESS_CLAUDE"]) != 1 || got["HARNESS_CLAUDE"][0] != "model-a" {
-		t.Fatalf("loadConfig returned noncanonical harness catalog: %#v", got)
+		t.Fatalf("LoadConfig returned noncanonical harness catalog: %#v", got)
 	}
 
 	sandboxUID := types.UID("00000000-0000-4000-8000-00000000000c")

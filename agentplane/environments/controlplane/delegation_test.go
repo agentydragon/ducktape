@@ -1,4 +1,4 @@
-package main
+package controlplane
 
 import (
 	"strings"
@@ -19,7 +19,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
     methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+base))
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+settings))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("invalid EnvironmentService delegation was accepted")
 			}
 		})
