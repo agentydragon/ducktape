@@ -1186,6 +1186,15 @@ callback uses the display of the prepared parts; the accepted graph stays
 in the proof. This covers one batch, not the choice between proposals in
 `executePreferred`. A weaker plain success cannot use this shortcut.
 
+In the [retained request test](Operations/RetainedSelectionTest.lean),
+the plain attempt runs `key` before `table`. On the probe host at five
+ticks the machine runs out of fuel there, while the source and retained
+attempt stop at the unanswered `WeakMap` lookup. At 128 ticks both runners
+reach that lookup in all three programs, but only the plain attempt has
+initialized `key`. This rules out an unconditional checkpoint equality
+for the plain attempt. The probe lacks the `[.ecmascript]` promise, and
+the selector still chooses the retained `allOutcomes` attempt.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
