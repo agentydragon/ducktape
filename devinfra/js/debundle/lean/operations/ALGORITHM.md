@@ -266,11 +266,13 @@ syntax) for `runTwo` at `n + 2` ticks. For claims at zero or one tick
 compare full schedule emptiness and at one also establish `sameStart`
 or prove the first transition directly. Ordered placements use `linkedStart`:
 after `sameStart`, each nonempty full schedule may independently exhaust its
-first tick. For a block, run the machine’s scope entry at that side’s linked
-probe state in the statement region. A successful entry transports to every
+first tick. For a block, a loop initializer or the binding scope of a
+`for…of` source, run the machine’s `enterBlock` at that side’s linked probe
+state in the statement region. A successful entry transports to every
 world and display: it allocates lexical bindings and initializes hoisted
-functions, then exhausts the tick before executing the block body. A failed
-entry, such as allocation in a missing region, supplies no certificate.
+functions, then exhausts the tick before running the body, initializer or
+source expression. A failed entry, such as allocation in a missing region,
+supplies no certificate.
 
 Preserve full schedule emptiness and entry overhead. Prove setup and
 glue transport at the required bounds; reject unmatched work. Dropping

@@ -487,27 +487,38 @@ private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss 
   unfold enterBlock
   exact (declared _).bind fun inner => (functions inner (funDecls ss)).bind fun _ => wi_pure w inner
 
-/-- Reuse one successful probe entry in the statement region. The body is
-arbitrary: the first step enters its scope but does not run its statements. -/
-theorem blockOne_from_probe (ready : State World.probe) (id : Nat) (ss : List Stmt) (env : Env)
+/-- The scope passed to `enterBlock` on the first step of `Machine.enter`.
+For-of enters the binding scope for its source, not an iteration body. -/
+def entryScope? : Stmt → Option (List Stmt)
+  | .block body | .loop body .. => some body
+  | .forOf kind pattern .. => some [.bind kind pattern .undef]
+  | _ => none
+
+/-- A successful scope entry leaves a continuation with no fuel to run it.
+Transport just that entry from the linked probe, in the statement's region. -/
+theorem scopeOne_from_probe (ready : State World.probe) (id : Nat) (stmt : Stmt) (env : Env)
+    {ss : List Stmt} (scope : entryScope? stmt = some ss)
     {inner next} (entered : enterBlock env ss { ready with region := id + 1 } = .ok inner next)
     (rest : List LinkedUnit) (w : World) (d : Display) :
-    Machine.runUnits 1 ((id, .block ss, env) :: rest) (linkState w d ready) = .fuel := by
+    Machine.runUnits 1 ((id, stmt, env) :: rest) (linkState w d ready) = .fuel := by
   let start := { linkState w d ready with region := id + 1 }
   have enter : enterBlock env ss start = .ok inner (linkState w d next) := by
     change enterBlock env ss (linkState w d { ready with region := id + 1 }) = _
     rw [blockEntry_from_probe w d env ss _, entered]
     rfl
   rw [Machine.runUnits, M.bind_apply, inRegion_result]
-  have stopped : Machine.execStmt 1 env (.block ss) start = .fuel := by
-    simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
-      Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
-      Functor.map, bind, pure, enter]
-    rfl
+  have stopped : Machine.execStmt 1 env stmt start = .fuel := by
+    cases stmt <;> simp [entryScope?] at scope
+    all_goals
+      subst ss
+      simp only [Machine.execStmt, Machine.run, Machine.Config.stop?, Machine.Config.finished?,
+        Machine.Config.pause?, Machine.step, Machine.guarded, attempt, Machine.enter,
+        Functor.map, bind, pure, enter]
+      rfl
   rw [stopped]
 
-/-- Check the full head at its own linked start. Successful block entry
-allocates the frame but does not run any statement in the block. -/
+/-- Check the full head at its own linked start. A failed scope entry
+cannot certify fuel exhaustion. -/
 def exhaustsOne? (rows : List LinkedUnit) (ready : State World.probe) :
     Option (PLift (∀ w d, Machine.runUnits 1 rows (linkState w d ready) = .fuel)) :=
   match rows with
@@ -515,12 +526,12 @@ def exhaustsOne? (rows : List LinkedUnit) (ready : State World.probe) :
   | u :: rest =>
     if pureHead : pureStart (u :: rest) then
       some ⟨fun w d => runUnits_lowFuel 1 (by decide) (fun _ => pureHead) (linkState w d ready)⟩
-    else match u with
-      | (id, .block body, env) =>
-        match entered : enterBlock env body { ready with region := id + 1 } with
-        | .ok _ _ => some ⟨blockOne_from_probe ready id body env entered rest⟩
+    else match scope : entryScope? u.stmt with
+      | some body =>
+        match entered : enterBlock u.env body { ready with region := u.id + 1 } with
+        | .ok _ _ => some ⟨scopeOne_from_probe ready u.id u.stmt u.env scope entered rest⟩
         | _ => none
-      | _ => none
+      | none => none
 
 /-- Preserve matching first actions (including a common pause); otherwise
 each full head must independently exhaust fuel at its own linked state. -/

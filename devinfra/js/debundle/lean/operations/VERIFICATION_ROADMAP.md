@@ -69,7 +69,10 @@ state. The remaining checks below are regression references.
 
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
-inert schedules, one-tick cutoff and redirected entry export.
+inert schedules, one-tick cutoff and redirected entry export. The same
+test moves a lexical loop ahead of an inert declaration and checks the
+all-bound family. Keep the missing-region controls for each scope form
+and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
 `ordered_alias_no_recursive_comparison_test` excludes
 `corejs_ordered_run_comparison` transitively from the alias runner.
 Other schedule dependencies still reach `Eval`. Run
