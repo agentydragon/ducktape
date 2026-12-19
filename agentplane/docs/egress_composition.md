@@ -56,7 +56,7 @@ which matching rules can authorize its use.
 ## Opt-in public Internet access
 
 `hosts: ["*"]` admits any destination host, subject to the existing public-address guard.
-The generated `public-internet` set is available in both environments, but is absent from
+The generated `public-internet` set is available in staging, but is absent from
 all defaults, presets and standing bindings. An operator must grant it explicitly via a
 `PolicyBinding`; merely creating the set grants nothing. No client is opted in automatically.
 

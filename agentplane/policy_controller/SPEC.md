@@ -216,6 +216,17 @@ removes the grant's native bindings and leaves the account intact. RBAC matches 
 live grant can bind a replacement ServiceAccount. Deleting an account alone does not revoke
 impersonation. Remove its grants and access to its credential when retiring the account.
 
+## Egress credential definitions
+
+`EgressCredential` definitions live in PostgreSQL and are served through PolicyService. A
+definition holds only a source reference (a Secret key or a Kubernetes ServiceAccount) and exact
+presentation targets; no secret value is part of an API message or database row. The egress proxy
+reads them through `WatchEgressCredentials` over its SVID connection. Get and the mutating methods
+require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
+the authenticated caller, so a retried create never adopts a same-named foreign record. Update
+and deletion require the exact record UID, and refuse a record with a managed owner
+(`FailedPrecondition`). Never resolve a name collision by copying ownership metadata.
+
 ## Workload credentials
 
 Workload registrations live in the controller's PostgreSQL database and are served through

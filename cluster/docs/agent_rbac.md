@@ -180,7 +180,7 @@ return only metrics; every other `kubernetes_admin` Action stays manual.
 
 Agentplane-managed Haku launches use an Identity with their own preset selections, which an
 operator may replace. Their Kubernetes access uses the Haku account granted by that preset.
-This is distinct from Forgejo credentials, egress policies, and Actions approvals; this profile
+This is distinct from GitLab credentials, egress policies, and Actions approvals; this profile
 does not change those authorities.
 
 ### Agentplane-managed Sandbox grants
@@ -367,7 +367,6 @@ cluster reader is an explicit `cluster-diagnostics` PolicySet selection. Metadat
 and log readers retain their separate namespaced RoleBindings; service-specific
 Roles retain their existing rules and ownership.
 Haku composes the shared reads with its existing additional authority below.
-The testing environment's public-coder preset does not select these staging grants.
 
 Preset changes affect **new Sandboxes only**. After deployment, launch a new Sandbox
 (or explicitly migrate through the operator workflow), then check its effective

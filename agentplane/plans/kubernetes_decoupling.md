@@ -15,9 +15,7 @@ which writes them through the PolicyService API, in the "CR → reconciler → s
 pattern the operator chose on 2026-11-17. `EnvironmentTemplate` has provider types
 (`environment_template_types.go`); GitOps declared staging templates through it in #22273, and
 staging reports the four declarations Ready and Synced. Native `WorkloadCredential` objects are gone;
-`StandingWorkloadRegistration` declarations remain git-of-record for egress and re-verify their
-assumptions against
-[the credential-definition cutover](../egress/docs/credential_definition_cutover.md).
+`StandingWorkloadRegistration` declarations remain git-of-record for egress.
 
 ## Kubernetes coupling that remains
 
