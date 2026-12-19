@@ -133,16 +133,16 @@ Before promotion, `observe` supplies that `StartupAt`, certified output,
 both checked links and unique resolved entry exports to
 [MachineClient.installed](Operations/MachineClient.lean). The common
 drained state and identical live lookup give equal results for the same
-modeled computation. Here that computation is the whole held-reader
-exercise. A chosen prefix could also be the client. Neither application
-alone proves progress or connects the intermediate states of this run.
+modeled computation. `sharedSteps` applies this twice: to `pure` to identify
+the starting lookup and state, and to the exercise to transfer the source's
+successful result and final state. The proof runs no extra clients.
 
-The fixture separately requires success on both links. Next, use that
-same source success to recover the state after each call and show how
-it feeds the next one. `MachineClient.caught` runs the handler in the
-throw's successor state for a user exception. Apply this at both throws;
-engine diagnostics bypass the handler. Keep receiver, arguments and call
-budget fixed on both sides. Later drains and reentry remain outside this case.
+From that source success, `sharedSteps` recovers the held reader and the
+sequence of successful checks. The state where `write(2)` returns 2 feeds
+the next check. Each `writeThenThrow` (5, then 9) throws 7, and its exact
+exceptional state feeds the corresponding check. The first of those checks
+finishes where the second throwing call starts. The fixture still runs the
+disk exercise independently. Later drains and reentry remain outside this case.
 
 ### Acorn checkpoint
 

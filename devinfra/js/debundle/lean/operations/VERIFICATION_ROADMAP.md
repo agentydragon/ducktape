@@ -78,10 +78,11 @@ to `Eval`. Proof dependencies still need their own audits.
 outside the default suite. The [fixture](Operations/LiveThrowFixture.lean)
 requires successful source and reinstalled runs before promotion. Node
 checks the held reader, both aliases and snapshot on source and output,
-including both caught throws. Audit `stage` and `observe` with
+including both caught throws. Audit `stage`, `observe` and `sharedSteps` with
 `live_throw_fixture_axioms_test`, and `installed` and `caught` with
-`machine_client_axioms_test`. The next proof must connect intermediate
-states of that same successful exercise.
+`machine_client_axioms_test`. `sharedSteps` links the intermediate states
+of one successful exercise. Reader identity, read results, alias addresses
+and values, and the snapshot remain runtime checks.
 
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
