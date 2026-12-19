@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -100,7 +98,6 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIdentity, grants []string) (policyapi.PolicySetSpec, error) {
 	var spec policyapi.PolicySetSpec
 	var operations []string
-	var actions policyapi.ActionNames
 	for _, grant := range grants {
 		switch grant {
 		case "session_read", "session_control", "session_create":
@@ -110,11 +107,6 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 				Type: "session_inbox_access", Operations: []string{"send_message"},
 				Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: name, UID: types.UID(uid.String())}}},
 			}}
-		case "create_session", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort",
-			"get_session", "list_sessions", "read_turns", "wait_for_turn":
-			if !slices.Contains(actions, grant) {
-				actions = append(actions, grant)
-			}
 		default:
 			return policyapi.PolicySetSpec{}, status.Errorf(codes.InvalidArgument, "unknown launcher grant %q", grant)
 		}
@@ -125,22 +117,6 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 		if slices.Contains(operations, "create") {
 			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session", "read"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name, UID: string(target.UID)}}}})
 		}
-	}
-	if len(actions) != 0 {
-		slices.Sort(actions)
-		schema, err := json.Marshal(map[string]any{
-			"type": "object", "required": []string{"sandbox"},
-			"properties": map[string]any{"sandbox": map[string]any{
-				"const": map[string]string{"name": name, "uid": uid.String()},
-			}},
-		})
-		if err != nil {
-			return policyapi.PolicySetSpec{}, err
-		}
-		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{
-			Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"orchestration_v1": actions},
-			Schema: &runtime.RawExtension{Raw: schema},
-		}})
 	}
 	if len(spec.Rules) == 0 {
 		return policyapi.PolicySetSpec{}, status.Error(codes.InvalidArgument, "at least one launcher grant is required")

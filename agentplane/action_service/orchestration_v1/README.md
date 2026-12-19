@@ -5,8 +5,7 @@ For new Identity launches, request `session_read`, `session_control` (includes r
 for every Session of the launched Identity, pinned by UID. Creation also grants `read` and `bind_session` on
 the exact launched Environment. Use the caller Identity profile with `sessions` and `history`.
 Inbox delivery remains a separate `send_message` grant. No past launcher approvals are converted.
-Hiding a broker Action also removes it from `launcher_grants` for new launch requests.
-Already-admitted launches retain their original grant vocabulary for execution and recovery.
+See [retirement checks](retirement.md) before rolling back to a broker with Session commands.
 
 ## The contract
 
@@ -14,14 +13,7 @@ Already-admitted launches retain their original grant vocabulary for execution a
 for `sessions/create`. `launch_sandbox` provisions an Environment, Identity and grants with
 service authority following an Action decision. The caller must explicitly request each grant.
 
-The only remaining broker Session operation is `submit_input`. It verifies the Sandbox name
-and UID against the current Environment and the Session's immutable placement before dispatch.
-Staging hides it from new requests. Existing decisions can finish. Use `sessions/submit_input`
-for new work. Caller profiles forward the caller Identity and Action provenance.
-
-**Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
-again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
-The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
+**Launcher grants.** The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
 named `<sandbox>.launcher` in its database with the Sandbox as owner. Launcher grants require an
 authenticated Identity caller. The executor checks this before creating any launch resources.
 The binding pins the caller's UID with the `identity-uid` label. A same-named replacement

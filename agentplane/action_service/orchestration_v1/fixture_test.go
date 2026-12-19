@@ -1,12 +1,10 @@
 package orchestrationv1
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,14 +22,9 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -60,10 +53,9 @@ func TestMain(m *testing.M) {
 // fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
 // PolicyService and Session Dispatcher it calls.
 type fixture struct {
-	namespace  string
-	caller     store.IdentityCaller
-	dispatcher *recordingDispatcher
-	executor   *Executor
+	namespace string
+	caller    store.IdentityCaller
+	executor  *Executor
 	// records are the Sandboxes EnvironmentService launched.
 	records servicetest.Records
 	// identities is PolicyService over namespace; Identities exist only through it, and tests read them with
@@ -75,7 +67,6 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	namespace := fmt.Sprintf("orchestration-test-%d", namespaces.Add(1))
-	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -96,7 +87,6 @@ func newFixture(t *testing.T) fixture {
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
 	}, policy, environment,
-		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
 		30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +94,7 @@ func newFixture(t *testing.T) fixture {
 	caller := identities.CreateIdentityAndWait(t, "test-caller")
 	return fixture{
 		namespace: namespace, caller: store.IdentityCaller{Identity: store.Identity{Name: caller.Name, UID: caller.UID}},
-		dispatcher: dispatcher, executor: executor, records: records,
+		executor: executor, records: records,
 		identities: identities, policy: policy,
 	}
 }
@@ -131,25 +121,6 @@ func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.Environme
 		}
 	}
 	return nil
-}
-
-// serve starts the registered in-memory services and returns a ready connection.
-func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.ServerOption) *grpc.ClientConn {
-	t.Helper()
-	grpcServer := grpc.NewServer(serverOptions...)
-	register(grpcServer)
-	connection := grpcserver.ConnectInMemory(t, grpcServer)
-	connection.Connect()
-	readyCtx, cancelReady := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancelReady()
-	state := connection.GetState()
-	for state != connectivity.Ready {
-		if !connection.WaitForStateChange(readyCtx, state) {
-			t.Fatalf("gRPC fixture connection did not become ready from %s: %v", state, readyCtx.Err())
-		}
-		state = connection.GetState()
-	}
-	return connection
 }
 
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
@@ -243,62 +214,4 @@ func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.P
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
 	}
 	return owned[0]
-}
-
-// recordingDispatcher is a Session Dispatcher that records each command and answers with a Dispatch of it, or with
-// refusal while that is set. Its reads answer from the openings and Dispatches a test has it hold.
-type recordingDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
-	mu       sync.Mutex
-	requests []proto.Message
-	refusal  error
-	openings map[string]*dispatcherpb.Session
-}
-
-func (d *recordingDispatcher) record(request proto.Message) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.requests = append(d.requests, request)
-	return d.refusal
-}
-
-func (d *recordingDispatcher) refuse(err error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.refusal = err
-}
-
-// received are the requests the Dispatcher was sent, in order.
-func (d *recordingDispatcher) received() []proto.Message {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]proto.Message{}, d.requests...)
-}
-
-func (d *recordingDispatcher) SubmitInput(_ context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
-	if err := d.record(request); err != nil {
-		return nil, err
-	}
-	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
-		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
-	}}, nil
-}
-
-func (d *recordingDispatcher) hold(opening *dispatcherpb.Session) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if opening != nil {
-		d.openings[opening.GetSessionId()] = opening
-	}
-}
-
-func (d *recordingDispatcher) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	opening, held := d.openings[request.GetSessionId()]
-	if !held {
-		return nil, status.Error(codes.NotFound, "dispatch not found")
-	}
-	return &dispatcherpb.GetSessionResponse{Session: opening}, nil
 }
