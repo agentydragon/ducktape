@@ -24,6 +24,12 @@ def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
         return ReachedCallInterval.prepareAt prep i
     return arithmeticPrefix prep n
 
+/-- Recover alignment from this check's success; the proof is erased. -/
+theorem readyOfCheck {pair : CheckedProbePair p q} {r} (hit : check pair = .ok r) :
+    pair.before.ready = pair.after.ready := by
+  unfold check at hit
+  exact readyOfView hit
+
 end EsmSplit.Approaches.Operations.CommonValidator
 
 end

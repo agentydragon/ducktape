@@ -48,6 +48,13 @@ def checkView (pair : CheckedProbePair p q)
       obtain ⟨c⟩ := cuts.machine w d n
       exact h.checkpoint w d n c⟩
 
+/-- Any successful view uses the readiness checked during this alignment. -/
+theorem readyOfView {choose r} (hit : checkView pair choose = .ok r) :
+    pair.before.ready = pair.after.ready := by
+  cases h : ScalarSchedule.prepare pair with
+  | error why => simp [checkView, h, bind, Except.bind] at hit
+  | ok prepared => exact prepared.rows.aligned.ready
+
 end EsmSplit.Approaches.Operations.CommonValidator
 
 end
