@@ -446,6 +446,21 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard(
+    name = "agentplane_runtime_gateway",
+    srcs = ["agentplane_runtime_gateway.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_runtime_gateway_dashboard_visual_test",
+    src = "test_agentplane_runtime_gateway_dashboard_visual.py",
+    dashboard = ":agentplane-runtime-gateway.json",
+)
+
+grafana_dashboard(
     name = "agentplane_postgres",
     srcs = ["agentplane_postgres.py"],
     deps = [

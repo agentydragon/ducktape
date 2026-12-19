@@ -10,6 +10,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import HeaderLink, line_pane
 _PAGES = {
     "agentplane-services": "Services",
     "agentplane-environments": "Environments",
+    "agentplane-runtime-gateway": "Runtime Gateway",
     "agentplane-go-runtime": "Go runtime",
     "agentplane": "Sampler",
     "agentplane-history": "History",
