@@ -1,3 +1,4 @@
+imports: []
 source_matches:
   - match: "function binop(name, prec) { return new EXPR(name, {beforeExpr: !0, binop: prec}); }"
     bindings: [binop]

@@ -1,3 +1,9 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+  - module: classes/range
+  - module: classes/comparator
+  - module: functions/satisfies
 source_matches:
   - match: |
       var requireSubset = __commonJS((exports, module) => {

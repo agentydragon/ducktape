@@ -1,3 +1,13 @@
+imports:
+  - module: acorn/src/identifier
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/locutil
+  - module: acorn/src/options
+  - module: acorn/src/state
+  - module: acorn/src/tokencontext
+  - module: acorn/src/node
+  - module: acorn/src/tokenize
 source_matches:
   - match: "function parse(input, options) { return Parser.parse(input, options); }"
     bindings: [parse]

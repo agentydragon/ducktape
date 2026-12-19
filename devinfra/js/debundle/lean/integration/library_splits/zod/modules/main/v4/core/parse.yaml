@@ -1,3 +1,7 @@
+imports:
+  - module: v4/core/errors
+  - module: v4/core/util
+  - module: v4/core/core
 source_matches:
   - match: |
       register(core, {

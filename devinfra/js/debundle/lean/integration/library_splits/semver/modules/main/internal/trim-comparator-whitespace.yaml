@@ -1,3 +1,6 @@
+imports:
+  - module: commonjs
+  - module: internal/constants
 source_matches:
   - match: |
       var requireTrimComparatorWhitespace = __commonJS((exports, module) => {

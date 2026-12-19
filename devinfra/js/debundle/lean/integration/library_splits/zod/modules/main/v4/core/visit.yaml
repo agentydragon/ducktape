@@ -1,3 +1,7 @@
+imports:
+  - module: v4/classic/from-json-schema
+  - module: v4/core/util
+  - module: v4/core/schemas
 source_matches:
   - match: |
       var RESOLVING = Symbol("z.visit/resolving");

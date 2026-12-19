@@ -1,3 +1,7 @@
+imports:
+  - module: v4/core/regexes
+  - module: v4/core/util
+  - module: v4/core/core
 source_matches:
   # The core namespace exposes the checks, but their implementations live here.
   - match: |

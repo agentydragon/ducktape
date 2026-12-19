@@ -1,3 +1,6 @@
+imports:
+  - module: commonjs
+  - module: ranges/outside
 source_matches:
   - match: |
       var requireGtr = __commonJS((exports, module) => {

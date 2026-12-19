@@ -1,3 +1,7 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+  - module: classes/range
 source_matches:
   - match: |
       var requireMaxSatisfying = __commonJS((exports, module) => {

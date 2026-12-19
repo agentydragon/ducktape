@@ -1,3 +1,7 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+  - module: functions/satisfies
 source_matches:
   - match: |
       var requireSimplifyRange = __commonJS((exports, module) => {

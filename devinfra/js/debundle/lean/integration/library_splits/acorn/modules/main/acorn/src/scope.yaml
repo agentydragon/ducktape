@@ -1,3 +1,6 @@
+imports:
+  - module: acorn/src/scopeflags
+  - module: acorn/src/state
 source_matches:
   - match: |
       var scopeProto = Parser.prototype, Scope = function(flags) {

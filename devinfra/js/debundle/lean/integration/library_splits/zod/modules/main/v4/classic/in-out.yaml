@@ -1,3 +1,8 @@
+imports:
+  - module: v4/classic/deep-partial
+  - module: v4/core/util
+  - module: v4/classic/schemas
+  - module: v4/core/visit
 source_matches:
   - match: |
       register(external, { ANYTHING, input: () => input, ANYTHING, output: () => output, ANYTHING });
