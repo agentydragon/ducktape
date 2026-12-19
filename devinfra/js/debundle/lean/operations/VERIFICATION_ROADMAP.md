@@ -38,6 +38,13 @@ machine agreement at every budget.
    the evaluator results agree in every admitted world, for every common
    display and bound. This includes equal stops. The proof audit interprets
    the evidence without requiring the CLI to rerun the recursive evaluator.
+   For physical preview, run `certified_startup_test`: the ordered move
+   publishes machine evidence on staged output; the weak WeakMap move keeps
+   its placement verdict without machine evidence. Neither certifies startup.
+   Run `authored_spec_test` for Window preview and rejection of unused replay
+   input even with a family. Run `machine_literal_script_test` to distinguish
+   a script alone from a saved family at the weaker displayed level, and
+   `preview_receipt_axioms_test` for the staged guarantee.
 4. **Normal startup.** `ReportSink.checkRun` requires
    [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
    The source must finish normally in an admitted world. The checker

@@ -1597,3 +1597,20 @@ law belongs in the [engineering log](ENGINEERING_LOG.md), not another
 validator branch. Track implementation work in PLAN. Promote a proposal
 to existing only with the theorem, caller and positive and negative
 checks. Change SPEC explicitly before changing the advertised contract.
+
+### Machine evidence for physical preview
+
+A checked graph can be published in placement-only mode even when startup does
+not complete. The [preview check](Operations/PreviewReceipt.lean) uses the saved
+schedule and its two links. When a family is available, its pre-drain equality
+implies machine agreement at the reported placement strength in the admitted
+worlds. The [publisher](Operations/Main.lean) retains that result through the
+staged decode and template reinstall. Only then does the verdict include
+`previewMachineGuarantee`. A missing family leaves the field absent and does
+not change the placement guarantee. A script alone cannot supply a family.
+
+[Window replay](Operations/DeploymentStartup.lean) uses the same family at the
+admitted deployment world, startup display and reference budget. It still
+checks source completion, input consumption, collection sites and the installed
+program. Without a family the existing bounded transfer still applies, but
+that one checkpoint does not justify machine coverage at every budget.

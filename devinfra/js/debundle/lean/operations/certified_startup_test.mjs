@@ -23,8 +23,16 @@ function run(source, { flags = [], units = [0], status, batch = false }) {
 
 const exact = "const x = 42; export { x };";
 
+test("physical preview reports machine coverage without a startup certificate", () => {
+  const preview = run(exact, { flags: ["--placement-only"], status: 0 });
+  assert.equal(preview.previewMachineGuarantee, "all-outcomes");
+  assert.equal(preview.guarantee, preview.previewMachineGuarantee);
+  assert.equal(preview.certificateStartup, undefined);
+});
+
 test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
+  assert.equal(verdict.previewMachineGuarantee, undefined);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
@@ -1248,6 +1256,7 @@ test("a weaker layout refuses even when the source finishes", () => {
   const source = "/*😀*/const a = new WeakMap([]), b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
   const verdict = run(source, { units: [1], flags: host, status: 1 });
+  assert.equal(verdict.previewMachineGuarantee, undefined);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
@@ -1269,6 +1278,8 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.allOutcomesFailure, undefined);
+  assert.equal(preview.guarantee, "up-to-stop");
+  assert.equal(preview.previewMachineGuarantee, undefined);
 });
 
 test("report the refused adjacent exchange and the untested suffix", () => {

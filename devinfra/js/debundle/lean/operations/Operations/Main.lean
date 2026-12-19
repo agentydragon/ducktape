@@ -8,6 +8,7 @@ public import Operations.StartupTransfer
 public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphOutput
+public import Operations.PreviewReceipt
 public import Operations.GraphRealization
 public import Operations.GraphTrace
 public import Operations.FrameMap
@@ -180,6 +181,7 @@ private structure StartupReport (sink : ReportSink) {ps before after}
     (proof : MoveProof ps before after) (claim : Prop) where
   matched : sink.placementOnly = false → claim
   forFiles : Thunk (Except String (PLift (sink.placementOnly = false → proof.OrderedFamily after)))
+  previewFamily : Thunk (Option (PLift (MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
@@ -197,7 +199,9 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then
-    return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩⟩
+    return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩, Thunk.mk fun _ => do
+      let installed ← candidate.toOption
+      (CheckedSchedule.mk ⟨original, installed⟩ proof).checkedFor?⟩
   -- A stopped execution is a startup failure at every proof strength.
   -- Report the unsupported operation even when the layout is also too weak.
   let ⟨completed, exactProof⟩ ← IO.ofExcept (run.strictSource strength)
@@ -212,7 +216,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
         ⟨fun _ => matched, Thunk.mk fun _ => do
           let ⟨family⟩ ← layout.publicationFamily (completed := completed) (level := exactProof)
             (by rw [hit]; rfl)
-          return ⟨fun _ => family⟩⟩)
+          return ⟨fun _ => family⟩, Thunk.mk fun _ => none⟩)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
   IO.ofExcept (← IO.waitAny [transfer,
     timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
@@ -231,7 +235,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let checked ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
-  return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles⟩
+  return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.previewFamily⟩
 
 /-- Run and retain the ordinary deployment source result in one pass. A
 callback registration uses its own runtime world and cannot supply this value. -/
@@ -247,7 +251,7 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
   let original ← IO.ofExcept link
   let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
   let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
-  return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles⟩,
+  return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.previewFamily⟩,
     retained.deploymentSource? sink.placementOnly checked.matched)
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
@@ -415,9 +419,16 @@ private inductive StartupEntry (sink : ReportSink) : Bool → CoreJS.Program →
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
+private inductive PreviewEntry (sink : ReportSink) : Bool → CoreJS.Program → Strength → Prop where
+  | staged (graph : ReportedGraph sink) (mode : sink.placementOnly = true)
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
+      (files : ∃ files, graph.val.PublishedPreview (output.val.decode keys emptyMap files)) :
+      PreviewEntry sink true output.val.program graph.val.layout.strength
+
 /-- Strict success requires its certificate. Preview has no way to request one. -/
 private structure Completion (sink : ReportSink) (physical : Bool) where
   program : CoreJS.Program
+  preview : Option { level : Strength // PreviewEntry sink physical program level }
   startup : sink.placementOnly = false → { json : Json // StartupEntry sink physical program json }
 
 /-- Both request logs and authored placements stage the very state whose
@@ -444,20 +455,33 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
   let absentKeys := input.absentKeys
   let emptyMap := input.emptyMap
   let layout := output.val
+  let machine := report.previewFamily.get
+  let previewPost (actual : Except String CoreJS.Program) :=
+    sink.placementOnly = true → machine.isSome = true → state.PublishedPreview actual
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
       IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
-        state.Readback sink.placementOnly actual ∧ post actual)) := do
+        state.Readback sink.placementOnly actual ∧ post actual) ×
+        Option { level : Strength // PreviewEntry sink true layout.program level }) := do
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
-      (fun tree actual => (state.Readback sink.placementOnly actual ∧ post actual) ∧ selection tree actual)
+      (fun tree actual => ((state.Readback sink.placementOnly actual ∧ post actual) ∧ previewPost actual) ∧ selection tree actual)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
           simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
-        return ⟨⟨verified, verify verified⟩, agreed⟩
-    return ⟨by
-      obtain ⟨tree, _, evidence, _⟩ := both
-      exact ⟨layout.restoredFiles tree, evidence⟩⟩
+        return ⟨⟨⟨verified, verify verified⟩, fun mode hit =>
+          (mode ▸ verified).publishPreview (machine.get hit).down⟩, agreed⟩
+    let preview := if mode : sink.placementOnly then
+      if hit : machine.isSome then
+        some (show { level : Strength // PreviewEntry sink true layout.program level } from
+          ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap (by
+            obtain ⟨tree, _, ⟨_, retained⟩, _⟩ := both
+            exact ⟨layout.restoredFiles tree, retained mode hit⟩)⟩)
+      else none
+    else none
+    return (⟨by
+      obtain ⟨tree, _, ⟨evidence, _⟩, _⟩ := both
+      exact ⟨layout.restoredFiles tree, evidence⟩⟩, preview)
   match selectedDeployment : sink.deployment.startup? with
   | some d =>
     have deploymentIsWindow : sink.deployment = .window d :=
@@ -465,9 +489,9 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
     have source : Option (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
         ((CoreJS.HostPromise.premisesFor state.promises).startupWorld d.world)) := by
       simpa [Deployment.world, deploymentIsWindow] using checked.source
-    let startup ← state.boundedDeploymentStartup d sink.budgetMs source
-    let ⟨published⟩ ← stage startup.Verified fun read => startup.readback read.decoded
-    return ⟨layout.program, fun strict =>
+    let startup ← state.boundedDeploymentStartup d sink.budgetMs source machine
+    let (⟨published⟩, preview) ← stage startup.Verified fun read => startup.readback read.decoded
+    return ⟨layout.program, preview, fun strict =>
       ⟨startup.report (layout.decode absentKeys emptyMap) (by
         obtain ⟨files, _, verified⟩ := published
         exact ⟨files, verified⟩),
@@ -477,11 +501,11 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
   | none =>
     let post := fun actual => sink.placementOnly = false → ∀ config, sink.callback = some config →
       config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
-    let ⟨published⟩ ← stage post fun verified => by
+    let (⟨published⟩, preview) ← stage post fun verified => by
       intro certified config selectedConfig _
       obtain ⟨v, _⟩ := report.registered config selectedConfig
       exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩
-    return ⟨layout.program, fun strict =>
+    return ⟨layout.program, preview, fun strict =>
       ⟨sink.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
         obtain ⟨files, read, _⟩ := published
         exact ⟨files, (strict ▸ read).publishStartup (family strict)⟩)⟩⟩
@@ -1040,7 +1064,7 @@ def main (args : List String) : IO UInt32 := do
     let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name)))]
     let evidence := if strict : guarantees.placementOnly = false then
         [("certificateStartup", (done.startup strict).val)]
-      else []
+      else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -1120,7 +1144,7 @@ def main (args : List String) : IO UInt32 := do
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
         let ⟨(graph, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
-        return ⟨graph.val.checked.program, fun strict =>
+        return ⟨graph.val.checked.program, none, fun strict =>
           ⟨guarantees.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
