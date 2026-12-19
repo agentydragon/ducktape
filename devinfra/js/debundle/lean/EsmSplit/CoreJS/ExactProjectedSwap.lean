@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.AliasLocal
 public import EsmSplit.CoreJS.AliasPair
 public import EsmSplit.CoreJS.AppendExchange
-public import EsmSplit.CoreJS.CaughtAllocation
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
 public import EsmSplit.CoreJS.EvaluatorFrame
@@ -1480,7 +1480,6 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
-    use (CaughtAllocation.check? ready pre a b) <|>
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
     ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>

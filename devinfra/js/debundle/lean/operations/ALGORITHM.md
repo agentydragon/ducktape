@@ -1696,6 +1696,19 @@ checks the same obligations in reverse order. The [test](Operations/PropertyRead
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
 
+[Local catch](Operations/CaughtAllocationTest.lean) moves a call that
+catches and returns its own value past `catalog` and the array
+`[catalog.active.label]`. Compare the original prefixes including the
+call, record and nested read in the order actually reached. The
+[linked checker](Operations/LinkedExchange.lean) compares the machine
+threshold and final store in both orders. The linked programs exhaust
+at 28 and finish at 29. Rethrowing instead leaves two extra objects in
+the record region in the moved order and fails the check. The ordinary
+allocation rule disables native spread. Applying it with iteration
+enabled let a discarded array cross `[...empty]` without the native
+iteration promise. [The installed spread control](Operations/MoveTest.lean)
+requires that promise.
+
 [Lexical crossings](Operations/LinkedExchange.lean) resolve reads and
 writes to cells and reject conflicts. Both orders must initialize the
 reads in their own prefixes and have the same machine threshold and

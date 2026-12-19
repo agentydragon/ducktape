@@ -26,6 +26,8 @@ private def checkRethrow : IO Unit := do
   let state ← parse (source.replace "return e;" "throw e;")
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: _ := unitsOf linked.linked | throw (IO.userError "missing rethrow schedule")
+  if (LinkedExchange.step? linked.ready [] call record).isSome then
+    throw (IO.userError "rethrow passed the linked machine guard")
   if (MachineExchange.checkSchedule? [call, record] [record, call] 56 linked.ready).isSome then
     throw (IO.userError "rethrow passed the exchange guard")
   match Machine.runUnits 64 [call, record] linked.ready, Machine.runUnits 64 [record, call] linked.ready with
@@ -51,7 +53,9 @@ public def main : IO Unit := do
   checkRethrow
   let state ← parse source
   let moved ← IO.ofExcept ((state.apply (.move ⟨state.entry, "early.mjs", [1, 2], .exact []⟩) []).mapError (·.reason))
-  unless moved.layout.strength = .allOutcomes do throw (IO.userError "graph lost the exact exchange")
+  let .behavioral .allOutcomes (.machine _) (.machine family) := moved.layout.proof
+    | throw (IO.userError "graph lost the all-budget machine exchange")
+  have _all := family.run
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: labels :: _ := unitsOf linked.linked | throw (IO.userError "missing linked units")
   for (us, vs) in [([call, record], [record, call]), ([record, call, labels], [record, labels, call])] do
