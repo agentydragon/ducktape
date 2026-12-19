@@ -88,7 +88,7 @@ async def acknowledging_history() -> AsyncIterator[str]:
     class Ingress(session_ingress_pb2_grpc.SessionJournalIngressServicer):
         @override
         async def Push(
-            self, frames: AsyncIterator[session_ingress_pb2.PushFrame], context: grpc.aio.ServicerContext
+            self, frames: AsyncIterator[session_ingress_pb2.PushRequest], context: grpc.aio.ServicerContext
         ) -> AsyncIterator[session_ingress_pb2.Acknowledgement]:
             first = await anext(frames)
             assert first.HasField("announce")
