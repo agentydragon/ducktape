@@ -37,7 +37,7 @@ func chatModel() *samplerconfig.Model {
 
 func chatReplacingAsUser() *samplerconfig.Model {
 	model := chatModel()
-	model.ChatCompaction.Replacement = &samplerconfig.ChatCompactionReplacement{Role: proto.String("user")}
+	model.ChatCompaction.Replacement = &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum()}
 	return model
 }
 
@@ -83,6 +83,9 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"Anthropic message threads", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.MessageThreads = proto.Bool(true) }, false, true},
 		{"chat compaction", chatModel, func(m *samplerconfig.Model) { m.ChatCompaction.KeepRecentTokens = proto.Int32(1024) }, true, false},
 		{"chat sampling", chatModel, func(m *samplerconfig.Model) { m.ChatSampling.TopK = proto.Int32(40) }, false, true},
+		{"replacement role", chatReplacingAsUser, func(m *samplerconfig.Model) {
+			m.ChatCompaction.Replacement.MessageRole = samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
+		}, true, false},
 		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},
 		{"explicit default bool", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.PerMessageEffort = proto.Bool(false) }, false, true},
 		{"explicit default int", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(0) }, false, true},
@@ -98,12 +101,6 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		}, false, true},
 		{"other Responses dialect enum", responsesModel, func(m *samplerconfig.Model) {
 			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-		}, true, false},
-		{"replacement role enum form", chatReplacingAsUser, func(m *samplerconfig.Model) {
-			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_USER.Enum()
-		}, false, true},
-		{"other replacement role enum", chatReplacingAsUser, func(m *samplerconfig.Model) {
-			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
 		}, true, false},
 		{"thinking budget", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
 			m.AnthropicMessages.Thinking.GetEnabled().BudgetTokens = proto.Int32(1024)

@@ -677,25 +677,15 @@ message ChatCompaction {
 }
 
 message ChatCompactionReplacement {
-  option (buf.validate.message).oneof = {
-    fields: ["message_role", "role"]
-    required: true
-  };
+  reserved 1;
+  reserved role;
 
   // The replacement message's role.
-  ChatRole message_role = 3 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use message_role.
-  // CLEANUP(added 2026-12-17): reserve once the producers write message_role (step 2 of the enum roll).
-  string role = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "assistant",
-        "user"
-      ]
+  ChatRole message_role = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
   string template = 2 [

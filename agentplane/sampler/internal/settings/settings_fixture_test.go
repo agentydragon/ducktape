@@ -76,7 +76,7 @@ func chatModel() *samplerconfig.Model {
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(2048), KeepRecentTokens: proto.Int32(512),
 			SummaryPromptTemplate: proto.String("Summarize all but the last {{.KeepRecentTokens}} tokens."),
-			Replacement:           &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Summary: {{.Summary}}")},
+			Replacement:           &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Summary: {{.Summary}}")},
 		},
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -119,21 +118,9 @@ func SameEffect(left, right proto.Message) bool {
 func withoutDefaults(message proto.Message) proto.Message {
 	message = proto.Clone(message)
 	if message != nil {
-		toLegacyForm(message)
 		clearDefaults(message.ProtoReflect())
 	}
 	return message
-}
-
-// toLegacyForm rewrites the enum settings in message into their deprecated form, so either form compares equal.
-// CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
-func toLegacyForm(message proto.Message) {
-	switch settings := message.(type) {
-	case *samplerconfig.ChatCompaction:
-		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
-			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil
-		}
-	}
 }
 
 func clearDefaults(message protoreflect.Message) {

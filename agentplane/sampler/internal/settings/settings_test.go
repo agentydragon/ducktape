@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -804,15 +803,28 @@ func TestRequiredDurations(t *testing.T) {
 	}
 }
 
+func TestChatReplacementRoleRules(t *testing.T) {
+	for _, tc := range []struct {
+		role *samplerconfig.ChatRole
+		rule string
+	}{
+		{nil, "required"},
+		{samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED.Enum(), "enum.not_in"},
+		{samplerconfig.ChatRole(99).Enum(), "enum.defined_only"},
+	} {
+		_, err := newSettings(func(c *samplerconfig.Settings) {
+			c.Models["test-model"] = chatModel()
+			c.Models["test-model"].GetChatCompaction().GetReplacement().MessageRole = tc.role
+		})
+		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
+			t.Errorf("message_role %v violated %v, want [%s]", tc.role, rules, tc.rule)
+		}
+	}
+}
+
 // CLEANUP(added 2026-12-17): drop the legacy forms once the deprecated strings are reserved.
 func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
 	route := func(c *samplerconfig.Settings) *samplerconfig.Model { return c.Models["test-model"] }
-	chat := func(c *samplerconfig.Settings) *samplerconfig.ChatCompactionReplacement {
-		if c.Models["test-model"].GetChatCompaction() == nil {
-			c.Models["test-model"] = chatModel()
-		}
-		return c.Models["test-model"].GetChatCompaction().GetReplacement()
-	}
 	for _, tc := range []struct {
 		name         string
 		legacy, enum func(*samplerconfig.Settings)
@@ -851,22 +863,6 @@ func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
 			},
 			read: func(m *samplerconfig.Model) string { return string(Dialect(m)) },
 			want: "standard",
-		},
-		{
-			name:   "message_role",
-			legacy: func(c *samplerconfig.Settings) { chat(c).Role = proto.String("assistant") },
-			enum: func(c *samplerconfig.Settings) {
-				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
-			},
-			clear:     func(c *samplerconfig.Settings) { chat(c).Role = nil },
-			undefined: func(c *samplerconfig.Settings) { chat(c).MessageRole = samplerconfig.ChatRole(99).Enum() },
-			unspecified: func(c *samplerconfig.Settings) {
-				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string {
-				return string(chatcompletions.ReplacementRole(m.GetChatCompaction().GetReplacement()))
-			},
-			want: "assistant",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
