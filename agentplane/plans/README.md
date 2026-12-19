@@ -57,6 +57,8 @@ The operator listed the directions without ranking them.
   Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
   versus Runtime translation with where a shared commands layer would live; Runtime translation
   stays by default, no migration planned
+- [Agentplane permissions](permissions.md) — UID references, Session and Environment targets,
+  authorization and migration of existing grants
 - [Identities, workload authentication and Kubernetes accounts](identity_and_kubernetes_accounts.md) —
   open identity-lifetime, grouping and account questions; the decided model is the
   [Identities ADR](../docs/adr_identities.md)

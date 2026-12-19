@@ -3405,7 +3405,10 @@ without treating a grant to a shared Identity as isolated to one Session.
 
 **Direct target selected (operator, 2026-12-19).** Use the Session's recorded execution
 Identity for [mailbox send and Session access](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
-Review the proposed launcher lifetime and migration separately from optional group membership.
+Review [`send_message` as a separate Session operation](permissions.md#session-permissions)
+versus retaining a distinct inbox rule. Prefer the former for direct Identity grants.
+Keep existing tag and Sandbox rules until their consumers migrate. Review launcher
+lifetime separately from optional group membership.
 
 Inbox tags today are Sandbox attributes the Dispatcher uses to authorize mailbox sends. History tags and a retained per-Sandbox
 history record are proposed, not implemented. Reconsider whether either mechanism should instead
@@ -4138,6 +4141,9 @@ caller checks) and the policy catalog's pins have moved; the
 [policy rollback boundary](../policy_controller/README.md#removing-stored-projections) is recorded
 with the Policy Controller. Remaining:
 
+- **Policy targets:** review [typed Environment selectors](permissions.md#environment-permissions)
+  versus retaining the current implicit conjunction. Prefer explicit combined variants.
+  Verify that each selector preserves both grants and denials across rebind and replacement.
 - **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
   Identity and optional Sandbox UID. The [Dispatcher](../session_dispatcher/dispatcher/mailbox.go)
   still requires a Sandbox owner for Identity callers and the [store](../session_dispatcher/internal/store/mailbox.go)

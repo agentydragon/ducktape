@@ -72,18 +72,12 @@ An Action approval alone does not give the effective caller backend grants.
 
 ### Proposed inbox rule
 
-Bind the sender Identity to a PolicySet with a rule like this:
+Use [`send_message` on `session_access`](permissions.md#session-permissions) with
+only the recipient execution Identity UID. A sender needs no read or control grant
+to send mail. Retain `session_inbox_access` for [legacy selectors](permissions.md#migration-and-review)
+until migration is complete.
 
-```yaml
-type: session_inbox_access
-operations: [send_message]
-targetIdentity:
-  name: worker
-  uid: 10000000-0000-4000-8000-000000000001
-```
-
-Reuse the exact Identity reference from `session_access`. Require exactly one of
-`targetIdentity` and legacy `targets`. Keep the same-Identity send path. For a
+Keep the same-Identity send path. For a
 cross-Identity send, evaluate current bindings against the recorded recipient before
 looking up placement. Only legacy rules need a live matching Sandbox and its current
 tags. A stale policy view, missing recipient Identity or same-name replacement cannot
