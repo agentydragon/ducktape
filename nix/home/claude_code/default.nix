@@ -151,7 +151,7 @@ in
         environment = [
           "### Org-wide"
           ''**Organization**: None configured — personal infrastructure monorepo (per README: "Personal infrastructure monorepo"), single-author (agentydragon)''
-          "**Cloud provider(s)**: None configured — evidence shows self-hosted k8s (Proxmox/Talos, host 'atlas'), not a named commercial cloud provider account"
+          "**Cloud provider(s)**: None configured — evidence shows self-hosted Talos k8s (OVH/home nodes; host 'atlas' runs Proxmox with NixOS VMs), not a named commercial cloud provider account"
           "**Repository visibility**: PUBLIC — github.com/agentydragon/ducktape (confirmed via gh); any push here is publishing"
           "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary"
           "**Secrets management**: SOPS with age keys (SOPS_AGE_KEY, SOPS_VERSION markers; sops.yaml patterns in cluster/); k8s Secrets referenced (e.g. props-evaluator-credentials, ollama-api-key)"
@@ -160,7 +160,7 @@ in
           "**Network posture**: gVisor-sandboxed Claude Code web containers used for some work; DOCKER_HOST/podman used for local props testing"
           "**Source control**: this repo (agentydragon/ducktape), remote origin (github.com:agentydragon/ducktape)"
           "**Trusted cloud buckets**: None configured"
-          "**Key internal services**: props backend at https://props.allegedly.works (evaluator API); local Postgres at 127.0.0.1:5433 (eval_results db) for props dev/testing; atlas k8s cluster (Proxmox/Talos) reached via kubectl across namespaces (haku-console, forgejo, flux-system, haku-sandbox, kube-system, activitywatch, grocy-sf, seaweedfs, loki, monitoring, nix-cache, agents-infra, authentik)"
+          "**Key internal services**: props backend at https://props.allegedly.works (evaluator API); local Postgres at 127.0.0.1:5433 (eval_results db) for props dev/testing; Talos k8s cluster reached via kubectl across namespaces (haku-console, forgejo, flux-system, haku-sandbox, kube-system, activitywatch, grocy-sf, seaweedfs, loki, monitoring, nix-cache, agents-infra, authentik)"
           "**Internal package registry**: local OCI registry proxy at 127.0.0.1:8000 (props testing); ghcr.io/agentydragon/rbe-worker for BuildBuddy RBE image"
           "**Sensitive data locations & audiences**: cluster/ IaC and secrets docs (cluster/docs/secrets.md, cluster/k8s/*/terraform.yaml, *.sops.yaml files, aws-credentials.sops.yaml, s3-credentials.yaml), devinfra/claude/claude_api/credentials.py, haku/console kubernetes_grant_* files, finance/plaid/db/secret_store.py, airlock/oauth/k8s_client.py — share only with the repo owner (agentydragon)"
           "**Data retention / declassification**: None configured"
