@@ -12310,6 +12310,73 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_arithmetic_coverage",
+    testonly = True,
+    srcs = ["Operations/ArithmeticCoverage.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_exchange",
+        ":operations_source_advance",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_coverage_axioms_test",
+    modules = ["Operations.ArithmeticCoverage"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticCoverage.exactKeys",
+        "EsmSplit.Approaches.Operations.ArithmeticCoverage.cover",
+    ],
+    deps = [":operations_arithmetic_coverage"],
+)
+
+lean_library(
+    name = "operations_guarded_arithmetic",
+    testonly = True,
+    srcs = ["Operations/GuardedArithmetic.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_coverage",
+        ":operations_guarded_plan",
+    ],
+)
+
+lean_proof_test(
+    name = "guarded_arithmetic_axioms_test",
+    modules = ["Operations.GuardedArithmetic"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GuardedArithmetic.Certificate.checkpoint",
+        "EsmSplit.Approaches.Operations.GuardedArithmetic.Certificate.exactLayout",
+        "EsmSplit.Approaches.Operations.GuardedArithmetic.check",
+        "EsmSplit.Approaches.Operations.GuardedArithmetic.checkSlots",
+        "EsmSplit.Approaches.Operations.GuardedArithmetic.collect",
+    ],
+    deps = [":operations_guarded_arithmetic"],
+)
+
+test_runner(
+    name = "guarded_arithmetic_runner",
+    src = "Operations/GuardedArithmeticTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_guarded_arithmetic",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "guarded_arithmetic_test",
+    data = [
+        "fixtures/cli/arithmetic_order/entry.mjs",
+        "fixtures/cli/arithmetic_order/snapshot.mjs",
+        ":guarded_arithmetic_runner",
+    ],
+    entry_point = "guarded_arithmetic_test.mjs",
+    env = {"GUARDED_ARITHMETIC": "$(rootpath :guarded_arithmetic_runner)"},
+)
+
+lean_library(
     name = "operations_seeded_schedule",
     testonly = True,
     srcs = ["Operations/SeededSchedule.lean"],
