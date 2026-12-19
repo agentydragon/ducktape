@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineLiteralBudget
 public import Operations.MachineExchange
 public import Operations.MachineRegionExchange
 import EsmSplit.CoreJS.MachineCallIsolation
@@ -113,25 +114,17 @@ private def row? (known : Thunk (List Addr)) (initial : Addr → Bool) (source :
             · intro a ha; exact ⟨src, by simp [p], by change v = .obj a at ha; simp [hv, ha]⟩
             · cases kind <;> rfl⟩
         else none
-      | .binary op a b =>
-        -- The empty read set makes the comparison independent of the
-        -- preceding call, including a call that leaves pending jobs.
-        let u ← MachineProjection.intrinsic? [] (initialState World.probe 0 []) env (.binary op a b)
-        let .isTrue closed := (inferInstance : Decidable (u.cells = [])) | none
-        let ⟨.num _, numeric⟩ := (⟨u.value, rfl⟩ : {v // u.value = v}) | none
-        return ⟨dst, destReads, by
-          intro w s h kept _
-          subst e
-          let p : MachineProjection.Projection s env (.binary op a b) :=
-            ⟨[], u.value, u.cost, fun _ _ _ => u.derivation.read
-              (by simp [StableIntrinsic.Worlds]) (by simp [MachineProjection.Preserves, closed])⟩
-          refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
-          · intro a ha
-            change u.value = .obj a at ha
-            rw [numeric] at ha
-            contradiction
-          · cases kind <;> rfl⟩
-      | rhs =>
+      | rhs => do
+        if rhs matches .unary .. | .binary .. then
+          let u ← MachineLiteralBudget.numeric? env rhs
+          return ⟨dst, destReads, by
+            intro w s h kept _
+            subst rhs
+            let p : MachineProjection.Projection s env e :=
+              ⟨[], .num u.value, u.cost, fun t _ _ => u.read t⟩
+            refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
+            · intro a ha; cases ha
+            · cases kind <;> rfl⟩
         let ⟨v,lit⟩ ← rhs.literalValue?.attach
         return ⟨dst, destReads, by
           intro w s h kept _

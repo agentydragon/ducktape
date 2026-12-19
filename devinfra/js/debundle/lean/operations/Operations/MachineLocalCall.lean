@@ -1,6 +1,8 @@
 module
 
 public import Operations.MachineRegion
+public import Operations.MachineDeclaration
+import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
@@ -256,6 +258,122 @@ def local? (w : World) (n peer : Nat) : (u : LinkedUnit) →
           obtain ⟨rfl, rfl⟩ := same
           exact localArrow name x y site (fun _ => Operand.literal hit) n⟩
       | none => none
+    else none
+  | _ => none
+
+open CoreJS.LinkedBehavior
+
+/-- Replay the two live reads, one in the local scope and one in the
+handler. The final return is a separate tick at the fuel boundary. -/
+private theorem bodyRun {s t : State w} {x y : Name} {e : Expr} {v : Val} {a b : Addr}
+    (lit : e.literalValue? = some v)
+    (first : (s.assign a v).cellAt a = some ⟨some v, true⟩)
+    (allocated : newCell ⟨some v, true⟩ (s.assign a v) = .ok b t)
+    (second : t.cellAt b = some ⟨some v, true⟩) (n : Nat) :
+    Machine.run (n+21) (.stmts (inner env x a) (body x y e), []) s =
+      Machine.run n (.ret (.flow (.ret v)), []) t := by
+  let localEnv := inner env x a
+  let caughtEnv := inner localEnv y b
+  have bound : localEnv.vars.lookup x = some a := by simp [localEnv, inner]
+  have caught : caughtEnv.vars.lookup y = some b := by simp [caughtEnv, inner]
+  have read := MachineProjection.Reads.named (env := localEnv) (name := x) (s := s.assign a v)
+    (v := v) (by simp only [readVar, bound, M.bind_apply, getState, first]; rfl)
+  have result := MachineProjection.Reads.named (env := caughtEnv) (name := y) (s := t)
+    (v := v) (by simp only [readVar, caught, M.bind_apply, getState, second]; rfl)
+  let rest := [Frame.stmtsRest localEnv [handler x y]]
+  change Machine.run (n+18+1) (.expr localEnv e, .declStmt localEnv .let_ x :: rest) s = _
+  rw [MachineProjection.Reads.literal lit]
+  change ((Next.over rest <$> guarded (do
+    initVar localEnv x v
+    give (.flow .normal))) >>= Machine.run (n+17)) s = _
+  simp only [initVar, bound, map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  let k := [Frame.stmtsRest localEnv []]
+  let h := Frame.catch localEnv (some y) (.block [.ret (.var y)])
+  change Machine.run (n+10+1) (.expr localEnv (.var x),
+    .throwStmt :: .stmtsRest localEnv [] :: h :: k) (s.assign a v) = _
+  rw [read]
+  change ((Next.over k <$> guarded
+    (do pure (.stmt (← declare localEnv [(y, ⟨some v, true⟩)]) (.block [.ret (.var y)]), []))) >>=
+    Machine.run (n+7)) (s.assign a v) = _
+  rw [declareOne, bind_assoc]
+  simp only [pure_bind, map_eq_pure_bind, guarded, attempt, M.bind_apply, allocated]
+  change Machine.run (n+3+1) (.expr caughtEnv (.var y),
+    .retStmt :: .stmtsRest caughtEnv [] :: k) t = _
+  rw [result]
+  rfl
+
+/-- Two cells are allocated in the active region. Replay the closure, both
+bindings and the handler at the boundary, then use fuel monotonicity. -/
+def arrowBudget? (s : State World.probe) (id : Nat) (env : Env) (name : DisplayName)
+    (x y : Name) (e : Expr) (site : Option (Nat × Nat)) :
+    Option (MachineDeclaration.Budget s (id, .expr (.call (.func (arrow name (body x y e) site)) []), env)) := do
+  let ⟨v, lit⟩ ← e.literalValue?.attach
+  let f := arrow name (body x y e) site
+  let active := {s with region := id+1}
+  let closed := env.capture f.closes
+  let o : Obj :=
+    { proto := some f.intrinsicProto, code := some (.closure f closed []),
+      props := [("length", .data (.num (Float.ofNat f.length)) false false true),
+      ("name", name.property)] }
+  match made : alloc o active with
+  | .ok fn start =>
+    match localCell : newCell ⟨none, true⟩ start with
+    | .ok a mid =>
+      let .isTrue first := (inferInstance : Decidable ((mid.assign a v).cellAt a = some ⟨some v, true⟩)) | none
+      match param : newCell ⟨some v, true⟩ (mid.assign a v) with
+      | .ok b t =>
+        let .isTrue second := (inferInstance : Decidable (t.cellAt b = some ⟨some v, true⟩)) | none
+        return ⟨29, {t with region := 0}, by
+          intro fuel w _ d
+          have closure : makeFunc env f f.display active = .ok (.obj fn) start := by
+            change (alloc o >>= fun a => pure (Val.obj a)) active = _
+            rw [M.bind_apply, made]
+            rfl
+          have make := makeFunc_from_probe closure w d
+          have found := alloc_objAt made
+          have obj : (linkState w d start).objAt fn = some o := found
+          have fresh := wi_newCell (display := d) w ⟨none, true⟩ start
+          rw [localCell, transportResult] at fresh
+          have caught := wi_newCell (display := d) w ⟨some v, true⟩ (mid.assign a v)
+          rw [param, transportResult] at caught
+          have enter : enterFunction f closed .undef [] .undef (linkState w d start) =
+              .ok (inner closed x a) (linkState w d mid) := by
+            change (declare closed [(x, ⟨none, true⟩)] >>= fun env => pure env) _ = _
+            rw [declareOne, bind_pure, M.bind_apply, fresh]
+            rfl
+          have boundary (n : Nat) :
+              Machine.execStmt (n+28) env (.expr (.call (.func f) [])) (linkState w d active) =
+                ((Machine.run n (.ret (.flow (.ret v)), []) >>= Ret.flow? >>= Flow.functionResult) >>=
+                  fun _ => pure Flow.normal) (linkState w d t) := by
+            rw [discard, M.bind_apply, make]
+            have call := dispatchArrow (name := name) (body := body x y e) (site := site)
+              (closed := closed) obj rfl rfl (n+21)
+            have ran := bodyRun (env := closed) (s := linkState w d mid) (t := linkState w d t)
+              (x := x) (y := y) (a := a) (b := b) lit first caught second n
+            simp only [f, M.bind_apply, call, enter, ran]
+          apply Machine.Suspending.resultAtBoundary (k := 28)
+            (run := fun n => inRegion id (Machine.execStmt n env (.expr (.call (.func f) []))) (linkState w d s))
+            (fun le => Machine.Suspending.unitStep_le le _ _ _ _)
+          · rw [inRegion_result]
+            have eq := boundary 0
+            change Machine.execStmt 28 _ _ {linkState w d s with region := id+1} = _ at eq
+            rw [eq]
+            rfl
+          · rw [inRegion_result]
+            have eq := boundary 1
+            change Machine.execStmt 29 _ _ {linkState w d s with region := id+1} = _ at eq
+            rw [eq]
+            rfl⟩
+      | _ => none
+    | _ => none
+  | _ => none
+
+def budget? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .expr (.call (.func (.mk name .arrow false [] [.decl .let_ x e,
+      .tryCatch (.block [.throw (.var z)]) (some y) (.block [.ret (.var a)])] site)) []), env) => do
+    if same : x = z ∧ y = a then
+      let budget ← arrowBudget? s id env name x y e site
+      return by obtain ⟨rfl, rfl⟩ := same; exact budget
     else none
   | _ => none
 

@@ -31,3 +31,4 @@ public def main : IO Unit := do
   boundary (.arr [.num 0, .unary .neg (.num 1)]) 16
   boundary (.obj [.init (.str "north") (.unary .not (.num 0)), .init (.str "label") (.str "mask")]) 20
   boundary (.obj [.init (.str "button") (.obj [.init (.str "size") (.num 8)])]) 20
+  boundary (.obj [.init (.binary .mul (.num 2) (.num 3)) (.str "six"), .init .null (.bool true)]) 22

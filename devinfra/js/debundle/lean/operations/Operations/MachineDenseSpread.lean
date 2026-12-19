@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineLiteralBudget
 public import Operations.MachineDeclaration
 public import Operations.MachineReduction
 public import Operations.MachineProjection
@@ -57,9 +58,10 @@ private def path? (peer : Nat) (s : State w) (env : Env) (e : Expr) :
 
 private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) where
   values : List Val
+  cost : Nat
   need : Nat
   run : ∀ {v : World} (t : State v), Stable peer s t → ∀ n tail k,
-    Machine.run (n + pathExtra e + 3) (.args env (e :: tail), k) t =
+    Machine.run (n + cost + 2) (.args env (e :: tail), k) t =
       if need ≤ n then Machine.run n (.args env tail, .argTail values :: k) t else .fuel
 
 private def head? (peer : Nat) (s : State w) (env : Env) :
@@ -74,7 +76,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
         | some o =>
           let ⟨native⟩ ← nativeArrayIteration? s
           let snapshot ← denseStringSnapshot? o
-          return ⟨snapshot.texts.map Val.str, snapshot.texts.length + 1, by
+          return ⟨snapshot.texts.map Val.str, 1, snapshot.texts.length + 1, by
             intro _ t stable n tail k
             change Machine.run (n+1 + (pathExtra (.var name) + 1))
               (.expr env (.var name), .argHead env true tail :: k) t = _
@@ -85,7 +87,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
     | _ => none
   | .var name => do
     let path ← path? peer s env (.var name)
-    return ⟨[path.value], 0, by
+    return ⟨[path.value], 1, 0, by
       intro _ t stable n tail k
       rw [ite_eq_left (Nat.zero_le n)]
       change Machine.run (n+1+(pathExtra (.var name) + 1)) (.expr env (.var name), .argHead env false tail :: k) t = _
@@ -93,23 +95,29 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
       rfl⟩
   | .get base key => do
     let path ← path? peer s env (.get base key)
-    return ⟨[path.value], 0, by
+    return ⟨[path.value], pathExtra (.get base key)+1, 0, by
       intro _ t stable n tail k
       rw [ite_eq_left (Nat.zero_le n)]
-      rw [show n + pathExtra (.get base key) + 3 = n+1 + (pathExtra (.get base key) + 1) + 1 by
+      rw [show n + (pathExtra (.get base key)+1) + 2 = n+1 + (pathExtra (.get base key) + 1) + 1 by
         omega]
       change Machine.run (n+1 + (pathExtra (.get base key) + 1))
         (.expr env (.get base key), .argHead env false tail :: k) t = _
       rw [path.run t stable]
       rfl⟩
+  | .binary op a b => do
+    let u ← MachineLiteralBudget.numeric? env (.binary op a b)
+    return ⟨[.num u.value], u.cost, 0, by
+      intro _ t _ n tail k
+      rw [ite_eq_left (Nat.zero_le n), show n+u.cost+2 = n+1+u.cost+1 by omega]
+      change Machine.run (n+1+u.cost) (.expr env (.binary op a b), .argHead env false tail :: k) t = _
+      rw [u.read t]
+      rfl⟩
   | e =>
     match lit : e.literalValue? with
     | none => none
-    | some v => some ⟨[v], 0, by
+    | some v => some ⟨[v], 1, 0, by
         intro _ t _ n tail k
         rw [ite_eq_left (Nat.zero_le n)]
-        have zero : pathExtra e = 0 := by cases e <;> simp_all [pathExtra, Expr.literalValue?]
-        rw [zero, Nat.add_zero]
         exact congrFun (OrderedMachine.literalHead lit env tail k n) t⟩
 
 private structure Elements (peer : Nat) (s : State w) (env : Env) (es : List Expr) where
@@ -132,11 +140,11 @@ private def elements? (peer : Nat) (s : State w) (env : Env) :
   | e :: es => do
     let head ← head? peer s env e
     let tail ← elements? peer s env es
-    let frames := tail.frames + pathExtra e + 4
+    let frames := tail.frames + head.cost + 3
     let need := max (head.need - (tail.frames + 2)) (tail.need - 1)
     return ⟨head.values ++ tail.values, frames, need, by
       intro _ t stable n k
-      rw [show n + frames + 1 = n+1 + tail.frames + 1 + pathExtra e + 3 by
+      rw [show n + frames + 1 = n+1 + tail.frames + 1 + head.cost + 2 by
         unfold frames; omega, head.run t stable]
       by_cases enough : need ≤ n
       · rw [ite_eq_left enough, ite_eq_left (show head.need ≤ n+1 + tail.frames + 1 by unfold need at enough; omega),

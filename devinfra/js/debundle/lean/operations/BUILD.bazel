@@ -5024,8 +5024,10 @@ lean_library(
     srcs = ["Operations/MachineLocalCall.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_declaration",
         ":operations_machine_region",
         "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -5033,6 +5035,7 @@ lean_proof_test(
     name = "operations_machine_local_call_axioms_test",
     modules = ["Operations.MachineLocalCall"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLocalCall.budget?",
         "EsmSplit.Approaches.Operations.MachineLocalCall.invoke",
         "EsmSplit.Approaches.Operations.MachineLocalCall.throwRead",
         "EsmSplit.Approaches.Operations.MachineLocalCall.localArrow",
@@ -5626,6 +5629,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_declaration",
+        ":operations_machine_literal_budget",
         ":operations_machine_projection",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
@@ -5678,6 +5682,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_literal_budget",
         ":operations_machine_region_exchange",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
@@ -5835,6 +5840,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.arrayBudget?",
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.sparseBudget?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
@@ -6145,6 +6151,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineLiteralBudget.allocated",
         "EsmSplit.Approaches.Operations.MachineLiteralBudget.regexp",
         "EsmSplit.Approaches.Operations.MachineLiteralBudget.plain?",
+        "EsmSplit.Approaches.Operations.MachineLiteralBudget.numeric?",
         "EsmSplit.Approaches.Operations.MachineLiteralBudget.check?",
         "EsmSplit.Approaches.Operations.MachineObject.initStep",
         "EsmSplit.Approaches.Operations.MachineObject.check?",
@@ -6165,6 +6172,7 @@ lean_library(
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
         ":operations_machine_literal_budget",
+        ":operations_machine_local_call",
         ":operations_machine_object",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",

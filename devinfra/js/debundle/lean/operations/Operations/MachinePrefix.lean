@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineDeclaration
+public import Operations.MachineLocalCall
 public import Operations.MachineDenseSpread
 public import Operations.MachineBaseClass
 public import Operations.MachineObject
@@ -178,16 +179,42 @@ private def computed? (s : State World.probe) :
         read bound access.live fuel⟩
   | _ => none
 
+/-- Use the closure and captured cells at the point of the call. -/
+private def constantCall? (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .decl .const x (.call (.var f) []), env) => do
+    let c ← SharedPrefix.callee? s env f
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    guard (s.cellAt dest).isSome
+    return ⟨c.summary.cost+12, {s.assign dest c.summary.value with region := 0}, fun fuel w _ d =>
+      c.step (s := linkState w d s) bound id fuel (fun _ _ => rfl) c.found⟩
+  | _ => none
+
+/-- Entering the conditional, reading the boolean and selecting the branch
+consume three machine transitions before the chosen statement starts. -/
+private def branch? (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .ite (.bool true) t _, env) => do
+    let first ← MachineDeclaration.scalar? s (id, t, env)
+    return ⟨first.threshold + 3, first.next, by
+      intro fuel w hw d
+      match fuel with
+      | 0 | 1 | 2 => rfl
+      | n+3 =>
+        simp only [Nat.add_lt_add_iff_right]
+        exact first.run n w hw d⟩
+  | _ => none
+
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
   let ordinaryArray := match u.stmt with
-    | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get ..)
+    | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
     | _ => false
   MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|> computed? s u <|>
     MachineDeclaration.literalObject? s u <|> MachineLiteralBudget.check? s u <|> MachineObject.check? s u <|>
     MachineDeclaration.baseClass? s u <|> MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
-    <|> MachineDeclaration.function? s u
+    <|> MachineDeclaration.function? s u <|> constantCall? s u <|> branch? s u <|> MachineLocalCall.budget? s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=

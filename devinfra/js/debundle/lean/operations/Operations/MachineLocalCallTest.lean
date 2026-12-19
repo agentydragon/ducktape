@@ -14,12 +14,16 @@ public def main : IO Unit := do
   let .ok linked ready := link p (initialState World.probe p.regions [])
     | throw (IO.userError "link failed")
   let [call, peer] := unitsOf linked | throw (IO.userError "unexpected units")
+  let some budget := MachineLocalCall.budget? ready call | throw (IO.userError "missing catch budget")
+  unless budget.threshold == 29 do throw (IO.userError "wrong catch boundary")
   let crosses := fun a n => (MachineExchange.checkSchedule? [a, peer] [peer, a] n ready).isSome
   unless crosses call 64 && (MachineExchange.checkSchedule? [peer, call] [call, peer] 64 ready).isSome do
     throw (IO.userError "local catch should cross allocation in either order")
   if crosses call 0 then throw (IO.userError "accepted exhausted call")
   for stmt in [caught "peer" "x", caught "x" "peer"] do
-    if crosses (call.id, stmt, call.env) 64 then throw (IO.userError "accepted captured peer")
+    let captured := (call.id, stmt, call.env)
+    if crosses captured 64 || (MachineLocalCall.budget? ready captured).isSome then
+      throw (IO.userError "accepted captured peer")
   let .ok () final := Machine.runUnits 72 [call, peer] ready
     | throw (IO.userError "call did not complete")
   let some row := final.cells[call.id+1]? | throw (IO.userError "missing call region")

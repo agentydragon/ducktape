@@ -112,6 +112,28 @@ def plain? (s : State World.probe) : (e : Expr) → Option (Plain e)
     return ⟨v, 1, by intro f h; subst e; contradiction, by cases e <;> first | rfl | contradiction,
       fun _ _ _ => MachineRegion.Operand.literal lit, fun s env k n => congrFun (literalStep lit env k n) s⟩
 
+/-- Closed numeric initializers read no cell. They can be replayed
+after an arbitrary successful prefix, even across suspension. -/
+structure Numeric (env : Env) (e : Expr) where
+  value : Float
+  cost : Nat
+  read : ∀ {w} (s : State w), MachineProjection.Reads s env e cost (.num value)
+
+def numeric? (env : Env) (e : Expr) : Option (Numeric env e) := do
+  let s := initialState World.probe 0 []
+  if e matches .unary .. then
+    let u ← plain? s e
+    let ⟨.num v, eq⟩ := (⟨u.value, rfl⟩ : {v // u.value = v}) | none
+    return ⟨v, u.cost, fun t => eq ▸ u.run t env⟩
+  let u ← MachineProjection.intrinsic? [] s env e
+  let .isTrue closed := (inferInstance : Decidable (u.cells = [])) | none
+  let ⟨.num v, eq⟩ := (⟨u.value, rfl⟩ : {v // u.value = v}) | none
+  return ⟨v, u.cost, by
+    intro w t
+    rw [← eq]
+    exact u.derivation.read (by simp [StableIntrinsic.Worlds])
+      (by simp [MachineProjection.Preserves, closed])⟩
+
 private structure Items (es : List Expr) where
   values : List Val
   cost : Nat
