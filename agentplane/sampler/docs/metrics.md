@@ -31,11 +31,17 @@ The names below use Prometheus unit and counter suffixes.
   cover complete data-bearing SSE frames already read from the response body
   through successful evidence persistence. Pending frames disappear when a stream
   exits, including on failure. Partial frames and unread network data are invisible.
+  On a Responses WebSocket each message is one event, pending once the parser takes
+  it; messages queued behind an evidence write are not yet counted.
 - `sampler_provider_events_total` counts stages received, parsed and persisted.
   A failed stream can leave a permanent difference between cumulative counts.
 - `sampler_wire_to_projection_seconds` runs from the read containing the final SSE
-  delimiter to commit of the event and its observations. Only events with
-  observations contribute. This includes earlier work from the same read.
+  delimiter, or from a WebSocket message's read, to commit of the event and its
+  observations. Only events with observations contribute. This includes earlier
+  work from the same read.
+- `sampler_terminal_wire_reads` and `sampler_terminal_first_read_to_commit_seconds`
+  count the reads that delivered the terminal event and time its first read
+  through commit. A WebSocket message is always one read.
 
 ## Storage and dispatch
 
