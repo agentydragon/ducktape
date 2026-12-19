@@ -3,7 +3,7 @@
 Start with a JavaScript bundle and YAML describing which implementations
 belong together. The [contract](../SPEC.md#acceptance) requires exact
 ordered requests, including `[]`, and one suspending machine. This guide
-describes the current CLI. Inferred requests, retries and recursive
+describes the current CLI. Inferred selector requests, projected retries and recursive
 proofs below are [implementation gaps](PLAN.md#current-priorities).
 
 ## Recover minified SemVer
@@ -887,7 +887,8 @@ ahead when Lean knows the value in both schedules
 to its own data property, and the last lookup must return a primitive literal.
 Each intermediate property must hold a fresh record literal with distinct
 static keys. The proof substitutes the same value at the same evaluator
-depth in both schedules. For a refused read with one receiver, the checker can
+depth in both schedules. After a refusal on the original rows, the checker
+prepares receiver facts at crossing reads in each order. It can
 keep a flat record's primitive fields across an effectful call. It checks
 that the binding and new record belong to the same region, then checks a
 closed set of regions that excludes them. Each executing unit must stay
@@ -900,7 +901,7 @@ through steps that preserve its binding and region. A subclass can use the
 base constructor's own data `prototype` to prove that heritage lookup runs
 without invoking code. The checker verifies that building the subclass only
 writes its own excluded region.
-For `new Set([o.k])`, the retry checks the own read after the global lookup
+For `new Set([o.k])`, the projection checks the own read after the global lookup
 and uses the resulting primitive to check whether construction can reach
 the record. Under `ecmascript`, the intrinsic constructor can also
 preserve prefix facts through its iterator and adder checks.

@@ -4,6 +4,10 @@
 
 ## Current priorities
 
+**Restarting from `devel`?** The [December 19 handoff](plans/restart.md)
+lists the unmerged proof branches, exact commits, integration order and
+controls to rerun. Check it before redoing an exchange or deleting a proof.
+
 **1. One authored layout, one suspending machine.** The [contract](../SPEC.md#acceptance)
 retires recursive depth. Translate all consumers and delete the evaluator,
 order guesses, retries and duplicate proofs. The CLI still has the gaps below.
@@ -98,10 +102,12 @@ Reject omitted, duplicate or unknown rows and uncovered imports. Check
 explicit empty lists, side-effect edges and interleaved owners. Replace
 `split_intervals` and inferred helper splits with authored owners and
 their exact requests. Missing is different from `[]` even for a raw move.
-[Resolved](Operations/Resolved.lean) still derives omitted rows during
-conversion. [Graph](Operations/Graph.lean) checks each move or batch once.
-For batches it requires complete rows on touched files, builds each file
-once and reports failures directly.
+[Resolved](Operations/Resolved.lean) still derives omitted selector rows
+during conversion. Raw logs already require declared requests for moves,
+batches and phases. [Graph](Operations/Graph.lean) checks a declared batch
+against final ownership, builds each touched file once and reports failure
+directly. There is no serial planning fallback. `--keep-going` does not
+retry a refused batch as individual moves.
 
 **Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
 entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):
@@ -131,15 +137,17 @@ observed and no files were published. A [different observation](ALGORITHM.md#aco
 refutes exact machine equality for this order. The four-file spec puts
 29 before 35 explicitly. The checker never needs to guess that edit.
 
-The stable-member preview still uses the projected-schedule retry after an
-opaque call. On a nonlocal allocation, it can try a record receiver and
-then a factory receiver. The [record proof](Operations/ReachedRecord.lean)
-supplies the fresh address and preserves preexisting bindings through the
-property writes. Retiring the retry requires the authored crossing to carry
-the reached receiver, own descriptor and prefix effects on **both** sides.
-A matching field value at a different address does not suffice. The
-[rotation test](Operations/RecordRotationTest.lean) checks that distinction;
-the host-call preview is still a stop, not a normal startup certificate.
+**Stable reads.** After a refusal on the original rows, the
+[linked checker](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) can still
+retry on projected schedules. It now collects [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
+once per linked order, restores unmatched substitutions on both sides
+and checks one projected pair. It no longer tries a direct receiver and
+then a factory receiver. To retire projection, prove the reached receiver,
+own descriptor and prefix effects on **both** sides of each crossing.
+The [record proof](Operations/ReachedRecord.lean) preserves earlier bindings
+through property writes. Keep the [wrong-address control](Operations/RecordRotationTest.lean)
+and the [machine budget controls](plans/stable_member_reads.md#risks).
+A host-call stop supplies no normal startup witness.
 
 <a id="stage-v"></a>
 <a id="stage-s"></a>
@@ -159,11 +167,14 @@ across these consumers:
   with one validation of the fixed rows. Share reached-state laws for
   reads, writes, captures and abrupt exits. Translate weak-only controls,
   including [WeakMap](Operations/ExplicitBatchOrderTest.lean), to machine
-  observations. Keep preview explicit and strict refusal without output.
-- **S · Startup and diagnostics.** Derive startup and traces from the
-  same transitions. Replace the separate [`replayUnits` traversal](Operations/MachineTrace.lean)
-  in move and observation tests with the production trace.
-  Require instrumentation to erase to production execution through
+  observations. A [preview receipt](Operations/PreviewReceipt.lean) now
+  reports `previewMachineGuarantee` for the physically checked pair at
+  the strength proved. A bare script supplies no such receipt. Preserve
+  weaker throw and stop claims without treating them as strict startup.
+- **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)
+  and [observations](Operations/TraceObservation.lean) now share the production
+  trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to
+  both checkpoints. Keep testing that instrumentation erases through
   suspension, FIFO enqueue, callback errors and throws with pending jobs.
   For a refused adjacent exchange, keep the checker's original reason and unit
   IDs. The optional inventory walks the remaining requested indices without
@@ -171,13 +182,13 @@ across these consumers:
   distinction between refused and untested crossings.
 
 **A · Shared artifacts.** [ScalarTree](Operations/ScalarTree.lean) and
-[production](Operations/Main.lean) prepare outputs separately. First use
-one graph-to-output function in both. Then pass one checked staged tree
-through physical decoding, writer accounting, selector and deployment
-checks and reinstallation. Eliminate the second decode through
+[production](Operations/Main.lean) now share [graph output](Operations/GraphOutput.lean)
+and `certifyOutput`. Production passes one verified decode through
 [`SelectorRealization.stage`](Operations/SelectorRealization.lean) and
-[`GraphRealization.check`](Operations/GraphRealization.lean), and the
-fixture's separate publication path.
+`GraphRealization.checkSites`. The fixture still calls
+[`GraphRealization.check`](Operations/GraphRealization.lean) in its own
+callback. Exercise the production path through writer accounting,
+selector and deployment checks and reinstallation in both.
 
 <a id="stage-m"></a>
 
@@ -190,9 +201,10 @@ independent native controls. Block publication on any missing evidence.
 
 **D · Delete and verify.** Remove the recursive runner, depth results,
 their imports and audits, duplicate proof projections, selection retries
-and fallback scripts. Replace the [runtime guard](Operations/RuntimeGuardTest.lean)
-that currently requires `Eval` bodies to exist. Audit all proof, build and
-executable paths for a second runner, including tests and diagnostics.
+and fallback scripts. The [runtime guard](Operations/RuntimeGuardTest.lean)
+already handles absent runners and rejects calls into `Eval` from CLI
+`main`. Audit proof, build and executable paths outside that check,
+including tests and diagnostics.
 Require [positive and negative controls](VERIFICATION_ROADMAP.md#what-to-investigate-first)
 on the same revision. A helper unused by production does not close a gap.
 

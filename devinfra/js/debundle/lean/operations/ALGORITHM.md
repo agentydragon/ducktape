@@ -981,17 +981,16 @@ even a fixed call could require an arithmetic budget.
    the first named nullary call initializer selects the call proof.
    If there is none, use the arithmetic proof.
 
-The chosen proof must finish on that scan. A failure ends this attempt;
-it cannot try a different view. Only the legacy policy and its tests
-consider a separate retained attempt.
+The chosen proof must finish on that scan. A failure ends the attempt.
+Neither a different view nor a retained-request plan is tried.
 
 **Diagnostic order in compatibility tests.** Record the first failure.
 In the [legacy check](#one-layout-attempt), motion can fail before
 the remaining original modules' exports are checked. An earlier export
 comparison in the proposed validator must not mask that refusal. Keep
 the first failing scan occurrence in the differential report. A missing
-summary keeps the barrier. Compare both retention settings separately
-and check which attempts the caller actually tries and selects.
+summary keeps the barrier. Compare both validators on the same
+authored requests and linked pair.
 
 The schedule scan asks whether either the advancing unit or a crossed unit
 can be a pivot. Its local-declaration arm used to import the recursive
@@ -1402,8 +1401,8 @@ expose the library's private `hidden` binding. The observer sees the extra
 export on the same links even when resuming reports the motion failure
 first. No second plan is needed.
 
-The [paired test](Operations/PairedComparisonTest.lean) checks both retention
-settings. [`PairedComparison.certify`](Operations/PairedComparison.lean) runs
+The [paired test](Operations/PairedComparisonTest.lean) varies the authored
+request order and the visibility of `hidden`. [`PairedComparison.certify`](Operations/PairedComparison.lean) runs
 the common schedule check on the observed pair before forcing the export
 check from the same preparation. With the reads in order, the schedule
 passes but the extra `hidden` export still blocks certification. With both
@@ -1411,7 +1410,7 @@ faults the common checker reports `conflicting schedule` first.
 
 The certificate compares `s.installed` with `a.candidate` for the entry
 and the original modules in `s.before.modules`. `observeBeforeMotion_parts`
-identifies the plan for this flag. `observeBeforeMotion_placement` proves
+identifies the plan for these requests. `observeBeforeMotion_placement` proves
 that installing `s.templates` on `a.program` yields that candidate and that
 the program realizes `s.layout.moves ++ moves`. This compares against the
 installed baseline; it does not prove a transition from the current layout.

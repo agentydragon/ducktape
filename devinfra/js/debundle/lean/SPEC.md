@@ -1,8 +1,9 @@
 # Operations CLI: acceptance contract
 
 Required contract for `//devinfra/js/debundle/lean:operations`. The
-[current CLI](operations/README.md) still uses recursive proofs, inferred
-requests and retries. The [removal plan](operations/PLAN.md#current-priorities)
+[current CLI](operations/README.md) still uses recursive proofs, infers
+omitted selector requests and can retry on projected schedules.
+The [removal plan](operations/PLAN.md#current-priorities)
 tracks these gaps. The recursive evaluator and its depth contract are
 retired. Migrate every consumer to the same suspending machine.
 
