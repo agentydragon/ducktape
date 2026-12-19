@@ -168,6 +168,33 @@ Whether upstream tracks it is unchecked (GitHub search timed out).
       `placement.diskType: ssd`; a throwaway bucket on 2026-12-19 confirmed objects land on
       the SSD volume servers (filer write, not S3).
 
+## SeaweedFS: per-bucket I/O on each volume server
+
+SeaweedFS exposes no per-collection (= per-bucket) I/O metric on volume servers, so
+"node X, disk Y: N MB/s to bucket B" can't be measured. Checked 2026-12-19 against live
+Mimir and upstream `weed/stats/metrics.go` on `master`: `SeaweedFS_volumeServer_request_total`
+is `{type, code}`, `request_seconds` and `handler_total` are `{type}`, and the `dat_read_*`
+metrics are `{mode}`-style. `collection` appears only on volume counts, read-only counts,
+`total_disk_size` and `vacuuming_dropped_needles`. The S3 gateway's `bucket` labels are
+logical and carry no node.
+
+- [ ] Upstream patch (not drafted, only the code read): add new counters such as
+      `volumeServer_collection_requests_total{collection,type}` and
+      `volumeServer_collection_bytes_total{collection,direction}`, leaving existing metrics
+      alone. Resolve the collection from the volume id in the URL path (`GetVolume` /
+      `FindEcVolume`) in `privateStoreHandler` and `publicReadOnlyHandler`
+      (`weed/server/volume_server_handlers.go`); read bytes via the existing `onReadSizeFn`,
+      write bytes in `PostHandler`. Estimated 60-100 lines with a test. Precedent for the
+      cardinality: the master and volume-server size gauges already carry `collection`.
+      Gives logical per-collection request counts and bytes, not physical IOPS (page cache,
+      vacuum and index writes are not in it). Reaches us only after a SeaweedFS upgrade.
+- [ ] Check for an existing upstream issue or PR before filing (GitHub search timed out
+      on 2026-12-19).
+- [ ] Meanwhile, a storage-I/O dashboard can attribute per replica and PVC (node-exporter
+      `node_disk_*` on the `dm-N` thin LVs, joined through `node_disk_device_mapper_info`
+      `lv_name` and `kube_persistentvolumeclaim_info`), with SeaweedFS volume-server PVCs
+      shown as one row each and S3 per-bucket traffic beside them, labelled not disk I/O.
+
 ## Slim down `authentik-jwt-rotation` image
 
 - [ ] 2026-06-18: Revisit `authentik-jwt-rotation` image contents. It still
