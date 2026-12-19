@@ -34,7 +34,7 @@ Record every additional realm assumption.
    [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
    The source must finish normally in an admitted world. The checker
    proves equality before the job drain at the startup bound, reusing
-   a saved machine proof when available. [`StartupAt`](Operations/GraphTrace.lean) retains that
+   a saved machine proof when available. [`StartupAt`](Operations/StartupCheckpoint.lean) retains that
    checkpoint and the common normal state after the drain. `MatchedStartup`
    quantifies existentially over the world and bound.
 5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
@@ -47,6 +47,8 @@ Record every additional realm assumption.
    freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
    checks any physical slices against accepted moves. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
+   For strict files with an ordered final proof, [`PublishedStartup`](Operations/GraphTrace.lean)
+   also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 
 The [Bazel action](materialize.py) passes a manifest and checks exit status,
@@ -61,8 +63,12 @@ test those assumptions.
 
 Follow [PLAN's two priorities](PLAN.md#current-priorities). First verify
 the [ordered proof and consumer](PLAN.md#stage-o) through reinstallation.
-Keep `operations_ordered_placement_no_eval_test` and extend the dependency
-audit to the migrated consumer. With ordered machine evidence, live
+Check `operations_startup_transfer_axioms_test` for the separate reference
+and publication conditions and `startup_display_axioms_test` for readback.
+Run `batch_move_test` and `operations_graph_realization_test` on the mixed
+block. Project the ordered family on the reinstalled output without
+checking the schedule again. Keep `operations_ordered_placement_no_eval_test`
+and extend the dependency audit to the migrated consumer. With ordered machine evidence, live
 exports and normal post-drain states, test the [caller sequence](PLAN.md#after-startup-a-stateful-caller):
 mutate, throw after a write and reread both aliases from the caught
 state. The remaining checks below are regression references.

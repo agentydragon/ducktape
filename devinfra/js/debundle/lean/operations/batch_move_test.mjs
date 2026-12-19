@@ -27,26 +27,29 @@ function split(name, operations, input = entry, flags = []) {
   return { out, status: result.status, verdict };
 }
 
-for (const [name, tail] of [
-  ["two-let", "let b = 2;"],
-  ["mixed", "0;"],
+for (const [name, target, statement] of [
+  ["two-let", "block.mjs", "{ let a = 1; let b = 2; }"],
+  ["mixed", "block.mjs", "{ let a = 1; 0; }"],
+  ["loop", "loop.mjs", "for (let a = 1; false; ) {}"],
 ]) {
-  test(`publish the whole ${name} block before an inert export`, () => {
+  test(`publish the ${name} statement before an inert export`, () => {
     const dir = path.join(tmp, `${name}-source`);
     mkdirSync(dir);
     const input = path.join(dir, "entry.mjs");
-    writeFileSync(input, `export var idle; { let a = 1; ${tail} }`);
+    writeFileSync(input, `export var idle; ${statement}`);
     const request = {
       op: "batch",
-      moves: [{ source: "entry.mjs", target: "block.mjs", units: [1], importOrder: [] }],
-      imports: { "entry.mjs": ["block.mjs"] },
+      moves: [{ source: "entry.mjs", target, units: [1], importOrder: [] }],
+      imports: { "entry.mjs": [target] },
     };
     const { out, status, verdict } = split(`${name}-output`, [request], input);
     assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict));
     assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.deepEqual(readdirSync(out).sort(), ["block.mjs", "entry.mjs"]);
-    assert.ok(readFileSync(path.join(out, "block.mjs"), "utf8").replace(/\s+/g, " ").includes(`let a = 1; ${tail}`));
+    assert.deepEqual(readdirSync(out).sort(), ["entry.mjs", target].sort());
+    const compact = (text) => text.replace(/\s+/g, "");
+    assert.ok(compact(readFileSync(path.join(out, target), "utf8")).includes(compact(statement)));
   });
 }
 

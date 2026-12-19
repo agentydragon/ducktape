@@ -89,9 +89,23 @@ requires saved machine evidence and compares the first tick of both
 full schedules. It supplies entry export agreement and pre-drain equality
 in each admitted world at every common display and bound. [MachineStartup.carry](Operations/MachineStartupEvidence.lean)
 then transfers the normal source checkpoint and its FIFO drain at the
-chosen bound. This removes the ordered fixture adapters; the
-[strict startup check](Operations/StartupTransfer.lean) still permits
-a separate transfer at the selected bound.
+chosen bound.
+
+**Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
+uses the saved machine witness at the reference bound. Only
+[`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
+check on that pair of probe links, before staging. A missing first-tick
+proof refuses publication even if both machines would finish normally
+at the reference bound. Failure to prove agreement need not mean the
+first ticks differ. AST-only checks, placement previews and behavioral
+layouts have no new requirement.
+
+For ordinary and deployment output, [`PublishedStartup`](Operations/GraphTrace.lean)
+retains strict readback and, when the final proof is ordered, entry
+export agreement and equality before jobs on the reinstalled program
+for every admitted world, common display and fuel. Normal completion
+still needs the witnessed source run and drain at the chosen parameters.
+The synchronous layout proof remains a separate requirement.
 
 `published` takes a successful operation log and a supplied checked readback.
 The log preserves resolved name/address pairs for each original module
@@ -133,9 +147,9 @@ and later drains need their own transitions.
 The [four-file case](https://app.buildbuddy.io/invocation/0559e721-163b-436d-a8a7-3b09473655f0)
 uses the actual reinstalled output. It preserves active order and passes
 the full first-step check. Its machine proof supplies the checkpoint
-equation independently of the current strict verdict. The [ordered migration](PLAN.md#stage-o)
-requires this proof at the strict gate and retires the recursive
-interpretation of ordered links in the proof suite.
+equation independently of the CLI. [Stage O](PLAN.md#stage-o) still
+needs to retire the recursive interpretation of ordered links in the
+proof suite.
 
 In the [three-file variant](PLAN.md#stage-r), location requests only
 whitespace. Its units 35–38 move before 29.
