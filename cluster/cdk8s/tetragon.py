@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from cdk8s import App, Chart
 
+from cluster.cdk8s import namespaces
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
 NAME = "tetragon"
-NAMESPACE = "kube-system"
+NAMESPACE = "tetragon"
 OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
 # The one node the agent runs on while we learn its event volume and kernel behaviour. `rugged` is
 # the NixOS laptop on the newest kernel (7.3), so it is where a probe or verifier problem shows
@@ -59,6 +61,9 @@ def _values() -> dict[str, object]:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    # The agent runs privileged with hostPID, loads eBPF programs and mounts the host's cgroup2.
+    # RECOMMEND only records VPA recommendations; it never resizes the agent.
+    namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND, labels=PRIVILEGED_POD_SECURITY)
     helm_release(
         chart,
         NAME,
