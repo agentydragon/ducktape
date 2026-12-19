@@ -169,8 +169,9 @@ across these consumers:
 - **O · Ordered.** Use the [ordered family](Operations/MachineBeforeJobs.lean)
   on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
   and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine
-  checkpoints. Replace `OrderedLinks.equalRuns` in [layout proofs](Operations/LegacyHolds.lean).
-  Preserve first-tick refusals.
+  checkpoints. [Layout proofs](Operations/LegacyHolds.lean) use the saved
+  machine evidence for ordered moves. Keep first-tick refusals and check
+  unsupported scopes before publication.
 - <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
   with one validation of the fixed rows. Share reached-state laws for
   reads, writes, captures and abrupt exits. The [preview receipt](Operations/PreviewReceipt.lean)

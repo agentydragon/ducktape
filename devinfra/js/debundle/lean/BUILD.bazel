@@ -5716,27 +5716,11 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_ordered_run_comparison",
-    testonly = True,
-    srcs = ["EsmSplit/CoreJS/OrderedRunComparison.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_linked_run",
-        ":corejs_ordered_links",
-        ":corejs_ordered_run",
-        ":corejs_scope",
-    ],
-)
-
-# The shared laws also serve the machine. A legacy client may instantiate
-# them with Eval, but it does not need the synchronous scheduler.
 assert_no_deps(
     name = "corejs_ordered_run_no_schedule_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
     targets = [
         "//devinfra/js/debundle/lean:corejs_ordered_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )
 
@@ -5988,11 +5972,9 @@ lean_proof_test(
     modules = [
         "EsmSplit.CoreJS.HoistedFunctionLink",
         "EsmSplit.CoreJS.OpenCall",
-        "EsmSplit.CoreJS.OrderedRunComparison",
     ],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
-        "CoreJS.HoistedFunctionLink.OrderedLinks.equalRuns",
         "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.HoistedFunctionLink.directCalls_of_active",
         "CoreJS.HoistedFunctionLink.planned_function",
@@ -6002,7 +5984,6 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_open_call",
-        ":corejs_ordered_run_comparison",
         ":hoisted_function_link",
     ],
 )

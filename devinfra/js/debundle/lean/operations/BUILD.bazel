@@ -3056,7 +3056,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_joint_placement$",
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
         "//devinfra/js/debundle/lean/operations:operations_private_throw$",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean:corejs_split$",
         "//devinfra/js/debundle/lean:semantics$",
     ],
@@ -3075,7 +3074,8 @@ lean_library(
         ":operations_graph",
         ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
 
@@ -3087,6 +3087,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ExactRows.holds",
         "EsmSplit.Approaches.Operations.ScheduleAudit.holds",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
+        "EsmSplit.Approaches.Operations.OrderedPlacement.holds",
     ],
     deps = [":operations_legacy_holds"],
 )
@@ -3438,7 +3439,7 @@ lean_library(
 
 assert_no_deps(
     name = "display_reply_no_recursive_comparison_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    forbidden = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_display_transfer",
         "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
@@ -3772,7 +3773,7 @@ test_runner(
 
 assert_no_deps(
     name = "ordered_alias_no_recursive_comparison_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    forbidden = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds$"],
     targets = ["//devinfra/js/debundle/lean/operations:ordered_alias_runner"],
 )
 

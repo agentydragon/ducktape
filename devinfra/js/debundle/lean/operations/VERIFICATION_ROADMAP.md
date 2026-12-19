@@ -131,7 +131,7 @@ test moves a lexical loop ahead of an inert declaration and checks the
 all-bound family. Keep the missing-region controls for each scope form
 and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
 `ordered_alias_no_recursive_comparison_test` excludes
-`corejs_ordered_run_comparison` transitively from the alias runner.
+`operations_legacy_holds` transitively from the alias runner.
 Run `machine_literal_consumers_no_eval_literal_test` to check the machine
 literal consumers for imports of the old evaluator lemma. Exercise field
 order and its two-tick cutoff with `operations_machine_class_static_test`,
@@ -142,8 +142,8 @@ side and changed export name. Audit the two witnesses with
 `private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
 Other schedule dependencies still reach `Eval`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
-`legacy_holds_axioms_test` for the generic recursive claim, including
-the ordered branch of `MoveProof.holds`.
+`legacy_holds_axioms_test` for the remaining replay and pivot audits and
+the first-tick condition in `OrderedPlacement.holds`.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact
 YAML, flags, first differing observation and emitted owner. Determine

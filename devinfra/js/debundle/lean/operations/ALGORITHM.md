@@ -55,8 +55,11 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for ordered links, script-only
-replay and pivot audits. [Exact exchanges](Operations/Schedule.lean) with
+still uses recursive `CoreJS.runProgram` for script-only replay and pivot
+audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
+always preserves order, captures and exports. With certified scopes it
+also preserves both machine checkpoints at zero and from two ticks on.
+At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
 a checked family use the same machine checkpoint for schedule and startup
 and transfer the full drain at the original budget. A script alone cannot
 supply that family. A weaker pivot still advertises its own observation. [Common graph steps](Operations/CommonNext.lean) now store
@@ -351,15 +354,13 @@ other statements require structurally equal environments, even for names
 the statement does not use. `PreparedScope.all_eq` proves that each side
 gets the same verdict as `supportedScope`. The first-tick check still
 runs separately. Alignment transfers machine results to the linked
-checkpoint. The [scalar schedule](Operations/ScalarSchedule.lean)
-still adapts the aligned rows for the recursive layout audit.
+checkpoint used by the [scalar schedule](Operations/ScalarSchedule.lean).
 
 [The scalar fixture](Operations/AlignedScalarRowsTest.lean)
 changes the order from `0 1 2 3` to `0 2 1 3` and returns 14 on both
 sides. Redirecting a read from `a` to `c` keeps the target IDs but gives
-21 and fails alignment. Both `exactLayout` and `checkpoint` still require
-the caller to prove equality across the two orders for their respective
-runners. The check covers entry exports. Other original modules' exports,
+21 and fails alignment. `checkpoint` still requires the caller to prove
+machine equality across the two orders. The check covers entry exports. Other original modules' exports,
 selector realization and physical readback remain separate obligations.
 
 **Inert rows in a cycle.** The [cycle test](Operations/CyclicEntryRowsTest.lean)
