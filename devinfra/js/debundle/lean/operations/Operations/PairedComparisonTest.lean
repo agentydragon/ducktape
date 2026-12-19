@@ -2,10 +2,40 @@ module
 
 import Operations.PairedComparison
 import Operations.MixedBatchFixture
+import Operations.AlignedScalarFixture
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations MixedBatchFixture
 
-public def main : IO Unit := do
+/-- Exercise the old gate and the reused evidence on the very same linked attempt. -/
+@[noinline] private def reference (s : GraphState) (a : MotionAttempt s) : Except Refusal Unit := do
+  let _ ← (CommonValidator.check a.pair).mapError Refusal.ofReason
+  let _ ← a.checkExports.get
+  return ()
+
+@[noinline] private def reused (s : GraphState) (a : MotionAttempt s) : Except Refusal Unit := do
+  let _ ← PairedComparison.certify s a.pair a.checkExports
+  return ()
+
+private def entryOnly : IO Unit := do
+  let entry := "main.mjs"
+  let input ← IO.ofExcept (add {} entry AlignedScalarFixture.sourceText)
+  let s ← IO.ofExcept ((GraphState.init [] entry input).mapError toString)
+  let dep := "values.mjs"
+  let moves : List MoveOperation := [⟨entry, dep, [0,1,2], .exact []⟩]
+  let a ← IO.ofExcept ((s.observeBeforeMotion [] moves [(entry,[dep])] .checked false).mapError (·.reason))
+  discard <| IO.ofExcept ((reused s a).mapError (·.reason))
+  discard <| IO.ofExcept ((reference s a).mapError (·.reason))
+  -- Repoint a free import without changing its statement or its entry's public name.
+  let q ← IO.ofExcept (AlignedScalarFixture.targetProgram true)
+  let redirected ← IO.ofExcept (checkProbePair s.installed q)
+  unless exportsMatchFrom redirected.before redirected.after do throw (IO.userError "expected equal entry exports")
+  let gate : ExportGate s q := Thunk.mk fun _ => .error (Refusal.ofReason "motion did not refuse first")
+  let .error why := PairedComparison.certify s redirected gate | throw (IO.userError "accepted redirected import")
+  unless why.reason == "candidate row mismatch" do throw (IO.userError why.reason)
+
+public def main (args : List String) : IO Unit := do
+  entryOnly
+  if args == ["profile"] then return
   for hidden in [true, false] do
     let s ← IO.ofExcept (fixture hidden)
     for reversed in [false, true] do
