@@ -29,34 +29,65 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
 	}
+	f := req.Fence
+	if f.GetEnvironmentUid() != req.EnvironmentUid || f.GetAssignmentGeneration() != req.AssignmentGeneration ||
+		f.GetIncarnationUid() != req.IncarnationUid || f.GetAcceptedBootId() != req.AcceptedBootId {
+		return nil, status.Error(codes.InvalidArgument, "Quiesce fence does not match route")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
+		return c.Quiesce(ctx, req.Request)
+	})
+}
+
+func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*emptypb.Empty, error) {
+	if f.GetSuspensionGeneration() <= 0 || !f.GetIfIdleSince().IsValid() {
+		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*emptypb.Empty, error) {
+		return c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince})
+	})
+}
+
+func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*emptypb.Empty, error) {
+	if f.GetSuspensionGeneration() <= 0 || f.IfIdleSince != nil {
+		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
+	}
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*emptypb.Empty, error) {
+		return c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration})
+	})
+}
+
+func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *environmentruntimepb.LifecycleFence, operation environmentruntimepb.LifecycleFence_Operation, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) (*T, error)) (*T, error) {
+	if f.GetOperation() != operation || f.EnvironmentUid == "" || f.IncarnationUid == "" || f.AcceptedBootId == "" || f.AssignmentGeneration == 0 {
+		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle assignment or wrong operation")
+	}
 	ctx, cancel := context.WithTimeout(ctx, p.gateway.timeout)
 	defer cancel()
 	observer := p.gateway.observer
-	if err := observer.waitForDrain(ctx, req.EnvironmentUid, req.AssignmentGeneration); err != nil {
+	if err := observer.waitForDrain(ctx, f.EnvironmentUid, f.AssignmentGeneration); err != nil {
 		return nil, err
 	}
-	if err := p.authorize(ctx, req.Fence, req.EnvironmentUid, req.AssignmentGeneration, environmentruntimepb.LifecycleFence_QUIESCE); err != nil {
-		return nil, err
+	admit := func() (*runtimeConnection, error) {
+		if _, err := p.gateway.Authority.Check(ctx, f); err != nil {
+			return nil, err
+		}
+		return observer.admitLifecycle(f)
 	}
-	connection, err := observer.admitQuiesce(req)
+	connection, err := admit()
 	if err != nil {
 		return nil, err
 	}
-	response, err := connection.runtime.Quiesce(ctx, req.Request)
+	response, err := call(ctx, connection.runtime)
 	if err != nil {
 		return nil, err
 	}
-	// The command may have taken effect. Never retry it or accept a late receipt
-	// after a withdrawal or reconnect, even if the same boot reappears.
-	if err := p.authorize(ctx, req.Fence, req.EnvironmentUid, req.AssignmentGeneration, environmentruntimepb.LifecycleFence_QUIESCE); err != nil {
-		return nil, err
-	}
-	current, err := observer.admitQuiesce(req)
+	// Never replay a command or accept a stale receipt after withdrawal or reconnect.
+	current, err := admit()
 	if err != nil {
 		return nil, err
 	}
 	if current != connection {
-		return nil, status.Error(codes.Aborted, "Runtime connection changed during Quiesce")
+		return nil, status.Error(codes.Aborted, "Runtime connection changed during lifecycle call")
 	}
 	return response, nil
 }
@@ -158,11 +189,3 @@ func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*environmentRuntimeProxy)(nil)
-
-func (p *gatewayLifecycle) authorize(ctx context.Context, fence *environmentruntimepb.LifecycleFence, uid string, generation uint64, operation environmentruntimepb.LifecycleFence_Operation) error {
-	if fence.GetEnvironmentUid() != uid || fence.GetAssignmentGeneration() != generation || fence.GetOperation() != operation {
-		return status.Error(codes.InvalidArgument, "lifecycle fence does not match request")
-	}
-	_, err := p.gateway.Authority.Check(ctx, fence)
-	return err
-}

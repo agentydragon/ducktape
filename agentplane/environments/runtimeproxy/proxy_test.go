@@ -68,7 +68,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
 		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
 	}
-	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, Operation: environmentruntimepb.LifecycleFence_QUIESCE}
+	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_QUIESCE}
 	reject := func(want codes.Code) {
 		t.Helper()
 		if response, err := service.Quiesce(t.Context(), req); response != nil || status.Code(err) != want {
@@ -80,15 +80,19 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	req.AcceptedBootId = ""
 	reject(codes.InvalidArgument)
 	req.AcceptedBootId = "old-boot"
+	req.Fence.AcceptedBootId = "old-boot"
 	reject(codes.Aborted)
 	req.AcceptedBootId = "boot"
+	req.Fence.AcceptedBootId = "boot"
 	a.Generation++
 	reject(codes.Aborted)
 	req.AssignmentGeneration = a.Generation
 	req.Fence.AssignmentGeneration = a.Generation
 	req.IncarnationUid = "old-pod"
+	req.Fence.IncarnationUid = "old-pod"
 	reject(codes.Aborted)
 	req.IncarnationUid = "pod"
+	req.Fence.IncarnationUid = "pod"
 	authority.err = status.Error(codes.FailedPrecondition, "lost leadership")
 	reject(codes.FailedPrecondition)
 	authority.err = nil
@@ -440,5 +444,59 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	server.connections.remove(connection, errSupersededConnection)
 	if _, err := fencedWatch.Recv(); status.Code(err) != codes.Aborted {
 		t.Fatalf("invalidated HarnessHost watch = %v, want Aborted", err)
+	}
+}
+
+func (r *quiesceRuntime) PrepareSuspend(_ context.Context, req *environmentruntimepb.PrepareSuspendRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	r.calls++
+	if req.Generation != 5 || req.GetIfIdleSince().GetNanos() != 12000 {
+		return nil, status.Error(codes.Aborted, "lost checkpoint guard")
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (r *quiesceRuntime) ResumeAdmission(_ context.Context, req *environmentruntimepb.ResumeAdmissionRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	r.calls++
+	if req.Generation != 5 {
+		return nil, status.Error(codes.Aborted, "lost checkpoint generation")
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func TestGatewayCheckpointRequiresAuthorizedPhaseAndIdleGuard(t *testing.T) {
+	runtime := &quiesceRuntime{}
+	id := &sandboxreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
+	gateway := assignedGateway(t, &runtimeConnection{
+		destination: runtimeDestination{identity: id, podUID: "pod", target: "localhost:9090"},
+		podUID:      "pod", bootID: "boot", runtime: runtime,
+	})
+	a := gateway.observer.assignments[id.Uid]
+	a.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
+	authority := &testAuthority{}
+	gateway.Authority = authority
+	service := &gatewayLifecycle{gateway: gateway}
+	f := &environmentruntimepb.LifecycleFence{
+		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
+		Operation: environmentruntimepb.LifecycleFence_PREPARE, SuspensionGeneration: 5,
+	}
+	if _, err := service.PrepareSuspend(t.Context(), f); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing idle guard: %v", err)
+	}
+	f.IfIdleSince = &timestamppb.Timestamp{Seconds: 42, Nanos: 12000}
+	if _, err := service.PrepareSuspend(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	f.IfIdleSince = nil
+	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("prepare authorization reused for resume: %v", err)
+	}
+	f.Operation = environmentruntimepb.LifecycleFence_RESUME
+	authority.err = status.Error(codes.FailedPrecondition, "superseded checkpoint")
+	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("stale resume: %v", err)
+	}
+	authority.err = nil
+	if _, err := service.ResumeAdmission(t.Context(), f); err != nil || runtime.calls != 2 {
+		t.Fatalf("resume: %v, total calls %d", err, runtime.calls)
 	}
 }

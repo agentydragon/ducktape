@@ -312,7 +312,7 @@ func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeCon
 	return o.admitLocked(uid, expected, held)
 }
 
-func (o *AssignmentObserver) admitQuiesce(req *environmentruntimepb.GatewayQuiesceRequest) (*runtimeConnection, error) {
+func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	c, err := o.admitLocked(req.EnvironmentUid, req.IncarnationUid, true)

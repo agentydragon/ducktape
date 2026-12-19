@@ -37,6 +37,8 @@ service EnvironmentRuntime {
 // Served only by the Runtime Gateway. The controller names the exact draining
 // assignment; the gateway forwards only the inner request to EnvironmentRuntime.
 service GatewayLifecycle {
+  rpc PrepareSuspend(LifecycleFence) returns (google.protobuf.Empty);
+  rpc ResumeAdmission(LifecycleFence) returns (google.protobuf.Empty);
   rpc Quiesce(GatewayQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
 }
 
@@ -64,8 +66,14 @@ message LifecycleFence {
   enum Operation {
     UNSPECIFIED = 0;
     QUIESCE = 1;
+    PREPARE = 2;
+    RESUME = 3;
   }
   Operation operation = 6;
+  string incarnation_uid = 7;
+  string accepted_boot_id = 8;
+  int64 suspension_generation = 9;
+  google.protobuf.Timestamp if_idle_since = 10;
 }
 
 message WatchStateRequest {

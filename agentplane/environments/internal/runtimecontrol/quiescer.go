@@ -110,6 +110,7 @@ func (g *LifecycleGateway) Close() error { return g.conn.Close() }
 
 func (g *LifecycleGateway) fence(sb *sandboxapi.Sandbox, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
 	return &environmentruntimepb.LifecycleFence{
+		IncarnationUid: sb.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: sb.Status.RuntimeAssignment.AcceptedBootID,
 		Holder: g.holder, EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID),
 		ResourceVersion: sb.ResourceVersion, AssignmentGeneration: uint64(sb.Status.RuntimeAssignment.Generation), Operation: op,
 	}
