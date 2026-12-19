@@ -4,7 +4,9 @@
 # and install it via helm CLI after the k8s API is reachable.
 
 locals {
-  cilium_version      = "1.19.8"
+  # The agent probes eBPF helpers against each node's kernel at startup, so this version and the
+  # NixOS workers' kernel series (nix/nixos/modules/kernel-series.nix) must be moved together.
+  cilium_version      = "1.19.12"
   gateway_api_version = "v1.5.1"
 }
 

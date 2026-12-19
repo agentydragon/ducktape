@@ -115,7 +115,7 @@ Nebula endpoints and you get a tunnel-in-tunnel amplification loop. Incident:
 
 Cilium's Terraform-owned Helm values enable `loadBalancer.serviceTopology`.
 Individual Services opt in with `spec.trafficDistribution: PreferClose`, the name
-supported by pinned Cilium 1.19.8. The EndpointSlice controller supplies zone hints;
+supported by the pinned Cilium. The EndpointSlice controller supplies zone hints;
 Cilium filters eligible backends using the client node's zone. Without a matching
 zone it falls back to other eligible backends. Inspect the actual hints and agent
 backend maps when diagnosing selection. `internalTrafficPolicy: Local` takes
