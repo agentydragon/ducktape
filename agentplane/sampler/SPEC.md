@@ -378,8 +378,9 @@ sends `previous_response_id` and only the items after the previous request's inp
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
 move, and any other request carry the full context. A continued request the provider refuses before streaming is
 resent once in full within the same attempt. With `transport: RESPONSES_TRANSPORT_WEBSOCKET`, each sampling request
-is one `response.create` frame on a Responses WebSocket that the resident Session keeps open, and `continuation`
-continues the socket's previous response without `store`. The handshake carries the Session's attribution but no
+is one `response.create` frame on a Responses WebSocket that the resident Session keeps open. The Session reads the
+socket between calls too, so it answers the provider's pings. `continuation` continues the socket's previous response
+without `store`. The handshake carries the Session's attribution but no
 step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
 failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A call that
 ends early sends `response.interrupt` for its response and keeps the socket when the provider acknowledges it and ends
