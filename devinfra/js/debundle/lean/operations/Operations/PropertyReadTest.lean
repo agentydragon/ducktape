@@ -78,9 +78,32 @@ private def checkRotation : IO Unit := do
       throw (IO.userError "missing installed all-budget rotation")
     have _drained := fun w hw d fuel => MachineCheckpoint.transfer (placed.checked.before w hw d fuel)
 
+private def checkMixed : IO Unit := do
+  -- The first two scalars cross without a host read. Moving seed past
+  -- saved then requires the descriptor in the state reached after marker.
+  let rotate (flip : Bool) : Program :=
+    let a : Nat × Stmt := (0, .decl .const "seed" (.num 7))
+    let b : Nat × Stmt := (1, .decl .const "marker" (.bool true))
+    let c : Nat × Stmt := (2, .decl .var "saved" capture)
+    ⟨"entry", [⟨"entry", [], if flip then [b,c,a] else [a,b,c], [("out", "saved")]⟩]⟩
+  for flip in [false, true] do
+    let pair ← IO.ofExcept (checkProbePair (rotate flip) (rotate !flip))
+    let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+    let positions := if flip then [1,0] else [0,1]
+    let replay := fun ps steps => MachineCapture.script? ps pair.before.ready work.left work.right steps
+    unless (replay [.ecmascript] positions).isSome do throw (IO.userError "missing mixed rotation")
+    let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "Object"] [.ecmascript]
+    if (replay filtered positions).isSome || (replay [.ecmascript] positions.reverse).isSome then
+      throw (IO.userError "mixed rotation lost its promise or target")
+    let move ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    let .behavioral .allOutcomes (.machine _) (.conditional family ..) := move.proof
+      | throw (IO.userError "mixed rotation lost the admitted machine proof")
+    have _drained := fun w hw d fuel => MachineCheckpoint.transfer (family.before w hw d fuel)
+
 public def main : IO Unit := do
   checkReachedPrefix
   checkRotation
+  checkMixed
   let w := HostPremises.ecmascript.specialize World.probe
   have admitted : HostPromise.Worlds [.ecmascript] w := by
     intro p hp

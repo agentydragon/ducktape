@@ -1,7 +1,6 @@
 module
 
 public import Operations.EffectBridge
-public import Operations.MachineCapture
 public import Operations.MachinePrefix
 public import Operations.SharedPrefix
 public import Operations.StableProjection
@@ -37,8 +36,6 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
         ((next.cellAt c).bind Binding.value).isSome) :
       Step ps ready (pre ++ [(i, .decl k x e, env), (j, .decl l y f, env')])
         (pre ++ [(j, .decl l y f, env'), (i, .decl k x e, env)])
-  | capture {pre a b} (walk : MachineCapture.Walk ps [a,b] [b,a] ready pre) :
-      Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
 
 abbrev Trace (ps : List HostPromise) (ready : State World.probe) :=
   ExactProjectedSwap.ExchangeTrace (Step ps ready)
@@ -65,11 +62,6 @@ def lexical? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     else none
   | _, _ => none
 
-/-- Resolve a promised property at the store reached by the original rows. -/
-def capture? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a]))) :=
-  (MachineCapture.crossing? ps ready pre a b).map fun h => ⟨.capture h.down⟩
-
 /-- A proof-only replacement may justify one crossing. The trace still
 advances the original rows and compares the submitted target verbatim. -/
 private def projectedPair? (ps : List HostPromise) (ready : State World.probe)
@@ -94,7 +86,7 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
     | _ => false
   let rule (pre : List LinkedUnit) (x y : LinkedUnit) :
       Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) :=
-    lexical? ps ready pre x y <|> capture? ps ready pre x y <|>
+    lexical? ps ready pre x y <|>
       ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩) <|>
       (if eligible then projectedPair? ps ready pre x y else none)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)

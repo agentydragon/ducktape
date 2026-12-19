@@ -2628,7 +2628,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_effect_bridge",
-        ":operations_machine_capture",
         ":operations_machine_prefix",
         ":operations_shared_prefix",
         ":operations_stable_projection",
@@ -2657,18 +2656,13 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
-        "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
-        "EsmSplit.Approaches.Operations.StableRead.firstRuns",
         "EsmSplit.Approaches.Operations.StableRead.lexical?",
-        "EsmSplit.Approaches.Operations.StableRead.rowRun",
-        "EsmSplit.Approaches.Operations.StableRead.swapWith",
         "EsmSplit.Approaches.Operations.StableRead.projectedRows",
         "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
-        "EsmSplit.Approaches.Operations.StableRead.walkRuns",
     ],
     deps = [
         ":operations_stable_projection_audit",
@@ -2701,6 +2695,7 @@ lean_library(
     srcs = ["Operations/MachineCapture.lean"],
     module_system = True,
     deps = [
+        ":operations_linked_exchange",
         ":operations_machine_exchange",
         ":operations_machine_intrinsic_budget",
         ":operations_machine_schedule",
@@ -2718,6 +2713,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCapture.First.machine",
         "EsmSplit.Approaches.Operations.MachineCapture.Walk.machine",
         "EsmSplit.Approaches.Operations.MachineCapture.Script.machine",
+        "EsmSplit.Approaches.Operations.MachineCapture.crossing?",
         "EsmSplit.Approaches.Operations.MachineCapture.first?",
     ],
     deps = [":operations_machine_capture"],
@@ -5676,6 +5672,7 @@ executable_test(
     src = "Operations/EffectBridgeTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_prefix",
         ":operations_stable_read",

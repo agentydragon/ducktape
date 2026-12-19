@@ -1,5 +1,6 @@
 module
 
+public import Operations.LinkedExchange
 public import Operations.MachineExchange
 public import Operations.MachineIntrinsicBudget
 public import Operations.MachineSchedule
@@ -134,11 +135,20 @@ inductive Crossing (ps : List HostPromise) (s : State World.probe) :
     List LinkedUnit → List LinkedUnit → Prop where
   | swap {pre a b tail} (walk : Walk ps [a,b] [b,a] s pre) :
       Crossing ps s (pre ++ a :: b :: tail) (pre ++ b :: a :: tail)
+  | linked {pre a b tail} (pair : MachineExchange.PairAt (fun w t => ∃ d, t = linkState w d s) pre a b) :
+      Crossing ps s (pre ++ a :: b :: tail) (pre ++ b :: a :: tail)
 
 theorem Crossing.machine {ps s us vs} (cross : Crossing ps s us vs) :
     ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
   cases cross with
+  | @linked pre a b tail pair =>
+    intro w _ d n
+    apply MachineExchange.afterPrefix
+    intro mid ran
+    change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
+    rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply,
+      pair w n _ ⟨d,rfl⟩ mid ran]
   | @swap pre a b tail walk =>
     intro w hw d n
     have left : pre ++ a :: b :: tail = (pre ++ [a,b]) ++ tail := by simp
@@ -163,7 +173,9 @@ theorem Script.machine {ps s us vs} (script : Script ps s us vs) :
 def script? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
     (positions : List Nat) : Option (PLift (Script ps s us vs)) :=
   MachineExchange.foldScript? (R := Script ps s) (S := Crossing ps s) Script.done Script.step
-    (fun pre a b _ => (crossing? ps s pre a b).map fun h => ⟨.swap h.down⟩)
+    (fun pre a b _ =>
+      ((crossing? ps s pre a b).map fun h => ⟨.swap h.down⟩) <|>
+        ((LinkedExchange.step? s pre a b).map fun h => ⟨.linked h.down⟩))
     us vs positions
 
 /-- Startup requires only the machine half of the comparison. -/

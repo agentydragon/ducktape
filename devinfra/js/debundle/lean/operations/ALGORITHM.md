@@ -1687,6 +1687,15 @@ comparison checks the target's captures and scopes. Filtering either the
 Object binding or its defineProperty observation prevents the crossing.
 An empty script cannot substitute a different initializer.
 
+For the rotation to `marker, saved, seed`, position 0 exchanges the two
+ordinary declarations and position 1 crosses the promised read. The
+[same script](Operations/MachineCapture.lean) uses the linked machine rule
+for an ordinary pair at the state reached by its current prefix. It then
+checks the property against the effective promises. The reverse script
+checks the same obligations in reverse order. The [test](Operations/PropertyReadTest.lean)
+rejects reversing the positions without reversing the schedules and
+filtering out the required binding.
+
 [Prefix checks](Operations/EffectBridgeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
 dead zone. [Staged moves](Operations/InstalledPropertyReadTest.lean) check
