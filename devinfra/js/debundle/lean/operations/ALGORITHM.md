@@ -6,9 +6,9 @@ dependency now runs the write before a snapshot. Answer two questions:
 does the whole layout link the same operations to the same cells, and
 does the resulting execution order preserve every required dependency?
 
-**First consolidate the ordered proof and publication consumer on one
-suspending machine. Then [prove calls after drain](#after-drain).** Resolve the
-authored request lists once and check their binding and effect obligations.
+**Keep startup and [later calls](#after-drain) distinct.** Strict ordered
+files require all-bound machine agreement and separate synchronous evidence.
+Resolve the authored request lists once and check their binding and effect obligations.
 Compare two complete linked schedules. Derive one
 effect summary per common action. Scan the source once with target positions
 to check conflicts. Use adjacent exchanges in the proof only. Require
@@ -95,7 +95,7 @@ chosen bound.
 uses the saved machine witness at the reference bound. Only
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
 check on that pair of probe links, before staging. A missing first-tick
-proof refuses publication even if both machines would finish normally
+proof refuses publication even if both programs would finish normally
 at the reference bound. Failure to prove agreement need not mean the
 first ticks differ. AST-only checks, placement previews and behavioral
 layouts have no new requirement.
@@ -107,7 +107,8 @@ for every admitted world, common display and fuel. Normal completion
 still needs the witnessed source run and drain at the chosen parameters.
 The synchronous layout proof remains a separate requirement.
 
-`published` takes a successful operation log and a supplied checked readback.
+The separate [`FixedLayout.published`](Operations/FixedLayoutContract.lean)
+theorem takes a successful operation log and a supplied checked readback.
 The log preserves resolved name/address pairs for each original module
 whose exports resolve in the source link. This says nothing about starting
 those modules as separate entries.
@@ -116,31 +117,32 @@ template reinstallation. Equal fuel stops alone cannot certify startup:
 the caller supplies normal source execution and checkpoint equality at
 `final.startupDisplay` in the same admitted world and at the same machine
 bound. The theorem recovers the candidate states before and after the drain.
-The strict CLI still needs to instantiate this interface, enforce the flags
-and deployment above, and bind the frozen intent and verified paths and
-bytes to that readback. Changes to source lowering need their own proof.
+This theorem alone does not bind the frozen intent, flags, deployment
+paths and bytes to that readback. Changes to source lowering need their
+own proof.
 
 ### After drain
 
-Start from the reinstalled program and its certified normal post-drain
-state. [InstalledExact.observe](Operations/InstalledExact.lean) deals
-with a pre-drain observation. [Ordered clients](Operations/OrderedPublication.lean)
-use a direct-call schedule. Neither supplies this post-drain sequence.
+In the [live counter](Operations/LiveThrowFixture.lean), `stage` checks
+the ordered layout and rereads the staged files. It projects
+`PublishedStartup.family` onto the program `q` reinstalled from those
+files. At the final display and reference fuel, this transfers the
+witnessed normal source run in `World.probe` through the drain to `q`.
 
-Resolve unique exports on both links. Read two names for the same live
-cell and retain the same callable identity. For each modeled call, fix
-the receiver, arguments, host assumptions, display and original budget.
-Run [Machine.call](../EsmSplit/CoreJS/Machine.lean) from the preceding
-state. Match completion (return or user throw), value and object identity,
-output, host effects and full successor state. Require the source step
-to reach the claimed completion. Equal stops or exhaustion do not suffice.
+Before promotion, `observe` supplies that `StartupAt`, certified output,
+both checked links and unique resolved entry exports to
+[MachineClient.installed](Operations/MachineClient.lean). The common
+drained state and identical live lookup give equal results for the same
+modeled computation. Here that computation is the whole held-reader
+exercise. A chosen prefix could also be the client. Neither application
+alone proves progress or connects the intermediate states of this run.
 
-For example, read 0, call a writer that stores and returns 1, then
-call a writer that stores 2 and throws. Catch the throw and read 2 through both aliases.
-Restarting from the normal startup state, rolling back the write or
-substituting a snapshot fails this test. Restrict the first proof to
-synchronous calls without queued work or reentry. Retained callbacks
-and later drains need their own transitions.
+The fixture separately requires success on both links. Next, use that
+same source success to recover the state after each call and show how
+it feeds the next one. `MachineClient.caught` runs the handler in the
+throw's successor state for a user exception. Apply this at both throws;
+engine diagnostics bypass the handler. Keep receiver, arguments and call
+budget fixed on both sides. Later drains and reentry remain outside this case.
 
 ### Acorn checkpoint
 
@@ -1459,11 +1461,11 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Follow the [single plan](PLAN.md#current-priorities).
-Retire the recursive interpretation of ordered links first. Require the
-ordered machine proof at the strict publication gate. Keep link and export checks, the original machine bound,
-witnessed startup and physical readback. Require a dependency audit
-through diagnostics as well as the success path.
+**Replacement gates.** Keep strict ordered publication and the
+[CLI runtime guard](Operations/RuntimeGuardTest.lean). The guard checks
+emitted calls after proof erasure. Removing the recursive interpretation
+of ordered links still requires the [synchronous bridge](PLAN.md#stage-o)
+or an approved contract revision. Audit proof and build dependencies separately.
 
 ## Design updates
 

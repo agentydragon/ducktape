@@ -61,17 +61,26 @@ test those assumptions.
 
 ## What to investigate first
 
-Follow [PLAN's two priorities](PLAN.md#current-priorities). First verify
-the [ordered proof and consumer](PLAN.md#stage-o) through reinstallation.
-Check `operations_startup_transfer_axioms_test` for the separate reference
+**[Strict ordered files](PLAN.md#stage-o).** Check
+`operations_startup_transfer_axioms_test` for the separate reference
 and publication conditions and `startup_display_axioms_test` for readback.
 Run `batch_move_test` and `operations_graph_realization_test` on the mixed
-block. Project the ordered family on the reinstalled output without
-checking the schedule again. Keep `operations_ordered_placement_no_eval_test`
-and extend the dependency audit to the migrated consumer. With ordered machine evidence, live
-exports and normal post-drain states, test the [caller sequence](PLAN.md#after-startup-a-stateful-caller):
-mutate, throw after a write and reread both aliases from the caught
-state. The remaining checks below are regression references.
+block. Keep `operations_ordered_placement_no_eval_test` for imports.
+The [runtime guard](Operations/RuntimeGuardTest.lean)
+(`operations_runtime_guard_test`) follows emitted calls and closure targets
+from CLI `main` after erasure. It requires `Machine.run` and rejects paths
+to `Eval`. Proof dependencies still need their own audits.
+
+**[Held reader](PLAN.md#after-startup-a-stateful-caller).** Run
+[`corpus_exports_test`](corpus_exports_test.mjs). It invokes the
+[graph runner](Operations/GraphRealizationTest.lean) with `live-throw`,
+outside the default suite. The [fixture](Operations/LiveThrowFixture.lean)
+requires successful source and reinstalled runs before promotion. Node
+checks the held reader, both aliases and snapshot on source and output,
+including both caught throws. Audit `stage` and `observe` with
+`live_throw_fixture_axioms_test`, and `installed` and `caught` with
+`machine_client_axioms_test`. The next proof must connect intermediate
+states of that same successful exercise.
 
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
