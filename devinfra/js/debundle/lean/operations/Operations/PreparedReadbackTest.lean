@@ -1,11 +1,12 @@
 module
 
 import Operations.PreparedReadback
+import Operations.ScalarJoined
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
 
-open CoreJS EsmSplit EsmSplit.Approaches.Operations ModuleFiles
+open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations ModuleFiles
 
 private def suite (root : System.FilePath) : IO Unit := do
   let entry := "entry.mjs"
@@ -37,7 +38,17 @@ private def suite (root : System.FilePath) : IO Unit := do
         let verdict ← certifyOutput (α := Unit) outputs out (root / "work") fun tree => do
           if !redirect then
             let ⟨physical⟩ ← IO.ofExcept (PreparedReadback.check input source parts program tree)
-            have _installed := physical.installed install
+            let ⟨schedule⟩ ← IO.ofExcept (ScalarSchedule.check attempt.pair)
+            let src ← IO.ofExcept (ScalarStartup.source source.installed v.startupDisplay 128)
+            let run : ScalarJoined.Verified input source v 128 tree :=
+              ScalarJoined.Verified.ofSchedule (physical.installed install) schedule src
+            have same := Except.ok.inj (run.installed.symm.trans (physical.installed install))
+            let link : CheckedLink run.program ScalarStartup.world v.startupDisplay :=
+              same.symm ▸ attempt.pair.after.forWorld ScalarStartup.world v.startupDisplay
+            let api ← IO.ofExcept (EntryExports.resolve run.program.entry link.linked)
+            let some addr := api.lookup "result" | throw (IO.userError "missing result export")
+            let .ok (.num 11) _ := readCell addr run.source.final |
+              throw (IO.userError "wrong result after startup")
             let .error "prepared parts differ from the inspected program" :=
                 PreparedReadback.check input source parts source.checked.program tree |
               throw (IO.userError "misidentified the inspected program")

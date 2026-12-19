@@ -1,5 +1,6 @@
 module
 
+public import Operations.InstalledStartup
 public import Operations.ScalarSchedule
 public import Operations.ScalarStartup
 
@@ -9,16 +10,8 @@ namespace EsmSplit.Approaches.Operations.ScalarJoined
 
 open CoreJS CoreJS.LinkedBehavior ModuleFiles
 
-/-- The program returned by the callback is the one reinstalled from this
-tree. Its checkpoint and final state use the same world, display and fuel
-as the normal source run. -/
-structure Verified (input : GraphInput) (initial final : GraphState) (fuel : Nat) (tree : Readback) where
-  program : Program
-  installed : reinstall (GraphRealization.decode input final tree) final.templates = .ok program
-  source : MachineStartup.Evidence [.ecmascript] initial.installed ScalarStartup.world final.startupDisplay fuel
-  outcomes : Strength.Holds .allOutcomes (HostPromise.Worlds [.ecmascript]) initial.installed program
-  checkpoint : beforeJobs ScalarStartup.world final.startupDisplay fuel program = .ok () source.evaluated
-  normal : Machine.runProgram ScalarStartup.world final.startupDisplay fuel program = .ok () source.final
+abbrev Verified (input : GraphInput) (initial final : GraphState) (fuel : Nat) (tree : Readback) :=
+  InstalledStartup.Receipt [.ecmascript] input initial final tree ScalarStartup.world fuel
 
 /-- Package execution evidence for a prepared, reinstalled target. The caller
 checks placement and staged files separately. No accepted operation log is
@@ -28,10 +21,8 @@ def Verified.ofSchedule {input initial final fuel tree q}
     {links : CheckedProbePair initial.installed q} {mode : ScalarSchedule.Mode}
     (schedule : ScalarSchedule.Witness links mode)
     (src : MachineStartup.Evidence [.ecmascript] initial.installed ScalarStartup.world final.startupDisplay fuel) :
-    Verified input initial final fuel tree := by
-  let c := schedule.exactLayout [.ecmascript]
-  have result := ScalarStartup.transfer c src (schedule.checkpoint _ _ _)
-  exact ⟨q, installed, src, c.allOutcomes, result.1, result.2.2⟩
+    Verified input initial final fuel tree :=
+  InstalledStartup.Receipt.ofExact installed (schedule.exactLayout [.ecmascript]) src (schedule.checkpoint _ _ _)
 
 /-- Run inside the staging callback, before rename. The strict log is
 still needed for realization. Both execution equalities come from checking
