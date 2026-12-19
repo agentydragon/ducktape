@@ -37,9 +37,19 @@ service EnvironmentRuntime {
 // Served only by the Runtime Gateway. The controller names the exact draining
 // assignment; the gateway forwards only the inner request to EnvironmentRuntime.
 service GatewayLifecycle {
+  // Only after the controller has bound this boot over its own authenticated connection.
+  rpc Observe(ObserveBoundRuntimeRequest) returns (stream WatchStateResponse);
   rpc PrepareSuspend(LifecycleFence) returns (google.protobuf.Empty);
   rpc ResumeAdmission(LifecycleFence) returns (google.protobuf.Empty);
   rpc Quiesce(GatewayQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+}
+
+message ObserveBoundRuntimeRequest {
+  string environment_uid = 1;
+  string incarnation_uid = 2;
+  string boot_id = 3;
+  string expected_peer_uri = 4;
+  string host = 5;
 }
 
 message GatewayQuiesceRequest {
