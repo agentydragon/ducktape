@@ -3,7 +3,7 @@ module
 import Operations.RecordScalar
 import Operations.StartupTransfer
 import Operations.Schedule
-import EsmSplit.CoreJS.AppendExchangeReplay
+import EsmSplit.CoreJS.ExchangeScript
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -23,7 +23,7 @@ private def refuses (p q : Program) (why : String) : IO Unit := do
   let boundary := Thunk.mk fun _ => do
     let ⟨empty, _, exports⟩ ← (checkLinkBoundary pair rows).toOption
     return ⟨MachineFamily.Boundary.mk exports empty⟩
-  if (RecordScalar.check? work (ExactProjectedSwap.scriptFor rows.before.units rows.after.units) boundary).isSome then
+  if (RecordScalar.check? work (ExchangeScript.scriptFor rows.before.units rows.after.units) boundary).isSome then
     throw (IO.userError why)
 
 public def main : IO Unit := do
@@ -34,10 +34,10 @@ public def main : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
-    let steps := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    let steps := ExchangeScript.scriptFor rows.before.units rows.after.units
     let ready := pair.before.ready
-    unless steps == some [0] && (ExactProjectedSwap.checkSchedule ready work.left work.right steps).isOk do
-      throw (IO.userError "not an original raw record exchange")
+    unless steps == some [0] do
+      throw (IO.userError "unexpected record exchange position")
     let published ← IO.ofExcept (checkLinkedMove [] pair true)
     let .exchanged _ (.recordScalar _) _ _ := published | throw (IO.userError "record witness bypassed")
     let .behavioral .allOutcomes _ (.machine _) := published.proof

@@ -26,7 +26,7 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
   let us := work.rows.before.units
   let vs := work.rows.after.units
-  let script := ExactProjectedSwap.scriptFor us vs
+  let script := ExchangeScript.scriptFor us vs
   let [box,ctor,lit] := work.left | throw (IO.userError "expected three active rows")
   unless script == some [1,0] && (MachineExchange.checkOrdered [lit,box,ctor] work.right).isOk do
     throw (IO.userError "unexpected reader exchange")

@@ -23,7 +23,7 @@ private def check (a b : Program) (allowed : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [2] do throw (IO.userError "wrong exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   for (ps, native) in [([HostPromise.nativeArrayIteration], true), ([], false)] do

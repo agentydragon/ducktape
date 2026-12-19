@@ -7,7 +7,7 @@ import Operations.RetainedDelivery
 import Operations.GraphRealization
 import Operations.GraphTrace
 import Operations.NormalExport
-import EsmSplit.CoreJS.AppendExchangeReplay
+import Operations.LinkedExchange
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedBehavior
@@ -312,14 +312,15 @@ def test : IO Unit := do
       rw [context.2, initialPromises]
       simp [HostPromise.Worlds]
     let (pair, ⟨startup⟩) ← IO.ofExcept (moved.checkSavedStartup admitted strength)
-    let sourceUnits := captureUnits (OrderedMachine.active pair.before)
-    let candidateUnits := captureUnits (OrderedMachine.active pair.after)
+    let sourceUnits := OrderedMachine.active pair.before
+    let candidateUnits := OrderedMachine.active pair.after
     unless sourceUnits.map LinkedUnit.id != candidateUnits.map LinkedUnit.id do
       throw (IO.userError "the module move did not transpose linked initializer order")
-    match ExactProjectedSwap.checkScheduleSteps pair.before.ready sourceUnits candidateUnits with
-    | .error why => throw (IO.userError s!"the full actual exchange was not checked: {why.reason}")
-    | .ok (steps, _) =>
-      unless steps > 0 do throw (IO.userError "the exact schedule check recorded no transposition")
+    let plan := ExchangeScript.scriptFor sourceUnits candidateUnits
+    unless plan.any (!·.isEmpty) do throw (IO.userError "missing transposition")
+    let .ok _ := MachineExchange.checkStepsFor (LinkedExchange.step? pair.before.ready)
+        sourceUnits candidateUnits plan
+      | throw (IO.userError "the full actual exchange was not checked")
     let display := moved.startupDisplay
     let ⟨count, same⟩ ← registration pair
     let .error "incomplete machine prefix" :=

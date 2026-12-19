@@ -3,7 +3,6 @@ module
 public import Operations.SuspendedPrefix
 public import Operations.OrderedMachine
 public import Operations.GraphRealization
-public import EsmSplit.CoreJS.ExactProjectedSwap
 
 @[expose] public section
 

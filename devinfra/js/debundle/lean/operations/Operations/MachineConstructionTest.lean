@@ -68,7 +68,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
   if directExchange then
     let rows := OrderedMachine.scheduleRows layout.pair
     let work := MachineFamily.prepare layout.pair rows
-    let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary layout.pair rows).mapError (·.reason))
     unless (JointDecision.regexp? moved.promises work plan (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome do
       throw (IO.userError "installed native constructor and literal missed the joint placement")
@@ -119,7 +119,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
       | _ => throw (IO.userError "unexpected reader machine result")
     let us := work.rows.before.units
     let vs := work.rows.after.units
-    let script := ExactProjectedSwap.scriptFor us vs
+    let script := ExchangeScript.scriptFor us vs
     unless script == some [1,0] do throw (IO.userError s!"unexpected reader script: {repr script}")
     let plan := Thunk.mk fun _ => script
     let check := MachineRegExp.factoryReader? moved.promises original.link.ready work.left work.right

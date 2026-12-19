@@ -5,9 +5,6 @@ public import Operations.PrefixOutcomes
 
 @[expose] public section
 
-/-! Compatibility proofs for the recursive evaluator. Machine cursors
-obtain their own evidence on each link and do not use these transfers. -/
-
 namespace EsmSplit.Approaches.Operations.ExchangeCut
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
@@ -28,55 +25,57 @@ private theorem splitAtCall {left tail pre rest : List LinkedUnit} {u : LinkedUn
       obtain ⟨mid, rfl, eq⟩ := ih (fun h => outside (List.mem_cons_of_mem _ h)) cut'
       exact ⟨mid, rfl, eq⟩
 
-/-- One source witness suffices. No target run or particular reply is
-assumed. The suspension must succeed, so a stop cannot supply the hit. -/
+/-- A source witness fixes the declaration ID and machine cut before the
+host replies. An abrupt prefix cannot furnish the successful run. -/
+def Hit {w : World} {n : Nat} (p : Program) (d : Display) (id : Nat)
+    (c : MachineSites.Cut w n .lexical) : Prop :=
+  ∃ (l : CheckedLink p w d)
+    (a : MachineSites.Found n (executableUnits l) l.ready .lexical),
+    l.ready.region = 0 ∧ OrderedMachine.compatible (executableUnits l) (OrderedMachine.active l) = true ∧
+    a.id = id ∧ a.cut = c
+
+theorem Hit.reached {w : World} {n id : Nat} {p : Program} {d : Display}
+    {c : MachineSites.Cut w n .lexical} (h : Hit p d id c) : MachineSites.Reached p d c := by
+  obtain ⟨l,a,root,ok,_,rfl⟩ := h
+  exact .captured l root ok a
+
 theorem Checked.reaches {p q : Program} (proof : Checked p q)
-    {w : World} {display : Display} {n id : Nat} {c : OpenCall w} {s : State w}
+    {w : World} {d : Display} {n id : Nat} {c : MachineSites.Cut w n .lexical}
     (outside : id ∉ proof.left.map LinkedUnit.id)
-    (hit : Reaches p display callFn n id c s) : Reaches q display callFn n id c s := by
-  obtain ⟨linked, pre, env, x, f, args, rest, root, cut, reached⟩ := hit
-  have eq := linked.equation.symm.trans (link_from_probe proof.pair.before w display)
-  simp only [Res.ok.injEq] at eq
-  rw [eq.1] at cut
+    (hit : Hit p d id c) : Hit q d id c := by
+  obtain ⟨link, a, root, _, rfl, rfl⟩ := hit
+  obtain rfl := OrderedMachine.unique link (proof.pair.before.forWorld w d)
+  have cut := a.split
   change executableUnits proof.pair.before = _ at cut
   rw [proof.source] at cut
-  obtain ⟨mid, rfl, tail⟩ := splitAtCall outside cut
-  rw [eq.2] at root reached
-  refine ⟨proof.pair.after.forWorld w display, proof.right ++ mid, env, x, f, args, rest, ?_, ?_, ?_⟩
-  · rw [proof.ready] at root
-    exact root
-  · change executableUnits proof.pair.after = _
-    rw [proof.target, tail, List.append_assoc]
-  · change suspend callFn n (proof.right ++ mid) id env x f args rest
-      (linkState w display proof.pair.after.ready) = _
-    rw [← proof.ready]
-    simp only [suspend, run_append, DirectCallSchedule.run_callFn, M.bind_apply] at reached ⊢
-    rw [← proof.runs w display (n + 2)]
-    exact reached
+  obtain ⟨mid, pre, tail⟩ := splitAtCall outside cut
+  have ran := a.ran
+  change Machine.runUnits _ _ (linkState w d proof.pair.before.ready) = _ at ran
+  rw [pre, MachineExchange.append, M.bind_apply, proof.runs w d (n+13), proof.ready] at ran
+  let b : MachineSites.Found n (executableUnits proof.pair.after)
+      (linkState w d proof.pair.after.ready) .lexical :=
+    { a with
+      pre := proof.right ++ mid
+      split := by rw [proof.target, tail, List.append_assoc]
+      ran := by rw [MachineExchange.append, M.bind_apply]; exact ran }
+  refine ⟨proof.pair.after.forWorld w d, b, ?_, proof.afterScope, rfl, rfl⟩
+  change (linkState w d proof.pair.after.ready).region = 0
+  rw [← proof.ready]
+  exact root
 
-private theorem same : ∀ units : List LinkedUnit, SameUnits units units
-  | [] => .nil
-  | (_, stmt, env) :: rest => .cons ⟨rfl, rfl, Agree.refl stmt.free env⟩ (same rest)
-
-/-- Transfer every finite retained conversation for the installed program
-from the source cut alone. A propagated host failure ends at the reply
-state; only a return resumes the suffix containing confirmation. -/
+/-- One source call transfers every finite retained conversation. -/
 theorem Checked.replies {state : GraphState} {actual : Except String Program}
     (proof : Checked state.installed state.layout.installed)
-    {output : Program}
-    (readback : state.CertifiedOutput actual output)
-    {w : World} {n : Nat} {site : TerminalCall} {rest : List LinkedUnit}
-    {s : State w} {host : String} {a : Addr} {o : Obj}
-    (outside : site.id ∉ proof.left.map LinkedUnit.id)
-    (hit : Reaches state.installed state.startupDisplay callFn (n + 2) site.id
-      (site.withRest callFn n rest) s)
-    (callee : site.callee = .host host) (arg : site.argument = .obj a)
-    (route : hostFallback s host a) (allocated : s.objAt a = some o) :
-    RetainedReplyTransfer (source := state.installed) (candidate := output)
-      state.startupDisplay n site rest s host a o := by
+    {output : Program} (readback : state.CertifiedOutput actual output)
+    {w : World} {n id : Nat} {c : MachineSites.Cut w n .lexical}
+    {host : String} {a : Addr} {o : Obj}
+    (outside : id ∉ proof.left.map LinkedUnit.id)
+    (hit : Hit state.installed state.startupDisplay id c)
+    (callee : c.callee = .host host) (arg : c.argument = .obj a)
+    (route : hostFallback c.atCall host a) (allocated : c.atCall.objAt a = some o) :
+    Nonempty (MachineDirectCall.Retained state.installed output state.startupDisplay c host a o) := by
   rw [readback.target]
-  exact matchedReaches_retainedReplies hit (proof.reaches outside hit) (same rest)
-    callee arg route allocated
+  exact matchedReaches_retainedReplies hit.reached (proof.reaches outside hit).reached callee arg route allocated
 
 end EsmSplit.Approaches.Operations.ExchangeCut
 
@@ -86,9 +85,9 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
 variable {p q : Program} {w : World} {d : Display} {n : Nat}
 
-theorem reaches_iff (cut : ExchangeCut.Checked p q) {id : Nat} {c : OpenCall w} {s : State w}
+theorem reaches_iff (cut : ExchangeCut.Checked p q) {id : Nat} {c : MachineSites.Cut w n .lexical}
     (left : id ∉ cut.left.map LinkedUnit.id) (right : id ∉ cut.right.map LinkedUnit.id) :
-    Reaches p d callFn n id c s ↔ Reaches q d callFn n id c s :=
+    ExchangeCut.Hit p d id c ↔ ExchangeCut.Hit q d id c :=
   ⟨cut.reaches left, (reverse cut).reaches right⟩
 
 end EsmSplit.Approaches.Operations.PrefixOutcomes

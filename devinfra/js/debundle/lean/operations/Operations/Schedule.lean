@@ -13,7 +13,7 @@ public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
-public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
