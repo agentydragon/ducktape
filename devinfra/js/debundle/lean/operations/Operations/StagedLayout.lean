@@ -1,40 +1,34 @@
 module
 
 public import Operations.MachineStartup
-import Operations.LegacyHolds
 
 public section
 
-namespace EsmSplit.Approaches.Operations
+namespace EsmSplit.Approaches.Operations.MachineStartup.Staged
 
 open CoreJS CoreJS.LinkedBehavior
 
-variable {state next : GraphState} {ops : List Operation} {existing : List String}
-  {levels : Array (Option Level)} {refused : List LogRefusal}
+variable {ps : List HostPromise} {p output : Program} {next : GraphState} {input tree w fuel}
+    {src : Evidence ps p w next.startupDisplay fuel}
 
-/-- The accepted log supplies the evaluator guarantee independently of
-the suspended machine's frames, job queue and resumption. -/
-theorem SuspendExchange.exactLayout
-    (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
-      ((next, levels), refused))
-    (strength : next.layout.strength = .allOutcomes) :
-    Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed := by
-  rw [← GraphState.applyKeepGoing_baseline log, ← strength]
-  exact next.layout.holds
+/-- Use the exact readback staged with the source run. A behavioral script
+can transfer a checkpoint without supplying this ordered family. -/
+theorem exactLayout (staged : Staged input next tree src)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok output) :
+    MachineFamily.CheckedFor (HostPromise.Worlds ps) p output := by
+  rw [Except.ok.inj (installed.symm.trans staged.installed)]
+  exact (staged.ordered ordered).2
 
-/-- Recover the original promise profile for the staged source. This
-uses the log's layout claim, not equality at one machine checkpoint. -/
-theorem MachineStartup.Staged.exactLayout {ps entry input tree w fuel}
-    {src : MachineStartup.Evidence ps state.installed w next.startupDisplay fuel}
-    (staged : MachineStartup.Staged input next tree src)
-    (initialized : GraphState.init ps entry input = .ok state)
-    (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
-      ((next, levels), refused)) :
-    Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed := by
-  have promises := (GraphState.applyKeepGoing_context log).2.trans (GraphState.init_promises initialized)
-  rw [← promises]
-  exact SuspendExchange.exactLayout log staged.strength
+/-- Agreement through the drain includes stops at small budgets. The
+separate source evidence supplies normal completion at the witnessed one. -/
+theorem exactRuns (staged : Staged input next tree src)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok output)
+    (world : World) (admitted : HostPromise.Worlds ps world) (display : Display) (budget : Nat) :
+    Machine.runProgram world display budget p = Machine.runProgram world display budget output :=
+  MachineCheckpoint.transfer ((staged.exactLayout ordered installed).before world admitted display budget)
 
-end EsmSplit.Approaches.Operations
+end EsmSplit.Approaches.Operations.MachineStartup.Staged
 
 end
