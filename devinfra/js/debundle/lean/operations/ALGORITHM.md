@@ -217,8 +217,8 @@ bare edges in their authored slots. Moving the last reader of `first` to
 
 Use existing [declared rows](Operations/Graph.lean), including
 `ImportOrder.declared []`. [Module YAML](../../SPEC.md#declared-module-imports)
-requires a nonempty `imports` list; `chunk_imports` allows an explicit
-empty entry. Omission, `import_order` and the planner's `.exact []`
+accepts an explicit empty `imports` list, as does `chunk_imports`.
+Omission, `import_order` and the planner's `.exact []`
 sentinel cannot stand for an authored empty module row. If an interface
 cannot supply the exact row, report that gap. Do not infer missing choices.
 
