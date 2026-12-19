@@ -8,8 +8,13 @@ namespace EsmSplit.Approaches.Operations.ScalarTree
 
 open CoreJS CoreJS.LinkedBehavior ModuleFiles
 
-private def result (p : Program) : Except String Val := do
+private def result (p : Program) (mode : ScalarSchedule.Mode) : Except String Val := do
   let link ← checkLink p
+  let ids := (unitsOf link.linked).map (·.id)
+  let order := match mode with
+    | .full => [0,2,1,3]
+    | .mixed => [0,3,1,2,4]
+  unless ids == order do throw s!"unexpected staged order {ids}"
   let api ← EntryExports.resolve p.entry link.linked
   let some cell := api.lookup "result" | throw "missing result"
   let .ok () s := Machine.runProgram World.probe [] 128 p | throw "startup did not complete"
@@ -27,12 +32,11 @@ private def redirect (p : ESTree.Program) : ESTree.Program :=
           | _ => spec } }
       | _ => top }
 
-private def suite (root : System.FilePath) : IO Unit := do
-  let fixture ← IO.ofExcept prepare
-  let p := fixture.plan
+private def exercise {input log shape} (p : Plan input log shape) (mode : ScalarSchedule.Mode)
+    (root : System.FilePath) : IO Unit := do
   let run := fun out work fuel => stage p out work fun tree physical => do
-    let verified ← ScalarJoined.verify p.initialized p.applied fuel tree physical
-    unless (← result verified.program) == .num 14 do throw "wrong staged result"
+    let verified ← ScalarJoined.verify p.initialized p.applied fuel tree physical mode
+    unless (← result verified.program mode) == .num 14 do throw "wrong staged result"
   let good := root / "good"
   IO.ofExcept (← run good (root / "good-work") 128)
   unless ← (good / entry).pathExists do throw (IO.userError "missing promoted entry")
@@ -48,15 +52,28 @@ private def suite (root : System.FilePath) : IO Unit := do
     | some m => { part with programs := part.programs.insert entry (redirect m) }
     | none => part
   let refused ← certifyOutput (α := Unit) parts bad (root / "bad-work") fun tree => pure do
-    let decoded ← GraphRealization.decode fixture.input p.final tree
-    unless decide ((owners decoded).Perm wanted) do throw "bad control changed owners or requests"
+    let decoded ← GraphRealization.decode input p.final tree
+    unless decide ((owners decoded).Perm shape) do throw "bad control changed owners or requests"
     let q ← LinkedInput.installTemplates decoded p.final.templates
-    unless (← result q) == .num 21 do throw "bad control did not redirect the result"
-    let ⟨_⟩ ← GraphRealization.check fixture.input p.initial p.final tree
+    unless (← result q mode) == .num 21 do throw "bad control did not redirect the result"
+    let ⟨_⟩ ← GraphRealization.check input p.initial p.final tree
     pure ()
   let .error "reread output differs from the constructed CoreJS program" := refused |
     throw (IO.userError "expected physical program identity refusal")
   if ← bad.pathExists then throw (IO.userError "rejected output was promoted")
+
+private def suite (root : System.FilePath) : IO Unit := do
+  let fixture ← IO.ofExcept prepare
+  exercise fixture.plan .full root
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    "const a = 2; const b = 3; var idle; const c = 9; export const result = a + b + c;")
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let log := [Operation.batch [⟨entry, pair, [0,3], .declared []⟩, ⟨entry, middle, [1], .declared []⟩]
+    requests .checked]
+  let shape : Shape := [(entry, [2,4], [pair, middle]), (pair, [0,3], []), (middle, [1], [])]
+  let mixed ← IO.ofExcept (prepareFor input log shape)
+  IO.FS.withTempDir (exercise mixed .mixed)
 
 end EsmSplit.Approaches.Operations.ScalarTree
 

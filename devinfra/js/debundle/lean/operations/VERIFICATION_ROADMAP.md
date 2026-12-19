@@ -71,11 +71,11 @@ whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
 alone could miss.
 
-- [Inert crossing](Operations/InertCrossing.lean): run
-  `inert_crossing_axioms_test`, `inert_crossing_test` and
-  `cyclic_entry_rows_test`. Both cycle orders must align, but only state
-  first transfers startup. Check the one-tick refusal, throwing region
-  and queued resumption separately.
+- [Mixed schedules](Operations/ScalarSchedule.lean): run
+  `scalar_schedule_axioms_test`, `scalar_schedule_test`, `mixed_crossing_test`,
+  `inert_crossing_test` and `cyclic_entry_rows_test`. Check the original
+  first tick, throwing region and launch order. Run `scalar_tree_test`
+  for the staged 14 versus redirected 21 in both modes.
 
 - [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved

@@ -210,37 +210,17 @@ whole statement and every free cell. Redirecting the capture of `state`
 in `lazy` to the cell for `seed` still fails alignment.
 
 Both orders align with the original occurrences. Neither passes the
-scalar motion check. With the state request first, the order is
+full scalar scan. With the state request first, the order is
 `0 2 1 3 4` and the scan stops at source row 2 (`lazy`). With helpers
 first, the order is `1 0 2 3 4` and it stops at row 1 (the read of
 `seed` before initialization). The former succeeds in Node; the latter
 throws. Scope agreement gives no permission to move an inert row.
+In mixed mode, moving `lazy` over `state` passes and transfers startup.
+The helpers-first order still fails: two active rows cross a read barrier.
+The [physical cycle test](cyclic_entry_rows_test.mjs) observes files after
+rename and reverses the requests in a separate copy. It does not certify
+the staged tree before rename.
 Run `cyclic_entry_rows_test` and `aligned_scalar_rows_axioms_test`.
-
-**Test-only inert crossing.** [InertCrossing.check](Operations/InertCrossing.lean)
-requires alignment and its full ID permutation. Compare the sequences of
-IDs left after skipping only `Stmt.inert` rows: function declarations,
-bare `var` declarations and `.opaque _ [] _ _ (.closures [])`. The
-remaining IDs must occur in the same order. Even a pure initializer
-counts. The cycle passes with state first: only `lazy` crosses `state`.
-Helpers first reverses two active rows and fails.
-
-The permutation preserves emptiness at zero ticks. Check `sameStart` on
-the full schedules: at one tick a leading pause can give `unknown` where
-a declaration gives `fuel`. Only at two or more ticks may the machine
-proof filter inert rows from the checked root state. `Witness.runs` gives
-equal evaluator and machine results at every bound.
-
-The [controls](Operations/InertCrossingTest.lean) preserve the thrown
-value 7 and region 3, and move a hoisted function across an async call.
-The async target is constructed in CoreJS. The source has one pending
-resumption and exports 0 before drain and 7 after. `ScalarStartup.transfer`
-transports both states to that target.
-
-The [physical cycle test](cyclic_entry_rows_test.mjs) observes the output
-after rename and reverses the requests in a separate copy. Strict
-publication requires checking the same staged tree before rename, as
-in [ScalarJoined.verify](Operations/ScalarJoined.lean).
 
 ## Effects
 
@@ -534,18 +514,42 @@ order. `operations_schedule_frontier_axioms_test` audits both modules.
 
 **Scalar caller (test only).** [ScalarSchedule.check](Operations/ScalarSchedule.lean)
 aligns both links, ranks source occurrences by their actual target order
-and validates the literal writes. Every other row is a barrier. Since
+and validates the literal writes. In full mode every other row is a barrier. Since
 independent literal writes commute in every state, the cut invariant is
 `True`. The witness supplies evaluator equality through `exactLayout` and
 machine equality before jobs through `checkpoint`. Startup still needs a
 normal source run. The caller builds both slot arrays from the actual
 occurrence IDs, then reuses the checked key permutation for alignment.
 `Witness.project` proves that mapping slots back through their source
-keys recovers both linked row lists used by alignment. Treating slots
+keys recovers both row lists selected for the scan. Treating slots
 as IDs fails on the [sparse case](Operations/ScalarScheduleTest.lean):
 moving occurrence 41 before 1 in `1,41,0` swaps slots 0 and 1. The
 wrong lookup sees two literal writes (IDs 0 and 1) and misses the read
 of `a` in occurrence 41. The machine throws a reference error.
+
+**Mixed mode (test only).** Start from the same full alignment, including
+unique occurrence IDs, their permutation and every capture. Project out
+only `Stmt.inert` rows: bare `var`, function declarations and
+`.opaque _ [] _ _ (.closures [])`. Reuse the full index only if both
+key lists are unchanged. Otherwise check both directions of the projected
+index. Scan once using the same literal-write rule and cut proof. Every
+remaining unclassified row is a barrier, including a call that queues work.
+
+`Witness.runs` lifts both results back to the full schedules. At zero
+ticks the permutation preserves emptiness. At one machine tick compare
+the original heads with `sameStart` even if the projection is empty.
+A leading pause can give `unknown` where an inert declaration gives
+`fuel`. Filtering requires the checked root state and at least one
+evaluator tick or two machine ticks. The proof transports whole results
+including abrupt exits and pending jobs. It cannot establish normal
+startup without a successful source run and drain at the requested bound.
+
+The [inert controls](Operations/InertCrossingTest.lean) preserve a throw
+of 7 in region 3 and transfer a pending resumption to a constructed
+CoreJS target. In the [mixed controls](Operations/MixedCrossingTest.lean)
+two launches leave two jobs and a live value of 0. Reversing just the
+launches changes 12 to 21 after drain and must fail the active scan.
+Run `inert_crossing_test` and `mixed_crossing_test`.
 
 Within the scalar check, compare initial links and entry exports,
 check source then target uniqueness and key coverage, compare source
@@ -733,13 +737,14 @@ the generic authored test; even with matching bytes the receipt refuses it.
 The directory is renamed only after the callback succeeds.
 
 **Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
-test fixes one input, a hardcoded batch and no renames. Only independent literal
-initializations cross. The legacy `applyAll` checker still has to accept
+test uses two hardcoded batches without renames. The full scan checks
+independent literal initializations. The mixed fixture adds `var idle`:
+in order `0 3 1 2 4`, `c` crosses both `b` and `idle`. The legacy `applyAll` checker still has to accept
 the batch for placement, installation and original module exports.
 
 Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
 the checked readback and runs `ScalarSchedule.check` on the installed
-source and that candidate. `Verified.ofSchedule` uses the witness for
+source and that candidate in the selected mode. `Verified.ofSchedule` uses the witness for
 that linked pair and the reinstallation equality for that tree. It
 transfers the normal source run in `ScalarStartup.world` to the candidate
 at the same display and fuel, both before jobs and after draining them.

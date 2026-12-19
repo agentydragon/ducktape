@@ -31,27 +31,30 @@ def ops := [expected]
 def owners (p : Program) : List (String × List Nat × List String) :=
   p.modules.map fun m => (m.name, m.body.map (·.1), m.imports.map (·.source))
 
-def wanted : List (String × List Nat × List String) :=
+abbrev Shape := List (String × List Nat × List String)
+
+def wanted : Shape :=
   [(entry, [3], [pair, middle]), (pair, [0, 2], []), (middle, [1], [])]
 
-structure Plan (input : GraphInput) (log : List Operation) where
+structure Plan (input : GraphInput) (log : List Operation) (expectedShape : Shape := wanted) where
   initial : GraphState
   final : GraphState
   initialized : GraphState.init [.ecmascript] entry input = .ok initial
   applied : applyAll (·.apply · []) initial log = .ok final
-  shape : (owners final.checked.program).Perm wanted
+  shape : (owners final.checked.program).Perm expectedShape
   display : final.startupDisplay = []
 
 /-- The legacy applyAll runs the production schedule checker. Its success is required
 by the publication interface; no independent exchange theorem is extracted here. -/
-def prepareFor (input : GraphInput) (log : List Operation) : Except String (Plan input log) := do
+def prepareFor (input : GraphInput) (log : List Operation) (expectedShape : Shape := wanted) :
+    Except String (Plan input log expectedShape) := do
   match initialized : GraphState.init [.ecmascript] entry input with
   | .error why => throw why
   | .ok initial =>
     match applied : applyAll (·.apply · []) initial log with
     | .error why => throw (toString why)
     | .ok final =>
-      let .isTrue shape := (inferInstance : Decidable ((owners final.checked.program).Perm wanted))
+      let .isTrue shape := (inferInstance : Decidable ((owners final.checked.program).Perm expectedShape))
         | throw "unexpected owners or request order"
       let .isTrue display := decEq final.startupDisplay [] | throw "unexpected presentation"
       return ⟨initial, final, initialized, applied, shape, display⟩
@@ -66,9 +69,9 @@ def prepare : Except String Fixture := do
   | .error why => throw why
   | .ok input => return ⟨input, parsed, ← prepareFor input ops⟩
 
-variable {input : GraphInput} {log : List Operation}
+variable {input : GraphInput} {log : List Operation} {shape : Shape}
 
-def Plan.parts (p : Plan input log) : Except String (List OutputPart) :=
+def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
   p.final.checked.parts.mapM fun part => do
     let programs ← ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
       p.final.nodes part.file.source (some part.file.name) part.renames.display
@@ -76,14 +79,14 @@ def Plan.parts (p : Plan input log) : Except String (List OutputPart) :=
 
 /-- Check the freshly reread tree before the producer's rename. The caller may
 join other evidence on this exact tree and refuse promotion. -/
-def stage (p : Plan input log) (out work : System.FilePath)
+def stage (p : Plan input log shape) (out work : System.FilePath)
     (verify : (tree : Readback) → GraphRealization.Checked input p.initial p.final tree → Except String α) :
     IO (Except String α) := do
   certifyOutput (← IO.ofExcept p.parts) out work fun tree => pure do
     let ⟨physical⟩ ← GraphRealization.check input p.initial p.final tree
     verify tree physical
 
-theorem realized (p : Plan input log) {tree}
+theorem realized (p : Plan input log shape) {tree}
     (physical : GraphRealization.Checked input p.initial p.final tree) :
     GraphRealization.Realized input p.initial p.final log tree :=
   physical.strict p.initialized p.applied
