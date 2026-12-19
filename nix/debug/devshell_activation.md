@@ -1,6 +1,7 @@
 # Devshell (direnv) activation slowness
 
 Open investigation. Symptom: after `git pull`, direnv stalls on `copying '/home/agentydragon/code/ducktape/' to the store`, often tens of seconds.
+Tracking: [#21885](https://github.com/agentydragon/ducktape/issues/21885); proposed path-based devshell: [#20561](https://github.com/agentydragon/ducktape/pull/20561).
 
 ## Problem
 
