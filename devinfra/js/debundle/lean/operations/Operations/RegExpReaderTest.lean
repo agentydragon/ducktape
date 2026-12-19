@@ -1,7 +1,7 @@
 module
 
 import Operations.Graph
-import Operations.RegExpReaderAudit
+import Operations.MachineRegExpReader
 import Operations.StartupTransfer
 import Operations.MachineRegExp
 import Operations.MachineExchange
@@ -43,7 +43,6 @@ public def main : IO Unit := do
   let check := fun promises start => MachineRegExp.directReader? promises start work.left work.right plan
   let some ⟨swap⟩ := check ps s | throw (IO.userError "lost the direct reader swap")
   have _machine := swap.machine w hw
-  have _audit := swap.directRuns w hw
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (check filtered s).isSome then throw (IO.userError "accepted an overwritten constructor")
   let .error refusal := StableRead.check filtered s us vs script

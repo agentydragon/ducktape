@@ -28,8 +28,7 @@ private def summary {pair : CheckedProbePair p q} (prep : PreparedSlots pair) :
     dsimp only [f]
     rw [prep.rows.agrees, prep.exactIndex]
     rfl
-  ⟨f, fun h => .ok ⟨⟨fun _ _ n => ⟨cuts h eq _ _ (fun x y ne => x.evaluator y ne n)⟩,
-    fun _ _ n => ⟨cuts h eq _ _ (fun x y ne => x.machine y ne n)⟩⟩⟩⟩
+  ⟨f, fun h => .ok ⟨fun _ _ n => ⟨cuts h eq _ _ (fun x y ne => x.machine y ne n)⟩⟩⟩
 
 public def main : IO Unit := do
   let src := "const a = 2;"

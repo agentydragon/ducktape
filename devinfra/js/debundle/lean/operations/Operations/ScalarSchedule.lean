@@ -3,40 +3,11 @@ module
 public import Operations.AlignedScalarRows
 public import Operations.FixedLayoutContract
 public import Operations.ProjectedSchedule
-public import Operations.ScalarFramesAudit
+public import Operations.ScalarFrames
 public import Operations.ScalarKey
 public import Operations.ScheduleIndex
-public import EsmSplit.CoreJS.CapturedRun
-public import EsmSplit.CoreJS.OrderedRun
 
 @[expose] public section
-
-namespace EsmSplit.Approaches.Operations.AlignedScalarRows
-
-open CoreJS CoreJS.LinkedBehavior
-
-private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
-    actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=
-  Res.ok.inj (actual.equation.symm.trans (link_from_probe probe w d))
-
-/-- Only the graph step still needs recursive equality on actual linked rows. -/
-abbrev GraphRows (p q : Program) : Prop :=
-  ∀ w d n (left : CheckedLink p w d) (right : CheckedLink q w d),
-    runUnits n (unitsOf left.linked) left.ready = runUnits n (unitsOf right.linked) right.ready
-
-theorem graphRows {p q} {pair : CheckedProbePair p q} (a : Alignment pair)
-    (exchange : ∀ w d n,
-      let s := linkState w d pair.before.ready
-      runUnits n ((source pair).map (row pair)) s = runUnits n ((target pair).map (row pair)) s) :
-    GraphRows p q := by
-  intro w d n l r
-  obtain ⟨ls, lr⟩ := linked pair.before l
-  obtain ⟨rs, rr⟩ := linked pair.after r
-  rw [ls, rs, lr, rr, ← a.ready]
-  exact (congrFun (runUnits_same n a.left.units) _).trans
-    ((exchange w d n).trans (congrFun (runUnits_same n a.right.units) _).symm)
-
-end EsmSplit.Approaches.Operations.AlignedScalarRows
 
 namespace EsmSplit.Approaches.Operations.ScalarSchedule
 
@@ -142,59 +113,41 @@ def Witness.cuts (h : Witness pair mode) {w : World} (s : State w)
 
 private theorem liftRuns {a b : List LinkedUnit} (perm : a.Perm b)
     (start : OrderedMachine.sameStart a b = true) (s : State w) (root : s.region = 0)
-    (eval : ∀ n, runUnits n (a.filter (fun u => !u.stmt.inert)) s =
-      runUnits n (b.filter (fun u => !u.stmt.inert)) s)
     (machine : ∀ n, Machine.runUnits n (a.filter (fun u => !u.stmt.inert)) s =
       Machine.runUnits n (b.filter (fun u => !u.stmt.inert)) s) (n : Nat) :
-    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+    Machine.runUnits n a s = Machine.runUnits n b s := by
   have len := perm.length_eq
-  constructor
-  · cases n with
-    | zero => cases a <;> cases b <;> first | rfl | simp at len
-    | succ k => rw [HoistedFunctionLink.runUnits_filter_inert k a s root,
-        HoistedFunctionLink.runUnits_filter_inert k b s root, eval]
-  · apply OrderedMachine.runUnits_from_two _ _ n (fun _ => start)
-    · cases a <;> cases b <;> simp_all
-    · intro k
-      rw [OrderedMachine.filter_inert k a s root, OrderedMachine.filter_inert k b s root, machine]
-
-/-- The scalar and guarded layout adapters still require a recursive
-audit. Keep it out of the shared schedule and interval proofs. -/
-theorem auditCuts {a : ProjectedSchedule.Plan} {row : Nat → LinkedUnit} {s : State w}
-    (fuel : Nat) (cuts : ProjectedSchedule.Cuts a row (runUnits fuel) s) :
-    runUnits fuel (a.source.map row) s = runUnits fuel (a.target.map row) s :=
-  ProjectedSchedule.common cuts rfl (OrderedRows.append _ (execStmt fuel) (fun _ _ => rfl) rfl)
+  apply OrderedMachine.runUnits_from_two _ _ n (fun _ => start)
+  · cases a <;> cases b <;> simp_all
+  · intro k
+    rw [OrderedMachine.filter_inert k a s root, OrderedMachine.filter_inert k b s root, machine]
 
 private theorem scannedRuns (h : Witness pair mode) (s : State w) (n : Nat) :
     let a := (mode.keys (row pair) (source pair)).map (row pair)
     let b := (mode.keys (row pair) (target pair)).map (row pair)
-    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+    Machine.runUnits n a s = Machine.runUnits n b s := by
   dsimp only
   have projection := projectSlots h.ok
   rw [← projection.1, ← projection.2]
-  exact ⟨auditCuts n (h.cuts s (runUnits n) (fun x y ne => x.evaluator y ne n)),
-    ProjectedSchedule.machine n (h.cuts s (Machine.runUnits n) (fun x y ne => x.machine y ne n))⟩
+  exact ProjectedSchedule.machine n (h.cuts s (Machine.runUnits n) (fun x y ne => x.machine y ne n))
 
 theorem Witness.runs (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
     let a := (source pair).map (row pair)
     let b := (target pair).map (row pair)
     let s := linkState w d pair.before.ready
-    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+    Machine.runUnits n a s = Machine.runUnits n b s := by
   let s := linkState w d pair.before.ready
   cases mode with
   | full => exact scannedRuns h s n
   | mixed =>
-    apply liftRuns (h.aligned.order.map (row pair)) (h.start rfl) s pair.before.ready_root _ _ n
-    · intro k
-      rw [filtered, filtered]
-      exact (scannedRuns h s k).1
-    · intro k
-      rw [filtered, filtered]
-      exact (scannedRuns h s k).2
+    apply liftRuns (h.aligned.order.map (row pair)) (h.start rfl) s pair.before.ready_root _ n
+    intro k
+    rw [filtered, filtered]
+    exact scannedRuns h s k
 
 theorem Witness.checkpoint (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d n p = beforeJobs w d n q :=
-  AlignedScalarRows.checkpoint h.aligned w d n (h.runs w d n).2
+  AlignedScalarRows.checkpoint h.aligned w d n (h.runs w d n)
 
 def Witness.exactLayout (h : Witness pair mode) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
   ⟨pair, h.aligned.exports, fun w _ => h.checkpoint w⟩

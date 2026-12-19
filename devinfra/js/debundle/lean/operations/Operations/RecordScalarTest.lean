@@ -1,7 +1,6 @@
 module
 
-import Operations.JointPlacement
-import Operations.RecordScalarAudit
+import Operations.RecordScalar
 import Operations.StartupTransfer
 import Operations.Schedule
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -46,7 +45,7 @@ public def main : IO Unit := do
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
     let some (saved,⟨witness⟩) := RecordScalar.check? work steps boundary | throw (IO.userError "record exchange missed")
-    have _ := saved.extendRuns (fun w _ => witness.runs w)
+    have _ := witness.machine
     have _ := saved.checked.before World.probe trivial []
     if (RecordScalar.check? work (some []) boundary).isSome ||
         (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then

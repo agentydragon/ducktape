@@ -50,7 +50,7 @@ private def moveVar (graph : GraphState) : Operation :=
 private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply
   match moved.layout.proof with
-  | .ordered _ | .behavioral .allOutcomes .. => pure ()
+  | .ordered _ | .certified _ | .behavioral .allOutcomes .. => pure ()
   | .behavioral .. => throw (IO.userError "the undefined var move lost all-outcome exactness")
   let original := Machine.runProgram world [] 80 graph.installed
   let candidate := Machine.runProgram world [] 80 moved.layout.installed
@@ -185,7 +185,7 @@ private def checkGroupedDirections (graph : GraphState) : IO Unit := do
 private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply
   match moved.layout.proof with
-  | .ordered _ | .behavioral .allOutcomes .. => pure ()
+  | .ordered _ | .certified _ | .behavioral .allOutcomes .. => pure ()
   | .behavioral .. => throw (IO.userError "the undefined var move lost all-outcome exactness")
   let original := Machine.runProgram world [] 80 graph.installed
   let candidate := Machine.runProgram world [] 80 moved.layout.installed

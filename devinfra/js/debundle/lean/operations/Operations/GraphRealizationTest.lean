@@ -330,7 +330,7 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
             Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
           MachineCheckpoint.transfer (onDisk.before w hw d n)
         pure ()
-      | .behavioral .. => throw (IO.userError "expected an ordered placement")
+      | .certified _ | .behavioral .. => throw (IO.userError "expected an ordered placement")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |

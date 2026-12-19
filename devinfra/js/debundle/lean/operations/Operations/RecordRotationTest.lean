@@ -1,6 +1,5 @@
 module
 
-import Operations.JointPlacement
 import Operations.RecordRotation
 import Operations.StartupTransfer
 import Operations.Schedule

@@ -2,7 +2,6 @@ module
 
 import Operations.PropertyRead
 import Operations.StartupTransfer
-import Operations.JointPlacement
 import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -77,7 +76,7 @@ private def checkRotation : IO Unit := do
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, move.proof⟩
     unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
       throw (IO.userError "missing installed all-budget rotation")
-    have _drained := fun w hw d fuel => MachineCheckpoint.transfer (placed.saved.checked.before w hw d fuel)
+    have _drained := fun w hw d fuel => MachineCheckpoint.transfer (placed.checked.before w hw d fuel)
 
 public def main : IO Unit := do
   checkReachedPrefix

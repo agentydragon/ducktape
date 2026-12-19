@@ -1,7 +1,6 @@
 module
 
-import Operations.ConstantCallAudit
-import Operations.JointPlacement
+import Operations.ConstantCallPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
@@ -384,7 +383,7 @@ private def testInitializerPlacement : IO Unit := do
     if let some placed := joint then
       have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =
           Machine.runProgram w d fuel candidate := fun w d fuel =>
-        MachineCheckpoint.transfer (placed.saved.checked.before w trivial d fuel)
+        MachineCheckpoint.transfer (placed.checked.before w trivial d fuel)
       for fuel in [:5] do
         for program in [original, candidate] do
           match beforeJobs World.probe [] fuel program with
@@ -488,9 +487,9 @@ private def testSavedCallPlacement : IO Unit := do
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let some (saved, ⟨exchange⟩) := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
+    let some saved := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
       | throw (IO.userError "copied callee and marker not certified")
-    have _ := saved.extendRuns (fun w _ => exchange.runs w) World.probe trivial []
+    have _drain := saved.checked.unconditional.run World.probe []
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some supplier := env.vars.lookup "make" | throw (IO.userError "missing supplier")
     let some alias := env.vars.lookup "alias" | throw (IO.userError "missing alias")

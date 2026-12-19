@@ -76,7 +76,7 @@ private def barrier (pair : CheckedProbePair p q) (why : String) : CommonValidat
 
 /-- Prepare one named nullary call at a dense source slot. Once the shared
 scan succeeds, check the moved occurrence and each crossed peer's local
-call guard. Both runners reuse those laws at their original fuel. -/
+call guard. Apply those laws at the original machine budget. -/
 def prepareAt (prep : PreparedSlots pair) (c : Nat) : CommonValidator.Summary pair := Id.run do
   unless c < prep.index.sourceKeys.size do return barrier pair "source slot out of bounds"
   let row := rowAt prep
@@ -89,28 +89,24 @@ def prepareAt (prep : PreparedSlots pair) (c : Nat) : CommonValidator.Summary pa
     let .isTrue moved := decEq move.moved c | throw "different moved occurrence"
     have shape := interval h prep.exactIndex move moved
     let ⟨laws⟩ ← pre.pairs move.lo call.fx
-    let steps (m : Bool) (w : World) (d : Display) (n : Nat) :
-        CallInterval.Steps h.plan move.lo c row (Engine m n) (linkState w d pair.before.ready) := {
+    let steps (w : World) (d : Display) (n : Nat) :
+        CallInterval.Steps h.plan move.lo c row (Machine.runUnits n) (linkState w d pair.before.ready) := {
       R := fun k t => t = linkState w d (pre.st k)
       start := fun _ => by rw [pre.start]
       advance := by
         intro k _ lt _ t u reached hit
         subst t
-        exact pre.step k (by omega) m w d n u hit
+        exact pre.step k (by omega) w d n u hit
       pair := by
         intro k low lt _ ind _ _ t reached
         subst t
         change Independent (fx k) (fx c) at ind
         simp only [fx, ite_eq_left rfl, ite_eq_right (Nat.ne_of_lt lt)] at ind
-        exact laws k low lt ind m w d n }
+        exact laws k low lt ind w d n }
     return ⟨by
-      constructor
-      · intro w d n
-        rw [← rowAt_eq prep]
-        exact ⟨CallInterval.cuts shape (steps false w d n)⟩
-      · intro w d n
-        rw [← rowAt_eq prep]
-        exact ⟨CallInterval.cuts shape (steps true w d n)⟩⟩⟩
+      intro w d n
+      rw [← rowAt_eq prep]
+      exact ⟨CallInterval.cuts shape (steps w d n)⟩⟩⟩
 
 end EsmSplit.Approaches.Operations.ReachedCallInterval
 end

@@ -16,6 +16,7 @@ is consumed when checking equality before the job drain. -/
 def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRoute p q :=
   match layout.proof with
   | .ordered saved => .ordered layout.pair saved
+  | .certified family => .certified family
   | .behavioral _ _ plan => plan.machineRoute
 
 /-- Reuse a saved schedule at every fuel in admitted worlds. A script
@@ -24,6 +25,7 @@ def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match layout.proof with
   | .ordered saved => MachineFamily.orderedFor? ps layout.pair saved
+  | .certified family => some ⟨family.sameExports, fun w _ => family.before w⟩
   | .behavioral _ _ plan => plan.checkedFor? layout.pair
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
@@ -95,6 +97,9 @@ def CheckedSchedule.prepareStartup (layout : CheckedSchedule ps p q)
       let some ⟨family⟩ := MachineFamily.orderedFromWitness? ps layout.pair saved present
         | throw "cannot publish ordered layout: first machine tick not certified"
       return ⟨family⟩⟩
+  | .certified family =>
+    ⟨.ok ⟨completed.transfer (family.before w d referenceFuel)⟩,
+      fun _ => .ok ⟨family.sameExports, fun w _ => family.before w⟩⟩
   | .behavioral _ _ plan =>
     match plan.checkedFor? layout.pair with
     | some ⟨family⟩ =>

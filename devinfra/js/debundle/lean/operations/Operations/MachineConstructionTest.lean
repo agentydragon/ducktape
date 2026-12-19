@@ -1,8 +1,6 @@
 module
 
 import Operations.Graph
-import Operations.ReaderAudit
-import Operations.RegExpFactoryAudit
 import Operations.StartupTransfer
 import Operations.MachineRegExp
 import Operations.MachineExchange
@@ -94,7 +92,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     let .decl .var _ (.regexp _) := lit.stmt | throw (IO.userError "expected the literal")
     unless (MachineExchange.checkOrdered [lit,box,call] work.right).isOk do
       throw (IO.userError "unexpected reader placement")
-    let some ⟨budget, savedReader⟩ := MachineObject.reader? original.link.ready box
+    let some ⟨budget, _⟩ := MachineObject.reader? original.link.ready box
       | throw (IO.userError "missing reader evidence")
     let ready := linkState world [] original.link.ready
     let .decl _ _ (.call (.var f) _) := call.stmt | throw (IO.userError "missing callee")
@@ -114,10 +112,6 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     if (resolve (some (box.id+1)) (some (lit.id+1)) readerBudget.next aliasCall).isSome ||
         (RegExpFactory.check? moved.promises initial [box] aliasCall lit).isSome then
       throw (IO.userError "accepted a callee cell in the reader region")
-    have _reader : MachineRegExp.AtCost [box] ready (linkState world [] budget.next) 4 := by
-      intro n
-      rw [runUnits_cons_apply, savedReader.run world [] n]
-      by_cases low : n < 4 <;> simp only [low, ↓reduceIte] <;> rfl
     for n in [:13] do
       have _machine := budget.run n world trivial []
       match Machine.runUnits n [box] ready with
@@ -137,10 +131,10 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
       throw (IO.userError "accepted a reversed exchange script")
     if (MachineRegExp.factoryReader? moved.promises initial [box,aliasCall,lit] [lit,box,aliasCall] plan).isSome then
       throw (IO.userError "accepted a cross-region callee")
-    have _factory : ∃ t, MachineRegExp.AtCost work.left ready t 8 ∧
-        MachineRegExp.AtCost work.right ready t 8 := by
-      obtain ⟨t, timing⟩ := swap.timing 8 (fun step _ hw d n => step.run hw d n)
-      exact ⟨_, timing world admitted []⟩
+    have _factory := swap.machine world admitted []
+    for rows in [work.left,work.right] do
+      let .fuel := Machine.runUnits 26 rows ready | throw (IO.userError "factory completed early")
+      let .ok () _ := Machine.runUnits 27 rows ready | throw (IO.userError "factory failed at 27")
   let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")

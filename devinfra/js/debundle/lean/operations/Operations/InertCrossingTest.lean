@@ -1,5 +1,6 @@
 module
 
+import Operations.Graph
 import Operations.ScalarSchedule
 import Operations.ScalarStartup
 import NativeJs.Input

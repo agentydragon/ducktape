@@ -55,9 +55,11 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram`. [Graph construction](Operations/CommonNext.lean)
-consumes recursive row equality for that audit. A depth verdict supplies
-neither machine equation.
+still uses recursive `CoreJS.runProgram` for ordered links, replay and
+pivot audits. Exact placements carry the admitted machine checkpoint
+and transfer the full drain at the same budget. [Common graph steps](Operations/CommonNext.lean) now store
+the checked machine family directly. A depth verdict supplies neither
+machine equation.
 
 The spec defines source correspondence here. Inferring historical ownership
 would require independent provenance. Deployment covers the checked static
@@ -146,7 +148,7 @@ no family, the fallback certifies only the chosen checkpoint. The physical
 fixture checks both a scalar exchange with a family and a suspended alias
 exchange with only the bounded transfer.
 
-The separate [`FixedLayout.published`](Operations/FixedLayoutContract.lean)
+The separate [`FixedLayout.published`](Operations/FixedLayoutPublication.lean)
 theorem takes a successful operation log and a supplied checked readback.
 The log preserves resolved name/address pairs for each original module
 whose exports resolve in the source link. This says nothing about starting
@@ -413,8 +415,7 @@ does not characterize every safe replay.
 
 The recipe fixes the value before choosing another state. Replay applies
 the same writes to that state, restores region zero and preserves cells
-outside the writes. Both evaluator depth and machine threshold match the
-original budget. The transport proof erases. Computing a budget, resolving
+outside the writes. The machine run determines the threshold. The transport proof erases. Computing a budget, resolving
 addresses and checking binding equality still cost work at runtime.
 This law alone proves neither that two rows can cross nor that a schedule
 scan has linear cost.
@@ -428,9 +429,9 @@ a barrier.
 
 Replay each recipe after the other row. The two ordered write lists
 commute across rows, including the reset to region zero. This proves
-equality of the whole poststate. Each runner gives both rows the same
+equality of the whole poststate. The machine gives both rows the same
 fuel, so the pair needs the larger of its two bounds. Below it both
-orders exhaust fuel. `Comparison.runs` and `Comparison.machine` apply at
+orders exhaust fuel. `Comparison.machine` applies at
 every fuel, world and display from the linked probe state.
 
 In the [test](Operations/ArithmeticExchangeTest.lean), `area = 6 * 7`
@@ -456,7 +457,7 @@ writers have completed. The same coverage proof used for exchange rules
 out a writer crossing a conflicting access. A barrier keeps its ordering
 and still needs a source budget. [SourceAdvance](Operations/SourceAdvance.lean)
 uses the resulting binding agreement to replay the slot, preserve untouched
-cells and advance the invariant. This supplies a step for both runners
+cells and advance the invariant. This supplies a machine step
 without evaluating each candidate schedule. The proof erases; building
 the source budgets and the scan's slot table still takes runtime work.
 
@@ -472,8 +473,8 @@ Resolving the name gives an address `(region, index)`. The initializer reads
 no cells and updates at most that cell. Its normal exit restores region 0
 and preserves every other cell. Both orders use the same machine budget.
 Below four ticks they exhaust fuel. At four or more they produce the same
-state when the full addresses differ. The [layout audit](Operations/ScalarFramesAudit.lean)
-derives the recursive result from the same resolved writes.
+state when the full addresses differ. The schedule retains the
+checked machine result for the whole segment.
 
 Lookup alone proves neither that storage exists nor that a write is
 permitted. CoreJS initialization updates an existing slot, leaves a missing
@@ -778,8 +779,8 @@ order. `operations_schedule_frontier_axioms_test` audits both modules.
 aligns both links, ranks source occurrences by their actual target order
 and validates the literal writes. In full mode every other row is a barrier. Since
 independent literal writes commute in every state, the cut invariant is
-`True`. The witness supplies evaluator equality through `exactLayout` and
-machine equality before jobs through `checkpoint`. Startup still needs a
+`True`. The witness supplies machine equality before jobs through
+`checkpoint` and through FIFO drain via `exactLayout`. Startup still needs a
 normal source run. The caller builds both slot arrays from the actual
 occurrence IDs, then reuses the checked key permutation for alignment.
 `Witness.project` proves that mapping slots back through their source
@@ -797,12 +798,12 @@ key lists are unchanged. Otherwise check both directions of the projected
 index. Scan once using the same literal-write rule and cut proof. Every
 remaining unclassified row is a barrier, including a call that queues work.
 
-`Witness.runs` lifts both results back to the full schedules. At zero
+`Witness.runs` lifts the machine equality back to the full schedules. At zero
 ticks the permutation preserves emptiness. At one machine tick compare
 the original heads with `sameStart` even if the projection is empty.
 A leading pause can give `unknown` where an inert declaration gives
-`fuel`. Filtering requires the checked root state and at least one
-evaluator tick or two machine ticks. The proof transports whole results
+`fuel`. Filtering requires the checked root state and at least two
+machine ticks. The proof transports whole results
 including abrupt exits and pending jobs. It cannot establish normal
 startup without a successful source run and drain at the requested bound.
 
@@ -823,7 +824,7 @@ slots. Only if both fail does the caller build a guarded summary.
 The chosen view gets one frontier scan. Literal views use
 `ScalarSchedule.checkPrepared`, including the original-head check in
 mixed mode. A guarded view uses the full index. Its producer must supply
-evaluator and machine cuts for the exact plan returned by
+machine cuts for the exact plan returned by
 [GuardedPlan.scan](Operations/GuardedPlan.lean), at every fuel bound.
 A conflict or a failed proof ends validation. Success gives exact layout
 for any host promises and equality before jobs, still without a guarantee
@@ -914,9 +915,9 @@ For every inverted pair the footprints permit, require:
    and primitive operations. For a call, include dispatch, arguments,
    captured reads **and writes**, and the frame's allocation and return.
    An unknown callee, alias or effect supplies no such law.
-2. From that cut, both orders have equal full results for `runUnits n`
-   and separately for `Machine.runUnits n` at every required world,
-   display and bound. Account for each runner's own fuel thresholds,
+2. From that cut, both orders have equal full results for
+   `Machine.runUnits n` at every required world, display and bound.
+   Account for the machine fuel thresholds,
    abrupt stores, allocation, restored region and queued jobs. A common
    prefix that fails never reaches the pair. Equal checkpoints suffice
    for the common drain; S still requires a normal source run.
@@ -924,8 +925,7 @@ For every inverted pair the footprints permit, require:
 For the first adapter, let the cut invariant identify a checked probe
 state `s` such that the actual state is `linkState w d s`, including
 mutable captures. Establish it after every enabled normal prefix step.
-[Arithmetic comparison](Operations/ArithmeticAudit.lean) supplies
-`Comparison.runs` and `.machine` from that state; the existing
+`Comparison.machine` supplies equality from that state; the existing
 [checker](Operations/ArithmeticPlacement.lean) requires a nested assignment,
 so it does not cover the snapshot segment. A product moved before an
 uninitialized read or a write to a read-only binding can leave `area`
@@ -988,8 +988,8 @@ takes the dense source slot of a nullary call. It uses the prepared lookup
 to save each prefix step and its effects. After the common scan, it checks
 that this call moved earlier. At each crossed peer it checks the call in
 that peer's input state and compares its effects with the scheduled ones.
-The common validator still needs both cuts. [ReachedPeers](Operations/ReachedPeers.lean)
-supplies the recursive audit separately from the machine proof. The
+[ReachedPeers](Operations/ReachedPeers.lean) supplies the machine steps
+and pair equalities at each reached cut. The
 [sparse test](Operations/ReachedCallIntervalTest.lean) moves occurrence
 105 from slot 5 past two markers. Only the reader can also cross the snapshot.
 
@@ -1655,8 +1655,7 @@ every machine budget through the common suffix and FIFO drain. The
 [placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
 normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
 the reached exchange exhausts at 18 ticks and completes at 19.
-The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
-uses the common row lift instead of repeating it in `DenseAudit`.
+The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 

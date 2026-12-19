@@ -1,6 +1,6 @@
 module
 
-import Operations.NumericCallAudit
+import Operations.NumericCall
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -26,6 +26,8 @@ public def main : IO Unit := do
       if accepted.isSome then throw (IO.userError "accepted an immutable increment")
       continue
     let some c := accepted | throw (IO.userError "lost live increment")
+    let .fuel := Machine.call (c.machineCost-1) callee .undef [.num 21] reached
+      | throw (IO.userError "call completed below its budget")
     let .ok value actual := Machine.call c.machineCost callee .undef [.num 21] reached
       | throw (IO.userError "lost call")
     let .ok after _ := readVar init.env "calls" actual | throw (IO.userError "lost counter")

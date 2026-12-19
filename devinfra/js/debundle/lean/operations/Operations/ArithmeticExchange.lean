@@ -46,15 +46,6 @@ theorem postComm (s : State World.probe) (xs ys : List Addr) (v z : Val)
     {applyWrites {applyWrites s ys z with region := 0} xs v with region := 0}
   rw [reset, reset, applyComm s xs ys v z sep]
 
-private theorem one {s u} (b : Budget s [u]) : Row s u b.next b.depth := by
-  obtain ⟨_,depth,rs⟩ := b
-  cases rs with
-  | cons h tail => cases tail; simpa using h
-
-private theorem two {s u v} (a : Budget s [u]) (b : Budget a.next [v]) :
-    Rows s [u,v] b.next (max a.depth b.depth) := by
-  simpa using Rows.cons (one a) (.cons (one b) .nil)
-
 private theorem machinePair {s u v} (a : Budget s [u]) (b : Budget a.next [v]) (w d n) :
     Machine.runUnits n [u,v] (linkState w d s) =
       if n < max a.threshold b.threshold then .fuel else .ok () (linkState w d b.next) := by
@@ -85,16 +76,16 @@ theorem comparison {s u v la ra} (l : Budget s [u]) (r : Budget s [v])
     Comparison s [u,v] [v,u] := by
   obtain ⟨_,_,eq₁,eq₂,readSafe,writeSafe⟩ := ind
   cases eq₁; cases eq₂
-  obtain ⟨x,xd,xt⟩ := recipe l
-  obtain ⟨y,yd,yt⟩ := recipe r
-  obtain ⟨r',postR,depthR,costR⟩ := y.atState l.next (by
+  obtain ⟨x,xt⟩ := recipe l
+  obtain ⟨y,yt⟩ := recipe r
+  obtain ⟨r',postR,costR⟩ := y.atState l.next (by
     intro a ha
     apply unchanged l x
     intro hit
     rcases List.mem_append.mp ha with h | h
     · exact readSafe _ (rf.1 _ h) (lf.2 _ hit)
     · exact (writeSafe _ (rf.2 _ h)).2 (lf.2 _ hit))
-  obtain ⟨l',postL,depthL,costL⟩ := x.atState r.next (by
+  obtain ⟨l',postL,costL⟩ := x.atState r.next (by
     intro a ha
     apply unchanged r y
     intro hit
@@ -109,11 +100,9 @@ theorem comparison {s u v la ra} (l : Budget s [u]) (r : Budget s [v])
     intro a ha b hb eq
     subst b
     exact (writeSafe _ (rf.2 _ hb)).2 (lf.2 _ ha)
-  refine ⟨⟨_,_,two l r', ?_⟩, ?_⟩
-  · rw [same, depthR, yd, Nat.max_comm]
-    simpa only [depthL, xd] using two r l'
-  · intro w d n
-    rw [machinePair l r', machinePair r l', costR, costL, xt, yt, Nat.max_comm l.threshold, same]
+  constructor
+  intro w d n
+  rw [machinePair l r', machinePair r l', costR, costL, xt, yt, Nat.max_comm l.threshold, same]
 
 /-- Fill Guards.exchange from any enabled-singleton provider, e.g. the two
 budgets already supplied by Guards.advance. Access coverage is a row fact,

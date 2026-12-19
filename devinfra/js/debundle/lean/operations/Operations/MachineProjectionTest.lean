@@ -81,7 +81,7 @@ private def promised : IO Unit := do
       if let some placed := result then
         have _machine : ∀ world, HostPromise.Worlds [.ecmascript] world → ∀ d fuel,
             Machine.runProgram world d fuel (layout flip 2) = Machine.runProgram world d fuel (layout (!flip) last) :=
-          fun world hw d fuel => MachineCheckpoint.transfer (placed.saved.checked.before world hw d fuel)
+          fun world hw d fuel => MachineCheckpoint.transfer (placed.checked.before world hw d fuel)
         let ready := linkState w [] pair.before.ready
         for units in [rows.before.units, rows.after.units] do
           let some tail := units.getLast? | throw (IO.userError "missing suffix row")

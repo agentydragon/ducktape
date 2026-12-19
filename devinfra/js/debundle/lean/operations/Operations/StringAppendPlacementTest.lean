@@ -1,6 +1,6 @@
 module
 
-import Operations.StringAppendAudit
+import Operations.MachineStringAppendPlacement
 import Operations.Schedule
 import Operations.StartupTransfer
 
@@ -70,7 +70,6 @@ public def main : IO Unit := do
   let s := linkState World.probe [] pair.before.ready
   for n in [:9] do
     have _m := comparison.machine World.probe [] n
-    have _a := comparison.runs World.probe [] n
     for units in [work.left, work.right] do
       match Machine.runUnits n units s with
       | .fuel => unless n < 8 do throw (IO.userError "machine exhausted at its threshold")
@@ -135,7 +134,6 @@ public def main : IO Unit := do
   for units in [ow.left, ow.right] do
     for n in [:9] do
       have _ := proof.machine World.probe [] n
-      have _ := proof.runs World.probe [] n
       match Machine.runUnits n units op.before.ready with
       | .fuel => unless n < 8 do throw (IO.userError "retained prefix missed machine threshold")
       | .ok () _ => unless n ≥ 8 do throw (IO.userError "retained prefix finished early")

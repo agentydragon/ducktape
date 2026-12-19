@@ -69,7 +69,7 @@ theorem reader {dst} (c : SharedPrefix.Callee s env f) (target : env.vars.lookup
   have away : p.dest ∉ c.src :: c.summary.cells := fun h => reads _ h List.mem_cons_self
   have d := writes dst List.mem_cons_self
   have ne : dst ≠ p.dest := fun h => d.2 (h ▸ List.mem_cons_self)
-  exact ⟨.call c target p ⟨distinct, away, ne, d.1⟩, fun w disp n =>
+  exact ⟨fun w disp n =>
     MachineExchange.Framed.commute
       (MachineExchange.Framed.constantCall c target i (linkState w disp s) (fun _ _ => rfl) c.found)
       (MachineCapture.frame j p (w := w) (by simp [HostPromise.Worlds]) disp) ⟨ne, away, d.1⟩ (n+2)⟩
@@ -128,9 +128,7 @@ theorem writer (h : Writer s i env f x) {mark v} (bound : scope.vars.lookup y = 
         (((s.assign mark v).assign h.call.cell n).assign h.dst h.call.value) := by
       rw [(s.assign h.call.cell n).assign_comm h.dst mark _ _ dst, s.assign_comm h.call.cell mark _ _ counter]
     exact congrArg (fun t : State World.probe => {t with region := 0}) comm
-  have step (t : State World.probe) (g : Writer t i env f x) :
-      Replayed t (callRow i env f x) g.post 22 7 := .writer g.linked g.live g.target g.call
-  refine ⟨.replay (.mk (step s h) (.marker bound lit) (.marker bound lit) (same.symm ▸ step _ other) rfl rfl), ?_⟩
+  constructor
   intro w d n
   have a := (MachinePrefix.pair h.rowBudget (markBudget (j := j) bound lit)).run (n+2) w trivial d
   have b := (MachinePrefix.pair (markBudget (j := j) bound lit) other.rowBudget).run (n+2) w trivial d
