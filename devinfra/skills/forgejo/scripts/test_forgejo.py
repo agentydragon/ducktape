@@ -67,12 +67,12 @@ RUN_HTML = """
 <html>
   <body>
     <div
-      data-actions-url="/haku/haku-state/actions"
+      data-actions-url="/example-org/example-repo/actions"
       data-run-index="391"
       data-run-id="1883"
       data-job-index="0"
       data-attempt-number="1"
-      data-initial-post-response='{"state":{"run":{"link":"/haku/haku-state/actions/runs/391","status":"failure","canRerun":true,"jobs":[{"id":4001,"name":"validate","status":"success","canRerun":true},{"id":4002,"name":"image","status":"failure","canRerun":true}]},"currentJob":{"steps":[{"index":8,"name":"Log in to the Forgejo registry","status":"failure"}]}}}'
+      data-initial-post-response='{"state":{"run":{"link":"/example-org/example-repo/actions/runs/391","status":"failure","canRerun":true,"jobs":[{"id":4001,"name":"validate","status":"success","canRerun":true},{"id":4002,"name":"image","status":"failure","canRerun":true}]},"currentJob":{"steps":[{"index":8,"name":"Log in to the Forgejo registry","status":"failure"}]}}}'
     ></div>
   </body>
 </html>
@@ -82,12 +82,12 @@ RUN_HTML = """
 def test_parse_run_page_extracts_web_ui_endpoint_state() -> None:
     state = forgejo.parse_run_page(RUN_HTML)
 
-    assert state.actions_url == "/haku/haku-state/actions"
+    assert state.actions_url == "/example-org/example-repo/actions"
     assert state.run_index == "391"
     assert state.attempt == "1"
     assert (
         state.log_endpoint("https://forgejo.example.test/", 1)
-        == "https://forgejo.example.test/haku/haku-state/actions/runs/391/jobs/1/attempt/1"
+        == "https://forgejo.example.test/example-org/example-repo/actions/runs/391/jobs/1/attempt/1"
     )
 
 
@@ -140,7 +140,7 @@ def test_parse_log_response_handles_forgejo_lines() -> None:
                     "lines": [
                         {
                             "timestamp": "2026-07-05T23:43:24Z",
-                            "message": 'Error response from daemon: Get "https://git.allegedly.works/v2/": denied: Access denied',
+                            "message": 'Error response from daemon: Get "https://registry.example.test/v2/": denied: Access denied',
                         }
                     ]
                 }
@@ -153,7 +153,7 @@ def test_parse_log_response_handles_forgejo_lines() -> None:
     assert lines == [
         forgejo.LogLine(
             timestamp="2026-07-05T23:43:24Z",
-            message='Error response from daemon: Get "https://git.allegedly.works/v2/": denied: Access denied',
+            message='Error response from daemon: Get "https://registry.example.test/v2/": denied: Access denied',
         )
     ]
 
@@ -161,7 +161,7 @@ def test_parse_log_response_handles_forgejo_lines() -> None:
 def test_run_view_lists_jobs_in_route_index_order() -> None:
     run = forgejo.run_view(forgejo.parse_run_page(RUN_HTML).initial_post_response)
 
-    assert run.link == "/haku/haku-state/actions/runs/391"
+    assert run.link == "/example-org/example-repo/actions/runs/391"
     assert run.can_rerun
     assert [(job.name, job.status, job.can_rerun) for job in run.jobs] == [
         ("validate", "success", True),
@@ -190,13 +190,13 @@ def test_select_job_refuses_to_guess_among_several_jobs() -> None:
 
 
 def test_rerun_endpoint_posts_under_the_page_run_link() -> None:
-    link = "/haku/haku-state/actions/runs/391"
+    link = "/example-org/example-repo/actions/runs/391"
 
     assert forgejo.rerun_endpoint("https://forgejo.test/", link, None) == (
-        "https://forgejo.test/haku/haku-state/actions/runs/391/rerun"
+        "https://forgejo.test/example-org/example-repo/actions/runs/391/rerun"
     )
     assert forgejo.rerun_endpoint("https://forgejo.test", link, 1) == (
-        "https://forgejo.test/haku/haku-state/actions/runs/391/jobs/1/rerun"
+        "https://forgejo.test/example-org/example-repo/actions/runs/391/jobs/1/rerun"
     )
 
 

@@ -148,6 +148,26 @@ tana-mcp, props, atuin.
       `devel` still uses get re-pushed and refreshed. Alternatively send PR uploads to a
       short-retention `ducktape:pr` cache that CI also substitutes from.
 
+## SeaweedFS operator keeps `Bucket` placement rules after delete
+
+Upstream operator bug: deleting a `Bucket` with `spec.placement` leaves its
+`fs.configure` path rule in the filer. Observed 2026-12-19 on operator 1.0.46: rule still
+present 70 s after delete, then removed by hand. Upstream `master` (chart 1.0.50) has the
+same gap: `handleDeletion` in `internal/controller/bucket_controller.go` only calls
+`DeleteBucket`. Clearing `spec.placement` on a live bucket doesn't remove the rule either.
+Whether upstream tracks it is unchecked (GitHub search timed out).
+
+- [ ] Check for an upstream issue or PR; file one if none.
+- [ ] When retiring a placement-pinned bucket, run
+      `fs.configure -locationPrefix=/buckets/<name>/ -delete -apply` in `weed shell`.
+- [ ] Decide whether to set `placement` explicitly on every `Bucket` instead of cluster
+      defaults. Needs `placement` on the wrapper in
+      `cluster/cdk8s/providers/seaweedfs/bucket.py`; check what a new path rule does to
+      data already written first.
+- [ ] Attic move to an SSD-tier bucket (#26402) is the first bucket to use
+      `placement.diskType: ssd`; a throwaway bucket on 2026-12-19 confirmed objects land on
+      the SSD volume servers (filer write, not S3).
+
 ## Slim down `authentik-jwt-rotation` image
 
 - [ ] 2026-06-18: Revisit `authentik-jwt-rotation` image contents. It still

@@ -161,6 +161,10 @@ For [arithmetic exchange](Operations/ArithmeticExchange.lean), run
 Check both fuel cutoffs and the whole normal state. When the update
 throws, only the area-first order may have initialized `area`.
 
+Run `arithmetic_advance_axioms_test`, `source_advance_axioms_test` and
+`source_advance_test` for [enabled steps](Operations/SourceAdvance.lean).
+Check the changed destination and both writes at the earlier cut.
+
 For arithmetic, start with `base = 3`, `fee = base + 2`, `area = 6 * 7`,
 `balance = 10`, `before = balance`, `posted = (balance = balance + fee)`
 and `after = balance` in that order. Export each as a separate `const`

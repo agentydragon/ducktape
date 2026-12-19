@@ -1,9 +1,12 @@
 ---
 name: forgejo
-description: Inspect Forgejo repositories through the REST API and web endpoints, especially Actions CI, task/run metadata, logs, package registry tags, haku-state CI, and Flux/image rollout debugging. Use when diagnosing Forgejo Actions failures, missing logs, branch badge state, package/image publish gaps, or when endpoint shape is unclear.
+description: Inspect any Forgejo instance through its REST API and web endpoints, especially Actions CI (task/run metadata, logs, re-runs), Actions artifacts, and package registry tags. Use when diagnosing Forgejo Actions failures, missing logs, or when endpoint shape is unclear.
 ---
 
 # Forgejo
+
+Works against any Forgejo instance: set `FORGEJO_URL` (or pass `--forgejo-url`) to its base
+URL; there is no built-in default.
 
 Use live Forgejo evidence before inferring from manifests. For private repos, get a real
 repo credential first and keep it in shell variables; never print tokens or passwords.
@@ -17,7 +20,7 @@ curl -fsS "$FORGEJO_URL/swagger.v1.json" \
   | jq -r '.paths | keys[] | select(test("actions|packages|repos"))'
 ```
 
-This Forgejo deployment exposes Actions metadata under `/api/v1/repos/.../actions/...`.
+Forgejo exposes Actions metadata under `/api/v1/repos/.../actions/...`.
 It does not expose GitHub-compatible REST endpoints for log download or rerun/retry; the
 one Actions write route is `workflow_dispatch` (§ Re-running).
 
@@ -26,8 +29,8 @@ Gotchas that look like a wrong route:
 - An unauthenticated call for a private repo returns the generic 404
   `{"message":"The target couldn't be found."}`, identical to a bad path. Authenticate
   first: `curl -n` reads `~/.netrc` and Basic auth is enough for `/api/v1/...`.
-- `/actions/runs` returns the whole run history unless paginated. On `haku/haku-state`
-  the unbounded response was over 9 MB and outran a 90 s timeout; `?limit=15&page=1` is
+- `/actions/runs` returns the whole run history unless paginated. On a large repo the
+  unbounded response was over 9 MB and outran a 90 s timeout; `?limit=15&page=1` is
   140 KB and answers in about a second.
 
 ## Actions Metadata
@@ -85,8 +88,8 @@ uv run devinfra/skills/forgejo/scripts/forgejo.py timing --owner "$OWNER" --repo
 # --max-seconds S  drop longer rows as outliers (default 1800, the runner job timeout)
 ```
 
-It reads `FORGEJO_URL` (defaults to this deployment) and authenticates via `~/.netrc` (or
-`FORGEJO_USER` / `FORGEJO_PASSWORD`). Sample (`haku/haku-state`):
+It reads `FORGEJO_URL` (or `--forgejo-url`; there is no built-in default) and authenticates
+via `~/.netrc` (or `FORGEJO_USER` / `FORGEJO_PASSWORD`). Sample output:
 
 ```text
 job               n    min    p50    p90    max
@@ -108,7 +111,7 @@ curl -fsS -u "$USER:$PASS" "$FORGEJO_URL/api/v1/repos/$OWNER/$REPO/actions/tasks
       | @tsv'
 ```
 
-Timing-field gotchas on this deployment (they bite a naive reading):
+Timing-field gotchas (they bite a naive reading):
 
 - **No `conclusion`, no `stopped_at`.** `status` carries
   `success`/`failure`/`cancelled`/`running`; `updated_at` is the completion time of a finished
@@ -119,12 +122,12 @@ Timing-field gotchas on this deployment (they bite a naive reading):
   queued before it runs; treat a long tail as queue wait and filter outliers (the helper's
   `--max-seconds`).
 - **`limit` is ignored** — the endpoint returns the whole task list under `workflow_runs`;
-  slice client-side. That list is the repo's entire task history (3.4 MB in 80–90 s on
-  `haku/haku-state`, 2026-09), so give the read minutes: a default 30 s client times out.
+  slice client-side. That list is the repo's entire task history (a large repo measured
+  3.4 MB in 80–90 s, 2026-09), so give the read minutes: a default 30 s client times out.
 
 ## Logs
 
-On this deployment, logs are web UI endpoints, not documented REST routes. Treat these
+On Forgejo, logs are web UI endpoints, not documented REST routes. Treat these
 routes as Forgejo UI implementation details: discover the current URL shape from the run
 page each time, prefer page-provided attributes over hardcoded IDs, and expect this recipe
 to need adjustment after Forgejo upgrades. REST Basic auth is enough for `/api/v1/...`, but
@@ -158,7 +161,7 @@ Python's `netrc` refuses it) unless `--user`/`--password` or
 `FORGEJO_USER`/`FORGEJO_PASSWORD` are set, so no password has to pass through a command
 line; do not print them.
 
-Manual equivalent. The login form carries no `_csrf` field on this deployment, so the login
+Manual equivalent. The login form carries no `_csrf` field on Forgejo 15, so the login
 is one POST; a wrong password answers 200 with the form again, so check that the final URL
 left `/user/login`:
 
@@ -179,9 +182,9 @@ curl -fsS -L -b "$cookie" \
   -o /tmp/forgejo-run.html
 ```
 
-On this deployment the relevant HTML attributes are:
+The relevant HTML attributes are:
 
-- `data-actions-url`, e.g. `/haku/haku-state/actions`
+- `data-actions-url`, e.g. `/owner/repo/actions`
 - `data-run-index`, the UI run number
 - `data-job-index`, zero-based index in the run's job list
 - `data-attempt-number`
@@ -213,8 +216,9 @@ Notes:
 
 ## Re-running
 
-There is no REST rerun or retry on this deployment (15.0.3+gitea-1.22.0; `swagger.v1.json`
-has no path matching `rerun|retry|cancel`). The UI's re-run buttons post to web routes,
+Forgejo's REST API has no rerun or retry route (verified on 15.0.3+gitea-1.22.0;
+`swagger.v1.json` has no path matching `rerun|retry|cancel`). Check the target version's
+OpenAPI before assuming otherwise. The UI's re-run buttons post to web routes,
 which the helper drives over the § Logs session; a `workflow_dispatch` is the REST-only
 alternative, and it does less.
 
@@ -232,7 +236,7 @@ uv run devinfra/skills/forgejo/scripts/forgejo.py rerun --owner "$OWNER" --repo 
 ```
 
 Manual equivalent over the cookie jar from § Logs. `$RUN_LINK` is the page state's
-`state.run.link` (`/haku/haku-state/actions/runs/7502`); `$JOB_INDEX` is the job's position
+`state.run.link` (`/owner/repo/actions/runs/7502`); `$JOB_INDEX` is the job's position
 in `state.run.jobs`, which follows the workflow file's job order — not the task id, not the
 UI job id:
 
@@ -241,22 +245,21 @@ curl -fsS -b "$cookie" -X POST "$FORGEJO_URL$RUN_LINK/jobs/$JOB_INDEX/rerun"   #
 curl -fsS -b "$cookie" -X POST "$FORGEJO_URL$RUN_LINK/rerun"                   # every job
 ```
 
-Observed on a job re-run (`haku/haku-state` run 7502, `validate`, 2026-09-08): the run keeps
-its index and goes back to `running`; the job gets a new task row in `/actions/tasks` with a
-later `run_started_at` (poll that, not the run list, whose `updated_at` stays blank); and
-the job's commit-status context on the PR head is re-posted — `pending` within seconds, the
-final state when the job ends. So a job re-run repaints the PR's check, which the dispatch
-below cannot. `canRerun` is false while the run is still running or when the session cannot
-write Actions; the helper stops on it before posting.
+Observed on a job re-run (2026-09): the run keeps its index and goes back to `running`; the
+job gets a new task row in `/actions/tasks` with a later `run_started_at` (poll that, not
+the run list, whose `updated_at` stays blank); and the job's commit-status context on the
+PR head is re-posted — `pending` within seconds, the final state when the job ends. So a
+job re-run repaints the PR's check, which the dispatch below cannot. `canRerun` is false
+while the run is still running or when the session cannot write Actions; the helper stops
+on it before posting.
 
 **`workflow_dispatch`, the REST route.** Works only for a workflow that declares
-`on: workflow_dispatch`; `haku/haku-state`'s `bazel-ci.yaml` does, as its documented manual
-re-run, and its gate runs the `image` job for every non-push event:
+`on: workflow_dispatch`; check the repo's workflow files for which ones accept it:
 
 ```bash
 curl -fsS -n -X POST -H 'Content-Type: application/json' \
   --data '{"ref":"my-branch"}' \
-  "$FORGEJO_URL/api/v1/repos/$OWNER/$REPO/actions/workflows/bazel-ci.yaml/dispatches"
+  "$FORGEJO_URL/api/v1/repos/$OWNER/$REPO/actions/workflows/$WORKFLOW_FILE/dispatches"
 # 204 No Content; the run appears in /actions/runs a few seconds later.
 ```
 
@@ -265,14 +268,14 @@ How the dispatched run reads back, and what it does not do:
 - In the run list its `prettyref` is the bare branch name (a PR run shows `#N`) and its
   `event` is null, so a filter on `.event == "workflow_dispatch"` finds nothing.
 - It posts **no commit status** on the commit, not even its own context: after a green
-  dispatch of `bazel-ci.yaml`, `/commits/{sha}/statuses` still listed only the
-  `(pull_request)` contexts, with the failed `image` one untouched. So a dispatch proves
-  the commit builds; the PR's checks go green only through the UI re-run or the next push.
+  dispatch, `/commits/{sha}/statuses` still listed only the `(pull_request)` contexts, with
+  any failed push-triggered job untouched. So a dispatch proves the commit builds; the PR's
+  checks go green only through the UI re-run or the next push.
 
 ## Actions Artifacts
 
-Verified on this deployment (Forgejo 15.0.3+gitea-1.22.0, probe 2026-07-12; byte-identical
-sha256 round-trip).
+Verified on Forgejo 15.0.3+gitea-1.22.0 (probe 2026-07; byte-identical sha256
+round-trip).
 
 Upload, in workflows: `actions/upload-artifact@v4` fails with `GHESNotSupportedError` —
 the GitHub action refuses any non-github.com host. Use
@@ -313,47 +316,6 @@ curl -sS -o /tmp/registry-probe.json -w '%{http_code}\n' \
   "$FORGEJO_URL/v2/"
 ```
 
-On this deployment, valid haku credentials return `200` for `/v2/`; empty or wrong
-passwords return `401`. A workflow-only `403` points at the exact Actions context or
-generated Docker auth config, not at the registry being globally down.
-
-## haku-state CI And UI Rollout
-
-`haku/haku-state` Git now lives at `gitlab.allegedly.works`; read it with
-`claude-sandbox/haku-state-gitlab-claude` (username `oauth2`; no API scope). Haku's
-own account token, `haku-sandbox/haku-gitlab`, also has `api`. The Forgejo API
-sections below describe its pre-cutover CI and the Forgejo registry, which still serves
-`git.allegedly.works/haku/ui`.
-
-`bazel-ci.yaml` publishes the failing job's Bazel output to the `ci-logs` branch
-(`tools/ci/publish_bazel_log.sh`), and only on failure, so a green run leaves no log there.
-The branch holds one commit that each publish replaces, and a job re-run republishes under
-the **same** subject, `ci log: run N (sha)`. Poll for a new hash or commit date, never for
-a new subject:
-
-```bash
-git fetch origin ci-logs && git log -1 --format='%h %ci %s' FETCH_HEAD
-git show FETCH_HEAD:bazel-ci.log
-```
-
-Distinguish the two CI surfaces:
-
-- `validate-state.yaml` green means the current `main` data contract is valid. It does not
-  build or publish `haku-ui`.
-- `bazel-ci.yaml` on `main` is the image publish path. Path filters mean data-only commits
-  do not run it.
-
-To answer "is a UI change live?", verify the whole chain:
-
-1. `bazel-ci.yaml` ran on `main` for the UI commit, not only on a PR or `wip/*`.
-2. The registry has a matching `git.allegedly.works/haku/ui:main-<utc>-<sha7>` tag.
-3. `ImageRepository/haku-ui` scanned that tag.
-4. `ImagePolicy/haku-ui` selected it.
-5. `ImageUpdateAutomation/haku-ui` committed the tag into `haku-state`.
-6. `Kustomization/haku-state-workloads` applied that revision.
-7. `Deployment/haku-ui` is running the selected image and the served bundle contains the
-   expected UI strings/routes.
-
-If there is no registry tag for the UI commit, this is a CI/publish problem, not Flux lag.
-If the latest green run is only `validate-state.yaml`, the branch badge can be green while
-the UI remains stale.
+A probe like this returns `200` for valid credentials; empty or wrong passwords return
+`401`. A workflow-only `403` points at the exact Actions context or generated Docker auth
+config, not at the registry being globally down.

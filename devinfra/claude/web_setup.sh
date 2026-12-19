@@ -90,7 +90,7 @@ WEB_SETUP_OUTPUT="${DUCKTAPE_WEB_SETUP_OUTPUT:-devtools}"
 # the Haku setup script pasted into the web env dialog, see haku/runtime/claude_web_env/README.md (the init-script path), but the Setup-hook
 # path (web_setup_hook.sh → this script) and resume-cached sessions run WITHOUT it
 # — so they would reinstall the lean .#devtools and clobber the .#agent-haku
-# agent tools the init script installed, silently breaking Haku's Tana/Forgejo
+# agent tools the init script installed, silently breaking Haku's Tana and mail
 # access. The
 # hooks profile IS visible on both paths (UI env var), so when it's Haku's profile
 # and no explicit output was requested, default to agent-haku. (Explicit
