@@ -1426,6 +1426,21 @@ display and fuel. Discharge each host read from those promises. Keep a
 barrier when a premise is missing. Restricting a universal certificate
 after the scan cannot recover a plain attempt the scan already refused.
 
+### Checking each exchange against its prefix
+
+After `var seed = 32`, a later `const alias = seed` can cross an independent
+literal declaration. The literal-only checker could not justify the read.
+[Schedule](Operations/Schedule.lean) now follows the fixed script once,
+using [the same local check](Operations/MachineLiveBindings.lean) for literal
+and alias steps. A successful prefix establishes which mutable cells are
+initialized. An unrecognized row discards those facts. The two declarations
+must write different cells and neither may read the other's destination.
+A prefix that stops before the pair has the same outcome in both schedules.
+
+Each crossing can scan its own prefix. After the last crossing the checker
+still compares the resulting rows, including captures, with the actual
+target. A truncated script cannot certify a different target.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
@@ -1513,21 +1528,6 @@ The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
 uses the common row lift instead of repeating it in `DenseAudit`.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
-
-### Checking each exchange against its prefix
-
-After `var seed = 32`, a later `const alias = seed` can cross an independent
-literal declaration. The literal-only checker could not justify the read.
-[Schedule](Operations/Schedule.lean) now follows the fixed script once,
-using [the same local check](Operations/MachineLiveBindings.lean) for literal
-and alias steps. A successful prefix establishes which mutable cells are
-initialized. An unrecognized row discards those facts. The two declarations
-must write different cells and neither may read the other's destination.
-A prefix that stops before the pair has the same outcome in both schedules.
-
-Each crossing can scan its own prefix. After the last crossing the checker
-still compares the resulting rows, including captures, with the actual
-target. A truncated script cannot certify a different target.
 
 ## Design updates
 
