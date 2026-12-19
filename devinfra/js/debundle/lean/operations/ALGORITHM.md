@@ -1555,7 +1555,10 @@ the same traversal after a possibly suspending call:
   before `marker = "ready"`, protect the callee binding, function object
   and return expression's reads through the [initial call](Operations/IsolatedInitializer.lean)
   and later independent declarations. If `make` becomes a number, the
-  two orders throw with different states of `marker`.
+  two orders throw with different states of `marker`. The
+  [placement check](Operations/ConstantCallPlacement.lean) also
+  follows a saved callee. Both checks use the reached machine state
+  and preserve the call's budget without recursive replay.
 
 Each crossing can scan its own prefix. After the last crossing the checker
 still compares the resulting rows, including captures, with the actual

@@ -77,7 +77,7 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     rw [project_runs hw n us, project_runs hw n vs]
     exact ih w hw d n
   | exactRuns h => exact h
-  | constant checked | partner checked => exact fun w _ => checked.runs w
+  | partner checked => exact fun w _ => checked.runs w
   | aliases pre cert => exact fun w _ => cert.runs pre w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
 

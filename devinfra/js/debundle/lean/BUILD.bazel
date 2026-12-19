@@ -4549,38 +4549,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_constant_call_swap",
-    srcs = ["EsmSplit/CoreJS/ConstantCallSwap.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_callee_read_prefix",
-        ":corejs_cell_footprint",
-        ":corejs_eval_literal_value",
-        ":corejs_indep_swap",
-        ":corejs_link_world",
-        ":corejs_linked_pivot_reads",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_constant_call_swap_axioms_test",
-    modules = ["EsmSplit.CoreJS.ConstantCallSwap"],
-    required_theorems = [
-        "CoreJS.ConstantCallSwap.Callee.reached",
-        "CoreJS.ConstantCallSwap.Certificate.runs",
-        "CoreJS.ConstantCallSwap.certificate?",
-        "CoreJS.ConstantCallSwap.callResult",
-        "CoreJS.ConstantCallSwap.callWrites",
-        "CoreJS.ConstantCallSwap.calleeAfterPrefix",
-        "CoreJS.ConstantCallSwap.check?",
-        "CoreJS.ConstantCallSwap.independent",
-        "CoreJS.ConstantCallSwap.save",
-        "CoreJS.ConstantCallSwap.savedAfterPrefix",
-    ],
-    deps = [":corejs_constant_call_swap"],
-)
-
-lean_library(
     name = "corejs_string_append_prefix",
     srcs = ["EsmSplit/CoreJS/StringAppendPrefix.lean"],
     module_system = True,
@@ -4798,7 +4766,6 @@ lean_library(
         ":corejs_append_exchange",
         ":corejs_captured_run",
         ":corejs_cell_footprint",
-        ":corejs_constant_call_swap",
         ":corejs_evaluator_frame",
         ":corejs_exchange_script",
         ":corejs_exchange_trace",

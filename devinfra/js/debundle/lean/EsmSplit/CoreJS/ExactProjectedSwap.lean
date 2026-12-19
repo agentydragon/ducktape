@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.AliasPair
 public import EsmSplit.CoreJS.AppendExchange
 public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.CellFootprint
-public import EsmSplit.CoreJS.ConstantCallSwap
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.ExchangeTrace
@@ -798,31 +797,17 @@ theorem uniformAppendPeer {ready pivot} (peer : AppendExchange.Closure ready piv
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
 
-/-- The checked constant call can move past the marker in either direction. -/
-inductive ConstantCallPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
-  | forward (cert : ConstantCallSwap.Certificate ready pre a b)
-  | backward (cert : ConstantCallSwap.Certificate ready pre b a)
-
-theorem ConstantCallPair.runs {ready pre a b} (pair : ConstantCallPair ready pre a b) :
-    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
-  cases pair with
-  | forward cert => exact cert.runs
-  | backward cert => exact fun w d n => (cert.runs w d n).symm
-
 /-- Retain the selected certificate at its original place in replay. -/
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
     (append : AppendExchange.Certificate ready pre a b → Option α)
-    (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre))
     (partner : AliasLocalPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b) <|>
-    ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>
-    ((ConstantCallSwap.certificate? ready pre b a).map fun ⟨cert⟩ => constant (.backward cert)) <|>
     ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
     ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>
     ((aliasLocal? ready pre a b).map fun ⟨cert⟩ => partner (.forward cert)) <|>
@@ -850,7 +835,6 @@ abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
 def checkTraceWith {P : World → Prop} {ready : State World.probe}
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
-    (constant : ∀ {pre a b}, ConstantCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (partner : ∀ {pre a b}, AliasLocalPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
@@ -864,7 +848,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
   replay (Step := Step)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        append (fun pair => ⟨constant pair⟩)
+        append
         (fun cert => ⟨aliases pre cert⟩) (fun pair => ⟨partner pair⟩))
     after before script
 
@@ -876,7 +860,6 @@ def checkTraceUsing {P : World → Prop} (extra : RuleFor P) (ready : State Worl
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
-    (fun pair w _ => pair.runs w)
     (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
     append (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
 
