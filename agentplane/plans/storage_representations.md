@@ -213,11 +213,22 @@ On December 19 UTC the two retries of that Session replaced 1,436 and 5 bodies. 
 reconciles the initial retained count. The retries overlapped, so verify the final state
 independently in both stores.
 
-1. **Review the full dry runs.** The staging `http-body-prune` Job runs `history-retry`
-   in apply mode, then `sampler` and `history` in dry-run mode at 4 MiB/s each. Inspect
-   each container's logs and termination status. Sampler runs as an init container while
-   the Pod still shows Pending. Save the summaries and skipped ranges before removing
-   any Job. Never replay the whole Job as a read-only check.
+The 2026-12-19 07:54 UTC inventory contained 163 Sampler Sessions. Of 135 clean results,
+121 matched the inventory on both opening cursor and reclaimed floor. We reused those
+results and selected the 14 Sessions whose cursors advanced plus 28 without a complete result.
+By 11:44 UTC, 39 of these 42 scans had checked 70,226,498 events with no errors,
+eligible or pending fragments, oversized sources or unfit blocks.
+Each result covers only the prefix through that Session's opening cursor.
+
+1. **Review the remaining dry runs.** After the PostgreSQL switchover, the replacement
+   `http-body-prune` Job resumed at `sampler-38` with `--dry-run` at 16 MiB/s per scan.
+   The Pod stays `Pending` through `sampler-41`. Then `sampler-42` and `history`
+   (`--all`) run together. Inspect each container's logs and exit status. Save summaries
+   and skipped ranges privately before removing the Job.
+   - On another primary change, the guard stays paused. Check the new primary, replication,
+     WAL and disk space. Confirm the old Job and Pod have stopped. Reconcile saved results
+     against fresh cursor bounds and restart incomplete or changed Sessions with
+     `--session` and `--dry-run`. Omit the original `history-retry` container, which runs `--apply`.
    - Sampler logs counts per Session. Sum eligible and pending fragments, oversized
      sources and unfit blocks. Check failed Sessions and export progress. A dry run
      estimates coverage from checkpoints. Applying the current writer's prune needs a
