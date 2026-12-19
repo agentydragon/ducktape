@@ -1,6 +1,5 @@
 module
 
-public import Operations.SeedReadPivotAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.LinkedRun
@@ -18,7 +17,6 @@ variable {ps : List HostPromise} {a b : Program}
 theorem ScheduleAudit.holds {level : Strength} (evidence : ScheduleAudit ps a b level) :
     level.Holds (HostPromise.Worlds ps) a b := by
   cases evidence with
-  | seed hit => exact hit.holds ps
   | linked certificate => exact certificate.holds
 
 /-- Exact placements retain the original machine budget on both sides of

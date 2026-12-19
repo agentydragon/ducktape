@@ -35,9 +35,8 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- Only pivot decisions still need the legacy interpretation. -/
+/-- Only the linked pivot certificate still needs the legacy interpretation. -/
 inductive ScheduleAudit (ps : List HostPromise) (a b : Program) : Strength → Prop where
-  | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : ScheduleAudit ps a b .upToStop
   | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
       (certificate : rows.Certificate ps level) : ScheduleAudit ps a b level
 
@@ -45,15 +44,14 @@ theorem ScheduleAudit.mono {ps qs : List HostPromise} {level : Strength} {a b : 
     (evidence : ScheduleAudit ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
     ScheduleAudit qs a b level := by
   cases evidence with
-  | seed hit => exact .seed hit
   | linked certificate => exact .linked (certificate.mono admit)
 
 /-- Keep the interpretation with the verdict. Machine placements retain just
 the admitted checkpoint proof, independent of the startup route. -/
 inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Type where
   | initial (same : a = b) : BehaviorEvidence ps a b .allOutcomes
-  | machine (checked : MachineFamily.CheckedFor (HostPromise.Worlds ps) a b) :
-      BehaviorEvidence ps a b .allOutcomes
+  | machine {level : Strength} (checked : MachineFamily.CheckedFor (HostPromise.Worlds ps) a b) :
+      BehaviorEvidence ps a b level
   | audit {level : Strength} (saved : ScheduleAudit ps a b level) : BehaviorEvidence ps a b level
 
 theorem restrictFamily {worlds : World → Prop} {ps : List HostPromise} {a b : Program}
@@ -74,9 +72,9 @@ for the schedule too. A script alone still needs its row certificate. -/
 def ExchangePlan.evidence {ps : List HostPromise} {p q : Program} {level : Strength}
     (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) (audit : ScheduleAudit ps p q level) :
     BehaviorEvidence ps p q level :=
-  if exactLevel : level = .allOutcomes then
+  if level = .allOutcomes then
     match plan.checkedFor? pair with
-    | some checked => exactLevel.symm ▸ BehaviorEvidence.machine checked.down
+    | some checked => .machine checked.down
     | none => .audit audit
   else .audit audit
 
@@ -110,7 +108,7 @@ def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
       .machine (by obtain ⟨_, saved, _⟩ := hit; exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
-      .audit (by obtain ⟨_, h⟩ := hit; exact .seed h)⟩
+      .machine (by obtain ⟨_, h⟩ := hit; exact ⟨h.exports, fun w _ => h.machine.before w⟩)⟩
   | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
       .machine (by cases hit with | found saved _ => exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
