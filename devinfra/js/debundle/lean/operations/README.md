@@ -63,6 +63,12 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
+For file output with an ordered final schedule, the checker also requires
+machine agreement at every fuel bound. This includes the first tick on
+the full linked schedules, before dropping inert declarations. A layout
+can pass the reference run but fail this check. The AST-only invocation
+does not publish files and keeps the reference-bound startup check.
+
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
 [Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/MachineExchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.

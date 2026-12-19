@@ -101,6 +101,39 @@ theorem checkStartupAt_ordered_iff (completed : StartupCompletes ps p d w refere
   cases h : saved.machine <;> simp [checkStartupAt, StartupCompletes.orderedAtReference, h,
     Except.isOk, Except.toBool, pure, Except.pure, throw]
 
+/-- The shared startup check already established the saved machine witness.
+Only physical publication needs the remaining one-tick comparison. -/
+def CheckedSchedule.publicationFamily (layout : CheckedSchedule ps p q)
+    {completed : StartupCompletes ps p d w referenceFuel}
+    {level : layout.proof.strength = .allOutcomes}
+    (accepted : (checkStartupAt completed layout level).isOk = true) :
+    Except String (PLift (layout.proof.OrderedFamily q)) := do
+  match tag : layout.proof with
+  | .ordered saved =>
+    have present : saved.machine.isSome = true := by
+      apply (checkStartupAt_ordered_iff completed layout.pair saved).mp
+      cases layout with
+      | mk pair proof =>
+        simp only at tag
+        subst proof
+        exact accepted
+    if start : linkedStart layout.pair = true then
+      return ⟨fun _ => ⟨saved.links.sameExports, fun world _ display fuel =>
+        (saved.machine.get present).down.beforeLinked layout.pair fuel (fun _ => start) world display⟩⟩
+    throw "cannot publish ordered layout: first machine tick not certified"
+  | .behavioral .. => return ⟨by simp [MoveProof.OrderedFamily, tag]⟩
+
+/-- The additional ordered obligation is exactly the first tick. It can
+fail even though the reference run and its transfer both succeeded. -/
+theorem publicationFamily_ordered_iff (completed : StartupCompletes ps p d w referenceFuel)
+    (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
+    (accepted : (checkStartupAt completed ⟨pair, .ordered saved⟩ rfl).isOk = true) :
+    (CheckedSchedule.publicationFamily ⟨pair, .ordered saved⟩
+      (completed := completed) (level := rfl) accepted).isOk ↔ linkedStart pair = true := by
+  cases h : linkedStart pair <;>
+    simp [CheckedSchedule.publicationFamily, h, Except.isOk, Except.toBool,
+      pure, Except.pure, throw]
+
 /-- A strict publication also requires an exact placement and a
 completed reference run in the admitted world. -/
 def checkStartup

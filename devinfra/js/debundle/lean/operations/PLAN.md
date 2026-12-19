@@ -53,8 +53,8 @@ the host profile. Strict publication needs
 [synchronous `all-outcomes`](../../SPEC.md#goal-verified-debundling-of-real-bundles)
 at every evaluator bound **and** [normal machine startup](../SPEC.md#what-success-must-mean)
 in an admitted world. [Ordered startup](Operations/StartupTransfer.lean)
-uses `saved.machine` at reference fuel. The stronger
-[machine gate](ALGORITHM.md#contract) remains experimental.
+uses `saved.machine` at reference fuel. Strict file publication also
+requires [all-bound machine evidence for ordered layouts](#stage-o).
 
 `SameExports` compares the selected entry's live cells.
 `PreservesPublicExports` covers resolved names and cells of every original
@@ -112,8 +112,8 @@ and [FIFO control](Operations/ScalarStartupTest.lean) now use the saved
 machine proof. The [layout proof](Operations/FixedLayoutContract.lean)
 no longer defines `ordered` or `orderedStartup`. Stage O remains open:
 [MoveProof.holds](Operations/LegacyHolds.lean) still interprets ordered
-links for the recursive evaluator, and the strict gate below still
-allows a single-bound transfer.
+links for the recursive evaluator. The machine proof does not replace
+the synchronous contract.
 
 The test-only [InstalledExact](Operations/InstalledExact.lean) receipt
 now transfers startup and live-cell observations using all-bound machine
@@ -121,12 +121,14 @@ evidence and the original modules' public bindings. [Strict readback](Operations
 uses the same receipt with a separate decode and reinstallation.
 The graph still imports legacy schedules, which require recursive results.
 
-Audit the strict [startup consumer](Operations/StartupTransfer.lean).
-`strictSource` checks the strength tag. `checkStartupAt` takes the proof
-of that tag and can transfer ordered startup at the reference bound
-without a proof at every fuel. Require the ordered machine proof at
-**all** bounds, including a proof that the first tick agrees on both
-full schedules.
+The [strict startup consumer](Operations/StartupTransfer.lean) checks
+the strength tag in `strictSource` and uses that proof in `checkStartupAt`.
+For a final ordered layout, [physical publication](Operations/Main.lean)
+also requires first-tick agreement on both full schedules. The
+[readback receipt](Operations/GraphTrace.lean) retains the resulting
+all-bound proof for the reinstalled output. A missing first-tick proof
+can now block file output even when reference startup succeeds.
+AST-only checks still require just the reference transfer for machine startup.
 
 - **V:** Obtain [ordered machine evidence](Operations/MachineBeforeJobs.lean)
   from the actual links and ready states. Preserve entry and all original
@@ -136,8 +138,8 @@ full schedules.
   drain at the selected display and bound. Reject a stop or pending throw.
 - **A:** Check physical files, ordered requests, placement and reinstallation
   against that exact pair. Reject a changed import or redirected alias.
-- **O:** Remove the recursive obligation and require all-bound machine
-  evidence on the migrated ordered path. Require a
+- **O:** Prove a bridge or obtain approval to revise the synchronous
+  contract before removing the recursive obligation. Require a
   dependency check, axiom audit and the Acorn positive and negative controls
   above. Preserve weaker observations or document an approved contract
   change before removing their producer.

@@ -307,22 +307,30 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
       let base := referenceWorld final.promises
       let run := ReferenceRun.of links.before final.promises base display
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
-      let .ordered saved := layout.proof | throw (IO.userError "expected an ordered placement")
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
-      unless saved.machine.isSome do throw (IO.userError "missing saved ordered machine evidence")
+      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // checkStartupAt normal layout exactLevel = .ok hit } from
+        match checkStartupAt normal layout exactLevel with
+        | .ok hit => .ok ⟨hit, rfl⟩
+        | .error why => .error why)
+      let ⟨family⟩ ← IO.ofExcept (layout.publicationFamily (completed := normal) (level := exactLevel)
+        (by rw [result]; rfl))
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
-      let output ← IO.ofExcept ((checked.down.strict start accepted).output)
-      let ⟨startup⟩ ← IO.ofExcept (checkStartupAt normal layout exactLevel)
-      let some ⟨_one⟩ := saved.before? links 1 | throw (IO.userError "missing one tick")
-      let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "missing all-bound evidence")
-      have _normalOnDisk : StartupAt final.promises final.installed output.val display _ referenceFuel := by
-        rw [output.property.2]
-        exact startup
-      have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
-          Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val := by
-        rw [output.property.2]
-        exact MachineCheckpoint.transfer (family.before w hw d n)
+      let realized := checked.down.strict start accepted
+      let output ← IO.ofExcept realized.output
+      let files := final.readback (placementOnly := false) checked.down.decoded realized.installed
+        (fun _ => ⟨_, _, startup.down⟩)
+      let published := files.publishStartup family
+      have _normalOnDisk := published.startup rfl output.val output.property.1
+      match tag : final.layout.proof with
+      | .ordered _ =>
+        have onDisk := published.family output.val output.property.1 (by simp [tag])
+        have _exports := onDisk.sameExports
+        have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
+            Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
+          MachineCheckpoint.transfer (onDisk.before w hw d n)
+        pure ()
+      | .behavioral .. => throw (IO.userError "expected an ordered placement")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |
