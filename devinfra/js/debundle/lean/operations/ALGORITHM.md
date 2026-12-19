@@ -88,6 +88,16 @@ in each admitted world at every common display and bound. [MachineStartup.carry]
 then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
+A changed linked environment needs a scope proof at the tick being compared.
+For example, the [sparse placement](../SparseMetadataTest.lean) adds a second
+import name for the same live cell. The logging statement still reads `x`.
+`ScopedStmt.exec` uses agreement on that read at the original budget, so
+the comparison includes exhaustion as well as completion. An assignment
+after `await` has a different obligation: its first tick can save the
+whole environment in the frame that will write the reply.
+[The suspension control](Operations/MachineScopeStatementsTest.lean)
+checks that an unused binding survives in only one of the two frames.
+
 **Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`

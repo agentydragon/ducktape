@@ -31,6 +31,21 @@ private def checkOpaque : IO Unit := do
     for name in ["result", "helper", "input", "missing"] do
       if agrees name then throw (IO.userError s!"opaque scope ignored changed binding: {name}")
 
+/-- The first await tick can retain an environment even when all free cells agree. -/
+private def checkPausedScope : IO Unit := do
+  let stmt := Stmt.expr (.prim (.await (.assign "dst")) [.var "src"])
+  let env : Env := ⟨[("src", ⟨0, 0⟩), ("dst", ⟨0, 1⟩), ("unused", ⟨0, 2⟩)], .undef, none⟩
+  let small := env.capture stmt.free
+  unless (LinkedBehavior.sameUnits? [(0, stmt, env)] [(0, stmt, small)]).isSome do
+    throw (IO.userError "fixture changed a free binding")
+  if supported stmt then throw (IO.userError "scope checker accepted a retained assignment environment")
+  let state := { initialState World.probe 1 [] with
+    cells := #[#[⟨some (.bool true), true⟩, ⟨some .undef, true⟩, ⟨some .undef, true⟩], #[]] }
+  for (current, unused) in [(env, some (⟨0, 2⟩ : Addr)), (small, none)] do
+    let .ok (.paused (.bool true) [.assignPut saved (.name "dst"), .exprStmt]) _ :=
+      Machine.run 1 (.stmt current stmt, []) state | throw (IO.userError "missing first-tick assignment frame")
+    unless saved.vars.lookup "unused" == unused do throw (IO.userError "wrong retained environment")
+
 /-- Each effect appends one digit to the same captured cell. -/
 private def record (digit : Expr) : Expr :=
   .assign (.var "result") (.binary .add (.binary .mul (.var "result") (.num 10)) digit)
@@ -95,6 +110,7 @@ public def main : IO Unit := do
   checkGetter
   checkReturn
   checkOpaque
+  checkPausedScope
   let construct := Expr.new (.prim (.globalRef "RegExp") []) [.str "x", .str "g"]
   unless supported (.tryCatch (.block [save construct]) none
       (.block [save (.regexp ⟨"x", "g"⟩)])) do

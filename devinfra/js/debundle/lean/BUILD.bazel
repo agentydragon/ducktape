@@ -6092,16 +6092,50 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        ":corejs_captured_run",
+        ":corejs_checked_link",
         ":corejs_deployment_placement",
-        ":corejs_linked_pivot_certificate",
+        ":corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
     ],
+)
+
+assert_no_deps(
+    name = "sparse_metadata_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:sparse_metadata_axioms_test_modules",
+        "//devinfra/js/debundle/lean:sparse_metadata_machine_run_test_runner",
+    ],
+)
+
+lean_library(
+    name = "sparse_metadata_padding_test_modules",
+    testonly = True,
+    srcs = ["SparseMetadataPaddingTest.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval_fuel",
+        ":sparse_metadata_axioms_test_modules",
+    ],
+)
+
+executable_test(
+    name = "sparse_metadata_machine_run_test",
+    src = "SparseMetadataMachineRunTest.lean",
+    module_system = True,
+    deps = [":sparse_metadata_axioms_test_modules"],
 )
 
 lean_proof_test(
     name = "sparse_metadata_axioms_test",
     allow_empty = True,
-    modules = ["SparseMetadataTest"],
+    modules = [
+        "SparseMetadataPaddingTest",
+        "SparseMetadataTest",
+    ],
     required_theorems = [
         "SparseMetadataExamples.abrupt_region_counterexamples",
         "SparseMetadataExamples.hoisted_region_counterexample",
@@ -6115,7 +6149,7 @@ lean_proof_test(
         "SparseMetadataExamples.terminal_region_counterexample",
         "SparseMetadataExamples.wrong_order_observed",
     ],
-    deps = [":sparse_metadata_axioms_test_modules"],
+    deps = [":sparse_metadata_padding_test_modules"],
 )
 
 lean_library(

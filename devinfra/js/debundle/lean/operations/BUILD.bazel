@@ -3962,6 +3962,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.enterAt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.exec",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.opaqueStmt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
