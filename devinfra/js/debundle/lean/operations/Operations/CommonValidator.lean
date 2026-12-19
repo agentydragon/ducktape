@@ -85,6 +85,12 @@ def checkViewFor (ps : List HostPromise) (pair : CheckedProbePair p q)
       obtain ⟨c⟩ := cuts.machine w hw d n
       exact h.checkpoint w d n c⟩
 
+theorem readyOfViewFor {ps : List HostPromise} {choose r} (hit : checkViewFor ps pair choose = .ok r) :
+    pair.before.ready = pair.after.ready := by
+  cases h : ScalarSchedule.prepare pair with
+  | error why => simp [checkViewFor, h, bind, Except.bind] at hit
+  | ok prepared => exact prepared.rows.aligned.ready
+
 /-- Any successful view uses the readiness checked during this alignment. -/
 theorem readyOfView {choose r} (hit : checkView pair choose = .ok r) :
     pair.before.ready = pair.after.ready := by

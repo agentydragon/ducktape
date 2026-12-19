@@ -12,6 +12,11 @@ private def verdict (src dst : List (Nat × String)) (reason : Option String) : 
   let p ← IO.ofExcept (link src)
   let q ← IO.ofExcept (link dst)
   let pair ← IO.ofExcept (checkProbePair p q)
+  -- The same ordinary and mixed schedules must still work with a fixed
+  -- family, and opaque crossings must keep the same refusal.
+  let promised := CommonValidator.checkFor [.ecmascript] pair
+  unless promised.toOption.isSome == reason.isNone do
+    throw (IO.userError "fixed promises changed the schedule verdict")
   match CommonValidator.check pair, reason with
   | .ok c, none =>
     have _full := (c.exactLayout []).allOutcomes

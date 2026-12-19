@@ -1258,6 +1258,13 @@ promises before validation. Both evaluator and machine proofs require
 membership in that same family of worlds at every display and fuel.
 An unconditional result restricts to any such family.
 
+Pass the effective promises after write filtering to
+[CommonValidator.checkFor](Operations/CommonEntry.lean). It recognizes a
+swap of the first two slots with an unchanged tail. If both captures are
+available, it selects their guarded view. Other schedules and unsupported
+captures use the same chooser as the unconditional check. The selection
+precedes the scan; a refusal never restarts classification.
+
 The [leading capture check](Operations/AdmittedCaptureCut.lean) reads the
 first two source slots through the aligned occurrence map. Each declaration
 must pass its descriptor and destination checks in the linked ready state.
