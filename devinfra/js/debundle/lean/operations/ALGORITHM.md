@@ -1321,8 +1321,14 @@ inferred rows after a refusal or a change of startup order. That could
 hide a reversed request order. The [mixed case](Operations/PreferredAttemptTest.lean)
 now declares both empty owner lists and the complete entry row
 `[side,a,b]` even with owner order `[b,a]`. Reversing the entry row to
-`[side,b,a]` reports the scheduling conflict. Explicit partial diagnostics
-can still report individual steps. Conversion can still supply omitted rows.
+`[side,b,a]` reports the scheduling conflict. Previously, `--keep-going`
+could replay a rejected batch sequentially and split a refused cycle into
+singleton attempts. Both changed the requested transitions. The [receipt
+tests](operation_receipt_test.mjs) now require terminal refusal in both
+cases. Only explicit sequential execution can proceed after an owner fails,
+with the singleton refusal evidence required by
+[SelectorCoverage](Operations/SelectorCoverage.lean).
+Conversion can still supply omitted rows.
 
 ### Inspecting a fixed batch
 

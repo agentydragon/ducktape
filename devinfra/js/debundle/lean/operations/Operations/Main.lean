@@ -693,15 +693,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
+      -- Partial publication needs a checked singleton refusal for each skipped
+      -- owner. A rejected import cycle cannot provide that evidence.
       if pairs.length > 1 then
-        set (σ := Progress) ⟨run, failed, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners⟩
-        return some raw
-      -- The owner's import-cycle step was refused first: a note on its final refusal.
-      let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
-        ("cycleStepRefusal", Json.str reason)
+        throw s!"operation {number}: import cycle refused as one step: {why.reason}"
       let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson),
         ("check", Receipt.Check.toJson ⟨ids, step.operation⟩)] ++
-        why.fields ++ note.toList)
+        why.fields)
       set (σ := Progress) ⟨run, failed.record outcome, { report with refused := report.refused ++ [refused] },
         owners ++ (pairs.map (·, why.reason)).toArray⟩
       return some raw
@@ -718,8 +716,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       pure ⟨false, run, SelectorCoverage.noneRefused run,
         { checks, levels := numberLevels (checks.map (·.ids.head!)) found }⟩
     | .error refused => do
-      let ⟨mode, run, failed, checked⟩ ← sequential
-      pure ⟨mode, run, failed, { checked with batchAttempt := Receipt.attempt index steps, batchRefusal := some refused }⟩
+      report.set { index, batchAttempt := Receipt.attempt index steps, batchRefusal := some refused }
+      throw (IO.userError (toString refused))
   let checked := { checked with index }
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
