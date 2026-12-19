@@ -115,7 +115,7 @@ are `PyWheel` spawn outputs; the released Gazelle target is the compiled Go
 binary, not the template-expanded `//devinfra:gazelle` launcher. OCI layouts
 are directory outputs, which this flag does not cover.
 
-The [runner-layering build recipe](../../../agentplane/x/runner_layering/README.md) opts in
+The runner-layering build recipe (spike since deleted, #26293) opted in
 for `tools_rootfs`, whose Python locator module is written by
 `oci_layout_py`'s `ctx.actions.write`. The original audit also applied the flag
 to the since-retired local VM probe's generated launcher; the probe's local
