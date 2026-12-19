@@ -43,7 +43,7 @@ structure StartupReplay.State where
 def StartupReplay.format? (tape : StartupReplay) (bits : UInt64) (radix : Nat) : Option String :=
   (tape.numberFormatting.find? fun row => row.bits == bits && row.radix == radix).map (·.text)
 
-def StartupReplay.services (tape : StartupReplay) : ECMAScriptStartup.Services StartupReplay.State where
+@[expose] def StartupReplay.services (tape : StartupReplay) : ECMAScriptStartup.Services StartupReplay.State where
   initial := {}
   entropy := fun s =>
     tape.random[s.randomConsumed]?.map fun bits => (Float.ofBits bits, {s with randomConsumed := s.randomConsumed + 1})

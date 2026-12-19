@@ -1,0 +1,49 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "replay",
+    srcs = ["WindowClock/Replay.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean/operations:operations_deployment"],
+)
+
+lean_proof_test(
+    name = "replay_axioms_test",
+    modules = ["WindowClock.Replay"],
+    required_theorems = [
+        "WindowClock.clock",
+        "WindowClock.dispatch",
+    ],
+    deps = [":replay"],
+)
+
+lean_library(
+    name = "eval",
+    srcs = ["WindowClock/Eval.lean"],
+    module_system = True,
+    deps = [
+        ":replay",
+        "//devinfra/js/debundle/lean:corejs_external_call",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+    ],
+)
+
+lean_proof_test(
+    name = "eval_axioms_test",
+    modules = ["WindowClock.Eval"],
+    required_theorems = [
+        "WindowClock.evaluate",
+        "WindowClock.profile",
+    ],
+    deps = [":eval"],
+)
+
+executable_test(
+    name = "controls_test",
+    src = "WindowClock/Controls.lean",
+    module_system = True,
+    deps = [":eval"],
+)
