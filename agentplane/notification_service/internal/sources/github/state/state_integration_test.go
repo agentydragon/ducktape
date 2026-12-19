@@ -73,14 +73,14 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 		t.Fatalf("lease after the first expired = %v, %v", lease, err)
 	}
 	requireDeferred(t, g.state.CompleteAccess(t.Context(), *old, nil))
-	_, err = g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", time.Minute)
+	_, err = g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", protosettings.Fixed(time.Minute))
 	requireDeferred(t, err)
 	if status := g.status(t, subject); status.Access[0].Failure != nil || status.Access[0].CurrentlyValid {
 		t.Errorf("the replaced holder changed the grant: %+v", status.Access[0])
 	}
 
 	// A failure is shared: its backoff holds every worker off, and it is one episode for as long as its kind lasts.
-	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", 2*time.Minute)
+	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the backoff = %v, %v", lease, err)
 	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", 2*time.Minute); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", protosettings.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	again := g.status(t, subject).Access[0]
@@ -109,7 +109,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the second backoff = %v, %v", lease, err)
 	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", 2*time.Minute); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", protosettings.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if other := g.status(t, subject).Access[0]; other.Failure.Kind != model.FailureUnavailable || !other.Failure.Since.After(initial.Failure.Since) {
@@ -287,7 +287,7 @@ func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
 	if deferred := requireDeferredAcquire(t, g, key); !deferred.Until.Equal(lease.held.Until) {
 		t.Fatalf("deferred until %v, want the live lease's end %v", deferred.Until, lease.held.Until)
 	}
-	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", time.Minute)
+	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", protosettings.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 	if err != nil || subjectLease == nil {
 		t.Fatalf("lease = %v, %v", subjectLease, err)
 	}
-	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", time.Minute)
+	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", protosettings.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

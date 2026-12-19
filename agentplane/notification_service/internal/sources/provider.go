@@ -22,7 +22,8 @@ type Provider interface {
 type ProviderError struct {
 	Kind model.SourceFailureKind
 	// Message is a safe description: never an upstream body, a bearer token or content from a native harness.
-	Message    string
+	Message string
+	// RetryAfter is a wait the source names itself; zero means the configured source_failure_retry.
 	RetryAfter time.Duration
 }
 
@@ -34,9 +35,6 @@ type ProviderDeferred struct{ Until time.Time }
 func (e *ProviderDeferred) Error() string {
 	return "source deferred until " + e.Until.Format(time.RFC3339)
 }
-
-// DefaultRetry is the wait after a source failure that names no retry interval.
-const DefaultRetry = 60 * time.Second
 
 // UnclassifiedProviderError is a provider failure outside its contract. The claim is released before this is
 // returned so the process can stop without holding source work until the lease expires.

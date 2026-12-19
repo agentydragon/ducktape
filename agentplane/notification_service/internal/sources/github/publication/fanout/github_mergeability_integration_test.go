@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -801,7 +802,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("failed refresh lease = %v, %v", lease, err)
 	}
-	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", time.Hour)
+	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", protosettings.Fixed(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

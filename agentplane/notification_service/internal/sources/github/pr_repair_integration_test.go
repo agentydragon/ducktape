@@ -53,7 +53,7 @@ func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
         UPDATE github_repository_access SET valid_until = valid_until - interval '1 hour'`)
 	h.fake.Forget()
 	h.restart()
-	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}, FailureRetry: testFailureRetry}
 	var processed int
 	for ; processed < 8; processed++ {
 		worked, err := w.ProcessOne(t.Context())
@@ -179,7 +179,7 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
             WHERE subject_key = '7';
         UPDATE subscription SET next_attempt = next_attempt - interval '1 hour'
             WHERE github_subject_key = '7'`)
-	first := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	first := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}, FailureRetry: testFailureRetry}
 	if worked, err := first.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("first repair = %v, %v; want one processed job", worked, err)
 	}
@@ -195,7 +195,7 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
             WHERE subject_key = '8';
         UPDATE subscription SET next_attempt = next_attempt - interval '1 hour'
             WHERE github_subject_key = '8'`)
-	second := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	second := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}, FailureRetry: testFailureRetry}
 	before := h.fake.Total()
 	if worked, err := second.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("second repair = %v, %v; want one deferred job", worked, err)

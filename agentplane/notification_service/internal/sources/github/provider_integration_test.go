@@ -413,8 +413,8 @@ func TestARefreshThatFailsIsRecordedOnItsSharedRowByKind(t *testing.T) {
 
 			before := time.Now()
 			deferred := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due))
-			if deferred.Until.Before(before.Add(sources.DefaultRetry)) || deferred.Until.After(time.Now().Add(sources.DefaultRetry)) {
-				t.Errorf("deferred until %v, want %v after the failure", deferred.Until, sources.DefaultRetry)
+			if deferred.Until.Before(before.Add(time.Minute)) || deferred.Until.After(time.Now().Add(time.Minute)) {
+				t.Errorf("deferred until %v, want %v after the failure", deferred.Until, time.Minute)
 			}
 			view := h.subscription(subscription.ID)
 			if view.Failure != nil {
@@ -726,7 +726,7 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	claim := h.claim()
 	due := h.next(claim)
 	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state,
-		&notificationconfig.GitHubApp{AppId: proto.Int32(fixture.AppID + 1)})
+		&notificationconfig.GitHubApp{AppId: proto.Int32(fixture.AppID + 1)}, testFailureRetry)
 	if err != nil {
 		t.Fatal(err)
 	}

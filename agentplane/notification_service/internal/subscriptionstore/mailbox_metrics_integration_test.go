@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -55,7 +56,7 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 		if expire {
 			f.expire(t, sub.ID)
 		}
-		if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, message, time.Minute); err != nil {
+		if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, message, protosettings.Fixed(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.ReleaseSource(t.Context(), claim); err != nil {

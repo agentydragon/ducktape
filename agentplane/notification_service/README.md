@@ -182,6 +182,8 @@ A failed read counts toward `error` even if cancellation or renewal prevents a r
 `notification source retry` to see which retries committed. Each warning identifies the subscription,
 provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
 a retry even when webhook receipt and publication succeeded.
+The delay comes from `source_failure_retry` (default a fixed 60s), growing with how long the source has failed
+with the same kind; a wait the source names itself, such as GitHub's rate-limit reset, replaces it.
 
 The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
 The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
