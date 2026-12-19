@@ -13267,6 +13267,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:installed_exact_axioms_test",
         "//devinfra/js/debundle/lean/operations:installed_machine_test",
+        "//devinfra/js/debundle/lean/operations:machine_fuel_boundary_axioms_test",
         "//devinfra/js/debundle/lean/operations:operations_installed_exact",
     ],
 )
@@ -13539,8 +13540,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_installed_exact",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
     ],
 )
 
@@ -13548,8 +13548,11 @@ lean_proof_test(
     name = "machine_fuel_boundary_axioms_test",
     modules = ["Operations.MachineFuelBoundary"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineFuelBoundary.counterexample",
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.checkpoints",
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.installed",
         "EsmSplit.Approaches.Operations.MachineFuelBoundary.notOrdered",
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.runs",
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.startup",
     ],
     deps = [":operations_machine_fuel_boundary"],
 )

@@ -1,15 +1,13 @@
 module
 
 public import Operations.InstalledExact
-public import EsmSplit.CoreJS.OrderedRunComparison
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.OrderedLinks
 
 namespace EsmSplit.Approaches.Operations.MachineFuelBoundary
 
 open CoreJS CoreJS.LinkedBehavior
 
--- Each branch arm visits four literals and three comma operators. The
--- true arm nests one level deeper than the balanced false arm.
+-- The write selects a different arm. Each visits four literals and three comma operators.
 def two : Expr := .seq .null .null
 def branch : Stmt := .expr (.cond (.var "live") (.seq (.seq two .null) .null) (.seq two two))
 def write : Stmt := .decl .var "live" (.bool true)
@@ -75,13 +73,13 @@ public def right (w : World) (d : Display) : CheckedLink moved w d := by
   rw [sorted]
   rfl
 
-def finalState (w : World) (d : Display) : State w :=
+public def finalState (w : World) (d : Display) : State w :=
   { ready w d with cells := #[#[], #[], #[⟨some (.bool true), true⟩], #[]] }
 
 /-- The machine takes sixteen ticks on either branch: reading the condition,
 four literal visits and three comma operators, including their continuations.
 The write and the common last statement each fit in the same per-unit fuel. -/
-private theorem checkpoints (w : World) (d : Display) (n : Nat) :
+public theorem checkpoints (w : World) (d : Display) (n : Nat) :
     let result : Res w Unit := if n < 16 then .fuel else .ok () (finalState w d)
     beforeJobs w d n source = result ∧ beforeJobs w d n moved = result := by
   simp only [beforeJobs, M.bind_apply, (left w d).equation, (right w d).equation]
@@ -102,38 +100,34 @@ private theorem publicCells : PreservesPublicExports source.modules source moved
   rw [hr]
   exact found
 
-/-- At depth five the original takes the balanced branch before writing true;
-the moved write selects the deeper branch and the same depth runs out. -/
-private theorem mismatch {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) :
-    ¬ Strength.Holds .allOutcomes (HostPromise.Worlds ps) source moved := by
-  intro same
-  have eq := same w hw [] 5
-  rw [run_after_link 5 (left _ _), run_after_link 5 (right _ _)] at eq
-  change Res.ok () (finalState w []) = .fuel at eq
-  cases eq
+/-- The real links execute different active schedules: the imported write
+runs first in the candidate. No budget or execution theorem is needed. -/
+public theorem notOrdered : ¬ HoistedFunctionLink.OrderedLinks source moved := by
+  rintro ⟨pair, _, _, _, same, _⟩
+  have hl := (Res.ok.inj (pair.before.equation.symm.trans (left _ _).equation)).1
+  have hr := (Res.ok.inj (pair.after.equation.symm.trans (right _ _).equation)).1
+  have ids := sameUnit_ids same
+  rw [hl, hr] at ids
+  change [0, 1, 2] = [1, 0, 2] at ids
+  contradiction
 
-private theorem completes {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
-    StartupCompletes ps source d w referenceFuel := by
+/-- Machine agreement and the original module's public cells for this pair
+of linked programs. This does not certify any staged files. -/
+public theorem installed (ps : List HostPromise) : InstalledExact ps source.modules source moved :=
+  ⟨machine ps, publicCells⟩
+
+/-- The same result survives the machine's FIFO drain at every budget. -/
+public theorem runs (ps : List HostPromise) {w : World} (hw : HostPromise.Worlds ps w) (d : Display) (n : Nat) :
+    Machine.runProgram w d n source = Machine.runProgram w d n moved :=
+  MachineCheckpoint.transfer ((installed ps).machine.before w hw d n)
+
+/-- At reference fuel the source also finishes normally. Transfer that
+separate witness to the candidate at this same world, display and bound. -/
+public theorem startup {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
+    StartupAt ps source moved d w referenceFuel := by
+  apply (installed ps).startup
   refine ⟨hw, finalState w d, ?_⟩
   rw [MachineCheckpoint.finish, (checkpoints w d referenceFuel).1]
   rfl
-
-/-- Both linked CoreJS programs finish on the suspending machine in the same
-state at reference fuel. This still does not entail recursive all-outcomes.
-The discrepancy is bounded: we claim neither acceptance by the checker
-nor a difference in unbounded behavior. -/
-public theorem counterexample {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
-    Nonempty (CheckedProbePair source moved) ∧
-    (left w d).ready = (right w d).ready ∧
-    InstalledExact ps source.modules source moved ∧
-    StartupAt ps source moved d w referenceFuel ∧
-    ¬ Strength.Holds .allOutcomes (HostPromise.Worlds ps) source moved := by
-  let receipt : InstalledExact ps source.modules source moved := ⟨machine ps, publicCells⟩
-  exact ⟨⟨⟨left _ _, right _ _⟩⟩, rfl, receipt, receipt.startup (completes hw d), mismatch hw⟩
-
-/-- The pair lacks ordered links, which would supply the recursive proof. -/
-public theorem notOrdered : ¬ HoistedFunctionLink.OrderedLinks source moved :=
-  fun links => (counterexample (ps := []) (w := World.probe) (by simp [HostPromise.Worlds]) []).2.2.2.2
-    (fun w _ => links.equalRuns w)
 
 end EsmSplit.Approaches.Operations.MachineFuelBoundary
