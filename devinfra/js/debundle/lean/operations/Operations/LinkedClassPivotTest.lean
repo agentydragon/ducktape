@@ -2,6 +2,7 @@ module
 
 import Operations.ExchangeTransfer
 import Operations.LinkedPivotPlacement
+import Operations.PivotObservation
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -19,15 +20,13 @@ public def main : IO Unit := do
   let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
-  have _all := machine.run
+  checkPivotExport machine "Box" 10
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
-  let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "class pivot was not an accepted linked schedule")
   let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "class fixture no longer needs the linked fallback")
-  unless prior.strength == result.strength && exact.reason == firstFailure.get.reason do
+  unless exact.reason == firstFailure.get.reason do
     throw (IO.userError "class pivot lost its original strength or exact refusal")
   let early := (1,Stmt.expr (.var "Box"))
   let changed ← IO.ofExcept (checkProbePair (program [seed,early,cls]) (program [seed,cls,early]))

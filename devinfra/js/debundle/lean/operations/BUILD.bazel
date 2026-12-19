@@ -5195,6 +5195,14 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "pivot_observation",
+    testonly = True,
+    srcs = ["Operations/PivotObservation.lean"],
+    module_system = True,
+    deps = [":operations_machine_schedule"],
+)
+
 executable_test(
     name = "mixed_seed_pivot_test",
     src = "Operations/MixedSeedPivotTest.lean",
@@ -5202,6 +5210,7 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_schedule",
+        ":pivot_observation",
     ],
 )
 
@@ -5318,6 +5327,7 @@ executable_test(
         ":operations_exchange_transfer",
         ":operations_linked_pivot_placement",
         ":operations_schedule",
+        ":pivot_observation",
     ],
 )
 
@@ -5328,6 +5338,7 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_schedule",
+        ":pivot_observation",
     ],
 )
 
@@ -5341,6 +5352,7 @@ executable_test(
         ":operations_graph",
         ":operations_linked_pivot_placement",
         ":operations_schedule",
+        ":pivot_observation",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -5352,6 +5364,7 @@ executable_test(
     deps = [
         ":operations_exchange_transfer",
         ":operations_schedule",
+        ":pivot_observation",
     ],
 )
 

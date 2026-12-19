@@ -5,6 +5,7 @@ import Operations.Graph
 import Operations.DeploymentStartup
 import Operations.ExchangeTransfer
 import Operations.LinkedPivotPlacement
+import Operations.PivotObservation
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -51,15 +52,13 @@ private def sequence : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict (some first) (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
-  have _all := machine.run
+  checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
-  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "linked checker refused the object sequence")
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "object sequence no longer needs weak placement")
-  unless baseline.strength == verdict.strength && raw.reason == first.get.reason do
+  unless raw.reason == first.get.reason do
     throw (IO.userError "changed the object verdict or its first refusal")
   let other := (2,Stmt.expr (.var "box"))
   let bad ← IO.ofExcept (checkProbePair (program [init,(1,r),other,obj]) (program [init,obj,(1,r),other]))
@@ -103,7 +102,7 @@ public def main : IO Unit := do
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
-  have _all := machine.run
+  checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))

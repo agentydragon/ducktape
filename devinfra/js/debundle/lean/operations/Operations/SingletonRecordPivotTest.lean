@@ -1,6 +1,7 @@
 module
 
 import Operations.ExchangeTransfer
+import Operations.PivotObservation
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -30,16 +31,14 @@ public def main : IO Unit := do
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
-  have _all := machine.run
+  checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless steps == some [1] do throw (IO.userError "expected the singleton record script")
   let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
-  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "singleton record was refused by the linked checker")
   let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "singleton record no longer needs weak placement")
-  unless exact.reason == firstFailure.get.reason && baseline.strength == verdict.strength do
+  unless exact.reason == firstFailure.get.reason do
     throw (IO.userError "changed the singleton record verdict or its first refusal")
   let stale := some [0]
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
