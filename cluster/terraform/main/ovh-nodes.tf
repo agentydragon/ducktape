@@ -525,6 +525,16 @@ data "talos_machine_configuration" "kimsufi" {
     local.nebula_machine_patches[each.key],
     [local.talos_node_logging_patch],
     local.drbd_machine_config_patches[each.key],
+    # On the OVH HDD workers, 2 MiB read-ahead drove memory compaction during SeaweedFS
+    # vacuums and ClickHouse merges. DRBD emits a change event on disk attach.
+    # https://github.com/agentydragon/ducktape/issues/25665
+    each.value.role == "worker" ? [yamlencode({
+      apiVersion = "v1alpha1"
+      kind       = "UdevRulesConfig"
+      rules = [
+        "ACTION==\"add|change\", SUBSYSTEM==\"block\", ENV{DEVTYPE}==\"disk\", KERNEL==\"drbd[0-9]*\", ATTR{queue/read_ahead_kb}=\"256\"",
+      ]
+    })] : [],
     local.piraeus_system_volume_config_patches[each.key],
   )
 }
