@@ -147,8 +147,8 @@ Standing under it:
 
 - A sandbox whose harness resumes across process restarts and suspend/resume, and whose
   thread outlives it (`T1`).
-- `haku-state` on Forgejo with tokens minted by the GitOps controller
-  ([`tf/gitops/haku-state`](../../tf/gitops/haku-state)), which is exactly the credential the
+- `haku-state` on GitLab with tokens minted by the GitOps controller
+  ([`tf/gitops/gitlab`](../../tf/gitops/gitlab)), which is exactly the credential the
   egress proxy substitutes for Haku's identity. The shape is proven: staging's sandboxes reach
   GitHub's API and HTTPS git as `agentydragon-agent` with a PAT they never hold, and the acceptance
   suite checks it against the proxy's own record rather than the agent's account of it.

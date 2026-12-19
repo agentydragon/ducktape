@@ -154,7 +154,7 @@ Two other cases:
    - Hosts would roll only when the host binary changes.
    - Open questions: fencing a stale owner's host writes, host placement and capacity, and the
      reconnection protocol that
-     [`plans/session_runtime_model.md`](../../../plans/session_runtime_model.md) lists as
+     [`plans/sampling_outside_sandboxes.md`](../../../plans/sampling_outside_sandboxes.md) lists as
      undefined.
    - This is the only option that also covers drains that hit their deadline.
 6. **A context entity that is cheap to select** (sampler schema).
