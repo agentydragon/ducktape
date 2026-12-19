@@ -54,7 +54,16 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID.String())}
 		break
 	}
-	spec, err := launcherPolicySpec(sandbox.name, ownerUID, target, request.GetGrants())
+	// Reconstruct the previous writer's exact output for retries. Never discard
+	// constraints from the stored policy when comparing with the request.
+	legacySpec, err := launcherPolicySpec(sandbox.name, ownerUID, target, request.GetGrants())
+	if err != nil {
+		return nil, err
+	}
+	if target != nil {
+		target = &policyapi.SessionIdentity{UID: target.UID}
+	}
+	spec, err := launcherPolicySpec("", ownerUID, target, request.GetGrants())
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +96,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
 	binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
-	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
+	if err := s.storeLauncherGrant(ctx, set, legacySpec, binding, ownerUID, identityUID); err != nil {
 		return nil, err
 	}
 	return &policypb.PutSandboxLauncherGrantResponse{}, nil
@@ -130,7 +139,7 @@ func launcherOwned(object metav1.Object, ownerUID uuid.UUID) bool {
 	})
 }
 
-func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicySet, binding *policyapi.PolicyBinding, ownerUID, identityUID uuid.UUID) error {
+func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicySet, legacySpec policyapi.PolicySetSpec, binding *policyapi.PolicyBinding, ownerUID, identityUID uuid.UUID) error {
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Set, set.Name)
 		switch {
@@ -164,8 +173,17 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err != nil {
 				return err
 			}
-			if !launcherOwned(&stored, ownerUID) || !proto.Equal(existing.Spec, desired.Spec) {
+			if !launcherOwned(&stored, ownerUID) {
 				return identitystore.ErrPolicyExists
+			}
+			if !proto.Equal(existing.Spec, desired.Spec) {
+				legacy, err := policySetMessage(&policyapi.PolicySet{Spec: legacySpec})
+				if err != nil {
+					return err
+				}
+				if !proto.Equal(existing.Spec, legacy.Spec) {
+					return identitystore.ErrPolicyExists
+				}
 			}
 		}
 		record, err = tx.Policy(identitystore.Binding, binding.Name)

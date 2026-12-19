@@ -107,7 +107,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 			actions = &set.Spec.Rules[i]
 		}
 	}
-	if inbox == nil || !reflect.DeepEqual(inbox.Targets.Sandboxes, []policyapi.SandboxTarget{{Name: "test-worker", UID: uid}}) {
+	if inbox == nil || !reflect.DeepEqual(inbox.Targets.Sandboxes, []policyapi.SandboxTarget{{UID: uid}}) {
 		t.Errorf("the inbox rule is %+v, want send_message to this Sandbox alone", inbox)
 	}
 	if actions == nil || actions.TargetIdentity == nil || string(actions.TargetIdentity.UID) != identity.UID || !slices.Equal(actions.Operations, []string{"read"}) {
@@ -148,10 +148,10 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 		t.Fatalf("launcher PolicySet rules = %v, want inbox and Session rules", rules)
 	}
 	targets := rules[0].GetTargets().GetSandboxes()
-	if len(targets) != 1 || targets[0].GetName() != first.Name || targets[0].GetUid() != string(first.UID) {
+	if len(targets) != 1 || targets[0].GetName() != "" || targets[0].GetUid() != string(first.UID) {
 		t.Fatalf("launcher grant targets = %v, want only %+v", targets, first)
 	}
-	if rules[1].GetTargetIdentity().GetUid() != f.sandboxIdentity(t, first).GetUid() {
+	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.sandboxIdentity(t, first).GetUid() {
 		t.Fatalf("Session grant targets the wrong Identity: %v", rules[1])
 	}
 
