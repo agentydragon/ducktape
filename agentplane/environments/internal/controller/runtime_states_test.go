@@ -347,37 +347,74 @@ func TestRuntimeStatesLeaderTakeoverPreservesPersistedBootstrapFailure(t *testin
 	})
 }
 
-func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
+func assignmentWorkload() (*sandboxapi.Sandbox, workload, RuntimeSnapshot) {
 	sb, pod := runtimeStateWorkload()
 	sb.Spec.Running = true
 	pod.Status.Phase = corev1.PodRunning
 	pod.Labels = map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}
 	w := workload{pod: pod, runtimeIncarnationPublished: true}
-	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot"}
-	first := expectedRuntime(sb, w, snap, true)
+	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
+	return sb, w, snap
+}
+
+func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
+	sb, w, snap := assignmentWorkload()
+	if starting := expectedRuntime(sb, w, snap, false, testNow); starting.Admission != sandboxapi.RuntimeObserveOnly || starting.AcceptedBootID != "" {
+		t.Fatalf("unready workload before drain: %+v", starting)
+	}
+	sb.Status.RuntimeAssignment = expectedRuntime(sb, w, snap, true, testNow)
+	sb.Spec.Running = false
+	drain := expectedRuntime(sb, w, snap, false, testNow)
+	if drain.Admission != sandboxapi.RuntimeDraining || drain.AcceptedBootID != "boot" || drain.Generation != 2 {
+		t.Fatalf("lost binding or reopened admission on drain: %+v", drain)
+	}
+	sb.Status.RuntimeAssignment = drain
+	if ready := expectedRuntime(sb, w, snap, true, testNow); *ready != *drain {
+		t.Fatalf("readiness changed draining assignment: %+v", ready)
+	}
+
+	disconnected := snap
+	disconnected.Connected = false
+	replaced := snap
+	replaced.Target.IncarnationUID = "other-pod"
+	expired := snap
+	expired.LastSeen = testNow.Add(-runtimeStateTimeout)
+	for reason, observation := range map[string]RuntimeSnapshot{
+		"disconnect": disconnected, "replacement": replaced, "timeout": expired, "leader change": {},
+	} {
+		got := expectedRuntime(sb, w, observation, false, testNow)
+		if got.AcceptedBootID != "" || got.Admission != sandboxapi.RuntimeDraining || got.Generation != 3 {
+			t.Errorf("%s: expected boot withdrawal while draining, got %+v", reason, got)
+		}
+	}
+}
+
+func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
+	sb, w, snap := assignmentWorkload()
+	first := expectedRuntime(sb, w, snap, true, testNow)
 	if first == nil || first.Generation != 1 || first.Admission != sandboxapi.RuntimeServing {
 		t.Fatal(first)
 	}
 	legacyPort := *first
 	legacyPort.Port = 0
 	sb.Status.RuntimeAssignment = &legacyPort
-	if same := expectedRuntime(sb, w, snap, true); same.Generation != first.Generation {
+	if same := expectedRuntime(sb, w, snap, true, testNow); same.Generation != first.Generation {
 		t.Fatalf("implicit legacy port advanced assignment generation: %v", same)
 	}
 	sb.Status.RuntimeAssignment = first
-	pod.Status.PodIP = "10.1.2.4"
-	next := expectedRuntime(sb, w, snap, true)
+	w.pod.Status.PodIP = "10.1.2.4"
+	next := expectedRuntime(sb, w, snap, true, testNow)
 	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != sandboxapi.RuntimeObserveOnly {
 		t.Fatal(next)
 	}
 	sb.Status.RuntimeAssignment = next
 	w.runtimeIncarnationPublished = false
-	gone := expectedRuntime(sb, w, snap, true)
+	gone := expectedRuntime(sb, w, snap, true, testNow)
 	if gone.Generation != 3 || gone.Host != "" || gone.IncarnationUID != "" {
 		t.Fatal(gone)
 	}
 	sb.Status.RuntimeAssignment = gone
-	if again := expectedRuntime(sb, w, snap, true); *again != *gone {
+	if again := expectedRuntime(sb, w, snap, true, testNow); *again != *gone {
 		t.Fatal(again)
 	}
 }

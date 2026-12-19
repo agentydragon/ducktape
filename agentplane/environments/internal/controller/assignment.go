@@ -1,6 +1,8 @@
 package sandboxcontroller
 
 import (
+	"time"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -8,7 +10,7 @@ import (
 )
 
 // Publish only accepted incarnations for the Runtime gateway to dial.
-func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool) *sandboxapi.RuntimeAssignment {
+func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *sandboxapi.RuntimeAssignment {
 	previous := sb.Status.RuntimeAssignment
 	var next sandboxapi.RuntimeAssignment
 	if previous != nil {
@@ -24,12 +26,16 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 			next.IncarnationUID = state.Workload.IncarnationUID
 			next.ExpectedPeerURI = peer
 			next.Admission = sandboxapi.RuntimeObserveOnly
-			if snapshot.Target == runtimeTarget(sb, w.incarnation(), candidate.CredentialID) && ready && snapshot.BootID != "" {
-				next.AcceptedBootID = snapshot.BootID
-				next.Admission = sandboxapi.RuntimeServing
-			}
-			if sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb) {
+			draining := sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb)
+			if draining {
 				next.Admission = sandboxapi.RuntimeDraining
+			}
+			// Draining can drop readiness while the controller still observes the same boot.
+			if (ready || draining) && snapshot.fresh(now) && snapshot.Target == runtimeTarget(sb, w.incarnation(), candidate.CredentialID) {
+				next.AcceptedBootID = snapshot.BootID
+				if !draining {
+					next.Admission = sandboxapi.RuntimeServing
+				}
 			}
 		}
 	}

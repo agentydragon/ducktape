@@ -45,10 +45,9 @@ evidence throughout this step.
 
 1. Deploy a controller-only gateway method before switching callers. Publish the
    drain authorization with the durable attempt, before the first call.
-   [Assignment generation](../environments/internal/controller/assignment.go)
-   can currently emit a draining assignment without an accepted boot. Carry the
-   controller-verified boot for this operation even when readiness drops. Never
-   infer it from a gateway connection or grant new execution while draining.
+   Use the controller-verified boot from the
+   [draining assignment](../environments/internal/service/SPEC.md#runtime-assignments).
+   Never infer a missing boot from a gateway connection or grant new execution while draining.
 2. Require the current leader's authorization and match Environment UID, assignment
    generation, incarnation and boot against a live assignment and authenticated
    connection. Reject missing or stale evidence. Test withdrawal and replacement
