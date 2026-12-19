@@ -78,9 +78,9 @@ any complaint. The manifest diff at the end is the hazard above; never apply it.
    `talos_machine_configuration_apply.home_worker["optiplex"]`. Use the plan commands in
    [talos_cluster_upgrades.md](talos_cluster_upgrades.md) § 2.
 3. The plan should change only Kubernetes component and kubelet image tags. Stop on any
-   other changed path, replacement, or unrelated node. This is the expectation, not yet
-   observed: confirm it on the first plan. Known drift on 2026-12-19, present before any
-   version bump and safe: `auto: "off"` re-quoted as `'off'` on every OVH node, and on the
+   other changed path, replacement, or unrelated node. Observed for 1.35.1 to 1.36.8 on
+   2026-12-19: control planes changed the five component image tags, workers the kubelet
+   tag, plus this known drift, present before any version bump and safe: `auto: "off"` re-quoted as `'off'` on every OVH node, and on the
    three control planes the embedded `talos-cloud-controller-manager` manifest moving from
    v1.13.0 to v1.14.0, which matches the live Flux release.
    Talos 1.14 resolves `staged_if_needing_reboot` to `auto`, so an apply can reboot the
@@ -94,18 +94,21 @@ pods run the new image, `talosctl etcd status` shows three healthy members, work
 the node stay Running, Flux reconciles, and no new alert fires.
 
 After the **first** control-plane node, also confirm CoreDNS (image and nodeSelector) and
-`talos-cloud-controller-manager` (image) are unchanged. The procedure assumes applying
-machine configuration does not re-run Talos's bootstrap manifests; this was not verified
-as of 2026-12-18. If either changed, stop.
+`talos-cloud-controller-manager` (image) are unchanged. Applying machine
+configuration did not re-run Talos's bootstrap manifests on the 1.36.8 hop (2026-12-19:
+CoreDNS v1.13.2 with its `hil-ovh` selector and the CCM v1.14.0 were unchanged after
+every control plane). If either changes, stop.
 
 ## 5. Close out
 
 When the control plane reaches the minor the NixOS kubelets run, remove
 `KubeVersionMismatch` from the `null` route in <../../cdk8s/monitoring/stack.py>, where it
 is muted for this skew. The alert staying quiet confirms the skew is gone; if it fires,
-another component differs. Then set `apiServerMinor` in
-<../../../nix/nixos/modules/k8s-worker.nix> to the new minor; when it equals the NixOS
-kubelets' minor, promote that file's skew `warnings` entry to an `assertions` entry.
+another component differs.
+
+After every hop, once all three control planes run the new minor, set `apiServerMinor` in
+<../../../nix/nixos/modules/k8s-worker.nix> to it. When it equals the NixOS kubelets'
+minor, promote that file's skew `warnings` entry to an `assertions` entry.
 
 ## Rollback
 
