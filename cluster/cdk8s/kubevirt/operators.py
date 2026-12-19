@@ -16,7 +16,7 @@ VIRT_OPERATOR_DIR = f"{GENERATED_ROOT}/kubevirt/operator"
 CDI_OPERATOR_DIR = f"{GENERATED_ROOT}/kubevirt/cdi-operator"
 # MODULE.bazel's `kubevirt_operator_bundle` and `cdi_operator_bundle` pin these same assets, by
 # SHA-256, for the CRD bindings; keep each pair of URLs equal.
-VIRT_OPERATOR_RELEASE = "https://github.com/kubevirt/kubevirt/releases/download/v1.9.1/kubevirt-operator.yaml"
+VIRT_OPERATOR_RELEASE = "https://github.com/kubevirt/kubevirt/releases/download/v1.10.0/kubevirt-operator.yaml"
 CDI_OPERATOR_RELEASE = (
     "https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml"
 )
