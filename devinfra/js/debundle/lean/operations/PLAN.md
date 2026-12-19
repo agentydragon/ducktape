@@ -118,9 +118,10 @@ states. Share full-row alignment, live lookup and checkpoint proofs
 across these consumers:
 
 - **O · Ordered.** Use the [ordered family](Operations/MachineBeforeJobs.lean)
-  on both full schedules. Replace `OrderedLinks.equalRuns` in
-  [layout proofs](Operations/LegacyHolds.lean), [display transfer](Operations/DisplayTransfer.lean)
-  and [missed replies](Operations/MissedReply.lean). Preserve first-tick refusals.
+  on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
+  and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine
+  checkpoints. Replace `OrderedLinks.equalRuns` in [layout proofs](Operations/LegacyHolds.lean).
+  Preserve first-tick refusals.
 - <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
   with one validation of the fixed rows. Share reached-state laws for
   reads, writes, captures and abrupt exits. Translate weak-only controls,

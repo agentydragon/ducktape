@@ -2217,60 +2217,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_missed_reply",
-    testonly = True,
-    srcs = ["Operations/MissedReply.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_cell_assignment",
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
-        "//devinfra/js/debundle/lean:corejs_terminal_call",
-    ],
-)
-
-assert_no_deps(
-    name = "missed_reply_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_missed_reply"],
-)
-
-lean_library(
-    name = "operations_missed_reply_check",
-    testonly = True,
-    srcs = ["Operations/MissedReplyCheck.lean"],
-    module_system = True,
-    deps = [
-        ":operations_missed_reply",
-        ":operations_schedule",
-    ],
-)
-
-lean_proof_test(
-    name = "missed_reply_axioms_test",
-    modules = [
-        "Operations.MissedReply",
-        "Operations.MissedReplyCheck",
-    ],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.MissedReply.Reached.observed_eq",
-        "EsmSplit.Approaches.Operations.MissedReply.not_ordered",
-        "EsmSplit.Approaches.Operations.MissedReply.refuses",
-        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
-    ],
-    deps = [
-        ":operations_missed_reply",
-        ":operations_missed_reply_check",
-    ],
-)
-
-lean_library(
     name = "operations_machine_missed_reply",
     testonly = True,
     srcs = ["Operations/MachineMissedReply.lean"],
@@ -2296,6 +2242,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_missed_reply",
+        ":operations_machine_schedule",
         ":operations_schedule",
     ],
 )
@@ -2315,6 +2262,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.resume",
         "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
         "EsmSplit.Approaches.Operations.MachineMissedReply.lastUnit",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.not_family",
         "EsmSplit.Approaches.Operations.MachineMissedReply.not_ordered",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
         "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
@@ -2345,7 +2293,6 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
-        "//devinfra/js/debundle/lean/operations:operations_missed_reply_check",
         "//devinfra/js/debundle/lean/operations:operations_reply_branch_test_runner",
     ],
 )
@@ -3577,8 +3524,19 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_registration",
-        "//devinfra/js/debundle/lean:corejs_ordered_rows",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
+        "//devinfra/js/debundle/lean:corejs_machine_argument_read",
+        "//devinfra/js/debundle/lean:corejs_machine_job",
+    ],
+)
+
+assert_no_deps(
+    name = "display_reply_no_recursive_comparison_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_display_transfer",
+        "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
     ],
 )
 
@@ -3596,7 +3554,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.rendered",
         "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
-        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_machine",
     ],
     deps = [":operations_display_transfer"],
 )
@@ -11014,6 +10972,8 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_callback_startup",
+        ":operations_display_transfer",
+        ":operations_machine_before_jobs",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",

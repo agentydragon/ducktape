@@ -29,6 +29,10 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   The [display fixture](Operations/DisplayMoveTest.lean) consumes a saved
+   ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
+   distinguishes the stale binding on a truthy reply and checks that a
+   throwing microtask leaves no successful observation.
 3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
    interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
    the evaluator results agree in every admitted world, for every common
