@@ -463,7 +463,7 @@ spec:
           operator: Exists
       volumes:
         - configMap:
-            name: attic-local-config
+            name: attic-config
           name: config
         - emptyDir: {}
           name: tmp
