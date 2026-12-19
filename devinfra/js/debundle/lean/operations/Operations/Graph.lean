@@ -77,7 +77,7 @@ def graphUnitsToFileOrdinals (base : GraphUnitId) (unitCount : Nat)
     return (ordinal, stmt)
 
 /-- A normal batch may exchange units when the checker proves the exchange.
-A batch requesting the current order infers its edges from the selected units
+A batch requesting the current order requires declared edges
 and also checks the exact startup sequence against the preceding layout. -/
 inductive BatchOrder where
   | checked
@@ -1457,59 +1457,6 @@ private def evaluationUnits (p : Program) : List Nat :=
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
 
-/-- Keep the original source in the chain at its remaining body. The final
-continuation is a new request immediately before each existing request for the
-source, so taking that edge still reaches every member of the chain. -/
-private def GraphState.inferEdges (state : GraphState) (parts : Array GraphPart) (fromModule : CoreJS.Module)
-    (targets : List String) (planned : Array GraphPart) :
-    Except Refusal (List (String × List String)) := do
-  let before := state.together parts
-  let source := fromModule.name
-  let original := fromModule.imports.map (·.source)
-  let graph := state.together planned
-  let units (name : String) := ((graph.find name).map (·.body.map Prod.fst)).getD []
-  -- The entry has no importer to route through a continuation. Check its
-  -- original order directly so a refusal still identifies the first mismatch.
-  let retained := if source == state.entry then [] else units source
-  let (leading, continuation) ← match retained with
-    | [] => pure (targets, [])
-    | first :: rest => do
-      let last := rest.getLast?.getD first
-      let leading := targets.takeWhile fun target => (units target).all (· < first)
-      let continuation := targets.drop leading.length
-      if continuation.all (fun target => (units target).all (· > last)) then
-        unless continuation.isEmpty do
-          unless parts.any (·.file.name == source) do
-            throw (Refusal.ofReason "a retained startup interval requires an original source module")
-        pure (leading, continuation)
-      else pure (targets, [])
-  let dependencies := fun (name : String) =>
-    ((graph.find name).map fun m => m.imports.map (·.source)).getD []
-  let chain := leading ++ [source] ++ continuation
-  let mut orders := []
-  let mut predecessor : Option String := none
-  for name in chain do
-    let originalRequests := if name == source then original else []
-    let order := (originalRequests ++ predecessor.toList ++ dependencies name).eraseDups
-    orders := (name, order) :: orders
-    predecessor := some name
-  if let some last := continuation.getLast? then
-    let mut routed := false
-    let loaded := before.evalOrder
-    for importer in before.modules do
-      let requests := (importer.imports.map (·.source)).eraseDups
-      if importer.name != source && requests.contains source then
-        -- A previous batch already fixed this request list.
-        if parts.any (·.declared.contains importer.name) then
-          throw (Refusal.ofReason s!"{importer.name}: startup continuation would change declared imports")
-        let order := requests.flatMap fun request =>
-          if request == source then [last, source] else [request]
-        orders := (importer.name, order) :: orders
-        routed := routed || loaded.contains importer.name
-    unless routed do
-      throw (Refusal.ofReason "startup continuations require a reachable static importer of the source")
-  return orders
-
 /-- Keep the compatibility spelling's child positions on planning errors only. -/
 private def batchRefusal (order : BatchOrder) (selected : List (List GraphUnitId)) (kind : RefusalKind)
     (refused : Refused) : Refusal :=
@@ -1517,37 +1464,33 @@ private def batchRefusal (order : BatchOrder) (selected : List (List GraphUnitId
   let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
   { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
 
-/-- Inference owns the import lists. Never replace an explicit declaration. -/
-private def GraphState.inferenceSource (state : GraphState) (parts : Array GraphPart)
-    (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
-    Except Refusal (Option CoreJS.Module) := do
-  if order = .checked then return none
-  -- Authored phases use the same declarations as a checked batch. The
-  -- preserve tag still checks the complete startup order after placement.
-  if !imports.isEmpty && moves.all (fun m => m.importOrder matches .declared _) then return none
-  let first :: _ := moves | throw (Refusal.ofReason "expected at least one startup phase")
-  unless imports.isEmpty && moves.all (fun m => m.source == first.source && decide (m.importOrder = .exact [])) do
-    throw (Refusal.ofReason "inference needs one source and no declared import lists")
-  let some source := (state.together parts).find first.source |
-    throw (Refusal.ofReason s!"the phase source `{first.source}` does not name a current module")
-  return some source
+/-- A preserve batch names the same rows as an ordinary declared batch;
+its additional obligation is equality of startup units after settlement. -/
+private def requirePhaseRows (order : BatchOrder) (parts : Array GraphPart) (moves : List MoveOperation)
+    (imports : List (String × List String)) : Except Refusal Unit := do
+  let mut seen : Std.HashSet String := {}
+  for (name, _) in imports do
+    if seen.contains name then throw (Refusal.ofReason s!"{name}: duplicate imports row")
+    seen := seen.insert name
+  if order = .checked then return ()
+  if moves.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
+  for m in moves do
+    unless m.importOrder matches .declared _ do
+      throw (Refusal.ofReason s!"{m.target}: missing declared imports")
+  for part in parts do
+    for m in part.modules do
+      unless part.declared.contains m.name || (imports.lookup m.name).isSome do
+        throw (Refusal.ofReason s!"{m.name}: missing declared imports")
 
-/-- Plan all selections before deriving edges. A provisional declaration defers
-the target's import check until `settle`, when all its providers are known. -/
 private def GraphState.prepareBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder) :
     Except Refusal (Bool → Except Refusal BatchPlan) := do
-  let fromModule ← state.inferenceSource parts moves imports order
+  requirePhaseRows order parts moves imports
   let declared ← (declare parts imports).mapError Refusal.ofReason
-  let requests := if fromModule.isSome then moves.map fun m => { m with importOrder := .declared [] } else moves
-  let plan := state.constructBatch declared existing requests order
+  let plan := state.constructBatch declared existing moves order
   return fun retainRequests => do
     let (planned, selected) ← plan retainRequests
-    let orders ← match fromModule with
-      | none => pure []
-      | some source => state.inferEdges parts source (moves.map (·.target)) planned
-    let ready ← (declare planned orders).mapError Refusal.ofReason
-    let parts ← (state.settle ready).mapError (batchRefusal order selected .importList)
+    let parts ← (state.settle planned).mapError (batchRefusal order selected .importList)
     return (parts, selected)
 
 private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
@@ -1572,7 +1515,7 @@ private def GraphState.checkBatchOrder (state : GraphState) (order : BatchOrder)
     let units := evaluationUnits (state.together parts)
     unless units = state.startupUnits do throw (state.orderMismatch units)
 
-/-- One checker for declared and inferred edges. Exact order is relative to
+/-- Both batch modes check declared edges. Exact order is relative to
 the current graph, while the link and placement proofs use the baseline. -/
 private def GraphState.checkBatch (state : GraphState) (moves : List MoveOperation) (order : BatchOrder)
     (plan : Array GraphPart × List (List GraphUnitId)) : Except Refusal GraphState := do
@@ -2104,11 +2047,9 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     | ok result =>
       dsimp only at plan
       have moved := (constructBatch_sources hit).trans start
-      repeat' first | contradiction | split at plan
-      all_goals cases plan
-      all_goals
-        exact (settle_sources (of_mapError_ok (by assumption))).trans
-          ((declare_sources (of_mapError_ok (by assumption))).trans moved)
+      split at plan <;> try contradiction
+      cases plan
+      exact (settle_sources (of_mapError_ok (by assumption))).trans moved
   obtain ⟨_, _, rfl, _⟩ := checkBatch_checked ok
   exact same
 
@@ -2602,8 +2543,7 @@ private theorem GraphState.apply_sources {state next : GraphState} {op existing}
     exact sourceRows_set index rfl
 
 /-- The retained log has exactly the initial source names, original modules
-and stand-in markers. This includes declared batches, inferred phase imports
-and retries, regardless of which requests were refused. -/
+and stand-in markers. This includes checked and preserve batches, regardless of which requests were refused. -/
 theorem GraphState.applyKeepGoing_sources {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =

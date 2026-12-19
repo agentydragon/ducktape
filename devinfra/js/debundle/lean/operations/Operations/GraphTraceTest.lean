@@ -80,8 +80,10 @@ def test : IO Unit := do
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
   -- Extract the completed prefix even though the reference execution stops.
-  let moves : List MoveOperation := [{ source := graph.entry, target := "start.mjs", units := [0] }]
-  match result : graph.apply (.batch moves [] .preserve) [] with
+  let moves : List MoveOperation := [{ source := graph.entry, target := "start.mjs", units := [0], importOrder := .declared [] }]
+  let .error omitted := graph.apply (.batch moves [] .preserve) [] | throw (IO.userError "accepted omitted source row")
+  unless omitted.reason == "trace.mjs: missing declared imports" do throw (IO.userError omitted.reason)
+  match result : graph.apply (.batch moves [(graph.entry, ["start.mjs"])] .preserve) [] with
   | .error why => throw (IO.userError why.reason)
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
@@ -616,8 +618,8 @@ private def terminalExportTest : IO Unit := do
   let graph ← parseGraph
     "function identity(fn) { return fn; } export function callback() { return 7; } export const result = identity(callback);"
   let original ← IO.ofExcept graph.originalLink
-  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1] }] [] .preserve,
-    .batch [{ source := graph.entry, target := "call.mjs", units := [2] }] [] .preserve]
+  let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1], importOrder := .declared [] }] [(graph.entry, ["functions.mjs"])] .preserve,
+    .batch [{ source := graph.entry, target := "call.mjs", units := [2], importOrder := .declared ["functions.mjs"] }] [(graph.entry, ["functions.mjs", "call.mjs"])] .preserve]
   match accepted : applyAll (·.apply · []) graph ops,
       resolved : EntryExports.resolve graph.installed.entry original.link.linked with
   | .error why, _ => throw (IO.userError (toString why))

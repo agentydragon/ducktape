@@ -23,12 +23,13 @@ private def retainedLog : IO Unit := do
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
   let initial ← IO.ofExcept (GraphState.init [] entry preview)
   let batch := Operation.batch [⟨entry, "a.mjs", [1], .declared []⟩,
-    ⟨entry, "b.mjs", [2], .declared ["a.mjs"]⟩] [(entry, [dep, "b.mjs"])]
+    ⟨entry, "b.mjs", [2], .declared ["a.mjs"]⟩] [(entry, [dep, "b.mjs"]), (dep, [])]
   -- The phases can reuse c.mjs only if the failed batch leaves it free.
   let rewrite := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩]
     [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])]
-  let phases := Operation.batch [{ source := entry, target := "c.mjs", units := [3] },
-    { source := entry, target := "d.mjs", units := [4] }] [] .preserve
+  -- Reuse the stand-in's original empty row, without redeclaring it after the refusal.
+  let phases := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩,
+    ⟨entry, "d.mjs", [4], .declared ["c.mjs"]⟩] [(entry, [dep, "d.mjs"])] .preserve
   let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
   match run : applyKeepGoing step (initial, #[]) [batch, rewrite, phases] with
   | ((next, levels), [bad]) =>
@@ -39,7 +40,7 @@ private def retainedLog : IO Unit := do
         [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
       throw (IO.userError "lost an accepted placement from the log")
     let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
-    unless part.file.name == dep && part.original.imports.isEmpty && part.declared.isEmpty do
+    unless part.file.name == dep && part.original.imports.isEmpty && part.declared[dep]? == some [] do
       throw (IO.userError "the refused declaration leaked into the retained graph")
   | (_, bad) => throw (IO.userError s!"unexpected refusals: {bad.map toString}")
 
