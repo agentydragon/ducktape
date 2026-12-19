@@ -34,6 +34,15 @@ def main() -> None:
                 print(tests)
         else:
             raise SystemExit(f"unexpected query file: {query_arg}")
+    elif args[:2] == ["query", "--output=streamed_jsonproto"]:
+        revision_path = Path("current-revision.txt")
+        revision = revision_path.read_text() if revision_path.exists() else "merge"
+        metadata = os.environ[f"BUILD_{revision.upper()}"]
+        with (log_dir / "package-query.log").open("a") as log:
+            log.write(f"{revision} {args[2]}\n")
+        if metadata == "fail":
+            raise SystemExit(2)
+        print(metadata)
     elif args and args[0] in {"test", "build"}:
         role = args[0]
         with (log_dir / "phases.log").open("a") as log:
