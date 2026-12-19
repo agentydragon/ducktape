@@ -342,3 +342,11 @@ checked whether each reruns exactly when its inputs change. Reloader never rerun
       provisioner and reconciler).
 - [ ] Check failure handling: idempotence, `backoffLimit`, `activeDeadlineSeconds`,
       history limits, and which failures page (`KubeJobFailed` on kept history).
+
+## `descheduler` namespace
+
+`cluster/cdk8s/descheduler.py` installs into `kube-system`, as it did before the cdk8s conversion;
+no reason is recorded. `reloader` moved to its own namespace; consider the same here. A HelmRelease is
+namespace-bound, so a move is an uninstall plus reinstall (a CronJob, so the gap is small). `rbac_chart`
+binds the ServiceAccount through `NAMESPACE`; check `stateful_infra` and `piraeus_storage` for
+references first. Keep `kube-system` if nothing needs the move; delete this entry either way.

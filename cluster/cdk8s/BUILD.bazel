@@ -1593,6 +1593,18 @@ py_library(
     deps = [
         ":helm",
         ":manifest_roots",
+        ":namespaces",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
+    name = "tetragon",
+    srcs = ["tetragon.py"],
+    deps = [
+        ":helm",
+        ":manifest_roots",
+        ":namespaces",
         "@pypi//cdk8s",
     ],
 )
@@ -1746,6 +1758,7 @@ py_library(
         ":talos_cloud_controller_manager",
         ":tana_mcp",
         ":terraform",
+        ":tetragon",
         ":tofu_controller_release",
         ":tofu_state",
         ":user_agentydragon",

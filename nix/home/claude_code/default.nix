@@ -246,6 +246,7 @@ in
       showThinkingSummaries = true;
       showTurnDuration = true; # "Cooked for Xm Ys" messages
       autoMemoryEnabled = true;
+      autoCompactEnabled = true;
       autoMode = {
         environment = [
           "### Org-wide"

@@ -588,6 +588,14 @@ invariant for this swap. Compose with alignment to get
 the synchronous equation. The validator builds neither a swap list nor
 the dependency graph.
 
+[ProjectedSuffix](Operations/ProjectedSuffix.lean) splits off consecutive
+matching occurrence IDs from the end of the two aligned schedules. Each
+runner uses its original fuel bound for both the prefix and the tail.
+After equal prefix results, the same tail can enqueue a callback and
+throw without needing a motion proof. The [test](Operations/ProjectedSuffixTest.lean)
+keeps an unchanged enqueue in the prefix when a later pair swaps.
+Changing a throw under the same ID still fails full row alignment.
+
 `ScheduleFrontier.transfer` carries any property of the source list to
 the target if each adjacent inverted independent pair preserves it at
 its current prefix and suffix (`Closed`). The test-only
@@ -1107,6 +1115,19 @@ refusal. A planning error before the first check has no retry. If the
 plain inspection resumes with `allOutcomes`, the selector keeps that
 attempt's parts and strength without consulting the retry. Comparing
 the final programs alone could not distinguish identical alternatives.
+
+For this plain success, [selectedReceipt](Operations/SelectedReceipt.lean)
+joins the tagged winner to the callback's installed program.
+`GraphState.apply_batch_installation` uses the original entry and templates
+with the accepted parts. Rewriting those parts and using the inspection's
+program equality identifies the winning installation with the candidate.
+`PreparedReadback.Evidence.installed` gives the same candidate for the
+reread tree. The [authored test](Operations/SelectedReceiptTest.lean)
+inspects the resolved moves and effective import rows once, resumes once,
+and uses the inspected pair for the schedule and startup receipt. The
+callback uses the display of the prepared parts; the accepted graph stays
+in the proof. This covers one batch, not the choice between proposals in
+`executePreferred`. A weaker plain success cannot use this shortcut.
 
 ### Existing proof routes
 

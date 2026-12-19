@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from cdk8s import App, Chart
 
+from cluster.cdk8s import namespaces
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.namespaces import Vpa
 
 NAME = "reloader"
-NAMESPACE = "kube-system"
+NAMESPACE = "reloader"
 OUTPUT_DIR = f"{GENERATED_ROOT}/reloader"
 
 
@@ -72,6 +74,7 @@ def _values() -> dict[str, object]:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND)
     helm_release(
         chart,
         NAME,
