@@ -18,9 +18,9 @@ py_library(
     srcs = ["renderer_spike_fixtures.py"],
     deps = [
         ":visual_harness",
+        "//devinfra/oci",
+        "//testing:container_logs",
         "//third_party/containers:grafana_image_renderer_spike",
-        "//util:oci",
-        "//util/testing:container_logs",
         "@pypi//docker",
         "@pypi//httpx",
         "@pypi//pytest",

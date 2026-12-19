@@ -17,14 +17,14 @@ import httpx
 import pytest
 import pytest_bazel
 from docker.models.networks import Network
+from python.runfiles import Runfiles
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from grafana.visual_tests.recorded import recorded_result, validate_fixture
 from grafana.visual_tests.renderer_spike_fixtures import load_images
 from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
-from third_party.containers import grafana_image_renderer_spike, grafana_visual, ryuk
-from util.bazel.runfiles import get_required_path
-from util.testing.frontend_visual import FROZEN_NOW_MS
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from testing.frontend_visual.context import FROZEN_NOW_MS
+from third_party.containers import grafana_image_renderer_spike, grafana_visual
 
 pytest_plugins = ["grafana.visual_tests.renderer_spike_fixtures"]
 
@@ -33,33 +33,28 @@ pytest_plugins = ["grafana.visual_tests.renderer_spike_fixtures"]
 class Recording:
     dashboard: dict[str, Any]
     fixture: dict[str, Any]
-    dashboard_path: Path
     seen: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     injected: list[str] = field(default_factory=list)
 
 
 @pytest.fixture
-def recording(tmp_path: Path) -> Recording:
-    dashboard_path = get_required_path(os.environ["GRAFANA_DASHBOARD_RLOCATION"])
-    dashboard = json.loads(dashboard_path.read_text())
-    fixture = json.loads(get_required_path(os.environ["GRAFANA_FIXTURE_RLOCATION"]).read_text())
+def recording() -> Recording:
+    runfiles = Runfiles.CreateOrRaise()
+    dashboard = json.loads(Path(runfiles.Rlocation(os.environ["GRAFANA_DASHBOARD_RLOCATION"])).read_text())
+    fixture = json.loads(Path(runfiles.Rlocation(os.environ["GRAFANA_FIXTURE_RLOCATION"])).read_text())
     validate_fixture(dashboard, fixture)
     if os.environ.get("INJECT_QUERY_ERROR") == "1":
         dashboard["panels"] = [panel for panel in dashboard["panels"] if panel.get("id") == 26]
-        dashboard_path = tmp_path / "broken-panel-dashboard.json"
-        dashboard_path.write_text(json.dumps(dashboard))
-    return Recording(dashboard=dashboard, fixture=fixture, dashboard_path=dashboard_path)
+    return Recording(dashboard=dashboard, fixture=fixture)
 
 
 @pytest.fixture
-def grafana_url(tmp_path: Path, recording: Recording) -> Iterator[str]:
+def grafana_url(recording: Recording) -> Iterator[str]:
     record_stage("loading renderer and service images")
-    load_images(grafana_image_renderer_spike.IMAGE, grafana_visual.IMAGE, ryuk.IMAGE)
+    load_images(grafana_image_renderer_spike.LAYOUT_RLOCATION, grafana_visual.LAYOUT_RLOCATION)
     record_stage("renderer and service images loaded")
-    with grafana_dashboard(
-        tmp_path, recording.dashboard_path, "", render_fixture=True, variables=recording.fixture.get("variables", {})
-    ) as url:
+    with grafana_dashboard(recording.dashboard, variables=recording.fixture.get("variables", {})) as url:
         yield url
 
 

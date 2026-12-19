@@ -12,16 +12,16 @@ import pytest
 from docker.models.containers import Container
 from docker.models.networks import Network
 
+from devinfra.oci.oci import load_oci_image
 from grafana.visual_tests.visual_harness import record_stage
+from testing.container_logs import LoggedContainer
 from third_party.containers import grafana_image_renderer_spike
-from util.oci import OciImage, load_oci_image
-from util.testing.container_logs import LoggedContainer
 
 
-def load_images(*images: OciImage) -> None:
+def load_images(*layout_rlocations: str) -> None:
     """Prepare the isolated services concurrently before their fixtures start."""
-    with ThreadPoolExecutor(max_workers=len(images)) as executor:
-        list(executor.map(load_oci_image, images))
+    with ThreadPoolExecutor(max_workers=len(layout_rlocations)) as executor:
+        list(executor.map(load_oci_image, layout_rlocations))
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def grafana_network(docker_client: docker.DockerClient, grafana_url: str) -> Net
 def renderer_container(grafana_network: Network) -> Iterator[Container]:
     record_stage("starting upstream image renderer")
     container = (
-        LoggedContainer(grafana_image_renderer_spike.IMAGE.tag, test_name="image-renderer")
+        LoggedContainer(load_oci_image(grafana_image_renderer_spike.LAYOUT_RLOCATION), test_name="image-renderer")
         .with_kwargs(network=grafana_network.name)
         .with_envs(AUTH_TOKEN="spike", BROWSER_FLAGS="--no-sandbox")
     )

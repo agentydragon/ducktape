@@ -12,13 +12,13 @@ from urllib.parse import urlencode
 import httpx
 import pytest
 import pytest_bazel
+from python.runfiles import Runfiles
 
 from cluster.cdk8s.monitoring.dashboards import piraeus_metrics
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from grafana.visual_tests.renderer_spike_fixtures import load_images
 from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
-from third_party.containers import grafana_image_renderer_spike, grafana_visual, prometheus_visual, ryuk
-from util.bazel.runfiles import get_required_path
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from third_party.containers import grafana_image_renderer_spike, grafana_visual, prometheus_visual
 
 pytest_plugins = ["grafana.visual_tests.renderer_spike_fixtures"]
 
@@ -29,26 +29,29 @@ def scenario() -> str:
 
 
 @pytest.fixture
-def dashboard_path(tmp_path: Path, scenario: str) -> Path:
-    dashboard_path = get_required_path(os.environ["GRAFANA_DASHBOARD_RLOCATION"])
+def dashboard(scenario: str) -> dict:
+    dashboard = json.loads(
+        Path(Runfiles.CreateOrRaise().Rlocation(os.environ["GRAFANA_DASHBOARD_RLOCATION"])).read_text()
+    )
     if scenario in {"invalid-query", "filtered"}:
-        dashboard = json.loads(dashboard_path.read_text())
         panel_id = 26 if scenario == "invalid-query" else 27
         panel = next(panel for panel in dashboard["panels"] if panel.get("id") == panel_id)
         if scenario == "invalid-query":
             panel["targets"][0]["expr"] = "this is not valid promql {{{"
         dashboard["panels"] = [panel]
-        dashboard_path = tmp_path / "single-panel-dashboard.json"
-        dashboard_path.write_text(json.dumps(dashboard))
-    return dashboard_path
+    return dashboard
 
 
 @pytest.fixture
-def grafana_url(tmp_path: Path, dashboard_path: Path) -> Iterator[str]:
+def grafana_url(tmp_path: Path, dashboard: dict) -> Iterator[str]:
     record_stage("loading renderer and service images")
-    load_images(grafana_image_renderer_spike.IMAGE, grafana_visual.IMAGE, prometheus_visual.IMAGE, ryuk.IMAGE)
+    load_images(
+        grafana_image_renderer_spike.LAYOUT_RLOCATION,
+        grafana_visual.LAYOUT_RLOCATION,
+        prometheus_visual.LAYOUT_RLOCATION,
+    )
     record_stage("renderer and service images loaded")
-    with grafana_dashboard(tmp_path, dashboard_path, piraeus_metrics.samples()) as url:
+    with grafana_dashboard(dashboard, prometheus_samples=(tmp_path, piraeus_metrics.samples())) as url:
         yield url
 
 
