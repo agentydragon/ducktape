@@ -87,6 +87,11 @@ in
           "sops-nix.service"
         ];
         Requires = [ "sops-nix.service" ];
+        # sd-switch waits for a restarted oneshot to finish. During `nixos-rebuild switch`
+        # the network is down until the switch's last phase, so a restarted upload hangs
+        # home-manager-<user>.service until its 5 min timeout, which delays the network
+        # coming back. The timer starts it anyway.
+        X-SwitchMethod = "keep-old";
       };
       Service = {
         Type = "oneshot";
