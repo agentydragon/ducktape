@@ -93,15 +93,14 @@ theorem equivalent (pair : CheckedProbePair p q) (ps : List HostPromise)
   obtain ⟨_, _, r, _⟩ := right.ends pair.after hidden.2 w d
   exact ⟨⟨_, _, l⟩, ⟨_, _, r⟩⟩
 
-/-- Reuse export identity from the linked verdict. Inspect each schedule
-once; neither the evaluator nor a search for sufficient fuel is needed. -/
-def check? (pair : CheckedProbePair p q) (ps : List HostPromise) (exports : SameExports p q) :
-    Option (PLift (SameExports p q ∧ Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+/-- Inspect each schedule once. Export identity is checked by the caller. -/
+def check? (pair : CheckedProbePair p q) (ps : List HostPromise) :
+    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   let ⟨left⟩ ← rows? (unitsOf pair.before.linked)
   let ⟨right⟩ ← rows? (unitsOf pair.after.linked)
   if ok : pair.before.ready.world.handed = #[] ∧ pair.after.ready.world.handed = #[] ∧
       pair.before.ready.out = pair.after.ready.out then
-    return ⟨exports, equivalent pair ps left right ⟨ok.1, ok.2.1⟩ ok.2.2⟩
+    return ⟨equivalent pair ps left right ⟨ok.1, ok.2.1⟩ ok.2.2⟩
   else none
 
 end EsmSplit.Approaches.Operations.ProjectedStop
