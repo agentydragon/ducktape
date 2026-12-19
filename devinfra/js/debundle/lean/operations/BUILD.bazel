@@ -4406,7 +4406,6 @@ executable_test(
     src = "Operations/WriterOrderTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
@@ -12431,7 +12430,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
-        "//devinfra/js/debundle/lean:corejs_indep_swap",
         "//devinfra/js/debundle/lean:corejs_ordered_rows",
     ],
 )
@@ -12440,7 +12438,6 @@ lean_proof_test(
     name = "semantic_cut_axioms_test",
     modules = ["Operations.SemanticCut"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SemanticCut.evaluator",
         "EsmSplit.Approaches.Operations.SemanticCut.exchange",
         "EsmSplit.Approaches.Operations.SemanticCut.indexed",
         "EsmSplit.Approaches.Operations.SemanticCut.machine",
@@ -12454,10 +12451,18 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_semantic_cut",
-        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+assert_no_deps(
+    name = "semantic_counterexamples_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:semantic_cut_test_runner_modules",
+        "//devinfra/js/debundle/lean/operations:writer_order_test_runner_modules",
     ],
 )
 
@@ -12469,6 +12474,7 @@ lean_library(
     deps = [
         ":operations_schedule_frontier",
         ":operations_semantic_cut",
+        "//devinfra/js/debundle/lean:corejs_eval",
     ],
 )
 
