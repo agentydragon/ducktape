@@ -1,3 +1,8 @@
+imports:
+  - module: v4/classic/compat
+  - module: runtime
+  - module: v4/core/api
+  - module: v4/classic/schemas
 source_matches:
   - match: |
       register(iso, {

@@ -33,3 +33,30 @@ import_order:
     - acorn/src/regexp
     - acorn/src/tokenize
     - acorn/src/index
+chunk_imports:
+  main:
+    - module: acorn/src/generated/astralIdentifierCodes
+    - module: acorn/src/generated/astralIdentifierStartCodes
+    - module: acorn/src/generated/nonASCIIidentifierChars
+    - module: acorn/src/generated/nonASCIIidentifierStartChars
+    - module: acorn/src/identifier
+    - module: acorn/src/tokentype
+    - module: acorn/src/whitespace
+    - module: acorn/src/util
+    - module: acorn/src/locutil
+    - module: acorn/src/options
+    - module: acorn/src/scopeflags
+    - module: acorn/src/state
+    - module: acorn/src/parseutil
+    - module: acorn/src/statement
+    - module: acorn/src/lval
+    - module: acorn/src/tokencontext
+    - module: acorn/src/expression
+    - module: acorn/src/location
+    - module: acorn/src/scope
+    - module: acorn/src/node
+    - module: acorn/src/generated/scriptValuesAddedInUnicode
+    - module: acorn/src/unicode-property-data
+    - module: acorn/src/regexp
+    - module: acorn/src/tokenize
+    - module: acorn/src/index

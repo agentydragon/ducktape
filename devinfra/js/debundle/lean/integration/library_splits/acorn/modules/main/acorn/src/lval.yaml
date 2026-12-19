@@ -1,3 +1,8 @@
+imports:
+  - module: acorn/src/tokentype
+  - module: acorn/src/util
+  - module: acorn/src/scopeflags
+  - module: acorn/src/state
 source_matches:
   - match: |
       var lvalProto = Parser.prototype;

@@ -1,3 +1,9 @@
+imports:
+  - module: v4/core/compile
+  - module: v4/core/util
+  - module: v4/core/checks
+  - module: v4/core/schemas
+  - module: v4/core/registries
 members:
   - selector: { export: TimePrecision }
 source_matches:

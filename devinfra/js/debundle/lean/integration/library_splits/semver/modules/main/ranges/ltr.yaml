@@ -1,3 +1,6 @@
+imports:
+  - module: commonjs
+  - module: ranges/outside
 source_matches:
   - match: |
       var requireLtr = __commonJS((exports, module) => {

@@ -1,3 +1,7 @@
+imports:
+  - module: v4/core/index
+  - module: runtime
+  - module: v4/core/core
 source_matches:
   # Public keys anchor the locals returned by the namespace getters.
   - match: |

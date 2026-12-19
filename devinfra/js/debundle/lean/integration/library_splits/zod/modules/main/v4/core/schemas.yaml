@@ -1,3 +1,11 @@
+imports:
+  - module: v4/core/versions
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/parse
+  - module: v4/core/regexes
+  - module: v4/core/checks
+  - module: v4/core/doc
 source_matches:
   # Match the core getters to identify the public schema constructors.
   - match: |

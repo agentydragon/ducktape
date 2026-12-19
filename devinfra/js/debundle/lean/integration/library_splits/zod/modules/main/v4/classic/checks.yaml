@@ -1,3 +1,7 @@
+imports:
+  - module: v4/classic/schemas-namespace
+  - module: runtime
+  - module: v4/core/api
 source_matches:
   - match: |
       register(classicChecks, {endsWith: EXPR, gt: EXPR, ANYTHING});

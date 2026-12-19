@@ -1,3 +1,7 @@
+imports:
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/state
 source_matches:
   - match: |
       var TokContext = function(token, isExpr, preserve, override, generator) {

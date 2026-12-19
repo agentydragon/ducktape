@@ -1,3 +1,7 @@
+imports:
+  - module: v4/core/api
+  - module: v4/core/util
+  - module: v4/core/registries
 private_helpers: true
 source_matches:
   - match: |

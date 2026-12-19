@@ -1,3 +1,6 @@
+imports:
+  - module: v4/classic/schemas
+  - module: v4/core/core
 members:
   - selector: { export: ZodIssueCode }
   - selector: { export: setErrorMap }

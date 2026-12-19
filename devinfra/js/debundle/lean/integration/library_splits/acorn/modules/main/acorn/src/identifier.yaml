@@ -1,3 +1,8 @@
+imports:
+  - module: acorn/src/generated/astralIdentifierCodes
+  - module: acorn/src/generated/astralIdentifierStartCodes
+  - module: acorn/src/generated/nonASCIIidentifierChars
+  - module: acorn/src/generated/nonASCIIidentifierStartChars
 source_matches:
   - match: |
       function isInAstralSet(code, set) {
