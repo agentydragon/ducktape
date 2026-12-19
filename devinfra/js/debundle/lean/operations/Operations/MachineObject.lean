@@ -48,22 +48,6 @@ private structure Value (s : State World.probe) (env : Env) (rhs : Expr) where
   step : ∀ w d k n, Machine.run (n+cost) (.expr env rhs, k) (linkState w d s) =
     Machine.run n (.ret (.val result), k) (linkState w d next)
 
-private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
-  | .func f =>
-    match made : makeFunc env f f.display s with
-    | .ok v t => some ⟨1, v, t, fun _ _ => MachineRegion.Operand.func f, by intro g h; cases h; exact made, by
-        intro w d k n
-        have linked := makeFunc_from_probe made w d
-        change ((Next.over k <$> guarded (do
-          give (.val (← makeFunc env f)))) >>= Machine.run n) (linkState w d s) = _
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, linked]
-        rfl⟩
-    | _ => none
-  | rhs => do
-    let v ← MachineLiteralBudget.plain? s rhs
-    return ⟨v.cost, v.value, s, fun w r => v.operand w r env,
-      fun f h => (v.notFunc f h).elim, fun w d => v.run (linkState w d s) env⟩
-
 theorem initStep {mid : State w} {cost : Nat} (hit : text.toString? = some key)
     (read : ∀ k n, Machine.run (n+cost) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
     (made : createData a (.str key) v mid = .ok () t) (ps : List PropDef) (k : List Frame) (n : Nat) :
@@ -80,6 +64,69 @@ theorem initStep {mid : State w} {cost : Nat} (hit : text.toString? = some key)
   · rw [ite_eq_right low, show n = (n-(cost+5))+1+1+cost+3 by omega, advance]
     rw [show n-(cost+5)+1+1+cost+3-(cost+5) = n-(cost+5) by omega]
     rfl
+
+/-- The inner object returns to its enclosing property before the parent
+can write it. Keep the allocated address, heap and exact continuation cost. -/
+private structure Nested (a : Addr) (s : State World.probe) (env : Env) (ps : List PropDef) where
+  cost : Nat
+  next : State World.probe
+  operand : ∀ w r, MachineRegion.Fields w r (fun _ => False) env ps
+  step : ∀ w d k n, Machine.run (n+cost) (.props env a ps, .objectDone a :: k) (linkState w d s) =
+    Machine.run n (.ret (.val (.obj a)), k) (linkState w d next)
+
+mutual
+private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
+  | .obj ps => do
+    match made : alloc { proto := some objectProto, props := [] } s with
+    | .ok a t =>
+      let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
+      let fields ← nested? a own t env ps
+      return ⟨fields.cost+1, .obj a, fields.next,
+        fun w r => MachineRegion.Operand.record (fields.operand w r), (by intro f eq; cases eq), by
+        intro w d k n
+        have linked := wi_alloc (display := d) w { proto := some objectProto, props := [] } s
+        rw [made, transportResult] at linked
+        let enter : M w Next := do
+          let addr ← alloc { proto := some objectProto, props := [] }
+          pure (.props env addr ps, [.objectDone addr])
+        change ((Next.over k <$> guarded enter) >>= Machine.run (n+fields.cost)) (linkState w d s) = _
+        simp only [enter, map_eq_pure_bind, guarded, attempt, M.bind_apply, linked]
+        exact fields.step w d k n⟩
+    | _ => none
+  | .func f =>
+    match made : makeFunc env f f.display s with
+    | .ok v t => some ⟨1, v, t, fun _ _ => MachineRegion.Operand.func f, by intro g h; cases h; exact made, by
+        intro w d k n
+        have linked := makeFunc_from_probe made w d
+        change ((Next.over k <$> guarded (do
+          give (.val (← makeFunc env f)))) >>= Machine.run n) (linkState w d s) = _
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, linked]
+        rfl⟩
+    | _ => none
+  | rhs => do
+    let v ← MachineLiteralBudget.plain? s rhs
+    return ⟨v.cost, v.value, s, fun w r => v.operand w r env,
+      fun f h => (v.notFunc f h).elim, fun w d => v.run (linkState w d s) env⟩
+
+private def nested? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (env : Env) :
+    (ps : List PropDef) → Option (Nested a s env ps)
+  | [] => some ⟨2, s, fun _ _ => MachineRegion.Fields.nil, fun _ _ _ _ => rfl⟩
+  | .init (.str text) rhs :: ps => do
+    let ⟨key, decoded⟩ ← text.toString?.attach
+    let v ← value? s env rhs
+    match made : createData a (.str key) v.result v.next with
+    | .ok () mid =>
+      let rest ← nested? a own mid env ps
+      return ⟨v.cost+5+rest.cost, rest.next, fun w r =>
+        MachineRegion.Fields.init (MachineRegion.Operand.literal (v := .str text) rfl)
+          (v.operand w r) (rest.operand w r), by
+        intro w d k n
+        rw [initStep decoded (v.step w d) (createData_from_probe own made w d),
+          ite_eq_right (by omega), show n+(v.cost+5+rest.cost)-(v.cost+5) = n+rest.cost by omega]
+        exact rest.step w d k n⟩
+    | _ => none
+  | _ => none
+end
 
 /-- The declaration publishes the finished object. A var declaration
 needs an existing writable binding, checked after allocating the properties. -/

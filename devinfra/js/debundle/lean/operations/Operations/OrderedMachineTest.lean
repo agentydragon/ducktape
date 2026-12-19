@@ -137,7 +137,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
-          if layout == "exchange" then
+          if layout == "exchange" || alias then
             let .isTrue present := decEq staged.family.isSome true
               | throw (IO.userError "exchange lost its all-budget machine family")
             have _all := staged.exactRuns present staged.installed world src.admitted
@@ -176,29 +176,18 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | none => throw (IO.userError "missing entry module")
             | some m =>
               let run ← checkRun src m.name reject
-              if liveAlias then
-                -- A successful var write supplies the alias source at every reached cut.
-                let .behavioral _ _ (.machine _) := next.layout.proof
-                  | throw (IO.userError "missing all-budget proof after the seed write")
-              else if alias then
-                -- The async call precedes the swap. The saved script needs the state
-                -- reached with this activation pending, even at the full startup budget.
-                let .behavioral _ _ (.script work saved) := next.layout.proof
-                  | throw (IO.userError "expected a saved exchange script")
-                if staged.family.isSome then
-                  throw (IO.userError "suspended alias script supplied more than the bounded checkpoint")
-                have _bounded := staged.beforeDrain
-                let some plan := saved.materialize | throw (IO.userError "missing saved positions")
-                unless work.count == 4 && work.suffix.get.isOk do
-                  throw (IO.userError "expected the checked suffix after the displaced alias")
-                let us := OrderedMachine.active src.linked
-                let vs := OrderedMachine.active staged.target.linked
-                let .error "unsupported source prefix" :=
-                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
-                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
               if alias then
                 let us := OrderedMachine.active src.linked
                 let vs := OrderedMachine.active staged.target.linked
+                let .behavioral _ _ (.machine _) := next.layout.proof
+                  | throw (IO.userError "missing all-budget proof after the seed write")
+                let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
+                let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+                unless work.count == 4 && work.suffix.get.isOk do
+                  throw (IO.userError "expected the checked suffix after the displaced alias")
+                let .error "unsupported source prefix" :=
+                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some [2])
+                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
                 let [start, seed, spare, late] := us.take 4
                   | throw (IO.userError "missing alias prefix")
                 unless vs.map (·.id) == ([start, seed, late, spare] ++ us.drop 4).map (·.id) do

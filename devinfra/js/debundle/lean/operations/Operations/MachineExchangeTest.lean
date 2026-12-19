@@ -381,8 +381,8 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
+    requireFamily next
     if mode == "alias" then
-      requireFamily next
       for row in [spare,alias] do
         if let (id,.decl .var name rhs,env) := row then
           let some readonly := env.vars.lookup "result" | throw (IO.userError "missing lexical control")
@@ -391,9 +391,8 @@ public def main (args : List String) : IO Unit := do
           if (MachineLiveBindings.linkedStep? probe.ready [start,seed] redirected peer).isSome then
             throw (IO.userError "linked write accepted a redirected immutable destination")
     else
-      let .behavioral _ _ (.script _ saved) := next.layout.proof
-        | throw (IO.userError "unchecked lexical seed received a family")
-      unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
+      if (MachineLiveBindings.linkedStep? probe.ready [start] spare alias).isSome then
+        throw (IO.userError "accepted a lexical alias before its seed write")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then

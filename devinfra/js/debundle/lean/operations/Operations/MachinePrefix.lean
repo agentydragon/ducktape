@@ -155,15 +155,38 @@ private def fold? (s : State World.probe) :
     return prependExchange first rest
   | _ :: _, .lexical _ _ => none
 
+/-- A binary, conditional or own-property read depends on the bindings in the reached
+state. Its derivation supplies the exact cost for every world and display. -/
+private def computed? (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .decl kind x e, env) => do
+    guard (e matches .binary .. | .cond .. | .get ..)
+    let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
+    if e matches .get .. then
+      let path ← MachineProjection.path? (fun _ => True) s env e
+      return ⟨MachineProjection.pathExtra e + 1 + 3, {s.assign dest path.value with region := 0}, by
+        intro fuel w _ d
+        have read := path.replay {linkState w d s with region := id+1} rfl (fun _ _ => rfl)
+        exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
+          read bound access.live fuel⟩
+    let rhs ← MachineProjection.intrinsic? [] s env e
+    return ⟨rhs.cost + 3, {s.assign dest rhs.value with region := 0}, by
+      intro fuel w _ d
+      have read := rhs.derivation.read (s := {linkState w d s with region := id+1})
+        (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl)
+      exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
+        read bound access.live fuel⟩
+  | _ => none
+
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
-  let literalArray := match u.stmt with
-    | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
+  let ordinaryArray := match u.stmt with
+    | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get ..)
     | _ => false
-  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|> computed? s u <|>
     MachineDeclaration.literalObject? s u <|> MachineLiteralBudget.check? s u <|> MachineObject.check? s u <|>
-    MachineDeclaration.baseClass? s u <|>
-    (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
+    MachineDeclaration.baseClass? s u <|> MachineDenseSpread.sparseBudget? s u <|>
+    (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
     <|> MachineDeclaration.function? s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
