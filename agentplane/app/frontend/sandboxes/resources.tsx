@@ -134,7 +134,7 @@ export function ResourceWarningBadge({
   );
 }
 
-function formatBytes(bytes: bigint): string {
+export function formatBytes(bytes: bigint): string {
   const mib = Number(bytes) / (1024 * 1024);
   if (mib === 0) return "0 B";
   if (mib < 1) return "<1 MiB";

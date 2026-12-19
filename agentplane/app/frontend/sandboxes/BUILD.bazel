@@ -134,7 +134,10 @@ ts_library(
 
 ts_library(
     name = "list",
-    srcs = ["list.tsx"],
+    srcs = [
+        "list.tsx",
+        "volumes.tsx",
+    ],
     tsconfig = TSCONFIG,
     deps = [
         ":client",

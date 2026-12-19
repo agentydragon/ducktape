@@ -1,9 +1,9 @@
-import { ResourceWarningBadge, useResourceWarnings } from "./resources";
+import { useVolumes, volumeAvailable } from "./volumes";
+import { formatBytes, ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
   CreateEnvironmentRequestSchema,
   CreateVolumeRequestSchema,
-  type Volume,
 } from "../../../environments/v1/environment_service_pb";
 import { create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
@@ -27,7 +27,7 @@ import {
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
 import { type JSX, useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { getSandboxForm, listSandboxPresets } from "../app_config/client";
@@ -46,7 +46,6 @@ import {
   createEnvironment,
   createVolume,
   type EnvironmentRef,
-  listVolumes,
   launchEnvironment,
   listEnvironmentTemplates,
   resumeSandbox,
@@ -470,7 +469,7 @@ function Storage({
   setWorkspace: (id: string | null) => void;
   setStore: (id: string | null) => void;
 }): JSX.Element {
-  const [items, setItems] = useState<Volume[]>([]);
+  const { items, loading, listError, refresh } = useVolumes();
   const [purpose, setPurpose] = useState("Workspace");
   const [layout, setLayout] = useState("DirectoryTree");
   const [storageClass, setStorageClass] = useState("");
@@ -479,25 +478,23 @@ function Storage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const valid = /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && storageClass.trim() !== "";
-  async function refresh(allocate: boolean): Promise<void> {
+  async function allocate(): Promise<void> {
     setBusy(true);
     setError(null);
     try {
-      if (allocate) {
-        const id = uid || crypto.randomUUID();
-        setUid(id);
-        await createVolume(
-          createProto(CreateVolumeRequestSchema, {
-            uid: id,
-            purpose,
-            layout,
-            storageClass: storageClass.trim(),
-            capacityBytes: BigInt(size) << 30n,
-          })
-        );
-        setUid("");
-      }
-      setItems(await listVolumes());
+      const id = uid || crypto.randomUUID();
+      setUid(id);
+      await createVolume(
+        createProto(CreateVolumeRequestSchema, {
+          uid: id,
+          purpose,
+          layout,
+          storageClass: storageClass.trim(),
+          capacityBytes: BigInt(size) << 30n,
+        })
+      );
+      setUid("");
+      refresh();
     } catch (e) {
       setError(displayableError(e));
     } finally {
@@ -506,12 +503,18 @@ function Storage({
   }
   function choices(slot: string) {
     return items.flatMap((v) =>
-      v.request?.purpose === slot &&
-      !v.environmentUid &&
-      !v.deleting &&
-      v.claimUid &&
-      ["Pending", "Bound"].includes(v.backingState)
-        ? [{ value: v.request.uid, label: [v.request.storageClass, v.request.layout, v.request.uid].join(" · ") }]
+      v.request?.purpose === slot && volumeAvailable(v)
+        ? [
+            {
+              value: v.request.uid,
+              label: [
+                formatBytes(v.request.capacityBytes),
+                v.request.storageClass,
+                v.request.layout,
+                v.request.uid,
+              ].join(" · "),
+            },
+          ]
         : []
     );
   }
@@ -522,7 +525,9 @@ function Storage({
           label="Workspace volume"
           searchable
           clearable
-          placeholder="Template default"
+          placeholder={loading ? "Loading volumes…" : "Template default"}
+          disabled={loading || listError !== null}
+          nothingFoundMessage="No matching volumes available"
           data={choices("Workspace")}
           value={workspace}
           onChange={setWorkspace}
@@ -532,32 +537,23 @@ function Storage({
           label="Harness store"
           searchable
           clearable
-          placeholder="Template default"
+          placeholder={loading ? "Loading volumes…" : "Template default"}
+          disabled={loading || listError !== null}
+          nothingFoundMessage="No matching volumes available"
           data={choices("HarnessStore")}
           value={store}
           onChange={setStore}
           style={{ flex: "1 1 14rem" }}
         />
-        <Button variant="light" loading={busy} onClick={() => void refresh(false)}>
-          Load volumes
-        </Button>
       </Group>
+      {listError}
       {error && <Text c="red">{error}</Text>}
+      <Link to="/volumes" target="_blank" rel="noopener">
+        View all volumes in a new tab
+      </Link>
       <details>
-        <summary>Inspect or create retained volumes</summary>
+        <summary>Create a retained volume</summary>
         <Stack gap="xs">
-          {items.map((v) => (
-            <Text key={v.request?.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
-              {v.request?.purpose} · {v.request?.uid} · {v.request?.storageClass} ·{" "}
-              {v.request?.capacityBytes.toString()} bytes · {v.request?.layout} · {v.backingState} ·{" "}
-              {v.deleting
-                ? "Deleting"
-                : v.environmentUid
-                  ? v.environmentName + " (" + v.environmentUid + ")"
-                  : "Unattached"}{" "}
-              · {v.claimName} {v.claimUid}
-            </Text>
-          ))}
           <Group align="end">
             <Select
               label="Purpose"
@@ -588,7 +584,7 @@ function Storage({
               value={size}
               onChange={(e) => setSize(e.currentTarget.value)}
             />
-            <Button disabled={!valid || busy} onClick={() => void refresh(true)}>
+            <Button disabled={!valid || busy} onClick={() => void allocate()}>
               {uid ? "Retry creation" : "Create volume"}
             </Button>
           </Group>

@@ -233,8 +233,8 @@ export function ConfirmDelete({
     <Modal opened onClose={close} title={`Delete ${target.name}?`}>
       <Stack>
         <Text size="sm">
-          Deleting this Environment removes its workspace and harness data. You can still read recorded threads, but you
-          cannot resume Sessions hosted here.
+          Deleting this Environment releases retained volumes for reuse and deletes storage owned by the Environment.
+          You can still read recorded threads, but you cannot resume Sessions hosted here.
         </Text>
         {sessionError ? (
           <Alert color="red" role="alert">

@@ -16,6 +16,7 @@ import { IdentityPage } from "../identities/identity_page";
 import { SandboxPage } from "../sandboxes/sandbox_page";
 import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
+import { VolumesPage } from "../sandboxes/volumes";
 import { SandboxList } from "../sandboxes/list";
 import { ThreadPage } from "../sessions/page";
 import { Settings, type SettingsTab } from "../settings/dialog";
@@ -151,6 +152,7 @@ function AppRoutes(): JSX.Element {
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/volumes" element={<VolumesPage />} />
       <Route path="/sandboxes" element={<SandboxListRoute />} />
       <Route path="/system" element={<SystemStatus />} />
       <Route path="/identities" element={<IdentityListRoute />} />

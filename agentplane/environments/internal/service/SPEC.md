@@ -89,7 +89,7 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list and delete Volumes without a Sandbox.
-Operators can load the inventory on the App's Sandboxes page. A reservation
+The App lists these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
 shows the Environment name and UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.

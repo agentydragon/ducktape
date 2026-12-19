@@ -1162,6 +1162,16 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
 
 
 @DESKTOP_AND_MOBILE
+async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/volumes")
+    await expect(view.page.get_by_text("Available", exact=True)).to_be_visible()
+    await expect(view.page.get_by_role("link", name="ready-sandbox")).to_have_attribute(
+        "href", "/sandboxes/ready-sandbox"
+    )
+    await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
 async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes?preset=test-coder")
     await expect(view.page.get_by_role("combobox", name="Launch preset")).to_be_visible()

@@ -1,6 +1,15 @@
 /** The persistent left sidebar: the thread list, the Actions queue, and the footer's page links. */
 import { ActionIcon, Tooltip } from "@mantine/core";
-import { IconBox, IconHeartbeat, IconFingerprint, IconListCheck, IconPlus, IconSettings, IconX } from "../ui/icons";
+import {
+  IconBox,
+  IconDatabase,
+  IconHeartbeat,
+  IconFingerprint,
+  IconListCheck,
+  IconPlus,
+  IconSettings,
+  IconX,
+} from "../ui/icons";
 import { type JSX, useEffect, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
 
@@ -115,6 +124,15 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             onClick={() => goTo("/sandboxes")}
           >
             <IconBox size={15} />
+          </ActionIcon>
+        </Tooltip>
+        <Tooltip label="Volumes" withArrow>
+          <ActionIcon
+            variant={location.pathname === "/volumes" ? "light" : "subtle"}
+            aria-label="Volumes"
+            onClick={() => goTo("/volumes")}
+          >
+            <IconDatabase size={15} />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Identities" withArrow>

@@ -1710,6 +1710,38 @@ routes.push(
   ],
   [
     "GET",
+    /^\/upstream\/environments\/v1\/volumes$/,
+    () => ({
+      volumes: [
+        {
+          request: {
+            uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+            purpose: "Workspace",
+            storageClass: "hdd",
+            capacityBytes: "107374182400",
+            layout: "DirectoryTree",
+          },
+          claimUid: "claim-1",
+          backingState: "Bound",
+        },
+        {
+          request: {
+            uid: "98f6fba0-f271-4533-a721-b15667023ab2",
+            purpose: "HarnessStore",
+            storageClass: "ssd",
+            capacityBytes: "10737418240",
+            layout: "DirectoryTree",
+          },
+          claimUid: "claim-2",
+          backingState: "Bound",
+          environmentName: "ready-sandbox",
+          environmentUid: "ready-sandbox-uid",
+        },
+      ],
+    }),
+  ],
+  [
+    "GET",
     /^\/upstream\/environments\/v1\/runtime-assignments$/,
     () => ({
       items: [
