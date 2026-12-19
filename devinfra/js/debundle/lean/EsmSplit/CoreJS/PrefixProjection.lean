@@ -901,12 +901,13 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         return ⟨.obj r.props, some (.fields known missing), r.same, by
             intro w n s t v hs run
             rw [r.same n s hs] at run
-            refine ⟨(basic.result n s t v hs run).1, ?_⟩
-            intro sh shapeEq
-            cases shapeEq
             have allocs := RecordOrigin.property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            obtain ⟨a, o, rfl, _, _, obj, proto, noView, ordinary, absent, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            obtain ⟨a, o, rfl, _, _, frame, obj, proto, noView, ordinary, absent, fields⟩ :=
+              RecordOrigin.literalRecord_origin fs fresh.1 (fun f mem k st => allocOnly_extends (allocs f mem) (k+1) env st) run
+            refine ⟨frame, ?_⟩
+            intro sh shapeEq
+            cases shapeEq
             refine ⟨a, o, rfl, obj, proto, noView, ordinary, ?_, ?_⟩
             · intro k hk
               exact absent k (of_decide_eq_true (List.mem_filter.mp hk).2)
@@ -1231,7 +1232,7 @@ private theorem LocalRecord.transfer (h : LocalRecord c fs s)
     by simpa only [State.objAt, same, heap] using obj, proto, noView, ordinary, own⟩
 
 private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : Addr} (fs : List (String × Expr)) (distinct : (fs.map Prod.fst).Nodup)
-    (allocs : allocOnlyProps (fs.map RecordOrigin.property) = true) (bound : env.vars.lookup name = some c)
+    (literals : ∀ f ∈ fs, f.2.literalValue?.isSome) (bound : env.vars.lookup name = some c)
     (region : id + 1 = c.region) (present : s.cellAt c = some b)
     (run : runUnit n env id (.decl kind name (.obj (fs.map RecordOrigin.property))) s = .ok f t) :
     LocalRecord c fs t := by
@@ -1244,11 +1245,11 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
     obtain ⟨_, assignedState, assign, done_⟩ := bind_ok rest
     cases done_
     obtain ⟨rfl, _⟩ := assigned bound kind assign
-    obtain ⟨a, o, rfl, place, _, obj, proto, noView, ordinary, _, fields⟩ :=
-      RecordOrigin.literalRecord_origin fs distinct (RecordOrigin.property_allocs allocs) eval
-    have base := (allocOnly_keeps n).1 env (.obj (fs.map RecordOrigin.property))
-      { s with region := id + 1 } _ allocs (Extends.refl _)
-    rw [eval] at base
+    obtain ⟨a, o, rfl, place, _, base, obj, proto, noView, ordinary, _, fields⟩ :=
+      RecordOrigin.literalRecord_origin fs distinct (fun field mem k st => by
+        obtain ⟨v, lit⟩ := Option.isSome_iff_exists.mp (literals field mem)
+        rw [evalExpr_literalValue lit]
+        exact Extends.refl st) eval
     refine ⟨a, o, b.mutable, ?_, place.trans region, obj, proto, noView, ordinary, ?_⟩
     · change (evaluated.assign c (.obj a)).cellAt c = _
       simp [State.cellAt_assign_self, base.cells c b present]
@@ -1434,7 +1435,7 @@ private def watchStep (p : Facts) (allowed : Nat → Bool) (factory : Option Fac
                   contradiction) run
                 refine ⟨rows.1, ?_, (fun _ member => nomatch member),
                   h.2.2.transferExcept owner.2.2 rows.2⟩
-                refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (eq ▸ valid.2.2.1)
+                refine localRecord_created (n := n) (f := f) (kind := kind) (s := s) fs valid.1 (List.all_eq_true.mp valid.2.1)
                   valid.2.2.2 (by simpa [unitEq, LinkedUnit.id] using owner.1) h.2.1 ?_
                 simpa [unitEq, eq, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] using run⟩
         | _ => pure ()

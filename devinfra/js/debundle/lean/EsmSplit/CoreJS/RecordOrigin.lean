@@ -80,17 +80,17 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
     (xs : List (String × Val)) {base s t : State W} (ext : Extends base s) (free : base.objAt a = none)
     (ho : s.objAt a = some (record xs))
     (fresh : (fs.map Prod.fst).Nodup) (sep : ∀ f ∈ fs, f.1 ∉ xs.map Prod.fst)
-    (localValues : ∀ f ∈ fs, f.2.allocOnly = true)
+    (localValues : ∀ f ∈ fs, ∀ n (st : State W), (evalExpr (n+1) env f.2 st).Keeps st)
     (run : evalProps fuel env a (fs.map property) s = .ok () t) :
     ∃ ys, ys.map Prod.fst = fs.map Prod.fst ∧ t.objAt a = some (record (xs ++ ys)) ∧
-      KeepsOtherObjects a s t ∧
+      Extends base t ∧ KeepsOtherObjects a s t ∧
       ∀ k e, (k, e) ∈ fs → ∃ v, (k, v) ∈ ys ∧ FieldEvaluation env e a base t v := by
   induction fuel generalizing fs xs s t with
   | zero => cases run
   | succ n ih =>
     cases fs with
     | nil =>
-      cases run; exact ⟨[], rfl, by simpa using ho, fun _ _ _ h => h, by simp⟩
+      cases run; exact ⟨[], rfl, by simpa using ho, ext, fun _ _ _ h => h, by simp⟩
     | cons f rest =>
       rcases f with ⟨k, e⟩
       simp only [List.map_cons, List.nodup_cons] at fresh
@@ -103,18 +103,12 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
         cases hkey
         obtain ⟨v, s1, he, run⟩ := bind_ok run
         obtain ⟨_, _, hdata, hrest⟩ := bind_ok run
-        have keep :=
-          allocOnly_extends (W := W) (fuel := m + 1) (env := env) (s := s)
-            (localValues _ List.mem_cons_self)
+        have keep := localValues _ List.mem_cons_self m s
         change evalExpr (m + 1) env e s = .ok v s1 at he
-        change (evalExpr (m + 1) env e s).Keeps s at keep
         rw [he] at keep
         obtain ⟨hoo, retained⟩ := add_fresh (keep.objs _ _ ho) (sep _ List.mem_cons_self) hdata
-        obtain ⟨ys, hkeys, hobj, restKeeps, restFields⟩ :=
-          ih rest (xs ++ [(k, v)]) (by
-            have retains : (createData a k v s1).Keeps base := defineOwn_keeps a k _ (ext.trans keep) free
-            rw [hdata] at retains
-            exact retains) hoo fresh.2
+        obtain ⟨ys, hkeys, hobj, frame, restKeeps, restFields⟩ :=
+          ih rest (xs ++ [(k, v)]) ((ext.trans keep).afterCreateData free hdata) hoo fresh.2
             (by
               intro g hg
               simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append,
@@ -124,7 +118,7 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
             (fun g hg => localValues _ (List.mem_cons_of_mem _ hg)) hrest
         have afterValue : KeepsOtherObjects a s1 t := fun b o different atObj =>
           restKeeps b o different (retained b o different atObj)
-        refine ⟨(k, v) :: ys, by simp [hkeys], by simpa [List.append_assoc] using hobj,
+        refine ⟨(k, v) :: ys, by simp [hkeys], by simpa [List.append_assoc] using hobj, frame,
           fun b o different atObj => afterValue b o different (keep.objs b o atObj), ?_⟩
         intro key e' mem
         rcases List.mem_cons.mp mem with head | tail
@@ -176,8 +170,9 @@ theorem literalVar_origin {n id : Nat} {env : Env} {x : Name} {fs : List (String
       obtain ⟨a, t2, ha, h⟩ := bind_ok hobj
       obtain ⟨_, t3, hp, hv⟩ := bind_ok h
       cases hv
-      obtain ⟨ys, hkeys, hob, _, _⟩ :=
-        fields_origin n env fs [] (alloc_ok ha).2 (alloc_ok ha).1 (alloc_objAt ha) fresh (by simp) localValues hp
+      obtain ⟨ys, hkeys, hob, _, _, _⟩ :=
+        fields_origin n env fs [] (alloc_ok ha).2 (alloc_ok ha).1 (alloc_objAt ha) fresh (by simp)
+            (fun f mem k st => allocOnly_extends (localValues f mem) (k+1) env st) hp
       obtain ⟨cell, hl, hb, hh⟩ := writeVar_origin hwrite
       refine ⟨cell, a, record ys, hl, hb, alloc_region ha, ?_, ?_⟩
       · simpa [State.objAt, hh] using hob
@@ -203,11 +198,11 @@ private theorem lookup_member {ys : List (String × Val)} (distinct : (ys.map Pr
 allocation-only values establishes own data descriptors for the evaluated
 fields on the fresh address. -/
 theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.fst).Nodup)
-    (allocs : ∀ f ∈ fs, f.2.allocOnly = true) {s t : State W}
+    (frames : ∀ f ∈ fs, ∀ k (st : State W), (evalExpr (k+1) env f.2 st).Keeps st) {s t : State W}
     (run : evalExpr n env (.obj (fs.map property)) s = .ok v t) :
     ∃ a o,
       v = .obj a ∧ a.region = s.region ∧
-      s.objAt a = none ∧
+      s.objAt a = none ∧ Extends s t ∧
       t.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧ o.proxy = none ∧
       (∀ k, k ∉ fs.map Prod.fst → o.props.lookup (.str k) = none) ∧
         ∀ k e, (k, e) ∈ fs → ∃ value,
@@ -219,9 +214,9 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     obtain ⟨a, s1, allocates, run⟩ := bind_ok run
     obtain ⟨_, s2, fields, result⟩ := bind_ok run
     cases result
-    obtain ⟨ys, keys, complete, _, evaluated⟩ :=
-      fields_origin n env fs [] (alloc_ok allocates).2 (alloc_ok allocates).1 (alloc_objAt allocates) fresh (by simp) allocs fields
-    refine ⟨a, record ys, rfl, alloc_region allocates, (alloc_ok allocates).1, by simpa using complete, rfl, rfl, rfl, ?_, ?_⟩
+    obtain ⟨ys, keys, complete, frame, _, evaluated⟩ :=
+      fields_origin n env fs [] (alloc_ok allocates).2 (alloc_ok allocates).1 (alloc_objAt allocates) fresh (by simp) frames fields
+    refine ⟨a, record ys, rfl, alloc_region allocates, (alloc_ok allocates).1, frame, by simpa using complete, rfl, rfl, rfl, ?_, ?_⟩
     · intro k missing
       exact (fresh_key (keys.symm ▸ missing)).1
     intro k e mem
@@ -285,7 +280,8 @@ theorem ValueOrigin.recordFields {s : State W} (fs : List (String × Expr))
         ValueOrigin s e x := by
   obtain ⟨allocs, n, env, start, mid, run, keeps⟩ := origin
   have localValues := property_allocs allocs
-  obtain ⟨a, o, rfl, _, fresh, atObj, _, _, ordinary, _, fields⟩ := literalRecord_origin fs distinct localValues run
+  obtain ⟨a, o, rfl, _, fresh, _, atObj, _, _, ordinary, _, fields⟩ := literalRecord_origin fs distinct
+    (fun f mem k st => allocOnly_extends (localValues f mem) (k+1) env st) run
   refine ⟨a, o, rfl, keeps a o fresh atObj, ordinary, ?_⟩
   intro k e member
   obtain ⟨x, descriptor, history⟩ := fields k e member
