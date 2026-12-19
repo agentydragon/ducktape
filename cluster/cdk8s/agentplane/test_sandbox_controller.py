@@ -437,7 +437,12 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
-    callers = [runner_gateway.sessions_service(staging.ENV.namespace).pods, central_sampler.pods(staging.ENV.namespace)]
+    assert controller_settings.lifecycle_gateway_target == gateway.authority
+    callers = [
+        runner_gateway.sessions_service(staging.ENV.namespace).pods,
+        environment_service.environments_service(staging.ENV.namespace).pods,
+        central_sampler.pods(staging.ENV.namespace),
+    ]
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]

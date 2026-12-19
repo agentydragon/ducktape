@@ -44,6 +44,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     policy_controller,
     runner_gateway,
+    runtime_gateway,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -318,6 +319,7 @@ class SandboxController(Construct):
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
+            lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
             record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
         )
         SettingsFile(
