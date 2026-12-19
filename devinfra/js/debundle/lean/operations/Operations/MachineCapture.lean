@@ -172,11 +172,11 @@ theorem Script.machine {ps s us vs} (script : Script ps s us vs) :
 
 def script? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
     (positions : List Nat) : Option (PLift (Script ps s us vs)) :=
-  MachineExchange.foldScript? (R := Script ps s) (S := Crossing ps s) Script.done Script.step
+  (MachineExchange.foldScript (R := Script ps s) (S := Crossing ps s) Script.done Script.step
     (fun pre a b _ =>
       ((crossing? ps s pre a b).map fun h => ⟨.swap h.down⟩) <|>
         ((LinkedExchange.step? s pre a b).map fun h => ⟨.linked h.down⟩))
-    us vs positions
+    us vs positions).toOption
 
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :

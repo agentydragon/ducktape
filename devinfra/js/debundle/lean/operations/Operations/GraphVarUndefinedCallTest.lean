@@ -1,7 +1,7 @@
 module
 
 import Operations.Graph
-import EsmSplit.CoreJS.AppendExchangeReplay
+import Operations.LinkedExchange
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
 import NativeJs.Input
@@ -152,14 +152,14 @@ private def checkGroupedDirections (graph : GraphState) : IO Unit := do
       | .decl .var "moved" .undef => true
       | _ => false
     | throw (IO.userError "missing moved var initializer")
-  -- Count actual replay steps: success alone also follows from singleton swaps.
+  -- Check every adjacent position in both directions, including the unchanged suffix.
   let check := fun (ready : State World.probe) (before after : List LinkedUnit) (expected : Nat) => do
     for (left, right) in [(before, after), (after, before)] do
-      match ExactProjectedSwap.checkScheduleSteps ready left right with
-      | .error why => throw (IO.userError s!"grouped exchange refused: {why.reason}")
-      | .ok (steps, _) =>
-        unless steps == expected do
-          throw (IO.userError s!"expected {expected} replay steps, got {steps}")
+      let some plan := ExchangeScript.scriptFor left right | throw (IO.userError "missing reset script")
+      unless plan.length == expected do
+        throw (IO.userError s!"expected {expected} crossings, got {plan.length}")
+      if let .error why := MachineExchange.checkStepsFor (LinkedExchange.step? ready) left right (some plan) then
+        throw (IO.userError s!"reset exchange refused: {why.reason}")
   -- The surrounding calls must not be swallowed into the exchange.
   let surrounded ← parseGraph ("const front = oracle(first); " ++ sourceText false ++ " const back = oracle(last);")
   let outer ← IO.ofExcept (checkLink surrounded.installed)
@@ -169,18 +169,18 @@ private def checkGroupedDirections (graph : GraphState) : IO Unit := do
   let reordered := [front, live, flag, moved, first, middle, last, seen, back]
   -- A script may stop after one call even when two more calls precede it.
   check outer.ready schedule [front, live, flag, first, middle, moved, last, seen, back] 1
-  check outer.ready schedule reordered 1
+  check outer.ready schedule reordered 3
   -- After the three-position group, two effectful calls are adjacent.
   -- The refusal must name that reached pair before the invalid final index.
   for (left, right, script) in [(schedule, reordered, [5,4,3,4,99]), (reordered, schedule, [3,4,5,3,99])] do
-    let .error why := ExactProjectedSwap.checkScheduleSteps outer.ready left right (some script)
+    let .error why := MachineExchange.checkStepsFor (LinkedExchange.step? outer.ready) left right (some script)
       | throw (IO.userError "accepted a reordered pair of host calls")
     unless why.units == [first.id, middle.id] &&
         why.reason == s!"move changes executable source order: cannot exchange units {first.id} and {middle.id}" do
       throw (IO.userError s!"lost the first refusal after a grouped exchange: {why.reason}")
   -- Move across the two initializers as well, retaining the suffix.
   let earlier := pivot :: units.filter (·.id != pivot.id)
-  check linked.ready units earlier 3
+  check linked.ready units earlier 5
 
 private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply

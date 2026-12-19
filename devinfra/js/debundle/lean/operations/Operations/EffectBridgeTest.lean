@@ -4,7 +4,6 @@ import Operations.LinkedExchange
 import Operations.MachineCapture
 import Operations.MachineExchange
 import Operations.MachinePrefix
-import Operations.StableRead
 
 public section
 
@@ -89,18 +88,20 @@ private def checkLexicalScript : IO Unit := do
     let [seed, copy, left, marker, right] := us | throw <| IO.userError "lexical schedule"
     -- Both scripts can cross marker. The second swap is legal only if
     -- right reads the live copy instead of the left binding it crosses.
-    let result := MachineExchange.checkStepsFor? (LinkedExchange.step? ready)
+    let result := MachineExchange.checkStepsFor (LinkedExchange.step? ready)
       us [seed, copy, right, left, marker] (some [3, 2])
     require (LinkedExchange.step? ready [seed, copy, left] marker right).isSome "first exchange"
     require ((LinkedExchange.step? ready [seed, copy] left right).isSome == (input == "copy"))
       "wrong decision at the second exchange"
     if input == "copy" then
-      require result.isSome "alias exchange lost the machine replay"
+      require result.isOk "alias exchange lost the machine replay"
     else
-      require result.isNone "read crossed its initializer"
-      let .error refusal := StableRead.check [] ready us [seed, copy, right, left, marker] (some [3, 2])
-        | throw <| IO.userError "fallback accepted read before initialization"
+      let .error refusal := result
+        | throw <| IO.userError "machine accepted read before initialization"
       require (refusal.units == [2, 4]) "expected the second exchange to fail"
+      let some rejected := refusal.exchange | throw <| IO.userError "missing refusal"
+      require (rejected.pair == (2,4) && rejected.remaining == 0 && rejected.untested.get == some #[])
+        "wrong untested positions"
 
 private def checkCapture : IO Unit := do
   let p := Program.single [.decl .const "marker" (.num 1),

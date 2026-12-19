@@ -47,11 +47,11 @@ def readerSwap? (ps : List HostPromise) (M : Middle) (resolve : NativeRead ps �
     -- own expression and destination in the state reached by this order.
     let native := nativeRead ps
     let ⟨call, mid⟩ ← resolve native (some (a.id+1)) (some (c.id+1)) reader.next b
-    let lit ← directWith? ps native call.next c
+    let lit ← pivot? ps native b call.next c
     let .isTrue literal := (inferInstance : Decidable (lit.native = false)) | none
     guard (plan.get == some [1,0])
     let .ok _ := MachineExchange.checkOrdered [c,a,b] [x,y,z] | none
-    let moved ← directWith? ps native s x
+    let moved ← pivot? ps native b s x
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
     let ⟨again, next⟩ ← MachineObject.reader? moved.budget.next y
     let ⟨last, finalCall⟩ ← resolve native none none again.next z

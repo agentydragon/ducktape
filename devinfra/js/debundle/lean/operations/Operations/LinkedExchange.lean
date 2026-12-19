@@ -39,10 +39,10 @@ def lexical? (ready : State World.probe) (pre : List LinkedUnit) :
       exact same⟩
   | _, _ => none
 
-/-- A discarded allocation or locally caught call may cross another
+/-- A taken write, discarded expression or caught call may cross another
 row only if the complete prefixes agree, including heap, cells and
 the first completing budget. -/
-def allocation? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+def prefixPair? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
   -- Only the dense placement checker has the native iteration promise.
   let ⟨runs⟩ ← MachinePrefix.compare? ready (pre ++ [a,b]) (pre ++ [b,a]) false
@@ -58,8 +58,16 @@ needs isolation, not the ordinary writable-destination check. -/
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) :=
   match a.stmt, b.stmt with
+  | .ite (.bool true) (.expr (.assign (.var _) _)) _, .decl .const _ _
+  | .decl .const _ _, .ite (.bool true) (.expr (.assign (.var _) _)) _
+  | .decl .const _ (.func _), .decl .const _ (.regexp _)
+  | .decl .const _ (.regexp _), .decl .const _ (.func _)
+  | .decl .const _ (.num _), .decl .const _ (.regexp _)
+  | .decl .const _ (.regexp _), .decl .const _ (.num _)
+  | .expr (.num _), .expr (.num _)
+  | .expr (.num _), .decl .const _ _ | .decl .const _ _, .expr (.num _)
   | .expr (.call (.func _) []), _ | _, .expr (.call (.func _) [])
-  | .expr (.arr _), _ | _, .expr (.arr _) => allocation? ready pre a b
+  | .expr (.arr _), _ | _, .expr (.arr _) => prefixPair? ready pre a b
   | .decl .var _ .undef, .decl _ _ (.call ..)
   | .decl _ _ (.call ..), .decl .var _ .undef => do
     let ⟨pair⟩ ← MachinePrivateReset.pair? ready pre a b
@@ -69,9 +77,17 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
       exact pair w d n mid ran⟩
   | .decl _ _ (.call ..), _
   | _, .decl _ _ (.call ..) => KeptCrossing.step? ready pre a b
+  | .decl .const _ (.obj _), .decl .const _ (.arr _)
+  | .decl .const _ (.arr _), .decl .const _ (.obj _)
+  | .decl .const _ (.arr _), .decl .const _ (.arr _)
+  | .decl .const _ (.arr _), .decl .const _ (.num _)
+  | .decl .const _ (.num _), .decl .const _ (.arr _) =>
+    MachineRegionExchange.step? ready pre a b <|> prefixPair? ready pre a b
   | .decl _ _ (.arr _), _ | _, .decl _ _ (.arr _)
   | .decl _ _ (.prim (.sparseArray _) _), _
   | _, .decl _ _ (.prim (.sparseArray _) _) => MachineRegionExchange.step? ready pre a b
+  | .decl _ _ (.var _), .decl .. | .decl .., .decl _ _ (.var _) =>
+    MachineLiveBindings.linkedStep? ready pre a b <|> prefixPair? ready pre a b
   | _, _ => MachineLiveBindings.linkedStep? ready pre a b <|> lexical? ready pre a b
 
 end EsmSplit.Approaches.Operations.LinkedExchange

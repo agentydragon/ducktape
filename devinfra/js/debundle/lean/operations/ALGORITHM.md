@@ -953,6 +953,14 @@ inversions. The [two-slot test](Operations/ArithmeticCutsTest.lean) discharges
 these obligations for occurrences 2 and 5 after the prefix `0134`. The
 [staging test](Operations/PreferredStageTest.lean) exercises whole layouts.
 
+**RegExp factories.** [Placement](Operations/JointDecision.lean) checks
+the call and its peer on the [machine](Operations/MachineRegExp.lean).
+For a RegExp, number or object literal moving across a stored reader
+and a factory call, resolve the live closure after the reader and again
+after the move. [The factory test](Operations/RegExpFactoryAuditTest.lean)
+shows why equal budgets alone do not suffice: a missing destination
+can alias the parameter allocated during the call.
+
 **Proof substitutions.** [Adjacent replay](Operations/StableRead.lean)
 can use a promised property or RegExp substitution to prove a crossing,
 including a read in the preceding rows. Only the proof sees the substitutes.
@@ -1530,6 +1538,12 @@ and alias steps. A successful prefix establishes which mutable cells are
 initialized. An unrecognized row discards those facts. The two declarations
 must write different cells and neither may read the other's destination.
 A prefix that stops before the pair has the same outcome in both schedules.
+The [alias pair](alias_pair_test.mjs) checks that the two exported
+bindings refer to one object in either order. A read of the other
+alias before its initialization would instead copy `undefined`.
+When both the linked machine and projected replay refuse a pair, report
+the refusal farther into the script. Compare the counts of remaining
+positions without constructing the inventory of untested pairs.
 
 [LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
 from the two linked statements at each position. Three more cases use
@@ -1547,11 +1561,21 @@ the same traversal after a possibly suspending call:
   reach. A callback writing `flag` breaks this proof. The reset takes
   four ticks. With no preceding write to establish that lower bound,
   check that the linked nullary call also exhausts at two and three ticks.
+  A global call at either budget cannot yet consult the host. The
+  [callback test](Operations/GraphVarUndefinedCallTest.lean) covers
+  this case at the first crossing and inside the common prefix.
+  For a [sequence of three calls](var_call_sequence_test.mjs), check
+  the reset at each adjacent position. A throw from the middle call
+  still leaves the earlier effects visible. Reading the reset binding
+  from inside a callback prevents the crossing.
 - [Constant call](Operations/KeptCrossing.lean). To move `answer = make()`
   before `marker = "ready"`, protect the callee binding, function object
   and return expression's reads through the [initial call](Operations/IsolatedInitializer.lean)
   and later independent declarations. If `make` becomes a number, the
-  two orders throw with different states of `marker`.
+  two orders throw with different states of `marker`. The
+  [placement check](Operations/ConstantCallPlacement.lean) also
+  follows a saved callee. Both checks use the reached machine state
+  and preserve the call's budget without recursive replay.
 
 Each crossing can scan its own prefix. After the last crossing the checker
 still compares the resulting rows, including captures, with the actual
@@ -1695,6 +1719,25 @@ checks the property against the effective promises. The reverse script
 checks the same obligations in reverse order. The [test](Operations/PropertyReadTest.lean)
 rejects reversing the positions without reversing the schedules and
 filtering out the required binding.
+
+For arrays reading numeric bindings or own properties, the
+[linked checker](Operations/LinkedExchange.lean) can use a region proof
+or compare both actual prefixes, including allocation and every
+element read. [The move test](Operations/MoveTest.lean) exchanges
+`[n, n]` with a number and `[box.item.n]` with a literal array.
+Removing the supplier or redirecting the destination to the peer's
+cell fails the comparison in the linked state.
+
+[Conditional assignment](static_graph_test.mjs) uses the actual
+`if (true) state = 1` row. The machine charges three transitions before
+the assignment and checks the writable destination at the reached state.
+A separate constant can cross it. Moving `const snapshot = state`
+before the assignment changes the result and fails the check.
+
+For `7; const box = {};`, the [move test](Operations/MoveTest.lean)
+requires the first completion at six ticks. The discarded number and
+allocation cross only after comparing both machine prefixes. Replacing
+the number with `throw 7` exposes the different heaps.
 
 [Local catch](Operations/CaughtAllocationTest.lean) moves a call that
 catches and returns its own value past `catalog` and the array

@@ -144,8 +144,7 @@ theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready 
     EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) :=
   AppendExchange.replay cert uniformAppendPeer
 
-/-- Retain the checked steps. A grouped exchange counts once, and extra
-rules take precedence over ordinary adjacent exchanges. -/
+/-- Retain each checked position. Extra rules take precedence over ordinary adjacent exchanges. -/
 def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=

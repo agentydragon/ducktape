@@ -318,12 +318,17 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   -- Replay linked crossings at the reached machine states. The script
   -- checks the final units and captures, and the lift restores the full
   -- schedules, including the zero- and one-tick cases.
-  if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
-      (LinkedExchange.step? pair.before.ready) work.left work.right plan.get then
+  let machine := MachineExchange.checkStepsFor
+    (LinkedExchange.step? pair.before.ready) work.left work.right plan.get
+  if let .ok ⟨runs⟩ := machine then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => runs w n (linkState w d pair.before.ready) ⟨d,rfl⟩) then
       return .ofMachinePlacement swap saved
-  let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
+  let replay ← (StableRead.checkPlan promises pair.before.ready first second compact.get).mapError fun refusal =>
+    match machine, refusal.exchange with
+    | .error denied, some stop =>
+      if denied.exchange.any (·.remaining < stop.remaining) then denied else refusal
+    | _, _ => refusal
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
   let route := planFor promises work plan (some ⟨linked⟩)

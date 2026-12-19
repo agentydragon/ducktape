@@ -2628,7 +2628,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_stable_projection",
-        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
 
@@ -2812,7 +2812,6 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_regexp",
-        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -5673,7 +5672,6 @@ executable_test(
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_prefix",
-        ":operations_stable_read",
     ],
 )
 
@@ -8640,10 +8638,11 @@ executable_test(
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
     deps = [
+        ":operations_constant_call_placement",
         ":operations_graph_realization",
+        ":operations_linked_exchange",
         ":operations_live_throw_fixture",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -10987,7 +10986,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        ":operations_linked_exchange",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -11901,7 +11900,7 @@ lean_proof_test(
         "Operations.MachinePrefix",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.LinkedExchange.allocation?",
+        "EsmSplit.Approaches.Operations.LinkedExchange.prefixPair?",
         "EsmSplit.Approaches.Operations.LinkedExchange.lexical?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",

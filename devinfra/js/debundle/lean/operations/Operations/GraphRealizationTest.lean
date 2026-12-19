@@ -3,7 +3,8 @@ module
 import Operations.LiveThrowFixture
 import Operations.GraphRealization
 import Operations.StartupTransfer
-import EsmSplit.CoreJS.AppendExchangeReplay
+import Operations.LinkedExchange
+import Operations.ConstantCallPlacement
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.SyntaxMatch
@@ -70,10 +71,10 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
       let links ← IO.ofExcept (CoreJS.LinkedBehavior.checkProbePair initial.installed installed)
       let before := (CoreJS.unitsOf links.before.linked).filter fun u => !u.stmt.inert
       let after := (CoreJS.unitsOf links.after.linked).filter fun u => !u.stmt.inert
-      match CoreJS.ExactProjectedSwap.checkScheduleSteps links.before.ready before after with
-      | .error why => throw (IO.userError why.reason)
-      | .ok (steps, _) =>
-        unless steps == 2 do throw (IO.userError s!"expected two array exchanges, got {steps}")
+      let some plan := CoreJS.ExchangeScript.scriptFor before after | throw (IO.userError "missing array script")
+      unless plan.length == 2 do throw (IO.userError s!"expected two array exchanges, got {plan.length}")
+      let .ok _ := MachineExchange.checkStepsFor (LinkedExchange.step? links.before.ready) before after (some plan)
+        | throw (IO.userError "machine refused the staged array exchanges")
 
 open CoreJS
 
@@ -165,9 +166,8 @@ private def constantCallSites : IO Unit := do
     let link ← IO.ofExcept (LinkedBehavior.checkLink program)
     let [call, marker] := (unitsOf link.linked).filter fun u => !u.stmt.inert |
       throw (IO.userError "expected the call and marker")
-    match ExactProjectedSwap.checkScheduleSteps link.ready [call, marker] [marker, call] with
-    | .ok (1, _) => pure ()
-    | _ => throw (IO.userError "expected one exact call exchange")
+    unless (ConstantCallPlacement.exchanged? link.ready [call, marker] [marker, call]).isSome do
+      throw (IO.userError "expected one exact call exchange")
 
 private def test (root : System.FilePath) : IO Unit := do
   constantCallSites
