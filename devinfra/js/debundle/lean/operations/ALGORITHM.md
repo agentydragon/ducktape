@@ -55,9 +55,9 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-and [FixedLayout.Exact](Operations/FixedLayoutContract.lean) still use
-recursive `CoreJS.runProgram`. Replace that equation at its consumers.
-A depth verdict supplies neither machine equation.
+still uses recursive `CoreJS.runProgram`. [Graph construction](Operations/CommonNext.lean)
+consumes recursive row equality for that audit. A depth verdict supplies
+neither machine equation.
 
 The spec defines source correspondence here. Inferring historical ownership
 would require independent provenance. Deployment covers the checked static
@@ -72,10 +72,10 @@ compiled checker, runtime, file operations and loader. Reusing the frontend
 can repeat a mistake. Check public behavior independently in Node. Neither a
 trace, a digest nor a serialized graph establishes a premise.
 
-**Current proofs to migrate.** The proof-only
-[FixedLayout.Exact](Operations/FixedLayoutContract.lean) starts from two
-installed programs and their checked links. Agreement on the actual linked
-rows at every common display and depth gives the old verdict. Its
+**Fixed layouts.** [FixedLayout.Exact](Operations/FixedLayoutContract.lean)
+starts from two installed programs and their checked links. Equal machine
+checkpoints at every common display and budget in each admitted world
+give equal program results through the FIFO drain. Its
 `SameExports` premise compares the selected entries' public name/address
 pairs. A snapshot can start at the same value as a live export and still
 refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
@@ -153,9 +153,9 @@ whose exports resolve in the source link. This says nothing about starting
 those modules as separate entries.
 The readback supplies scanned sites, import-write accounting, placement and
 template reinstallation. Equal fuel stops alone cannot certify startup:
-the caller supplies normal source execution and checkpoint equality at
-`final.startupDisplay` in the same admitted world and at the same machine
-bound. The theorem recovers the candidate states before and after the drain.
+the caller supplies normal source execution at `final.startupDisplay`.
+The theorem uses the saved checkpoint equality at that world and budget
+to recover the candidate states before and after the drain.
 This theorem alone does not bind the frozen intent, flags, deployment
 paths and bytes to that readback. Changes to source lowering need their
 own proof.

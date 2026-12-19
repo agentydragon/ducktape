@@ -6738,7 +6738,6 @@ lean_library(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_startup_evidence",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
 
@@ -12706,7 +12705,7 @@ lean_proof_test(
     name = "scalar_schedule_axioms_test",
     modules = ["Operations.ScalarSchedule"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.AlignedScalarRows.exactLayout",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.graphRows",
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
         "EsmSplit.Approaches.Operations.ScalarSchedule.projectSlots",
         "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
