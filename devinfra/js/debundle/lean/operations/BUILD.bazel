@@ -560,9 +560,9 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
+        ":operations_machine_registration_readback",
         ":operations_normal_export",
         ":operations_registration_frame",
-        ":operations_registration_readback",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
@@ -595,10 +595,14 @@ lean_proof_test(
 
 assert_no_deps(
     name = "machine_registration_readback_no_legacy_test",
-    forbidden = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds$"],
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean/operations:operations_registration_readback$",
+    ],
     targets = [
         "//devinfra/js/debundle/lean/operations:machine_registration_readback_axioms_test",
         "//devinfra/js/debundle/lean/operations:operations_machine_registration_readback",
+        "//devinfra/js/debundle/lean/operations:registration_frame_test",
     ],
 )
 
