@@ -20,7 +20,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -30,8 +29,8 @@ type testAuthority struct {
 	err error
 }
 
-func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleFence, ...grpc.CallOption) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, a.err
+func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleFence, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, a.err
 }
 
 type quiesceRuntime struct {

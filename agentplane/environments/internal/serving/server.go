@@ -42,7 +42,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -309,7 +308,7 @@ type lifecycleAuthority struct {
 	records   *recordstore.Store
 }
 
-func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*emptypb.Empty, error) {
+func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
 	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}
@@ -356,5 +355,5 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		spec.LeaseDurationSeconds == nil || !time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
 		return nil, status.Error(codes.FailedPrecondition, "controller Lease changed or expired")
 	}
-	return &emptypb.Empty{}, nil
+	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
 }
