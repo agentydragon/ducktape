@@ -1,3 +1,4 @@
+imports: [{ module: curve/cardinalopen }, { module: curve/catmullrom }]
 members:
   - selector: { export: curveCatmullRomOpen }
 source_matches:

@@ -1,3 +1,8 @@
+imports:
+  - module: nodes/Pair
+  - module: nodes/identity
+  - module: stringify/stringifyComment
+  - module: stringify/stringify
 source_matches:
   - match: |
       function stringifyCollection(collection, ctx, options) {

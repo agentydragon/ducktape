@@ -18,3 +18,17 @@ import_order:
     - Parser
     - Hooks
     - Instance
+chunk_imports:
+  main:
+    [
+      { module: defaults },
+      { module: rules },
+      { module: helpers },
+      { module: Tokenizer },
+      { module: Lexer },
+      { module: Renderer },
+      { module: TextRenderer },
+      { module: Parser },
+      { module: Hooks },
+      { module: Instance },
+    ]

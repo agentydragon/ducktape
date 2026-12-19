@@ -1,3 +1,4 @@
+imports: [{ module: min }]
 members:
   - selector: { export: transpose }
 source_matches:

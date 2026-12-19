@@ -1,3 +1,4 @@
+imports: [{ module: noop }, { module: curve/cardinalclosed }, { module: curve/catmullrom }]
 members:
   - selector: { export: curveCatmullRomClosed }
 source_matches:

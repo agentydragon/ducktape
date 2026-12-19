@@ -1,3 +1,4 @@
+imports: [{ module: ascending }, { module: bisector }, { module: number }]
 members:
   - selector: { export: bisectRight }
   - selector: { export: bisectLeft }

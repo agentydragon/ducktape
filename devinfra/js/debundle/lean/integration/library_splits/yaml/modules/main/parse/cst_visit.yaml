@@ -1,3 +1,4 @@
+imports: [{ module: parse/cst_stringify }]
 source_matches:
   - match: |
       var cstBreak = Symbol("break visit"), cstSkip = Symbol("skip children"), cstRemove = Symbol("remove item");

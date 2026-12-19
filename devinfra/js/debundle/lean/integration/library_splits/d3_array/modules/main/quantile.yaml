@@ -1,3 +1,12 @@
+imports:
+  - module: number
+  - module: sort
+  - module: max
+  - module: maxindex
+  - module: min
+  - module: minindex
+  - module: quickselect
+  - module: greatest
 private_helpers: true
 members:
   - selector: { export: quantile }

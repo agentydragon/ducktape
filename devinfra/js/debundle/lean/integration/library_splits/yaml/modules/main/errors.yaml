@@ -1,3 +1,4 @@
+imports: [{ module: doc/Document }]
 source_matches:
   - match: |
       var YAMLError = class extends Error { ANYTHING; },

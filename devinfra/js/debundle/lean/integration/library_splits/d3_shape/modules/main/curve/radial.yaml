@@ -1,3 +1,4 @@
+imports: [{ module: curve/linear }]
 source_matches:
   - match: "var curveRadialLinear = curveRadial(curveLinear);"
     bindings: [curveRadialLinear]

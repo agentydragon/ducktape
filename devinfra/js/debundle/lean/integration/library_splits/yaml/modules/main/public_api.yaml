@@ -1,3 +1,11 @@
+imports:
+  - module: parse/parser
+  - module: nodes/identity
+  - module: log
+  - module: doc/Document
+  - module: errors
+  - module: compose/composer
+  - module: parse/line_counter
 source_matches:
   - match: |
       function parseOptions(options) {

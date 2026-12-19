@@ -1,3 +1,4 @@
+imports: [{ module: nodes/Scalar }, { module: nodes/identity }, { module: nodes/Alias }]
 source_matches:
   - match: 'var defaultTagPrefix = "tag:yaml.org,2002:";'
     bindings: [defaultTagPrefix]

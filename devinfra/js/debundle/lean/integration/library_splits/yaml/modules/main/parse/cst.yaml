@@ -1,3 +1,4 @@
+imports: [{ module: parse/cst_visit }]
 source_matches:
   - match: |
       defineExports(CST, { BOM: () => BOM, DOCUMENT: () => DOCUMENT, FLOW_END: () => FLOW_END, SCALAR: () => cstScalar, ANYTHING });

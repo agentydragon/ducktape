@@ -1,3 +1,4 @@
+imports: [{ module: schema/core/float }, { module: stringify/stringifyNumber }]
 source_matches:
   - match: |
       var coreIntIdentify = value => typeof value == "bigint" || Number.isInteger(value),
