@@ -1280,6 +1280,22 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
+**Projected record reads.** The linked pivot check used to learn a receiver
+from a failed move, rerun both projections, then try a factory if the direct
+receiver did not suffice. A second record read could fail after the first
+was established. [Receiver preparation](../EsmSplit/CoreJS/RecordReceiver.lean)
+now indexes earlier calls and captures in each linked order. Only reads
+whose rows cross another row request receiver facts.
+[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) checks their
+frames through the original rows. When proposed replacements disagree on a
+unit, both sides retain the original statement at that ID using the same
+prepared facts. Only the selected rows enter the projected schedule check.
+Its existing sufficient bound still applies; this path does not prove
+agreement of the suspending machine at smaller budgets.
+[The budget test](../ProjectionBudgetTest.lean) folds a string addition:
+at four ticks the literal finishes and the addition runs out of fuel.
+At 32 ticks both initialize the same linked export.
+
 **Graph validation.** The graph checks a single request order. The
 [selector](#request-order-at-the-two-boundaries) can still infer omitted
 rows during conversion. The [target](#representation) fixes all requests up front.
