@@ -88,10 +88,9 @@ Every hop needs work:
    `responses_websocket.rs`).
 2. **LLM ingress:** today it deletes `Upgrade` (`internal/server/server.go`). It needs to
    authenticate the handshake (SVID + delegation), stamp the Session attribution headers on the
-   upstream handshake, and relay frames. Step and attempt IDs cannot be headers: the sampler
-   sends them per frame and the ingress validates and rewrites them into LiteLLM's per-turn
-   `metadata`, mirroring `providerCallHeaders`.
-3. **LiteLLM 1.112.1:** has native Responses WebSocket mode
+   upstream handshake, and relay frames. Step and attempt IDs cannot be headers, and LiteLLM
+   drops them from frames (step 3).
+3. **LiteLLM 1.114.2:** has native Responses WebSocket mode
    (`proxy/response_api_endpoints/endpoints.py`, `responses/streaming_iterator.py`). Each
    `response.create` becomes its own logged call with the frame as input; socket attribution
    (`session_id`, spend metadata) comes from the handshake. Its upstream handshake sends only
@@ -101,12 +100,12 @@ Every hop needs work:
    connection's logging object (`responses/streaming_iterator.py` `_start_turn`), so it keeps the
    handshake's `session_id`, which frames cannot override
    (`proxy/response_api_endpoints/endpoints.py` `_SOCKET_ATTRIBUTION_METADATA_FIELDS`). Handshake
-   `baggage` would stamp the first frame's step and attempt on every turn; the exporter promotes
-   allowlisted keys from each call's metadata (`integrations/otel/model/baggage.py`
-   `promoted_metadata`), so the ingress writes them into each frame's metadata instead. Unverified:
-   that frame metadata reaches the turn's exported attributes. A turn's logged input is only the
-   user-role text in its frame (`_logged_user_messages`); tool calls, tool results and developer
-   messages do not reach Langfuse over WebSocket.
+   `baggage` would stamp the first frame's step and attempt on every turn. Frame `metadata` does
+   not help either: each turn's logging object copies the connection's params
+   (`litellm_core_utils/litellm_logging.py` `copy_for_new_call`), so per-frame step and attempt
+   IDs do not reach the exported attributes (`integrations/otel/model/baggage.py`
+   `promoted_metadata`). A WebSocket generation carries the Session but not the step. A turn logs
+   every input item in its frame (`_logged_input_items`).
 4. **CLIProxyAPI:** its WebSocket handler pins one account per client socket and passes a
    continuation through only to that account's upstream socket
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`),
@@ -118,7 +117,7 @@ Not in the first cut: one socket per resident Session, one default lane. OpenAI'
 could later carry a fork of the Session's last response, such as background compaction or a side call, while
 the main lane continues. Sharing one socket between Sessions would save connections but loses attribution:
 LiteLLM takes `session_id` from the handshake and the ingress authenticates one delegation per socket.
-Whether LiteLLM 1.112.1 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
+Whether LiteLLM 1.114.2 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
 
 ### Langfuse and attribution
 
@@ -133,11 +132,11 @@ Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full
 
 ### Responses order
 
-1. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
-2. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
-   relay and LiteLLM route config. Exit: a fake upstream behind real ingress and LiteLLM sees
-   only new items, with Session and step attribution on each logged turn.
-3. Subscription route check once quota allows: CLIProxyAPI forwarding and the Lite flag.
+1. LiteLLM 1.114.2, so each WebSocket turn logs its whole frame input.
+2. Ingress relay, then the sampler client and LiteLLM route config. Exit: a fake upstream behind
+   real ingress and LiteLLM sees only new items, with Session attribution on each logged turn.
+3. Canary on `chatgpt-sub/oai-responses/gpt-6-luna` (operator, 2026-12-19): checks CLIProxyAPI
+   forwarding and the Lite flag. Open: how a WebSocket turn gets step and attempt attribution.
 
 ## Anthropic message threads
 
