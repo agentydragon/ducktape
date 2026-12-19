@@ -3,7 +3,7 @@
 **Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
 History and hosted harnesses. The broader content ownership and sharing work remains a design
-follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+follow-up. Staging finished the inline HTTP cleanup. The WAL investigation continues.
 This plan does not select a shared storage service or authorize a data reset.
 
 **Current operator direction, December 17, 2026.** Agentplane backups have been disabled and
@@ -167,8 +167,8 @@ reclaimable bytes. This verified the shared query for the current writer. The fo
 writer was checked separately with its original ServiceAccount namespace, name and UID.
 
 A later preview with a 4,096-entry tail found 112 quiescent Sessions and 14,732,988,555
-encoded candidate bytes. None had protection. Repeat the exact comparison after the HTTP
-scans because these estimates do not check individual entries.
+encoded candidate bytes. None had protection. Repeat the exact comparison because neither the
+checkpoint estimates nor the HTTP scans compare individual journal entries.
 
 ### Avoid writing History events twice
 
@@ -199,9 +199,8 @@ is deferred until debugging needs those details.
 
 #### Complete the historical HTTP body migration
 
-Keep the old cleanup images pinned until all inline `provider_wire/received` fragments have
-been replaced by digest references. Preserve the original journal cursors, timestamps,
-identities and source links. The detached tables can then be dropped without rewriting blocks.
+Sampler and History replaced the historical `provider_wire/received` fragments with digest
+references. The migration preserves journal cursors, timestamps, identities and source links.
 
 The former-writer preview, apply and verification finished separately. The first History
 pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutoff. It saved
@@ -210,44 +209,33 @@ pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutof
 and 218,337 blocks. It replaced 1,079,976 bodies (14,349,614,268 inline bytes), saving
 3,227,143,253 stored payload bytes. One Session accounted for all 1,441 busy bodies.
 On December 19 UTC the two retries of that Session replaced 1,436 and 5 bodies. This
-reconciles the initial retained count. The retries overlapped, so verify the final state
-independently in both stores.
+reconciles the initial retained count. In total, the current-writer passes removed
+2,282,489 bodies and saved 4,806,354,264 stored payload bytes. Filesystem space recovery
+requires a separate measurement.
 
-The 2026-12-19 07:54 UTC inventory contained 163 Sampler Sessions. Of 135 clean results,
-121 matched the inventory on both opening cursor and reclaimed floor. We reused those
-results and selected the 14 Sessions whose cursors advanced plus 28 without a complete result.
-By 11:44 UTC, 39 of these 42 scans had checked 70,226,498 events with no errors,
-eligible or pending fragments, oversized sources or unfit blocks.
-Each result covers only the prefix through that Session's opening cursor.
+**Final staging verification, December 19 UTC.** The Sampler dry runs covered all 163
+Sessions in the 07:54 inventory. We reused 121 results with unchanged opening cursors and
+reclaimed floors and scanned the 14 advanced and 28 unfinished Sessions individually.
+Across 175,866,326 events through the opening cursors, no eligible or pending fragments,
+oversized sources, unfit blocks or scan errors remained.
 
-1. **Review the remaining dry runs.** After the PostgreSQL switchover, the replacement
-   `http-body-prune` Job resumed at `sampler-38` with `--dry-run` at 16 MiB/s per scan.
-   The Pod stays `Pending` through `sampler-41`. Then `sampler-42` and `history`
-   (`--all`) run together. Inspect each container's logs and exit status. Save summaries
-   and skipped ranges privately before removing the Job.
-   - On another primary change, the guard stays paused. Check the new primary, replication,
-     WAL and disk space. Confirm the old Job and Pod have stopped. Reconcile saved results
-     against fresh cursor bounds and restart incomplete or changed Sessions with
-     `--session` and `--dry-run`. Omit the original `history-retry` container, which runs `--apply`.
-   - Sampler logs counts per Session. Sum eligible and pending fragments, oversized
-     sources and unfit blocks. Check failed Sessions and export progress. A dry run
-     estimates coverage from checkpoints. Applying the current writer's prune needs a
-     live History acknowledgement.
-   - History reports loose rows, packed blocks, bodies and skip counters. Reconcile
-     other writers with the intended scope and prior former-writer verification.
-     Investigate missing Sessions and every retained, malformed, oversized, changed,
-     busy or block-limited range. Require no unresolved fragments in either store.
-2. **Prune any remainder.** Preserve the pinned [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
-   Confirm all previous workers have stopped and recheck primary, WAL, replication
-   and disk headroom. Resolve the cause first. Scope guarded retries to affected
-   Sessions at 1 MiB/s with the 88 GiB archive guard. Recheck the affected ranges
-   in preview mode and confirm unchanged cursors, source links and digests.
-3. **Retire the legacy path.** Check that serving and rollback images accept the
-   current ConfigMaps without capture or handoff. Verify reader grants no longer
-   name the tables. Under a bounded lock, abort each migration on any detached row.
-   Verify `sampler_http_body` and `session_http_body` are gone and an old digest
-   still replays. Keep the [journal guard](../journalmaintenance/README.md) and
-   its monitor access. Backups stay disabled. Leave journal entries in place.
+The History dry run finished at 14:16. It found no inline bodies, skipped body ranges,
+missing Sessions or failures across 163 Sampler Sessions. The 299 writer exclusions
+reconcile with the 18:22 replica check. A separate dry run found no remaining bodies
+in 29 former-Sampler Sessions. The other 270 Sessions had no boundary records in
+ordinary rows or packed blocks.
+
+The caught-up replica showed zero rows in both detached tables and no reader grants on
+either. PostgreSQL still allocated 1,744,896 bytes to Sampler’s table and 339,582,976 to History’s.
+The recipe route backfill was complete. We matched the controller UIDs, saved the evidence
+and removed all five completed HTTP maintenance Jobs and their five Pods.
+The shared Job name was free at 18:30. Keep the [journal guard](../journalmaintenance/README.md)
+and its monitor access. This cleanup did not issue journal protection or remove entries.
+
+[The guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) supersedes
+the earlier draft. Each migration must lock its table and abort on any remaining row.
+After rollout, verify that both tables are absent, digests still replay, exports catch up
+and a Session continues.
 
 #### Check space after HTTP pruning
 
@@ -909,8 +897,8 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Verify both HTTP scans, resolve residual bodies and follow the
-   [retirement and vacuum tasks](task_dag.md#http_body_migration--verify-both-stores-and-prune-residual-http-bodies).
+1. Verify the [guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) on staging
+   and [measure space reuse](task_dag.md#http_body_vacuum--check-postgresql-space-reuse-after-pruning).
    Review redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.

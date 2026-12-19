@@ -95,8 +95,8 @@ any floor advanced. [Inventory](../sampler/internal/sessionstore/inventory_journ
 - **Export and rollback.** [Export](../sampler/historyexport/exporter.go) reannounces a
   Session if the floor overtakes the stream. Demonstrate that deployed readers, rollback
   images and maintenance jobs all honor the floor. Fence incompatible versions.
-- **Legacy evidence.** Finish [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
-  and repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
+- **Legacy evidence.** The [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
+  is complete. Repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
 
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
@@ -229,8 +229,8 @@ this kept 16 times the 256-entry tail for about 157 MiB more local payload. The 
 23.04 GiB is an upper bound before exact verification and protection.
 
 For the [candidate Session](../sampler/docs/journal_audit.md#candidate-for-the-first-protected-prefix),
-wait for guarded HTTP cleanup and repeat the exact audit. After the rollout checks below,
-enable proof issuance for a bounded trial. Confirm a nonzero matching prefix on both sides
+repeat the exact audit. A bounded trial needs operator approval, release of the backup and
+restore hold, and the rollout checks below. Confirm a nonzero matching prefix on both sides
 before testing local reclamation. Stop on a binding change or verification failure.
 Measure WAL and physical space separately from encoded bytes.
 
