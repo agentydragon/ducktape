@@ -40,6 +40,16 @@ public def main : IO Unit := do
   let [_,box,call,ctor,lit,tail] := unitsOf linked | throw (IO.userError "missing rows")
   let ps := [HostPromise.ecmascript]
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
+  let fresh := Program.single [
+    .decl .const "item" (.regexp ⟨"tag", ""⟩),
+    .decl .const "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"])]
+  let .ok linkedFresh start := link fresh (initialState World.probe fresh.regions [])
+    | throw (IO.userError "missing lexical link")
+  let [left,right] := unitsOf linkedFresh | throw (IO.userError "missing lexical rows")
+  check ps start [left,right] [right,left] [0] .direct
+  check filtered start [left,right] [right,left] [0] .miss
+  let .ok () initialized := Machine.runUnits 4 [left] start | throw (IO.userError "unreached lexical write")
+  check ps initialized [left,right] [right,left] [0] .miss
   check ps s [lit,ctor] [ctor,lit] [0] .direct
   check ps s [lit,call] [call,lit] [0] .miss
   for (row, pair, triple) in [(ctor, Route.direct, Route.directReader), (call, .factory, .factoryReader)] do

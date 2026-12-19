@@ -23,46 +23,75 @@ theorem regexp (made : alloc (regexpObject data) s = .ok a t)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
-/-- The last write needs a live mutable cell in the allocated state.
-At the immediately smaller budget it writes but cannot finish the return. -/
-private theorem boundary {env : Env} {x : Name} {e : Expr} {dest : Addr} {old : Val}
-    (bound : env.vars.lookup x = some dest) (live : t.cellAt dest = some ⟨some old, true⟩)
+/-- Resolve the write in the state *after* allocation. A lexical
+initializer must target a fresh cell of its own declaration kind. -/
+inductive Destination (t : State w) (dest : Addr) : DeclKind → Prop where
+  | mutable {old : Val} (live : t.cellAt dest = some ⟨some old, true⟩) : Destination t dest .var
+  | constant (fresh : t.cellAt dest = some ⟨none, false⟩) : Destination t dest .const
+  | localLet (fresh : t.cellAt dest = some ⟨none, true⟩) : Destination t dest .let_
+
+theorem Destination.transport {r : State World.probe} {dest kind} (h : Destination r dest kind)
+    (w : World) (d : Display) : Destination (linkState w d r) dest kind := by
+  cases h with
+  | mutable live => exact .mutable live
+  | constant fresh => exact .constant fresh
+  | localLet fresh => exact .localLet fresh
+
+private theorem boundary {env : Env} {x : Name} {e : Expr} {dest : Addr} {kind : DeclKind}
+    (bound : env.vars.lookup x = some dest) (target : Destination t dest kind)
     (v : Val) (cost n : Nat)
     (step : ∀ k, Machine.run (n+cost) (.expr env e, k) s =
       Machine.run (n+1) (.ret (.val v), k) t) :
-    Machine.execStmt (n+cost+1) env (.decl .var x e) s =
+    Machine.execStmt (n+cost+1) env (.decl kind x e) s =
       if n = 0 then .fuel else .ok .normal (t.assign dest v) := by
-  have write : writeVar env x v t = .ok () (t.assign dest v) := by
-    simp only [writeVar, bound, M.bind_apply, getState, live]
-    rfl
-  change (Machine.run (n+cost) (.expr env e, [.declStmt env .var x]) >>= Ret.flow?) s = _
+  have write : (if kind == .var then writeVar env x v else initVar env x v) t =
+      .ok () (t.assign dest v) := by
+    cases target with
+    | mutable live =>
+      change writeVar env x v t = _
+      simp only [writeVar, bound, M.bind_apply, getState, live]
+      rfl
+    | constant _ | localLet _ =>
+      change initVar env x v t = _
+      rw [initVar, bound]
+      rfl
+  change (Machine.run (n+cost) (.expr env e, [.declStmt env kind x]) >>= Ret.flow?) s = _
   rw [M.bind_apply, step, ← M.bind_apply]
-  change ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
-    Machine.run n >>= Ret.flow?) t = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
-  cases n <;> rfl
+  cases kind with
+  | var =>
+    change writeVar env x v t = _ at write
+    change ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
+      Machine.run n >>= Ret.flow?) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+    cases n <;> rfl
+  | let_ | const =>
+    change initVar env x v t = _ at write
+    change ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>=
+      Machine.run n >>= Ret.flow?) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+    cases n <;> rfl
 
-/-- A var initializer publishes the object only after allocation. Check
+/-- An initializer publishes the object only after allocation. Check
 the binding in that state and use exhaustion one tick below completion. -/
 @[expose] def allocated {worlds : World → Prop} {s t : State World.probe} {id : Nat}
-    {env : Env} {x : Name} {e : Expr} {o : Obj} {dest a : Addr} {old : Val}
+    {env : Env} {x : Name} {e : Expr} {o : Obj} {dest a : Addr} {kind : DeclKind}
     (bound : env.vars.lookup x = some dest)
     (made : alloc o {s with region := id+1} = .ok a t)
-    (live : t.cellAt dest = some ⟨some old, true⟩) (cost : Nat)
+    (target : Destination t dest kind) (cost : Nat)
     (step : ∀ {w : World}, worlds w → ∀ {r t : State w} {a : Addr},
       alloc o r = .ok a t → ∀ k n,
         Machine.run (n+cost) (.expr env e, k) r = Machine.run (n+1) (.ret (.val (.obj a)), k) t) :
-    MachineDeclaration.BudgetFor worlds s (id, .decl .var x e, env) :=
+    MachineDeclaration.BudgetFor worlds s (id, .decl kind x e, env) :=
   ⟨cost+2, {t.assign dest (.obj a) with region := 0}, by
     intro fuel w hw d
     have linked := wi_alloc (display := d) w o {s with region := id+1}
     rw [made, transportResult] at linked
-    have run (n : Nat) : CoreJS.inRegion id (Machine.execStmt (n+cost+1) env (.decl .var x e))
+    have run (n : Nat) : CoreJS.inRegion id (Machine.execStmt (n+cost+1) env (.decl kind x e))
         (linkState w d s) = if n = 0 then .fuel
           else .ok .normal (linkState w d {t.assign dest (.obj a) with region := 0}) := by
       have one := boundary (s := {linkState w d s with region := id+1})
-        (t := linkState w d t) (old := old) (e := e)
-        bound (by exact live) (.obj a) cost n (fun k => step hw linked k n)
+        (t := linkState w d t) (e := e)
+        bound (target.transport w d) (.obj a) cost n (fun k => step hw linked k n)
       simp only [CoreJS.inRegion, modifyState, M.bind_apply, one]
       cases n <;> rfl
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
@@ -168,7 +197,7 @@ private def varObject? (s : State World.probe) (id : Nat) (env : Env) (x : Name)
   match made : alloc o {s with region := id+1} with
   | .ok _ t =>
     match live : t.cellAt dest with
-    | some ⟨some _, true⟩ => return allocated bound made live cost (fun _ => step)
+    | some ⟨some _, true⟩ => return allocated bound made (.mutable live) cost (fun _ => step)
     | _ => none
   | _ => none
 
