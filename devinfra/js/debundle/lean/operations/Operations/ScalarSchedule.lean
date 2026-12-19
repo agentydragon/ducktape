@@ -81,10 +81,10 @@ structure Witness (pair : CheckedProbePair p q) (mode : Mode := .full) : Prop wh
 
 variable {mode : Mode}
 
-theorem Witness.project (h : Witness pair mode) :
+theorem projectSlots {f : Nat → Effect} (ok : (slots pair mode).validate f = true) :
     (slots pair mode).source.map (mode.unitAt pair) = (mode.keys (row pair) (source pair)).map (row pair) ∧
     (slots pair mode).target.map (mode.unitAt pair) = (mode.keys (row pair) (target pair)).map (row pair) := by
-  have cover := (ScheduleIndex.checked h.ok).1
+  have cover := (ScheduleIndex.checked ok).1
   constructor
   · rw [Mode.unitAt, ← List.map_map, cover.left]
     simp [slots, ScheduleIndex.ofKeys]
@@ -140,7 +140,8 @@ private theorem scannedRuns (h : Witness pair mode) (s : State w) (n : Nat) :
     let b := (mode.keys (row pair) (target pair)).map (row pair)
     runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
   dsimp only
-  rw [← h.project.1, ← h.project.2]
+  have projection := projectSlots h.ok
+  rw [← projection.1, ← projection.2]
   exact ⟨ProjectedSchedule.eval n (h.cuts s (runUnits n) (fun x y ne => x.evaluator y ne n)),
     ProjectedSchedule.machine n (h.cuts s (Machine.runUnits n) (fun x y ne => x.machine y ne n))⟩
 
@@ -185,8 +186,14 @@ def selectIndex (src dst : List Nat) (full : ScheduleIndex)
   let ⟨ok⟩ ← x.checkKeys
   return ⟨x, rfl, ok⟩
 
-def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
-    Except String (PLift (Witness pair mode)) := do
+/-- Preserve the full occurrence index and lookup across alignment,
+effect synthesis and validation. No motion decision has yet been made. -/
+structure PreparedSlots (pair : CheckedProbePair p q) where
+  index : ScheduleIndex
+  exactIndex : index = slots pair
+  rows : Prepared pair (index.check = true)
+
+def prepare (pair : CheckedProbePair p q) : Except String (PreparedSlots pair) := do
   let src := source pair
   let dst := target pair
   let full := ScheduleIndex.ofKeys src dst
@@ -195,6 +202,13 @@ def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
     have cov := ScheduleIndex.coverage ok
     return ⟨⟨ok, by simpa [full, src, ScheduleIndex.ofKeys] using cov.distinct,
       by simpa [full, src, dst, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
+  return ⟨full, rfl, prepared⟩
+
+def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
+    Except String (PLift (Witness pair mode)) := do
+  let src := source pair
+  let dst := target pair
+  let ⟨full, exactIndex, prepared⟩ ← prepare pair
   let ⟨start⟩ ← show Except String (PLift (mode = .mixed →
       OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) = true)) from do
     match tag : mode with
@@ -203,7 +217,7 @@ def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
       if ok : OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) then
         return ⟨fun _ => ok⟩
       throw "different first machine transition"
-  let ⟨x, eq, checked⟩ ← selectIndex src dst full rfl prepared.coverage
+  let ⟨x, eq, checked⟩ ← selectIndex src dst full exactIndex prepared.coverage
     (mode.keys prepared.lookup src) (mode.keys prepared.lookup dst)
   if ok : scanPrepared x prepared.lookup then
     return ⟨by

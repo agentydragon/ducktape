@@ -11949,7 +11949,8 @@ lean_proof_test(
     modules = ["Operations.ScalarSchedule"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
-        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.project",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.projectSlots",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.prepare",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.runs",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
@@ -12158,4 +12159,35 @@ js_test(
         "CUT_RUNNER": "$(rootpath :arithmetic_cuts_runner)",
         "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
     },
+)
+
+lean_library(
+    name = "operations_guarded_plan",
+    testonly = True,
+    srcs = ["Operations/GuardedPlan.lean"],
+    module_system = True,
+    deps = [":operations_arithmetic_cuts"],
+)
+
+lean_proof_test(
+    name = "guarded_plan_axioms_test",
+    modules = ["Operations.GuardedPlan"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GuardedPlan.Witness.checkpoint",
+        "EsmSplit.Approaches.Operations.GuardedPlan.Witness.exactLayout",
+        "EsmSplit.Approaches.Operations.GuardedPlan.Witness.project",
+        "EsmSplit.Approaches.Operations.GuardedPlan.check",
+        "EsmSplit.Approaches.Operations.GuardedPlan.scan",
+    ],
+    deps = [":operations_guarded_plan"],
+)
+
+executable_test(
+    name = "guarded_plan_test",
+    src = "Operations/GuardedPlanTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_guarded_plan",
+    ],
 )
