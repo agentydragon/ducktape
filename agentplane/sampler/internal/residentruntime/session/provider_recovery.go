@@ -390,6 +390,10 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		samplermetrics.ProviderContinuation(ctx, session.Model, outcome)
 	}
 	if err != nil {
+		if socket != nil {
+			// The socket's latest response may be one this call interrupted.
+			r.continuation = nil
+		}
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
 	// A response over HTTP on a WebSocket route cannot be continued.

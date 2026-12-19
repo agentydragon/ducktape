@@ -21,7 +21,7 @@ type Message struct {
 // ReadMessages dispatches each socket message as ReadSSE dispatches an SSE event. It records evidence in
 // batches of the messages already received, so a fast stream is not one write per event. messages closes
 // after the terminal message or the message carrying an error; a channel closed before either is a
-// truncated stream (io.EOF). Messages feed the provider event metrics as ReadSSE's frames do, counted as
+// truncated stream (io.EOF). It also returns when ctx ends, leaving the unread messages to the caller. Messages feed the provider event metrics as ReadSSE's frames do, counted as
 // received when taken from messages.
 func ReadMessages(ctx context.Context, messages <-chan Message, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, api protocol.APIStyle, dispatch func(string, *Batch) error) error {
 	var batch Batch
@@ -40,7 +40,11 @@ func ReadMessages(ctx context.Context, messages <-chan Message, sink protocol.Ev
 			if err := batch.flush(ctx, sink, hooks); err != nil {
 				return err
 			}
-			message, open = <-messages
+			select {
+			case message, open = <-messages:
+			case <-ctx.Done():
+				return ProviderTransportError(ctx, ctx.Err())
+			}
 		}
 		if !open || message.Err != nil {
 			if err := batch.flush(ctx, sink, hooks); err != nil {

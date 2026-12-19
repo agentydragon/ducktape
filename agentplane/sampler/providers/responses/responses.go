@@ -47,6 +47,10 @@ const (
 	EventFailed                     EventType = "response.failed"
 	EventIncomplete                 EventType = "response.incomplete"
 	EventError                      EventType = "error"
+	EventCreated                    EventType = "response.created"
+	// A WebSocket provider answers `response.interrupt` with one of these (Codex `responses_websocket.rs`).
+	EventInterruptAccepted EventType = "response.interrupt.accepted"
+	EventInterruptFailed   EventType = "response.interrupt.failed"
 )
 
 // Item is a native Responses record. Raw retains provider-owned fields and numeric precision
