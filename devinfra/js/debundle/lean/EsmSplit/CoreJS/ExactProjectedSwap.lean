@@ -729,40 +729,6 @@ private def trueWriteSwap? (ready : State World.probe) :
     | _, _ => none
   | _, _, _ => none
 
-private def checkSwap (ready : State World.probe) (before after : List LinkedUnit) :
-    Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
-      runUnits n after (linkState w display ready))) := do
-  let index ← (before.zip after).findIdx? fun (u, v) => u.id != v.id
-  match ExchangeScript.position? before index with
-  | some ⟨pre, (i, .decl kindX x e, envX), (j, .decl kindY y f, envY), tail, split⟩ =>
-    let a ← checkClosed e
-    let b ← checkClosed f
-    match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
-    | some cx, some cy =>
-      if distinct : cx ≠ cy then
-        let ⟨writableX⟩ ← declWritable? kindX ready cx
-        let ⟨writableY⟩ ← declWritable? kindY ready cy
-        let ⟨same⟩ ← sameUnits?
-          (pre ++ (j, .decl kindY y f, envY) :: (i, .decl kindX x e, envX) :: tail) after
-        return ⟨by
-          intro w display fuel
-          have wx : kindX = .var → Writable (linkState w display ready) cx := writableX
-          have wy : kindY = .var → Writable (linkState w display ready) cy := writableY
-          rw [split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
-      else none
-    | _, _ => none
-  | _ => none
-
-/-- Check the actual linked schedules after proof-only projection, then
-transport equality back to the original units, including the opaque suffix. -/
-def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after : List LinkedUnit) :
-    Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
-      runUnits n after (linkState w display ready))) := do
-  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact pivots ready before
-  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact pivots ready after
-  let ⟨swap⟩ ← checkSwap ready left right
-  return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
-
 export ExchangeScript (exchanges scriptFor)
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
@@ -1365,9 +1331,33 @@ def checkAliasPair (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   (aliasPair? ready a b).map fun ⟨cert⟩ => ⟨cert.runs pre⟩
 
-/-- Project both orders and check that the same two independent units
-remain in opposite order after a common projected prefix. -/
-private def checkProjectedIndep (pivots : Std.HashSet Nat) (ready : State World.probe)
+/-- A client rule must prove the entire exchange, including its current
+prefix, for every world, display and fuel. -/
+abbrev ExchangeRule :=
+  (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+
+private def checkClosedSwap : ExchangeRule
+  | ready, pre, (i, .decl kindX x e, envX), (j, .decl kindY y f, envY) => do
+    let a ← checkClosed e
+    let b ← checkClosed f
+    match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
+    | some cx, some cy =>
+      if distinct : cx ≠ cy then
+        let ⟨writableX⟩ ← declWritable? kindX ready cx
+        let ⟨writableY⟩ ← declWritable? kindY ready cy
+        return ⟨by
+          intro w display fuel
+          have wx : kindX = .var → Writable (linkState w display ready) cx := writableX
+          have wy : kindY = .var → Writable (linkState w display ready) cy := writableY
+          exact commute a b hx hy distinct i j fuel pre [] wx wy⟩
+      else none
+    | _, _ => none
+  | _, _, _, _ => none
+
+/-- The script fixes the exchange position. Both projections must retain
+the common prefix and the same pair in opposite orders at that position. -/
+private def checkProjectedPair (rule : ExchangeRule) (pivots : Std.HashSet Nat) (ready : State World.probe)
     (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact pivots ready (pre ++ [a, b])
@@ -1376,7 +1366,7 @@ private def checkProjectedIndep (pivots : Std.HashSet Nat) (ready : State World.
   let [x, y] := left.drop pre.length | none
   let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
   let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
-  let ⟨swap⟩ ← checkIndepSwap ready start x y
+  let ⟨swap⟩ ← rule ready start x y
   return ⟨by
     intro w display n
     rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
@@ -1390,7 +1380,7 @@ private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) 
   let .decl _ _ value := a.stmt | none
   let .decl _ _ (.obj ps) := b.stmt | none
   guard (value.isLiteral && ps.any fun | .init (.var _) _ => true | _ => false)
-  checkProjectedIndep {b.id} ready pre a b
+  checkProjectedPair checkIndepSwap {b.id} ready pre a b
 
 /-- The exact projection pass preserves the outer form of these initializers.
 Skip the scalar fallback when it cannot produce a closed primitive. -/
@@ -1410,13 +1400,7 @@ private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit
   let .decl .const _ (.arr ys) := b.stmt | none
   guard ((xs.all Expr.isLiteral && ys.any PrefixProjection.memberRead) ||
          (ys.all Expr.isLiteral && xs.any PrefixProjection.memberRead))
-  checkProjectedIndep {} ready pre a b
-
-/-- A client rule must prove the entire exchange, including its current
-prefix, for every world, display and fuel. -/
-abbrev ExchangeRule :=
-  (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+  checkProjectedPair checkIndepSwap {} ready pre a b
 
 theorem uniformAppendPeer {ready pivot} (peer : AppendExchange.Closure ready pivot) :
     UniformUnit (fun w display => linkState w display ready) pivot := by
@@ -1505,7 +1489,7 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     use (checkKeyedWrite ready pre a b <|>
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
-      check {} ready (pre ++ [a, b]) (pre ++ [b, a])))
+      checkProjectedPair checkClosedSwap {} ready pre a b))
 
 private theorem discardUniform {ready : State World.probe} {id : Nat} {env : Env} {es : List Expr}
     (checked : LiteralElements es)

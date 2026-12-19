@@ -58,8 +58,21 @@ private def reachedReceiver : IO Unit := do
   if (ReachedRecord.field? endState owner access.env "access" "label").isSome then
     throw (IO.userError "own accessor passed the descriptor check")
 
+/-- Changing just the imported cell must not pass as an exchange, even
+when both records supply the same literal to the projected read. -/
+private def importedReceiver : IO Unit := do
+  let copy := (4, Stmt.decl .const "copy" (.obj [.init (.str "label") (.str "short")]))
+  let program (receiver : Name) (xs : List (Nat × Stmt)) : Program :=
+    ⟨"entry", [⟨"records", [], [common,copy], [("options","options"),("copy","copy")]⟩,
+      ⟨"entry", [⟨"records",[(receiver,"options")]⟩], xs, [("label","label"),("spacing","spacing")]⟩]⟩
+  let source := program "options" [spacing,label]
+  let check := fun receiver => checkStructuralSchedule [] source (program receiver [label,spacing]) {}
+  let .ok _ := check "options" | throw (IO.userError "refused the original imported field")
+  if (check "copy").isOk then throw (IO.userError "substitution hid the redirected receiver")
+
 public def main : IO Unit := do
   reachedReceiver
+  importedReceiver
   let w := HostPremises.ecmascript.specialize World.probe
   have admitted : HostPromise.Worlds [.ecmascript] w := by
     intro p hp
