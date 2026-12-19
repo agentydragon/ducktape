@@ -345,18 +345,6 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
-  name: attic-local-database
-  namespace: nix-cache
-spec:
-  cluster:
-    name: attic-db
-  databaseReclaimPolicy: retain
-  name: attic_local
-  owner: attic
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
   name: attic-s3-database
   namespace: nix-cache
 spec:
@@ -365,19 +353,6 @@ spec:
   databaseReclaimPolicy: retain
   name: attic_s3
   owner: attic
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: attic-local-storage
-  namespace: nix-cache
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 100Gi
-  storageClassName: piraeus-hdd-2
 ---
 apiVersion: apps/v1
 kind: Deployment
