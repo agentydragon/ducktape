@@ -59,7 +59,15 @@ test those assumptions.
 
 ## What to investigate first
 
-**Check the [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
+Follow [PLAN's two priorities](PLAN.md#current-priorities). First verify
+the [ordered proof and consumer](PLAN.md#stage-o) through reinstallation.
+Keep `operations_ordered_placement_no_eval_test` and extend the dependency
+audit to the migrated consumer. With ordered machine evidence, live
+exports and normal post-drain states, test the [caller sequence](PLAN.md#after-startup-a-stateful-caller):
+mutate, throw after a write and reread both aliases from the caught
+state. The remaining checks below are regression references.
+
+**Check the current [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
 and `ordered_alias_test` in this package. The [ordered test](Operations/OrderedAliasTest.lean)
 instantiates [Exact](Operations/FixedLayoutContract.lean) and checks the
 empty versus inert schedule, one-tick cutoff and redirected entry export.
@@ -122,7 +130,7 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-**Check frames ([E](PLAN.md#stage-e)) and composition ([V](PLAN.md#stage-v)).**
+**Exchange regressions: frames and composition ([E](PLAN.md#stage-e)).**
 Use the [startup calls](corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
@@ -220,8 +228,7 @@ For a rule, assumption, refactor, counterexample or proof failure, update
 and regression or missing evidence. Update the [stage](PLAN.md#current-priorities)
 if its status changes and this roadmap if the caller or check changes.
 
-Run the relevant controls on one revision along with the [feature ladder](FEATURE_LADDER.md)
-and [complete libraries](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+Run the relevant controls on one revision with the fixed authored layout.
 Verify original versus emitted public behavior and intended ownership
 separately. Label temporary probes and any extra premises in the report.
 

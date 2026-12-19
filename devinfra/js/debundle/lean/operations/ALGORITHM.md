@@ -6,7 +6,10 @@ dependency now runs the write before a snapshot. Answer two questions:
 does the whole layout link the same operations to the same cells, and
 does the resulting execution order preserve every required dependency?
 
-**Proposed algorithm.** Compare two complete linked schedules. Derive one
+**First consolidate the ordered proof and publication consumer on one
+suspending machine. Then [prove calls after drain](#after-drain).** Resolve the
+authored request lists once and check their binding and effect obligations.
+Compare two complete linked schedules. Derive one
 effect summary per common action. Scan the source once with target positions
 to check conflicts. Use adjacent exchanges in the proof only. Require
 separate evidence of normal startup and of the files actually installed.
@@ -16,11 +19,12 @@ governs acceptance; [migration](#migration) identifies existing checks.
 ## Contract
 
 Start with one captured static entry, its complete reachable JavaScript,
-one handwritten YAML spec, paths and resolution rules, and explicit
-realm assumptions. Use strict file output, `--lower-all --renames=off
+one authored layout of whole top-level statements, paths and resolution
+rules, and explicit realm assumptions. Use strict file output, `--lower-all --renames=off
 --host-promise ecmascript`, no exclusions, stand-ins or partial success.
-Record any additional premises separately. Validate exactly the requested
-ownership, including interleaved owners. Do not search for a placement,
+Use the author's names unchanged. Accept tighter pins on order and
+phase boundaries. Never split a statement. Record extra premises.
+Validate the requested ownership, including interleaved owners. Do not search for a placement,
 change requests to make a proof pass, or assume a library is well behaved.
 
 For every such input that passes, return the staged tree and a verdict
@@ -30,26 +34,34 @@ identifying the layout, entry, assumptions and evidence for all of:
    implementation owner. Each original module keeps its public names and
    their unique live cells. Check new helper exports against the layout;
    they have no original namespace to equate. The staged files realize the checked graph.
-2. **Synchronous behavior.** For original and reinstalled CoreJS programs
-   `P,Q` under a common identity mapping, require
-   [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean):
+2. **Machine behavior (proposed contract).** For the installed original
+   and reread candidate `P,Q`, prove both equations:
 
    ```text
-   ∀ world w satisfying the premises, presentation d, evaluator bound n,
-       runProgram w d n P = runProgram w d n Q
+   ∀ w, HostPromise.Worlds ps w → ∀ d n,
+       beforeJobs w d n P = beforeJobs w d n Q
+     ∧ Machine.runProgram w d n P = Machine.runProgram w d n Q
    ```
 
-   This compares complete results, including states on exits that carry
-   them, throws, model stops and fuel exhaustion. Equal stops do not show
-   that either program finishes.
+   Fix the advertised premises `ps`. For each linked proof, discharge reads
+   only under its effective promises after write filtering. Prove that
+   every advertised world satisfies those premises. Use the same display
+   and the original bound on both sides, including zero and one. No
+   fuel offset, large-bound approximation or successful probe suffices.
 
-3. **Startup.** For the selected presentation there exists an admitted
-   world and machine budget with equal checkpoints before jobs and a
-   common normal result after draining jobs. Require actual witnesses
-   [through readback](#publication). This makes no universal claim that
-   startup succeeds.
+3. **Normal startup.** At the final display, exhibit an admitted source
+   world and bound with a normal checkpoint **and** normal FIFO drain.
+   Transfer both states at those same parameters [through readback](#publication).
+   Equality alone permits two identical throws, stops or exhausted runs.
 
-These specialize the three claims of [PROOF_DESIGN](../PROOF_DESIGN.md).
+Today [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean) and
+[FixedLayout.Exact](Operations/FixedLayoutContract.lean) require a different
+all-outcomes equation: equality of recursive `CoreJS.runProgram` at every
+common bound, before any drain. This remains a separate obligation under
+[PROOF_DESIGN](../PROOF_DESIGN.md) until [contract review](PLAN.md#stage-c).
+Neither equation implies the other by definition. The examples below
+document both proof stacks where they still coexist.
+
 The spec defines source correspondence here. Inferring historical ownership
 would require independent provenance. Deployment covers the checked static
 files and entry under the stated resolver; later calls, other entry
@@ -86,6 +98,49 @@ The strict CLI still needs to instantiate this interface, enforce the flags
 and deployment above, and bind the frozen intent and verified paths and
 bytes to that readback. Changes to source lowering need their own proof.
 
+### After drain
+
+Start from the reinstalled program and its certified normal post-drain
+state. [InstalledExact.observe](Operations/InstalledExact.lean) deals
+with a pre-drain observation. [Ordered clients](Operations/OrderedPublication.lean)
+use a direct-call schedule. Neither supplies this post-drain sequence.
+
+Resolve unique exports on both links. Read two names for the same live
+cell and retain the same callable identity. For each modeled call, fix
+the receiver, arguments, host assumptions, display and original budget.
+Run [Machine.call](../EsmSplit/CoreJS/Machine.lean) from the preceding
+state. Match completion (return or user throw), value and object identity,
+output, host effects and full successor state. Require the source step
+to reach the claimed completion. Equal stops or exhaustion do not suffice.
+
+For example, read 0, call a writer that stores and returns 1, then
+call a writer that stores 2 and throws. Catch the throw and read 2 through both aliases.
+Restarting from the normal startup state, rolling back the write or
+substituting a snapshot fails this test. Restrict the first proof to
+synchronous calls without queued work or reentry. Retained callbacks
+and later drains need their own transitions.
+
+### Acorn checkpoint
+
+The [four-file case](https://app.buildbuddy.io/invocation/0559e721-163b-436d-a8a7-3b09473655f0)
+uses the actual reinstalled output. It preserves active order and passes
+the full first-step check. Its machine proof supplies the checkpoint
+equation independently of the current strict verdict. The [ordered migration](PLAN.md#stage-o)
+requires this proof at the strict gate and retires the recursive
+interpretation of ordered links in the proof suite.
+
+In the [three-file variant](PLAN.md#stage-r), location requests only
+whitespace. Its units 35–38 move before 29.
+In the [full checkpoint test](https://app.buildbuddy.io/invocation/163f09f7-df8f-4476-94dd-b01bac41a517),
+`HostPremises.ecmascript.specialize World.probe` satisfies `[.ecmascript]`.
+With display `[]` and bound 2542, both programs stop inspecting
+`%Object.hasOwn%` at unit 29 with empty queues. The same `Position` cell
+contains `undefined` in the source and object `⟨36, 0⟩` in the candidate,
+where unit 36 already installed `offset`. That difference refutes the
+checkpoint equation. In this world both exhaust fuel at 2541. In the
+specialized startup world both return normally at 2542. Neither control repairs the
+failed equation or shows a discrepancy in native JavaScript.
+
 ## Representation
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
@@ -95,18 +150,19 @@ not a new wire format.
 ```text
 validate(capture, spec, premises):
     S = index(lower(discover(capture)))
-    L = freeze(resolve(spec, S), S)
+    L = freeze(resolveExact(spec, S))
     T = assemble(S, L)
     P, Q = install(S), install(T)
     pair = checkLinks(P, Q, premises)
     A, B, actions, bridge = align(pair, L)
-    effects = summarize(A, actions, premises)
+    effective, admits = filterWrites(pair, premises)
+    effects = summarize(A, actions, effective)
     order = scan(A, B, effects)
-    exact = compose(pair, bridge, effects.evaluatorLaws, order)
-    run = normalSource(P, premises)
-    checkpoint = composeAt(pair, bridge, effects.machineLaws, order, run)
+    checkpoint = compose(pair, bridge, effects.machineLaws, order, admits)
+    exact = MachineCheckpoint.transfer(checkpoint)
+    run = normalSourceThroughDrain(P, premises, L.display)
     startup = transfer(pair, run, checkpoint)
-    return publish(stage(T), L, Q, exact, startup)
+    return publish(stage(T), L, Q, checkpoint, exact, startup)
 ```
 
 `P,Q` are installed programs. The checked pair supplies both real links
@@ -123,11 +179,29 @@ Map declaration sites to runtime cells. [Repeated declarations](fixtures/cli/bin
 can share a `var` cell; count both initializer actions.
 Resolve selectors against this original index. Reject ambiguous, missing
 or conflicting claims. Build a total unit-to-owner vector, applying the
-unassigned policy only to unclaimed units. Keep request witnesses,
-pinned sites, public aliases and ordered edges. Use explicit `imports`
-and `chunk_imports` exactly, including empty lists. For omitted lists
-use the [authored derivation](README.md#moves-from-authored-selector-ownership);
-`import_order` alone does not specify traversal. Freeze before proving.
+unassigned policy only to unclaimed units. Freeze spellings, paths, exports, pinned sites, phase constraints and
+**every** ordered request list, including empty ones, before validation.
+
+**Resolve one layout (target).** For the [Acorn split](PLAN.md#stage-r),
+the author supplies all four lists. Resolve each specifier once relative
+to its importer. A list determines both order and membership. Reject
+missing, duplicate, unknown or self targets. Check each named binding and
+the importer's own side-effect obligations against that list. Keep extra
+bare edges in their authored slots. Moving the last reader of `first` to
+`third` can still require the entry to request `first` before `second`;
+[transitive reachability](retained_requests_test.mjs) won't ensure that.
+
+Use existing [declared rows](Operations/Graph.lean), including
+`ImportOrder.declared []`. [Module YAML](../../SPEC.md#declared-module-imports)
+requires a nonempty `imports` list; `chunk_imports` allows an explicit
+empty entry. Omission, `import_order` and the planner's `.exact []`
+sentinel cannot stand for an authored empty module row. If an interface
+cannot supply the exact row, report that gap. Do not infer missing choices.
+
+Link this graph and check its actual traversal. On failure name the
+importer, request slot or missing edge, conflicting occurrences and
+the unmet obligation. Never add an edge, reorder requests, split a
+phase or try another proof on refusal. The author may revise the input.
 
 **Assemble.** Group units in source order within each owner. Check the
 result against the vector, counting each original once. Label generated
@@ -176,8 +250,8 @@ The new scope can omit `y`, so whole environments differ. The initializer
 still targets the same `x` cell. In `const y = 2; const x = y`, losing
 or redirecting the lookup of `y` fails alignment even if values match.
 
-Prove each actual execution agrees with its common rows separately for
-the evaluator and the machine. Agreement on used names alone cannot
+Prove each machine execution agrees with its common rows. Agreement
+on used names alone cannot
 transport an arbitrary machine stack. For example, [OrderedMachine](Operations/OrderedExecution.lean)
 requires `SameUnits` and `compatible` (equal environments or supported
 syntax) for `runTwo` at `n + 2` ticks. For claims at zero or one tick
@@ -526,7 +600,7 @@ the writer. A read-modify-write checks the old state before either update.
 The loops use access lists directly. A repeated access is harmless.
 A barrier exceeds everything earlier and everything later must exceed it.
 
-**Order proof ([V](PLAN.md#stage-v)).** The test-only
+**Exchange proof ([E](PLAN.md#stage-e)).** The test-only
 [ScheduleFrontier](Operations/ScheduleFrontier.lean) stores the maximum
 rank of any touch alongside the writer rank. On an accepted prefix the
 last write outranks every earlier touch. The touch maximum therefore
@@ -584,7 +658,7 @@ an unchanged opaque suffix by congruence. For each runner prove that
 every intermediate list is legal and produces the original result. Only
 successful steps of the common prefix need to transport the cut
 invariant for this swap. Compose with alignment to get
-the synchronous equation. The validator builds neither a swap list nor
+the pre-drain equation. The validator builds neither a swap list nor
 the dependency graph.
 
 [ProjectedSuffix](Operations/ProjectedSuffix.lean) splits off consecutive
@@ -753,7 +827,7 @@ names or matching export samples cannot discharge that premise.
   `(calls,snapshot,marker,answer) = (1,0,1,42)`. Moving call 4 across
   snapshot 2 as well (`unsafe.yaml`, `01423`) instead gives `(1,1,1,42)`.
 
-**Proposed E → V interface.** After alignment, check one summary per
+**Transitional exchange interface (two proof stacks).** After alignment, check one summary per
 source slot against its linked row and environment. Return a conservative
 footprint on full addresses (including cells read by the guard) and a
 guarded execution law, or keep the row a barrier. Use these summaries
@@ -854,9 +928,10 @@ even a fixed call could require an arithmetic budget.
    If there is none, use the arithmetic proof.
 
 The chosen proof must finish on that scan. A failure ends this attempt;
-it cannot try a different view. A retained request is a separate attempt.
+it cannot try a different view. Only the legacy policy and its tests
+consider a separate retained attempt.
 
-**Diagnostic order.** Preserve the first failure the caller reports.
+**Diagnostic order in compatibility tests.** Record the first failure.
 In the [legacy check](#one-layout-attempt), motion can fail before
 the remaining original modules' exports are checked. An earlier export
 comparison in the proposed validator must not mask that refusal. Keep
@@ -865,6 +940,28 @@ summary keeps the barrier. Compare both retention settings separately
 and check which attempts the caller actually tries and selects.
 
 ## Publication
+
+**One execution semantics (target).** Use [Machine](../EsmSplit/CoreJS/Machine.lean)
+for the rows, suspended activations, resumption and jobs. Each statement
+gets `n`; nested calls use the remaining bound. Prove alignment and
+reached exchanges once on these rows, with one set of cuts for the
+selected plan. [MachineFamily.CheckedFor](Operations/MachineSchedule.lean)
+pairs entry exports with the required pre-drain equality.
+[MachineCheckpoint.finish and transfer](Operations/MachineCheckpoint.lean)
+derive complete machine equality: bind that same result to
+`Machine.drainJobs n n`. Only a normal return drains. A synchronous
+throw retains its pending queue; a stop, violation or fuel exhaustion
+also bypasses the drain. The converse would lose the pre-drain state.
+[Startup tracing](Operations/MachineTrace.lean) must erase to this run.
+
+**Preview (target).** Select the observation explicitly before checking
+this same graph. [Suspending equivalence](../EsmSplit/CoreJS/SuspendingEquivalence.lean)
+compares full normal states and user-throw observations at sufficient
+bounds for `endings`; `upToStop` also compares model stops and uncaught
+engine errors. Preserve visible effects and the heap retained by queued
+jobs, without promising equal diagnostic text. Prove the requested
+relation directly or project exact equality. Never catch a strict
+failure to run a weaker check. Label preview output separately.
 
 For startup, require a normal source execution and a transfer proof
 for the [machine checkpoint](Operations/StartupTransfer.lean) at that
@@ -882,7 +979,7 @@ parses the source, applies the interleaved batch with renames off and uses
 the final startup display. Both orders export 14 at 128 ticks and exhaust
 fuel at one tick. The standalone test uses the existing schedule checker
 for evaluator and checkpoint evidence. The staging control below derives
-both from [V](PLAN.md#stage-v).
+both from the existing scalar checks.
 
 That scalar split queues no jobs. A separate control compares an async
 program with itself. Two suspended calls append digits in FIFO order,
@@ -1097,6 +1194,9 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
+**Production today: bounded search.** The steps below describe the
+legacy caller. The [target](#representation) has one frozen plan.
+
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
 
@@ -1122,19 +1222,26 @@ operation log. Startup and physical readback still check the final layout.
 
 ### Independent retries
 
-Share preparation, including a lazy retained plan and link, but let each
-validator decide which attempts to force. After a plain `allOutcomes`
-success, stop. Otherwise respect preserve mode and suppress a retained
-plan with equal evaluation order. Keep the plain success on a tie;
-retention must rescue a refusal or improve strength. Preserve both
-diagnostics on dual refusal. Separately, `executePreferred` keeps an
-ordinary success with the current startup order. Only an ordered proposal
-can displace the original result.
+**Legacy inner choice.** [preferRequests](Operations/Move.lean) stops
+on plain `allOutcomes`. Otherwise an eligible retained plan can rescue a
+refusal or win on proof strength. Plain wins ties. Two refusals can
+contribute diagnostics. Equal evaluation orders suppress a redundant
+retry. Retention can change undeclared rows, not declared ones.
 
-The [differential tests](ENGINEERING_LOG.md#2026-12-18-retry-selection)
-show why following only the legacy path misses changes in selection.
-Record preparation failures and compare the reached branches, winning
-parts and first diagnostic at both decisions.
+**Legacy outer choice.** [executePreferred](Operations/SelectorReadback.lean)
+keeps sequential execution and an already ordered ordinary success.
+Otherwise it can check one [sourceOrder?](Operations/Resolved.lean)
+proposal using the same owners and changing inferred requests. Only a
+success matching the initial startup units wins. In the [mixed case](Operations/PreferredAttemptTest.lean)
+the ordinary entry `[side,b,a]` fails and the inferred `[side,a,b]`
+succeeds. An explicit reversed entry still fails. In the target the
+author specifies the desired order up front or gets the conflict.
+
+**Tests only.** [OfferTree](Operations/OfferTree.lean) shares preparation
+but lets the legacy and alternative checks reach retained attempts
+independently. [Seven winners changed](ENGINEERING_LOG.md#2026-12-18-retry-selection)
+despite matching final strengths. Keep this comparison offline. It
+covers the inner decision only.
 
 ### Inspecting a fixed batch
 
@@ -1233,7 +1340,7 @@ initializes `key` before an unanswered lookup on the probe host. That
 rules out the universal result. The [same plain attempt](ENGINEERING_LOG.md#2026-12-18-retry-selection)
 already has an exact legacy proof under `[.ecmascript]`.
 
-Use the graph's effective `s.promises` for both cuts: prove evaluator
+Use the pair's write-filtered promises for both current cuts: prove evaluator
 `allOutcomes` and machine checkpoint equality for every admitted world,
 display and fuel. Discharge each host read from those promises. Keep a
 barrier when a premise is missing. Restricting a universal certificate
@@ -1299,38 +1406,11 @@ its candidate. Strict readback still needs the independently decoded program,
 that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
-**Replacement gates.** Follow the [proof DAG](PLAN.md#current-priorities). Fix the contract first.
-Develop representation and effect laws in parallel, then connect both
-to validation. Feed the same checked rows into startup and readback.
-Compare the two validators offline on identical linked inputs
-with bounded workloads before changing any publication decision. Compare verdict,
-strength, first failed obligation, owners, requests, public behavior
-and cost for both safe and unsafe controls and complete libraries.
-Explain every difference. A new acceptance needs an independent proof
-and a near miss. A lost safe case needs a missing law, not a passing
-refusal test.
-
-Replace explicit exchange planning in `checkUnder` for covered strict
-callers. Preserve cheap ordered validation. A successful scan must
-avoid forcing old scripts even in diagnostics or startup: reversal has
-quadratically many swaps and list prefix traversal per swap can make
-replay cubic. Remove the corresponding `ExchangeScript.Plan.toList` replay
-and redundant proofs only after the last consumer migrates. Audit other
-modes, tests and proof targets first. Keep the current evaluator theorem
-until a proved bridge or a separately approved contract change permits
-retirement. Run the [build guards and axiom audits](BUILD.bazel).
-
-**Cost gate.** Measure both proofs through physical publication. On a
-covered path require zero calls to `ExchangeScript.planFor` (even compact
-planning searches the remaining list), expansion or replay, including
-deferred diagnostics. Alternate two owners' independent initializers
-in source order, each reading one common immutable seed and writing a
-distinct cell. Group by owner at 256, 512 and 1024 rows. Inversions grow
-quadratically; require a scan hit, roughly twice the row and access
-visits per doubling and no repeated scope build per row. Add a neighbor
-that moves a write across a read and check the conflict. Record hits
-and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
-Zero hits test parity only. These are proposed checks, not measurements.
+**Replacement gates.** Follow the [single plan](PLAN.md#current-priorities).
+Retire the recursive interpretation of ordered links first. Require the
+ordered machine proof at the strict publication gate. Keep link and export checks, the original machine bound,
+witnessed startup and physical readback. Require a dependency audit
+through diagnostics as well as the success path.
 
 ## Design updates
 
