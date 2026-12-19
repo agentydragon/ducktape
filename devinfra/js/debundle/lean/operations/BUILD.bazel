@@ -2280,6 +2280,19 @@ lean_library(
     deps = [":operations_schedule_evidence"],
 )
 
+assert_no_deps(
+    name = "exchange_diagnostics_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_eval_fuel$",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_exchange_trace",
+        "//devinfra/js/debundle/lean/operations:operations_schedule_report",
+    ],
+)
+
 lean_library(
     name = "operations_joint_placement_machine",
     testonly = False,

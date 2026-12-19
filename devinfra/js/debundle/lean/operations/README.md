@@ -90,14 +90,13 @@ the second unit points to `y = 2`. Other statements use their full span.
 Synthetic units have no range. The same lookup works for the units in
 `refusal.scheduleFailure` and the exchange inventory below.
 
-Pass `--report-exchanges` to replay the entire adjacent exchange script when the
-layout reached that check and earned a weaker guarantee. In
-`allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
-`refusals` lists unit ID pairs in the order the checker tried them. `units` gives
-those IDs' locations in the original and final schedules. Each step after the
-first refusal assumes the earlier requested exchanges, so a later refusal can
-change when one of those exchanges is repaired. The strict publication gate
-uses only a complete proof.
+Pass `--report-exchanges` to include the saved adjacent-exchange refusal when
+a layout earned a weaker guarantee. In `allOutcomesFailure.exchangeInventory`,
+`checked` counts script positions through the refused pair, including positions
+covered by grouped proofs. `refusals` names that pair. `untested` lists subsequent
+requested pairs in order, assuming each preceding swap took place. `units`
+locates both sets of IDs in the source and candidate. Reporting never runs the
+checker again. A final capture mismatch or invalid position has no refused pair.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 

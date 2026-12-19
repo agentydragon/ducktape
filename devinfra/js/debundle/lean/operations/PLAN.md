@@ -144,6 +144,10 @@ across these consumers:
   in move and observation tests with the production trace.
   Require instrumentation to erase to production execution through
   suspension, FIFO enqueue, callback errors and throws with pending jobs.
+  For a refused adjacent exchange, keep the checker's original reason and unit
+  IDs. The optional inventory walks the remaining requested indices without
+  checking those pairs again. See the [CLI contract](README.md) for the
+  distinction between refused and untested crossings.
 
 **A · Shared artifacts.** [ScalarTree](Operations/ScalarTree.lean) and
 [production](Operations/Main.lean) prepare outputs separately. First use

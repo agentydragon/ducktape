@@ -201,21 +201,17 @@ def position? (units : List LinkedUnit) (index : Nat) : Option (Position units) 
       rw [← rest, List.take_append_drop]⟩
   | _ => none
 
-/-- Replay every proposed exchange against its current prefix, recording
-refused pairs in order. Even a refused pair swaps for the next diagnostic.
-An invalid position discards the inventory. This supplies no schedule proof. -/
-def diagnoseWith (accepts : List LinkedUnit → LinkedUnit → LinkedUnit → Bool)
-    (before : List LinkedUnit) (script : List Nat) : Option (Nat × Array (Nat × Nat)) := do
-  let mut current := before.toArray
-  let mut failures := #[]
-  for index in script do
-    let a ← current[index]?
-    let b ← current[index + 1]?
-    let pre := (current.extract 0 index).toList
-    if !accepts pre a b then
-      failures := failures.push (a.id, b.id)
-    current := (current.set! index b).set! (index + 1) a
-  return (script.length, failures)
+/-- Enumerate the pairs in a proposed suffix, assuming every listed swap.
+Only IDs and positions are inspected. No checker runs on these pairs. -/
+def requestedPairs (units : List Nat) (indices : List Nat) : Option (Array (Nat × Nat)) := do
+  let mut current := units.toArray
+  let mut pairs := #[]
+  for i in indices do
+    let a ← current[i]?
+    let b ← current[i+1]?
+    pairs := pairs.push (a, b)
+    current := (current.set! i b).set! (i+1) a
+  return pairs
 
 end CoreJS.ExchangeScript
 

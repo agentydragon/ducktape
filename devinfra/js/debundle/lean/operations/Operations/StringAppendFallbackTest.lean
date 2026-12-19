@@ -46,13 +46,15 @@ public def main : IO Unit := do
   ok := (← check "immutable reached binding" locked [write,pivot] [pivot,write] [0] false false) && ok
   let changed : LinkedUnit := (write.id, .expr (.assignOp (.var "trace") .add (.str "?")), write.env)
   ok := (← check "changed final syntax" reached [write,pivot] [pivot,changed] [0] false false) && ok
-  -- Diagnostics count the requested positions, including those following
-  -- a refused swap. They check the crossing, not the final target syntax.
-  let diag := fun state units script => ExactProjectedSwap.diagnoseExchanges state units script
-  unless diag s [tdz,init,write,pivot] [2] == some (1, #[]) &&
-      diag s [init,write,pivot] [1,0] == some (2, #[]) &&
-      diag s [write,pivot] [0] == some (1, #[(write.id, pivot.id)]) &&
-      diag reached [write,pivot] [0] == some (1, #[]) &&
-      diag reached [write,pivot] [2] == none do
+  -- A rejected pair comes from the same replay as the reason. A stale
+  -- final capture or an invalid index did not reject an adjacent pair.
+  let .error refusal := ExactProjectedSwap.checkScheduleSteps s [write,pivot] [pivot,write] (some [0])
+    | throw (IO.userError "expected the uninitialized append to fail")
+  let some stop := refusal.exchange | throw (IO.userError "missing refused crossing")
+  unless stop.pair == (write.id,pivot.id) && stop.untested.get == some #[] do
     throw (IO.userError "changed raw replay diagnostics")
+  for (target, script) in [([pivot,changed], [0]), ([pivot,write], [2])] do
+    let .error why := ExactProjectedSwap.checkScheduleSteps reached [write,pivot] target (some script)
+      | throw (IO.userError "expected stale target or invalid position")
+    if why.exchange.isSome then throw (IO.userError "attributed a non-pair refusal to a crossing")
   unless ok do throw (IO.userError "append acceptance changed")

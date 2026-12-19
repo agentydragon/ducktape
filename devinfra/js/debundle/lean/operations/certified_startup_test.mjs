@@ -1271,7 +1271,7 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(preview.allOutcomesFailure, undefined);
 });
 
-test("report every refused adjacent exchange after an exact schedule refusal", () => {
+test("report the refused adjacent exchange and the untested suffix", () => {
   const source = `
     const first = new WeakMap([]);
     const second = new WeakMap([]);
@@ -1286,15 +1286,16 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.allOutcomesFailure.reason, control.allOutcomesFailure.reason);
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 1 and 2/);
+  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, control.allOutcomesFailure.namedUnits);
   const { units, ...inventory } = verdict.allOutcomesFailure.exchangeInventory;
   assert.deepEqual(
     { ...inventory, units: located(source, units) },
     {
-      checked: 2,
-      refusals: [
-        [1, 2],
-        [0, 2],
-      ],
+      checked: 1,
+      refusals: [[1, 2]],
+      untested: [[0, 2]],
       units: [
         {
           id: 1,
@@ -1316,6 +1317,33 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
         },
       ],
     }
+  );
+});
+
+test("count the successful crossing before the refusal without naming it as a failure", () => {
+  const source = `
+    const first = new WeakMap([]);
+    const second = new WeakMap([]);
+    const scalar = 1;
+    const record = { k: 2 };
+    export const result = [first, second, scalar, record];
+  `;
+  const verdict = run(source, {
+    units: [3],
+    flags: ["--host-promise", "ecmascript", "--report-exchanges"],
+    status: 1,
+  });
+  const { namedUnits, exchangeInventory } = verdict.allOutcomesFailure;
+  assert.deepEqual(
+    namedUnits.map((unit) => unit.id),
+    [1, 3]
+  );
+  const { units, ...inventory } = exchangeInventory;
+  assert.deepEqual(inventory, { checked: 2, refusals: [[1, 3]], untested: [[0, 3]] });
+  assert.deepEqual(units.slice(0, 2), namedUnits);
+  assert.deepEqual(
+    units.map((unit) => unit.id),
+    [1, 3, 0]
   );
 });
 
