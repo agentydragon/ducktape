@@ -273,7 +273,7 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: sessions-environment-api
+  name: sessions-controller
   namespace: agentplane-staging
 rules:
   - apiGroups:
@@ -284,6 +284,57 @@ rules:
       - get
       - list
       - watch
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - pods/proxy
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachines
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+      - delete
   - apiGroups:
       - ""
     resources:
@@ -293,29 +344,33 @@ rules:
       - list
       - watch
   - apiGroups:
-      - ""
-    resources:
-      - persistentvolumeclaims
-    verbs:
-      - get
-      - create
-      - delete
-  - apiGroups:
       - coordination.k8s.io
     resources:
       - leases
     verbs:
       - get
+      - create
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: sessions-environment-api
+  name: sessions-controller
   namespace: agentplane-staging
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: sessions-environment-api
+  name: sessions-controller
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -600,7 +655,7 @@ data:
         request_timeout: 5s
         sync_interval: 60s
     namespace: agentplane-staging
-    metrics_bind_address: "0"
+    metrics_bind_address: :8084
     health_probe_bind_address: :8081
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
@@ -689,7 +744,7 @@ data:
     mailbox_notice_quiet: 2s
     mailbox_notice_max_wait: 10s
     runner_request_timeout: 10s
-    embed_environment_api_only: true
+    embed_environments: true
 immutable: false
 ---
 apiVersion: cilium.io/v2

@@ -124,16 +124,15 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (runner_gateway.NAME, "8080") not in ingress
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
-    # The embedded API may check the Lease but must never acquire it.
     assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
     pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is True
-    assert settings["embed_environment_api_only"] is True
-    rules = find_resource(docs, "Role", "sessions-environment-api")["rules"]
+    assert settings["embed_environments"] is True
+    rules = find_resource(docs, "Role", "sessions-controller")["rules"]
     for resource in ("leases", "pods"):
         verbs = {v for rule in rules if resource in rule["resources"] for v in rule["verbs"]}
         assert "get" in verbs
-        assert verbs <= {"get", "list", "watch"}
+        assert {"create", "update"} <= verbs
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
@@ -143,7 +142,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 def test_both_management_listeners_have_the_same_authority(staging_manifests: list[dict[str, Any]]) -> None:
     standalone = mounted_settings.environments(staging_manifests)
     embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
-    assert embedded == {**standalone, "metrics_bind_address": "0"}
+    assert embedded == {**standalone, "metrics_bind_address": ":8084"}
     port = embedded["environment_service"]["rpc"]["listen_address"].rsplit(":", 1)[1]
     pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
     container = one(pod["containers"])
