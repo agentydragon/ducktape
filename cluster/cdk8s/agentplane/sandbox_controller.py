@@ -326,6 +326,32 @@ class SandboxController(Construct):
                 endpoint_selector=caller.selector,
                 egress=[environments.egress()],
             )
+        if self.env.embed_environment_api:
+            # Keep both paths open for pinned connections and traffic rollback.
+            embedded = replace(environments, pods=runner_gateway.sessions_service(namespace).pods)
+            callers = [
+                *environment_callers,
+                environment_sandbox.pods(namespace),
+                runtime_gateway.service(namespace).pods,
+            ]
+            for caller in callers:
+                name = f"embedded-api-client-{caller.selector['app.kubernetes.io/name']}"
+                NetworkPolicy(
+                    self,
+                    name,
+                    metadata=ApiObjectMetadata(name=name, namespace=namespace),
+                    endpoint_selector=caller.selector,
+                    egress=[embedded.egress()],
+                )
+            if self.crossplane_provider_agentplane is not None:
+                callers.append(self.crossplane_provider_agentplane)
+            NetworkPolicy(
+                self,
+                "embedded-api",
+                metadata=ApiObjectMetadata(name="embedded-api", namespace=namespace),
+                endpoint_selector=embedded.pods.selector,
+                ingress=[caller.admit(embedded.pod_port) for caller in callers],
+            )
         ServiceMonitor(
             self,
             "service-monitor",
