@@ -87,7 +87,8 @@ and source locations. The [Acorn test](../integration/library_splits/AcornMachin
 reconstructs the ordered proof for the same four files Node imports.
 Despite the shift of units 22 and 23, the reinstalled program matches the
 source through the drain at every display and fuel in every admitted
-ECMAScript world. This check runs outside the CLI verdict.
+ECMAScript world. This includes matching stops. The check runs outside
+the CLI verdict.
 
 **Why setup comes first.** Leaving setup in the entry with requests
 `[whitespace, location]` runs unit 35 before 29. This [three-file preview](https://app.buildbuddy.io/invocation/865f6fe1-c951-400f-878e-75ca2e4f4178)
@@ -163,18 +164,20 @@ and [staged layout](Operations/StagedLayout.lean) audits remain separate.
    [batch guarantee](README.md#batches). [Display transfer](Operations/DisplayTransfer.lean)
    and [missed replies](Operations/MissedReply.lean) call `equalRuns` independently.
    Keep the evaluator proofs in `FixedLayout.Exact`, `CommonValidator` cuts
-   and [saved schedules](Operations/InstalledExactLegacy.lean). For each
-   [claim](PROOF_INVENTORY.md), record a proved bridge and regression
-   test or an explicit, approved revision of SPEC and its callers before
-   deletion. Machine equality implies machine `endings` and `upToStop`
-   but cannot establish the synchronous evaluator guarantees on its own.
+   and [saved schedules](Operations/InstalledExactLegacy.lean). Exact
+   machine equality implies machine `endings` and `upToStop`. The current
+   proofs do not derive the synchronous evaluator guarantees from it.
+   For each [claim](PROOF_INVENTORY.md), record a proved bridge and
+   regression test or an explicit, approved revision of SPEC and its
+   callers. Then retire duplicate row proofs, scripts and fallback checks.
 2. Audit executable, proof and build dependencies through startup,
    diagnostics and publication. Remove recursive execution. Verify that no
    non-suspending or shared program runner remains. The current [frame loop](../EsmSplit/CoreJS/Machine.lean)
    already suspends. Keep shared primitives. Require instrumented runs
    to erase to that loop. Test zero and one tick, empty versus inert rows, await
    resumption, a throw with pending jobs, FIFO enqueue and callback errors.
-3. The [WeakMap regression](Operations/RetainedSelectionTest.lean) proves
+3. Exercise [machine preview](ALGORITHM.md#publication) on weak-only
+   layouts. The [WeakMap regression](Operations/RetainedSelectionTest.lean) proves
    machine `upToStop` under `[.ecmascript]` for the inspected installed pair
    with explicit entry requests. It covers neither reread files nor equality
    at every small budget. [Preview](retained_requests_test.mjs) accepts
