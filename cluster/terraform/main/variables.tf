@@ -22,14 +22,6 @@ variable "talos_machine_secrets_version" {
   default     = "v1.12.3"
 }
 
-# CLEANUP(added 2026-03-26): Reassess this incident-era pin after validating
-# the target Talos release on Atlas. See debug/kvm_stalls/2026_03_atlas_guests.md.
-variable "proxmox_talos_version" {
-  description = "Talos version for Proxmox nodes, pinned during the Atlas guest stall investigation"
-  type        = string
-  default     = "v1.12.3"
-}
-
 variable "kubernetes_version" {
   description = "Kubernetes version"
   type        = string
