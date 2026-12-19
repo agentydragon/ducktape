@@ -919,6 +919,9 @@ does not grant history read, messaging, credentials or execution of another prin
 
 ### `ORCHESTRATION_V1_BACKEND_GRANTS` — `orchestration_v1` operations on backend grants
 
+Review the [split between Identity and placement grants](session_send_authority.md#launcher-lifetime-and-migration)
+before changing launcher ownership or approval scope. Preserve existing grant lifetimes.
+
 Explicit launcher `session_read`, `session_control` and `session_create` grants shipped
 ([orchestration README](../action_service/orchestration_v1/README.md)); past approvals are not
 converted. [Session grants](../policy/sessionaccess/README.md) cover every current and future
@@ -3404,8 +3407,11 @@ without treating a grant to a shared Identity as isolated to one Session.
 
 ### `SESSION_ACCESS_GROUPING_DESIGN` — access groups across independent Sessions and Environments
 
-**Decision; coordinate with Session identity, attachment and lifetime reviews.** Inbox tags today are
-Sandbox attributes the Dispatcher uses to authorize mailbox sends. History tags and a retained per-Sandbox
+**Direct target selected (operator, 2026-12-19).** Use the Session's recorded execution
+Identity for [mailbox send and Session access](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
+Review the proposed launcher lifetime and migration separately from optional group membership.
+
+Inbox tags today are Sandbox attributes the Dispatcher uses to authorize mailbox sends. History tags and a retained per-Sandbox
 history record are proposed, not implemented. Reconsider whether either mechanism should instead
 group Sessions, inboxes, identities or another resource, or be replaced; choose authority and storage
 for membership and grants separately. Use [execution Identity](../policy/sessionaccess/README.md)
@@ -4461,13 +4467,14 @@ Inbox ownership and History workload reads use the recorded Session Identity. Th
 a recipient grant. Cross-Identity sends require `session_inbox_access` bound to the sender
 and targeting the recipient's Sandbox or tags. Track the
 [sender's Sandbox requirement](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
-separately. The target/group model and grant lifetime remain unresolved under
-[`SESSION_ACCESS_GROUPING_DESIGN`](#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
-Preserve the current enforcement while that design is reviewed. Proposed ServiceAccount collection
-reads remain held by `THREAD_READ_POLICY_DESIGN`. **Exit:** resolve target/group ownership, target
-tag semantics and launcher-grant lifetime under `SESSION_ACCESS_GROUPING_DESIGN`, or explicitly
-decide to retain Sandbox/tag targets. Then track the consumer/schema and grant migration (or
-deliberate retention) as source work with tests; correcting this plan alone does not close the node.
+separately. Implement the [Identity target](session_send_authority.md#proposed-inbox-rule)
+after reviewing the schema and rollout. Keep Sandbox and tag enforcement for legacy grants.
+Proposed ServiceAccount collection reads remain held by `THREAD_READ_POLICY_DESIGN`.
+
+**Exit:** test same-Identity and delegated sends, cross-Identity denial on a shared host,
+recipient reattachment, revocation, replacement and accepted retries. Coordinate new
+launcher grants with `ORCHESTRATION_V1_BACKEND_GRANTS`. Grouping beyond a single target
+Identity remains under `SESSION_ACCESS_GROUPING_DESIGN`.
 
 **Open design option for Identity-to-Identity mail.** Consider one send RPC that takes
 one opaque payload and one or more Session recipients. Authenticate the sender once and check
