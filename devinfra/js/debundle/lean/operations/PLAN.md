@@ -91,12 +91,19 @@ refutes exact machine equality for this order. The four-file spec puts
 <a id="stage-a"></a>
 <a id="stage-o"></a>
 
-**V, S, A → O · First deletion: the ordered path.** The
-[ordered placement](Operations/OrderedPlacement.lean) already has a
-no-evaluator dependency check. Replace the remaining recursive contract
-in the ordered proof and its consumer, including the evaluator field of
-[InstalledExact](Operations/InstalledExact.lean). A projection from a receipt that still requires `evaluator`
-does not close this gate.
+**V, S, A → O · First deletion: the ordered contract.**
+[OrderedPlacement](Operations/OrderedPlacement.lean) already carries
+links and optional machine evidence without importing the evaluator.
+Retire the recursive interpretation of ordered links in the test-only
+[layout proof](Operations/FixedLayoutContract.lean) and [legacy proof](Operations/LegacyHolds.lean).
+Migrate the separate [InstalledExact](Operations/InstalledExact.lean)
+test receipt so its consumer need not supply `evaluator`.
+
+Audit the strict [startup consumer](Operations/StartupTransfer.lean).
+`checkStartupAt` checks the strength tag and transfers machine evidence,
+with a fallback at the selected bound. Require the ordered machine
+proof at **all** bounds, including `sameStart` for the full schedules.
+Neither the tag nor that fallback suffices.
 
 - **V:** Obtain [ordered machine evidence](Operations/MachineBeforeJobs.lean)
   from the actual links and ready states. Preserve entry and all original
@@ -106,7 +113,8 @@ does not close this gate.
   drain at the selected display and bound. Reject a stop or pending throw.
 - **A:** Check physical files, ordered requests, placement and reinstallation
   against that exact pair. Reject a changed import or redirected alias.
-- **O:** Remove the recursive proof and fallback from that path. Require a
+- **O:** Remove the recursive obligation and single-bound fallback from the
+  migrated ordered path. Require a
   dependency check, axiom audit and the Acorn positive and negative controls
   above. Preserve weaker observations or document an approved contract
   change before removing their producer.
@@ -233,7 +241,11 @@ for the stronger question.
 <a id="what-the-top-level-theorem-should-say"></a>
 <a id="which-bounds-matter"></a>
 
+<a id="status-2026-12-06"></a>
+
 ## Historical plans
+
+See the [archived worker URL decision](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md#status-2026-12-06).
 
 The [previous plan](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md)
 records the earlier corpus, library assumptions, Lodash and deployment

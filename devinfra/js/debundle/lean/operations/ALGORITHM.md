@@ -125,8 +125,9 @@ and later drains need their own transitions.
 The [four-file case](https://app.buildbuddy.io/invocation/0559e721-163b-436d-a8a7-3b09473655f0)
 uses the actual reinstalled output. It preserves active order and passes
 the full first-step check. Its machine proof supplies the checkpoint
-equation independently of the current strict verdict. The production
-[ordered consumer](PLAN.md#stage-o) still needs to drop recursive evidence.
+equation independently of the current strict verdict. The [ordered migration](PLAN.md#stage-o)
+requires this proof at the strict gate and retires the recursive
+interpretation of ordered links in the proof suite.
 
 In the [three-file variant](PLAN.md#stage-r), location requests only
 whitespace. Its units 35–38 move before 29.
@@ -599,7 +600,7 @@ the writer. A read-modify-write checks the old state before either update.
 The loops use access lists directly. A repeated access is harmless.
 A barrier exceeds everything earlier and everything later must exceed it.
 
-**Order proof ([V](PLAN.md#stage-v)).** The test-only
+**Exchange proof ([E](PLAN.md#stage-e)).** The test-only
 [ScheduleFrontier](Operations/ScheduleFrontier.lean) stores the maximum
 rank of any touch alongside the writer rank. On an accepted prefix the
 last write outranks every earlier touch. The touch maximum therefore
@@ -811,7 +812,7 @@ names or matching export samples cannot discharge that premise.
   `(calls,snapshot,marker,answer) = (1,0,1,42)`. Moving call 4 across
   snapshot 2 as well (`unsafe.yaml`, `01423`) instead gives `(1,1,1,42)`.
 
-**Transitional E → V interface (two proof stacks).** After alignment, check one summary per
+**Transitional exchange interface (two proof stacks).** After alignment, check one summary per
 source slot against its linked row and environment. Return a conservative
 footprint on full addresses (including cells read by the guard) and a
 guarded execution law, or keep the row a barrier. Use these summaries
@@ -963,7 +964,7 @@ parses the source, applies the interleaved batch with renames off and uses
 the final startup display. Both orders export 14 at 128 ticks and exhaust
 fuel at one tick. The standalone test uses the existing schedule checker
 for evaluator and checkpoint evidence. The staging control below derives
-both from [V](PLAN.md#stage-v).
+both from the existing scalar checks.
 
 That scalar split queues no jobs. A separate control compares an async
 program with itself. Two suspended calls append digits in FIFO order,
@@ -1391,8 +1392,8 @@ that installation equality, and a normal source run at the final display.
 Two equal throws satisfy exactness but cannot certify normal startup.
 
 **Replacement gates.** Follow the [single plan](PLAN.md#current-priorities).
-Remove the requirement for a recursive proof from the ordered
-contract and its publication consumer first. Keep link and export checks, the original machine bound,
+Retire the recursive interpretation of ordered links first. Require the
+ordered machine proof at the strict publication gate. Keep link and export checks, the original machine bound,
 witnessed startup and physical readback. Require a dependency audit
 through diagnostics as well as the success path.
 

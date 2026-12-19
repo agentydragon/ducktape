@@ -130,7 +130,7 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-**Check frames ([E](PLAN.md#stage-e)) and composition ([V](PLAN.md#stage-v)).**
+**Exchange regressions: frames and composition ([E](PLAN.md#stage-e)).**
 Use the [startup calls](corpus_captures_test.mjs). Moving the call across
 an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
