@@ -228,7 +228,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		if err != nil {
 			return fmt.Errorf("configure Sampler journal maintenance caller: %w", err)
 		}
-		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
 		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
 		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{sampler}); err != nil {
@@ -266,9 +265,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
 	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(),
-	})
-	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
-		History: history, RequestTimeout: c.requestTimeout(),
 	})
 	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),

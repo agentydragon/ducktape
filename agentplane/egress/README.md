@@ -61,7 +61,7 @@ uses the replica-only `postgres-ro` Service and the `agentplane_reader` login. T
 [table allowlist](../../cluster/cdk8s/agentplane/reader_tables.py) excludes browser sessions,
 OAuth tokens, state and verifiers, and Web Push credentials and endpoints. The grant still exposes
 private data across Identities, including user-supplied secrets in messages, tool results or
-retained HTTP bodies. See the [connection example](docs/agents/credentials.md#agentplane-staging-databases).
+parsed provider events. See the [connection example](docs/agents/credentials.md#agentplane-staging-databases).
 
 Enable central PostgreSQL egress with a complete `postgres` settings block:
 
