@@ -54,6 +54,59 @@ checks IDs, syntax and free cells, including the names used at hoisting. -/
 def supportedScope (a b : LinkedUnit) : Bool :=
   decide (a.env = b.env) || OrderedMachine.supported a.stmt || a.stmt.inert
 
+/-- Statement-only disjuncts of supportedScope. The environment alternative
+must still be checked independently for each aligned pair. -/
+def scopeShape (s : Stmt) : Bool := OrderedMachine.supported s || s.inert
+
+structure PreparedScope (row : Nat → LinkedUnit) where
+  shape : Nat → Bool
+  correct : ∀ id, shape id = scopeShape (row id).stmt
+
+/-- Delay the grammar check until a row has different environment objects.
+The same thunk serves both alignment passes. First occurrence wins as in rowAt. -/
+@[noinline] def shapeIndex (rows : List LinkedUnit) : Std.HashMap Nat (Thunk Bool) :=
+  rows.foldr (fun u t => t.insert u.id (Thunk.mk fun _ => scopeShape u.stmt)) {}
+
+theorem shapeIndex_find (rows : List LinkedUnit) (id : Nat) :
+    (shapeIndex rows)[id]? =
+      (rows.find? (fun u => u.id == id)).map (fun u => Thunk.mk fun _ => scopeShape u.stmt) := by
+  induction rows with
+  | nil => simp [shapeIndex]
+  | cons u us ih =>
+    simp only [shapeIndex, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert]
+    by_cases h : u.id = id
+    · simp [h]
+    · simp [h, ih]
+
+def prepareScope (rows : List LinkedUnit) : PreparedScope (rowAt rows) :=
+  let t := shapeIndex rows
+  ⟨fun id => (t[id]?.getD (Thunk.mk fun _ => scopeShape (.expr .undef))).get, by
+    intro id
+    simp only [t, shapeIndex_find, rowAt]
+    cases rows.find? (fun u => u.id == id) <;> rfl⟩
+
+def PreparedScope.test (p : PreparedScope row) (u v : LinkedUnit) : Bool :=
+  withPtrEq u.env v.env (fun _ => p.shape u.id || decide (u.env = v.env))
+    (fun h => by simp [h])
+
+theorem PreparedScope.test_eq (p : PreparedScope row) (u : LinkedUnit)
+    (same : SameUnit u (row u.id)) : p.test u (row u.id) = supportedScope u (row u.id) := by
+  simp only [PreparedScope.test, withPtrEq, p.correct, ← same.2.1, scopeShape, supportedScope]
+  ac_rfl
+
+theorem PreparedScope.all_eq (p : PreparedScope row) (us : List LinkedUnit)
+    (units : SameUnits us ((ids us).map row)) :
+    (us.zip ((ids us).map row)).all (fun (a,b) => p.test a b) =
+      (us.zip ((ids us).map row)).all (fun (a,b) => supportedScope a b) := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    cases units with
+    | cons head tail =>
+      simp only [ids, List.map_cons, List.zip_cons_cons, List.all_cons] at ih ⊢
+      rw [p.test_eq u head, ih tail]
+
 private theorem scopeStep {a b : LinkedUnit} (ok : supportedScope a b = true)
     (agree : Agree a.stmt.free a.env b.env) (n : Nat) :
     (Machine.execStmt (n+2) a.env a.stmt : M w Flow) = Machine.execStmt (n+2) b.env a.stmt := by
@@ -72,14 +125,18 @@ structure Side (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Prop wher
   supported : (actual.zip ((ids actual).map row)).all (fun (a,b) => supportedScope a b) = true
   start : OrderedMachine.sameStart actual ((ids actual).map row) = true
 
-def side? (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Option (PLift (Side actual row)) := do
+def sideWithScope? (actual : List LinkedUnit) (row : Nat → LinkedUnit)
+    (p : PreparedScope row) : Option (PLift (Side actual row)) := do
   let common := (ids actual).map row
   let ⟨units⟩ ← sameUnits? actual common
-  if supported : (actual.zip common).all (fun (a,b) => supportedScope a b) then
+  if supported : (actual.zip common).all (fun (a,b) => p.test a b) then
     if start : OrderedMachine.sameStart actual common then
-      return ⟨⟨units, supported, start⟩⟩
+      return ⟨⟨units, (p.all_eq actual units).symm.trans supported, start⟩⟩
     else none
   else none
+
+def side? (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Option (PLift (Side actual row)) :=
+  sideWithScope? actual row ⟨fun id => scopeShape (row id).stmt, fun _ => rfl⟩
 
 theorem Side.eval {us row} (side : Side us row) (n : Nat) :
     (runUnits n us : M w Unit) = runUnits n ((ids us).map row) := runUnits_same n side.units
@@ -130,8 +187,10 @@ def checkWith (pair : CheckedProbePair p q) {C : Prop}
     let table := rowIndex rows
     let lookup := indexedRow table
     have agrees : lookup = row pair := indexedRow_eq rows
-    let some ⟨a⟩ := side? rows lookup | throw "source row mismatch"
-    let some ⟨b⟩ := side? (targetRows pair) lookup | throw "candidate row mismatch"
+    let base := prepareScope rows
+    let prep : PreparedScope lookup := ⟨base.shape, agrees.symm ▸ base.correct⟩
+    let some ⟨a⟩ := sideWithScope? rows lookup prep | throw "source row mismatch"
+    let some ⟨b⟩ := sideWithScope? (targetRows pair) lookup prep | throw "candidate row mismatch"
     return ⟨lookup, agrees,
       ⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, agrees ▸ a, agrees ▸ b⟩,
       evidence⟩
