@@ -1292,6 +1292,13 @@ The [retained-request tests](retained_requests_test.mjs) exercise distinct
 failures on both attempts. Only the selected transition can advance the
 operation log. Startup and physical readback still check the final layout.
 
+For pinned callback delivery, a move with explicit source and target requests
+decodes as a checked singleton batch. Matching the bare move constructor
+rejected this log. [CallbackRequest](Operations/CallbackRequest.lean) retains
+the child move and the existing modules' rows; [pin](Operations/OrderedDelivery.lean)
+matches the accepted positions against that batch followed by the rename.
+Strict replay applies those operations unchanged before comparing decoded files.
+
 ### Independent retries
 
 **Legacy inner choice.** [preferRequests](Operations/Move.lean) stops

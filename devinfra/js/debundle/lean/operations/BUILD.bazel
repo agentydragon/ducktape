@@ -3537,6 +3537,7 @@ lean_library(
     srcs = ["Operations/DisplayTransfer.lean"],
     module_system = True,
     deps = [
+        ":operations_callback_request",
         ":operations_display_registration",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_linked_run",
@@ -3591,11 +3592,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_callback_request",
+    testonly = False,
+    srcs = ["Operations/CallbackRequest.lean"],
+    module_system = True,
+    deps = [":operations_graph"],
+)
+
+lean_library(
     name = "operations_display_two",
     testonly = False,
     srcs = ["Operations/DisplayTwo.lean"],
     module_system = True,
     deps = [
+        ":operations_callback_request",
         ":operations_callback_startup",
         ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean:corejs_machine_call",
@@ -3678,7 +3688,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/OrderedDelivery.lean"],
     module_system = True,
-    deps = [":operations_callback_startup"],
+    deps = [
+        ":operations_callback_request",
+        ":operations_callback_startup",
+    ],
 )
 
 lean_proof_test(
