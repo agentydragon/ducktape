@@ -670,15 +670,15 @@ failure, and a linked-pivot refusal can turn on units outside the named pair
 (`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
 a lead, neither minimal nor complete.
 
-**Finding the accepted owners.** With an authored spec and `--keep-going`, a refused
-batch is reported as `batchRefusal` and the owners are checked one at a time,
-as below. Dropping the implicated owners and checking the rest as a batch
+**Finding the accepted owners.** A refused authored batch stops without
+publication. Use `--sequential --keep-going` to check each step independently.
+Dropping the implicated owners and checking the rest as a batch
 again was measured and is not offered: on the 46-owner smoke subset it kept
 9 owners (35 units) where one owner at a time keeps 29 (120), because
 `implicated` blames the first failing pair, and on the 61-owner placement it
 did not finish in 900 s, one batch check per dropped owner.
 
-**Measured** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
+**Historical measurements before retry removal** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
 `1847b711-13e5-4b82-a1f7-26f7a2ce3735` batch first,
 `7b39a9a9-a123-466c-8037-ae39c1c2bcf4` `--sequential`):
 
@@ -1629,11 +1629,10 @@ own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal` and the steps are then checked one at a time as below. A
-refused step of several owners (an import cycle) is not an operation: it is
-listed under `cycleStepRefusals` (`owners`, `reason`), and its owners are
-retried one at a time, so each owner has one final status. An owner refused on
-retry carries the step's reason as `cycleStepRefusal`.
+`batchRefusal`, with its `batchCheck` and `batchMoves`. It produces no output.
+To continue past a refused singleton owner, request `--sequential --keep-going`
+up front. A refused import cycle ends the run: the joint refusal does not
+establish that each owner would fail individually.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused

@@ -192,7 +192,7 @@ for (const scenario of ["publish", "exclude", "refuse"]) {
       refusal ? ["--keep-going"] : [],
       {
         chunkImports: scenario === "publish" ? modulesOf("left", "right") : modulesOf("right"),
-        options: scenario === "exclude" ? ["--exclude", "main::left"] : [],
+        options: scenario === "exclude" ? ["--exclude", "main::left"] : scenario === "refuse" ? ["--sequential"] : [],
       }
     );
     assert.equal(status, refusal ? 2 : 0, JSON.stringify(verdict));
@@ -359,7 +359,7 @@ test("a catchall supplies the reader's private bindings without moving import or
   }
 });
 
-test("exclusion and retry leave explicit claims out of the default catchall", async () => {
+test("exclusion and sequential refusal leave explicit claims out of the default catchall", async () => {
   const source = "const a=5; const b=14; export {b as result};";
   for (const scenario of ["only", "exclude", "refuse"]) {
     const refuse = scenario === "refuse";
@@ -374,7 +374,7 @@ test("exclusion and retry leave explicit claims out of the default catchall", as
       {
         mode: { kind: "catchall_file" },
         chunkImports: modulesOf("residual/unhandled"),
-        options: scenario === "exclude" ? ["--exclude", "main::left"] : [],
+        options: scenario === "exclude" ? ["--exclude", "main::left"] : scenario === "refuse" ? ["--sequential"] : [],
       }
     );
     assert.equal(status, refuse ? 2 : 0, JSON.stringify(verdict));

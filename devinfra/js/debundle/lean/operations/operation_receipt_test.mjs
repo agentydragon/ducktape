@@ -121,13 +121,16 @@ for (const sequential of [true, false]) {
   });
 }
 
-test("batch blame refers to the original moves after fallback", () => {
-  const f = fixture(`
+const loaderSource = `
     function loader() { return import("./main/loader.mjs"); }
     function usable() { return 10; }
-    export { loader,usable };`);
-  const run = f.authored(2, ["loader", "usable"]);
-  const { batchCheck, batchRefusal, accepted, refused, checks, moves, guarantees } = run.verdict;
+    export { loader,usable };`;
+
+test("batch refusal is final even with keep-going", () => {
+  const run = fixture(loaderSource).authored(1, ["loader", "usable"]);
+  const { batchCheck, batchRefusal, accepted } = run.verdict;
+  assert.deepEqual(accepted, []);
+  assert.equal(run.verdict.checks, undefined);
   assert.deepEqual(batchCheck.ids, [1, 2]);
   assert.deepEqual(
     batchRefusal.implicated.map((i) => run.verdict.batchMoves[i - 1].owner),
@@ -137,6 +140,13 @@ test("batch blame refers to the original moves after fallback", () => {
     batchRefusal.implicated.map((i) => batchCheck.request.moves[i - 1].target),
     ["main/loader.mjs"]
   );
+});
+
+test("explicit sequential mode can publish an independent owner", () => {
+  const f = fixture(loaderSource);
+  const run = f.authored(2, ["loader", "usable"], ["--sequential"]);
+  const { accepted, refused, checks, moves, guarantees } = run.verdict;
+  assert.equal(run.verdict.batchCheck, undefined);
   assert.deepEqual(
     refused.map((r) => [r.operation, r.request.owner]),
     [[1, "loader"]]
@@ -157,19 +167,15 @@ test("batch blame refers to the original moves after fallback", () => {
   f.replay(run);
 });
 
-test("a later check redeclares an earlier target across a skipped owner", () => {
+test("a rejected cycle cannot be split into singleton attempts", () => {
   const f = fixture(`
     function start() { return end(); }
     function middle(load) { return load ? import("./main/middle.mjs") : start; }
     function end() { return middle(false) === start; }
     export { start, middle, end };`);
-  const run = f.authored(2, ["start", "middle", "end"]);
-  const { checks, moves, accepted } = run.verdict;
-  assert.deepEqual(accepted, [1, 3]);
-  assert.deepEqual(checks[0].request.moves[0].importOrder, ["main.mjs"]);
-  assert.deepEqual(checks[1].request.imports["main/start.mjs"], ["main/end.mjs"]);
-  assert.deepEqual(moves[0].importOrder, ["main/end.mjs"]);
-  f.replay(run);
+  const run = f.authored(1, ["start", "middle", "end"], ["--sequential"]);
+  assert.match(run.verdict.reason, /import cycle refused as one step/);
+  assert.equal(run.verdict.checks, undefined);
 });
 
 for (const stop of [false, true]) {
