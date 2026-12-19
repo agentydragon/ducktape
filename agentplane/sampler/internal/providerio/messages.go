@@ -5,22 +5,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-// Message is one provider event read from a socket, or the error that ended the reads.
+// Message is one provider event read from a socket at At, or the error that ended the reads.
 type Message struct {
 	Data []byte
 	Err  error
+	At   time.Time
 }
 
 // ReadMessages dispatches each socket message as ReadSSE dispatches an SSE event. It records evidence in
 // batches of the messages already received, so a fast stream is not one write per event. messages closes
 // after the terminal message or the message carrying an error; a channel closed before either is a
-// truncated stream (io.EOF).
+// truncated stream (io.EOF). Messages feed the provider event metrics as ReadSSE's frames do, counted as
+// received when taken from messages.
 func ReadMessages(ctx context.Context, messages <-chan Message, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, api protocol.APIStyle, dispatch func(string, *Batch) error) error {
 	var batch Batch
+	if sink != nil {
+		batch.metrics = samplermetrics.NewMessages(ctx)
+		defer batch.metrics.Close()
+	}
 	maxEvents, _ := hooks.BatchLimits()
 	var total int64
 	for {
@@ -51,6 +59,9 @@ func ReadMessages(ctx context.Context, messages <-chan Message, sink protocol.Ev
 				Kind:    protocol.ProviderFailureMalformedOutput,
 				Message: fmt.Sprintf("provider stream exceeded the %d MiB limit", protocol.MaxProviderStreamBytes>>20),
 			}
+		}
+		if batch.metrics != nil {
+			batch.metrics.Received(message.At)
 		}
 		if eventErr := dispatch(string(message.Data), &batch); eventErr != nil {
 			batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)

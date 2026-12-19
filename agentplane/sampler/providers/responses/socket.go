@@ -147,7 +147,7 @@ func (s *Socket) read(ctx context.Context, messages chan<- providerio.Message, s
 	for {
 		_, data, err := s.conn.Read(ctx)
 		select {
-		case messages <- providerio.Message{Data: data, Err: err}:
+		case messages <- providerio.Message{Data: data, Err: err, At: time.Now()}:
 		case <-stop:
 			return
 		}
