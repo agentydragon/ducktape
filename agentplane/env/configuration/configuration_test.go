@@ -27,7 +27,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
 		"version":     3, "state_dir": filepath.Join(directory, "state"), "initialization_cwd": directory,
-		"control": map[string]any{"listen_address": "127.0.0.1:8090", "security": map[string]any{"mode": "mtls", "tls": map[string]string{
+		"control": map[string]any{"listen_address": "127.0.0.1:8090", "security": map[string]any{"mtls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}},
 		"ingress":                         map[string]string{"target": "history.test:8081", "bearer": "ingress-placeholder"},
@@ -50,19 +50,13 @@ func TestConfigurationRequiresExplicitControlSecurity(t *testing.T) {
 		security map[string]any
 		valid    bool
 	}{
-		{name: "explicit insecure", security: map[string]any{"mode": "insecure"}, valid: true},
-		{name: "missing mode", security: map[string]any{}},
-		{name: "unknown mode", security: map[string]any{"mode": "automatic"}},
-		{name: "mtls without credentials", security: map[string]any{"mode": "mtls"}},
-		{name: "insecure with credentials", security: map[string]any{"mode": "insecure", "tls": map[string]string{
-			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
-		}}},
-		{name: "insecure message", security: map[string]any{"insecure": map[string]any{}}, valid: true},
-		{name: "mtls message", security: map[string]any{"mtls": map[string]string{
+		{name: "insecure", security: map[string]any{"insecure": map[string]any{}}, valid: true},
+		{name: "mtls", security: map[string]any{"mtls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}, valid: true},
-		{name: "mode beside insecure message", security: map[string]any{"mode": "insecure", "insecure": map[string]any{}}},
-		{name: "incomplete mtls message", security: map[string]any{"mtls": map[string]string{"cert_file": "/run/test/tls.crt"}}},
+		{name: "missing transport", security: map[string]any{}},
+		{name: "mtls without credentials", security: map[string]any{"mtls": map[string]any{}}},
+		{name: "incomplete mtls", security: map[string]any{"mtls": map[string]string{"cert_file": "/run/test/tls.crt"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
@@ -454,12 +448,6 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		}},
 		{"SVID ingress with the insecure message", func(v map[string]any) {
 			v["control"].(map[string]any)["security"] = map[string]any{"insecure": map[string]any{}}
-			v["ingress"] = map[string]any{"target": "history.test:8081", "svid": map[string]string{
-				"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "127.0.0.1:18080",
-			}}
-		}},
-		{"SVID ingress without mTLS", func(v map[string]any) {
-			v["control"].(map[string]any)["security"] = map[string]any{"mode": "insecure"}
 			v["ingress"] = map[string]any{"target": "history.test:8081", "svid": map[string]string{
 				"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "127.0.0.1:18080",
 			}}

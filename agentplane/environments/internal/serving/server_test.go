@@ -865,7 +865,7 @@ func rpcListener(certificate peertls.Config, root string) *listenerconfig.Listen
 }
 
 func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
-	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+	return &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
 		CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile), CaFile: proto.String(certificate.CAFile),
-	}}
+	}}}
 }

@@ -13,8 +13,8 @@ func ClientTLSFromConfig(settings *peertlsconfig.ClientTLS) *ClientTLS {
 	}
 }
 
-// SecurityFromConfig is the runtime form of a `Security` settings block. It reads mtls or insecure, else the
-// deprecated mode and tls; the schema refuses mixing the forms.
+// SecurityFromConfig is the runtime form of a `Security` settings block. Absent or empty stays the zero Security,
+// which Validate refuses; it never reads as insecure.
 func SecurityFromConfig(settings *peertlsconfig.Security) Security {
 	switch {
 	case settings.GetMtls() != nil:
@@ -22,12 +22,7 @@ func SecurityFromConfig(settings *peertlsconfig.Security) Security {
 	case settings.GetInsecure() != nil:
 		return Security{Mode: Insecure}
 	}
-	// CLEANUP(added 2026-12-17): drop the legacy form once Security.mode and tls are reserved.
-	security := Security{Mode: SecurityMode(settings.GetMode())}
-	if tls := settings.GetTls(); tls != nil {
-		security.TLS = tlsFromConfig(tls)
-	}
-	return security
+	return Security{}
 }
 
 func tlsFromConfig(tls *peertlsconfig.TLS) *Config {
