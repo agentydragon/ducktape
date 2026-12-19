@@ -360,6 +360,7 @@ _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
     LocalDashboard("piraeus-storage", "Storage", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("storage-service-details", "Storage", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("io-pressure", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("volume-io", "Storage", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("home-network-overview", "Network", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
     LocalDashboard("cpap-gateway-disk", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("tabbyapi", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),

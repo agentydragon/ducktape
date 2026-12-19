@@ -245,6 +245,15 @@ grafana_dashboard(
 )
 
 grafana_dashboard(
+    name = "volume_io",
+    srcs = ["volume_io.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
     name = "io_pressure",
     srcs = ["io_pressure.py"],
     deps = [
