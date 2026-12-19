@@ -2760,7 +2760,6 @@ flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
     SAMPLER_JOURNAL_AUDIT[Ready: read-only exact journal coverage and exclusions]
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
-    HTTP_BODY_LEGACY_RETIREMENT[Verify the handoff and detached table retirement]
     HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
     CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
     CODE_MODE_FRAME_PRUNE -->|after the last rewrite| HTTP_BODY_VACUUM
@@ -2910,16 +2909,6 @@ the shared Job name is still free. Follow
 runs, then the Sampler apply and the History apply. Payloads cannot be restored; entries,
 cursors and digests stay. Close when both apply scans finish without failed Sessions, a second
 dry run of each finds no frames, and the Job and Pod have stopped.
-
-### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
-
-The [staging scans](storage_representations.md#complete-the-historical-http-body-migration)
-reconciled, the cleanup workers stopped and the route backfill completed.
-[PR #26443](https://github.com/agentydragon/ducktape/pull/26443) merged on December 19.
-It removes the handoff RPC, reserves the acknowledgement field and drops only locked,
-empty tables. Verify both schemas, retained cursors and digests, replay, export catch-up
-and continuation after rollout.
-Keep rollback images compatible with typed recipe routes and capture-free operation.
 
 ### `HTTP_BODY_VACUUM` — check PostgreSQL space reuse after pruning
 
