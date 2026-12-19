@@ -11,15 +11,23 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
-// UNKNOWN results get bounded settling reads. An exhausted result stays visible until periodic repair
-// or an invalidating event obtains a new observation.
-var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
+// Rechecks bound the early reads of a PR whose mergeability GitHub has not settled (the mergeability_recheck
+// setting). The delay walks the schedule for one observed result; MaxAttempts caps the rechecks of one (base_ref,
+// head_sha, state), however often the base branch moves or mergeability flips, because base moves make GitHub
+// recompute mergeability and would otherwise keep a PR on the first delay indefinitely. One UNKNOWN or CONFLICTING
+// result gets at most unknownRechecks or conflictRechecks. A result that exhausts them stays visible until periodic
+// repair or an invalidating event obtains a new observation.
+const (
+	unknownRechecks  = 4
+	conflictRechecks = 3
+)
 
 // observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
 	if subject.Kind != "pull_request" {
 		return errors.New("a pull request observation requires a pull request subject")
 	}
@@ -74,24 +82,29 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		}
 	}
 	previous := githubmodel.MergeabilityUnknown
-	var attempt int
+	// attempt walks the delays for one observed result; headRechecks counts every recheck of the head. Neither
+	// restarts when only base_sha moves.
+	var attempt, headRechecks int
 	if err := tx.QueryRowContext(ctx, `SELECT last_settled_mergeability,
-		CASE WHEN (base_ref, head_sha, base_sha, state, mergeability) = ($3, $4, $5, $6, $7)
-			THEN mergeability_recheck_attempt ELSE 0 END
+		CASE WHEN (base_ref, head_sha, state, mergeability) = ($3, $4, $5, $6)
+			THEN mergeability_recheck_attempt ELSE 0 END,
+		CASE WHEN (base_ref, head_sha, state) = ($3, $4, $5) THEN mergeability_head_rechecks ELSE 0 END
 		FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
-		subject.RepositoryID, number, observation.BaseRef, observation.HeadSHA, observation.BaseSHA,
-		observation.State, observation.Mergeability).Scan(&previous, &attempt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		subject.RepositoryID, number, observation.BaseRef, observation.HeadSHA,
+		observation.State, observation.Mergeability).Scan(&previous, &attempt, &headRechecks); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	pending := observation.State == githubmodel.PullRequestOpen && observation.Mergeability == githubmodel.MergeabilityUnknown
 	var recheckAt *time.Time
-	unknownRetryPending := pending && attempt < len(mergeabilityRetries)
+	unknownRetryPending := pending && attempt < unknownRechecks
 	conflictRetryPending := observation.State == githubmodel.PullRequestOpen &&
-		observation.Mergeability == githubmodel.Conflicting && attempt < 3
-	if unknownRetryPending || conflictRetryPending {
-		next := at.Add(mergeabilityRetries[min(attempt, len(mergeabilityRetries)-1)])
+		observation.Mergeability == githubmodel.Conflicting && attempt < conflictRechecks
+	if _, allowed := rechecks.Attempt(headRechecks); (unknownRetryPending || conflictRetryPending) && allowed {
+		delay, _ := rechecks.Attempt(attempt)
+		next := at.Add(delay)
 		recheckAt = &next
-		attempt = min(attempt+1, len(mergeabilityRetries))
+		attempt++
+		headRechecks++
 	} else if observation.State != githubmodel.PullRequestOpen || observation.Mergeability == githubmodel.Mergeable {
 		attempt = 0
 	}
@@ -100,19 +113,20 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		settled = observation.Mergeability
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO github_pull_request AS p (repository_id, number, base_ref, head_sha, base_sha, state, mergeability, last_settled_mergeability, observed_at, merge_commit_sha, mergeability_recheck_attempt)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO github_pull_request AS p (repository_id, number, base_ref, head_sha, base_sha, state, mergeability, last_settled_mergeability, observed_at, merge_commit_sha, mergeability_recheck_attempt, mergeability_head_rechecks)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (repository_id, number) DO UPDATE SET base_ref = EXCLUDED.base_ref,
 			head_sha = EXCLUDED.head_sha, base_sha = EXCLUDED.base_sha, state = EXCLUDED.state,
 			mergeability = EXCLUDED.mergeability, last_settled_mergeability = EXCLUDED.last_settled_mergeability,
 			observed_at = EXCLUDED.observed_at, merge_commit_sha = EXCLUDED.merge_commit_sha,
 			mergeability_recheck_attempt = EXCLUDED.mergeability_recheck_attempt,
+			mergeability_head_rechecks = EXCLUDED.mergeability_head_rechecks,
 			snapshot_version = p.snapshot_version + CASE WHEN
 				(p.base_ref, p.head_sha, p.base_sha, p.state, p.mergeability) IS DISTINCT FROM
 				(EXCLUDED.base_ref, EXCLUDED.head_sha, EXCLUDED.base_sha, EXCLUDED.state, EXCLUDED.mergeability)
 				THEN 1 ELSE 0 END`,
 		subject.RepositoryID, number, observation.BaseRef, observation.HeadSHA, observation.BaseSHA,
-		observation.State, observation.Mergeability, settled, at, mergeCommitSHA, attempt); err != nil {
+		observation.State, observation.Mergeability, settled, at, mergeCommitSHA, attempt, headRechecks); err != nil {
 		return err
 	}
 	if previousHead.Valid && previousHead.String != observation.HeadSHA {

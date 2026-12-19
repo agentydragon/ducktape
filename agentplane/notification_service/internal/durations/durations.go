@@ -64,6 +64,13 @@ func AppPRAPIRetry(app *notificationconfig.GitHubApp) protosettings.Backoff {
 	})
 }
 
+// AppMergeabilityRecheck defaults to 5s, 15s, 45s, then 60s, for at most 8 rechecks per head.
+func AppMergeabilityRecheck(app *notificationconfig.GitHubApp) protosettings.Backoff {
+	return protosettings.BackoffOr(app.GetMergeabilityRecheck(), protosettings.Backoff{
+		Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8,
+	})
+}
+
 func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetWebhookQueueWait(), 250*time.Millisecond)
 }

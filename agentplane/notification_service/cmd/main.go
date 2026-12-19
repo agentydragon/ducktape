@@ -137,7 +137,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, durations.AppFreshness(app), publisher)
+		sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
+			durations.AppMergeabilityRecheck(app),
+			publisher)
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app)
 		if err != nil {
 			return err
