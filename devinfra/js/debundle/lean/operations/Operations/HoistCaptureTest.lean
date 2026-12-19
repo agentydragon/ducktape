@@ -52,6 +52,36 @@ private def opaqueHoists : IO Unit := do
     unless code == id && cells == [some dest, some dest, some dest, none] do
       throw (IO.userError "wrong opaque capture after scope change")
 
+/-- The old scope has a destination that the next hoist lacks. Its second
+function is allocated before binding fails; neither the prefix write nor the
+failure region may be rolled back, and the following row must not run. -/
+private def partialHoist : IO Unit := do
+  let a : Addr := ⟨1, 0⟩
+  let b : Addr := ⟨3, 0⟩
+  let old : Env := ⟨[("kept", a), ("missing", a)], .undef, none⟩
+  let next : Env := ⟨[("kept", b)], .undef, none⟩
+  let one := fun (code : Nat) => Stmt.opaque code [] [("kept", 0, .ordinary false)] [] .world
+  let rows : List LinkedUnit := [(0, one 12, old), (1, .opaque 13 [] [] ["missing"] .world, next),
+    (2, .opaque 14 [] [("kept", 0, .ordinary false), ("missing", 0, .ordinary false)] [] .world, next),
+    (3, one 15, old)]
+  let start : State World.probe := {initialState World.probe 4 [] with
+    cells := #[#[], #[⟨some .undef, true⟩], #[], #[⟨some .undef, true⟩], #[]]}
+  -- Construct the expected failed state directly from the heap operations.
+  -- Comparing initFunctions with initFunctionsIndexed in native code would
+  -- only exercise the same implementation twice because of csimp.
+  let expected : M World.probe Unit := do
+    inRegion 0 (do setCell a (← makeOpaque 12 1 [some a] (.fixed "kept") 0 false))
+    inRegion 2 (do
+      let captures := [some b, none]
+      setCell b (← makeOpaque 14 1 captures (.fixed "kept") 0 false)
+      discard (makeOpaque 14 2 captures (.fixed "missing") 0 false)
+      unknown "model: a declaration outside its scope")
+  let .unknown reason actual := initFunctions rows start | throw (IO.userError "expected hoist failure")
+  let .unknown why reference := expected start | throw (IO.userError "expected missing destination")
+  unless reason == why && (StateMatch.probe actual reference).isSome do
+    throw (IO.userError "wrong partial state or failure after scope change")
+
 public def main : IO Unit := do
   realHoists
   opaqueHoists
+  partialHoist
