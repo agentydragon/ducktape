@@ -1333,6 +1333,14 @@ initialized `key`. This rules out an unconditional checkpoint equality
 for the plain attempt. The probe lacks the `[.ecmascript]` promise, and
 the selector still chooses the retained `allOutcomes` attempt.
 
+Pinning the entry requests to `key.mjs` then `alias.mjs` leaves the plain
+order as the weak winner. For that inspected installed pair, the test-only
+[machine check](Operations/WeakMapMachine.lean) proves `upToStop` under
+`[.ecmascript]`. Both two-row prefixes reach the same state at 24 ticks.
+At every larger budget the ordered suffix starts there and the machine
+uses the same budget for the job drain. This does not establish equality
+at small bounds. The offer remains preview-only.
+
 **Promise domain.** [CommonValidator.Result](Operations/CommonValidator.lean)
 requires exactness for every promise list and checkpoints in every world.
 Moving `const key = true` ahead of a read of `Object.defineProperty`
