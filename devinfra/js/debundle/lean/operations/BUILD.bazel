@@ -5548,6 +5548,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_exchange",
+        ":operations_machine_object",
         ":operations_machine_region",
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",

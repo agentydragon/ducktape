@@ -1548,12 +1548,16 @@ construct the list of untested pairs.
 from the two linked statements at each position. Three more cases use
 the same traversal after a possibly suspending call:
 
-- [Array allocation](Operations/MachineRegionExchange.lean). A successful
+- [Literal allocation](Operations/MachineRegionExchange.lean). A successful
   prefix preserves the number of heap regions and the presence of linked
   cells. Check distinct, allocated regions for both declarations. For
   `const b = [seed]` require the last prefix write to initialize the
   resolved `seed` cell. The other declaration may allocate `a = [1]`,
   but `b = [a]` cannot move ahead of that initialization.
+  A single literal data property on a fresh record always completes
+  with enough ticks. After two unknown constructor calls, this lets the
+  [diagnostic](certified_startup_test.mjs) count the record crossing a
+  number before it reports the refused crossing with the second call.
 - [Private reset](Operations/MachinePrivateReset.lean). Moving
   `var flag = undefined` across `saved(reader)` requires a mutable
   binding already holding `undefined` that the prefix and call cannot
