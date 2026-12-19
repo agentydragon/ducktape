@@ -10,7 +10,7 @@ public def main : IO Unit := do
   let half := Expr.binary .div pi.readExpr (.num 2)
   let later := {pi with id := "later"}
   let promises := [StableIntrinsic.mathMin, pi, later].map HostPromise.intrinsic
-  let some ⟨choice, _⟩ := StableIntrinsic.selectValue? (HostPromise.intrinsics promises) half
+  let some ⟨choice, _, _⟩ := StableIntrinsic.selectValue? (HostPromise.intrinsics promises) half
     | throw (IO.userError "missing Math.PI / 2")
   unless choice.id == pi.id && (pureInitializer? promises half).isSome do
     throw (IO.userError "pivot lost the first matching descriptor")

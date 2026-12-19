@@ -2547,6 +2547,37 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_machine_stable_intrinsic",
+    srcs = ["EsmSplit/CoreJS/MachineStableIntrinsic.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_expression",
+        ":corejs_stable_intrinsic_recognition",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_stable_intrinsic_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineStableIntrinsic"],
+    required_theorems = [
+        "CoreJS.Machine.Evaluates.intrinsic",
+        "CoreJS.Machine.Evaluates.registry",
+        "CoreJS.Machine.Evaluates.stableBinding",
+        "CoreJS.StableIntrinsic.ValueShape.result",
+    ],
+    deps = [":corejs_machine_stable_intrinsic"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_stable_intrinsic_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic_test",
+    ],
+)
+
+lean_library(
     name = "corejs_stable_intrinsic",
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     module_system = True,
@@ -2711,10 +2742,10 @@ executable_test(
 )
 
 executable_test(
-    name = "corejs_stable_intrinsic_eval_test",
-    src = "EsmSplit/CoreJS/StableIntrinsicEvalTest.lean",
+    name = "corejs_machine_stable_intrinsic_test",
+    src = "EsmSplit/CoreJS/MachineStableIntrinsicTest.lean",
     module_system = True,
-    deps = [":corejs_stable_intrinsic"],
+    deps = [":corejs_machine_stable_intrinsic"],
 )
 
 lean_library(

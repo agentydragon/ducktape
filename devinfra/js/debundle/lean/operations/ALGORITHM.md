@@ -1507,6 +1507,23 @@ uses the common row lift instead of repeating it in `DenseAudit`.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+A stable property read and a call through that property have different
+machine costs. For example, reading the promised `Symbol.for` costs seven
+transitions; calling it with one string literal costs thirteen. The
+[machine law](../EsmSplit/CoreJS/MachineStableIntrinsic.lean) accounts for
+the receiver, observed property, argument and saved continuation. The
+[projection checker](Operations/MachineProjection.lean) uses the selected
+descriptor from the effective promises; a written binding, a written
+method or a key needing conversion cannot justify this call.
+[Registry declarations](Operations/MachineRegistryTest.lean) exercise
+the live destination and the completion boundary in either order.
+
+The old `LinkedPivotCheck.pureInitializer?` still supplies a depth-indexed
+locality and completion proof to `ExactProjectedSwap`. For the same
+property read, depth three suffices there, while three machine ticks
+do not reach the property. Retire that caller's contract before removing
+its evaluator dependency; the two bounds cannot be substituted.
+
 ## Design updates
 
 Change this document when a rule, invariant, proof boundary or cost

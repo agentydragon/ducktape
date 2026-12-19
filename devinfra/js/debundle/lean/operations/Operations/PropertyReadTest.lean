@@ -1,6 +1,6 @@
 module
 
-import Operations.PropertyReadAudit
+import Operations.PropertyRead
 import Operations.StartupTransfer
 import Operations.JointPlacement
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -77,8 +77,8 @@ public def main : IO Unit := do
       let _ ← IO.ofExcept (checkBeforeJobs admitted (pair.before.forWorld w []) (pair.after.forWorld w []) 40 (some layout))
       let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
         | throw (IO.userError "property proof missing")
-      have _ := saved.extendRuns facts.runs w admitted []
-      have _ := saved.checked.before w admitted []
+      have _prefix := facts.comparison.machine w admitted []
+      have _drained (n : Nat) := MachineCheckpoint.transfer (saved.checked.before w admitted [] n)
       let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
       let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
       -- Each order is the source once. The all-fuel exchange covers its partner.
