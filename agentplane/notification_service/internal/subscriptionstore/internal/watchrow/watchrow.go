@@ -108,10 +108,9 @@ type Owner struct {
 	Identity model.Identity
 }
 
-// LockWatch serializes Follows of one watch. The key is the one the previous release takes, so the lock
-// also holds between the two releases during a roll.
+// LockWatch serializes Follows of one watch.
 func LockWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription-session/dispatcher:"+id.String())
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription/"+id.String())
 	return err
 }
 
@@ -120,9 +119,6 @@ func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, p
 	if err != nil {
 		return err
 	}
-	// CLEANUP(added 2026-12-19): Drop the unread, unwritten columns session_id, idempotency_key, version
-	//   and cancelled, and subscription_session_owner_idx, and reserve SubscriptionCreation.session_id, once
-	//   the release that stopped writing them (migration 53) runs on every replica.
 	if _, err := tx.ExecContext(ctx, `
 			INSERT INTO subscription (id, creation_proto, source_provider, actions_after_sequence,
 				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,

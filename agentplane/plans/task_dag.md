@@ -3801,9 +3801,8 @@ The selected policy is to retain the inbox and subscriptions through Environment
 continue collecting authorized entries while delivery is unavailable. The operator asked on
 2026-11-21 to revisit stranded notifications when a required Environment is permanently gone.
 Review how Dispatcher handles notices without a runnable placement, and whether the operator can
-retire or reconcile provider subscriptions when an owner is absent. The old Notification Service
-inbox retry path was removed in the
-[mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover).
+retire or reconcile provider subscriptions when an owner is absent. The Dispatcher owns mailbox
+delivery ([mailbox contract](../session_dispatcher/dispatcher/README.md)).
 Preserve unread entries and History. Environment-free central Sessions must keep receiving
 notifications with zero attachments. Coordinate the decision with
 `SESSION_LIFETIME_IMPLEMENTATION` and `CENTRAL_SESSION_NOTIFICATIONS`.
