@@ -16,6 +16,9 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict failure (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
+  let .machine checked := verdict.result.evidence
+    | throw (IO.userError "missing machine evidence on the weaker verdict")
+  have _before := checked.before World.probe (by simp [HostPromise.Worlds]) [] 1
   have _all := machine.run
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units

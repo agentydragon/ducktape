@@ -1588,6 +1588,18 @@ target. A truncated script cannot certify a different target.
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
 [MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
+The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
+`upToStop` and retains the failed exact crossing for diagnostics. Its
+machine proof covers all budgets, including zero and one on the full
+linked rows. Reuse that proof before and after draining jobs.
+
+[Linked pivot evidence](Operations/Schedule.lean) keeps the machine
+family whenever one was checked, including at weaker reported levels.
+A script alone carries no such proof. For an unresolved import, a private
+throw or the supported WeakMap exchange, compare the two installed
+schedules at the reported observation level. Store the resulting proof
+with the verdict. [Preview](Operations/PreviewReceipt.lean) can reuse
+that observation, but only a family can transfer a startup checkpoint.
 [StartupTransfer](Operations/StartupTransfer.lean) can reuse machine
 evidence or check the transfer separately. [Publication](Operations/Main.lean)
 combines [file checks](../EsmSplit/ModuleFiles.lean),

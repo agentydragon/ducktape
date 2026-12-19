@@ -1,6 +1,5 @@
 module
 
-public import Operations.SeedReadPivotAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.LinkedRun
@@ -18,7 +17,6 @@ variable {ps : List HostPromise} {a b : Program}
 theorem ScheduleAudit.holds {level : Strength} (evidence : ScheduleAudit ps a b level) :
     level.Holds (HostPromise.Worlds ps) a b := by
   cases evidence with
-  | seed hit => exact hit.holds ps
   | linked certificate => exact certificate.holds
 
 /-- Exact placements retain the original machine budget on both sides of
@@ -27,6 +25,7 @@ def BehaviorEvidence.Guarantee {level : Strength} (evidence : BehaviorEvidence p
     (legacy : Prop) : Prop :=
   match evidence with
   | .audit _ => legacy
+  | .observation _ => Machine.Suspending.Equivalent level (HostPromise.Worlds ps) a b
   | _ => ∀ w, HostPromise.Worlds ps w → ∀ d n, beforeJobs w d n a = beforeJobs w d n b ∧
       Machine.runProgram w d n a = Machine.runProgram w d n b
 
@@ -41,6 +40,7 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
     intro w hw d n
     have before := checked.before w hw d n
     exact ⟨before, MachineCheckpoint.transfer before⟩
+  | observation same => exact same
   | audit saved => exact saved.holds
 
 /-- Intermediate ordered edits retain order, captures and exports. For
@@ -89,7 +89,7 @@ theorem GraphState.preservesBaseline (state : GraphState) :
     have h := evidence.holds
     cases evidence with
     | audit saved => exact saved.holds.preserves
-    | initial _ | machine _ => exact h
+    | initial _ | machine _ | observation _ => exact h
 
 end EsmSplit.Approaches.Operations
 

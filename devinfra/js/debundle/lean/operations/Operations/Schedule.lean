@@ -12,6 +12,9 @@ public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
 public import Operations.OrderedPlacement
+public import Operations.PrivateThrowAudit
+public import Operations.ProjectedStop
+public import Operations.WeakMapMachine
 public import Operations.ScheduleEvidence
 public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.HostPromise
@@ -35,9 +38,8 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- Only pivot decisions still need the legacy interpretation. -/
+/-- Only the linked pivot certificate still needs the legacy interpretation. -/
 inductive ScheduleAudit (ps : List HostPromise) (a b : Program) : Strength → Prop where
-  | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : ScheduleAudit ps a b .upToStop
   | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
       (certificate : rows.Certificate ps level) : ScheduleAudit ps a b level
 
@@ -45,15 +47,16 @@ theorem ScheduleAudit.mono {ps qs : List HostPromise} {level : Strength} {a b : 
     (evidence : ScheduleAudit ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
     ScheduleAudit qs a b level := by
   cases evidence with
-  | seed hit => exact .seed hit
   | linked certificate => exact .linked (certificate.mono admit)
 
 /-- Keep the interpretation with the verdict. Machine placements retain just
 the admitted checkpoint proof, independent of the startup route. -/
 inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Type where
   | initial (same : a = b) : BehaviorEvidence ps a b .allOutcomes
-  | machine (checked : MachineFamily.CheckedFor (HostPromise.Worlds ps) a b) :
-      BehaviorEvidence ps a b .allOutcomes
+  | machine {level : Strength} (checked : MachineFamily.CheckedFor (HostPromise.Worlds ps) a b) :
+      BehaviorEvidence ps a b level
+  | observation {level : Strength}
+      (same : Machine.Suspending.Equivalent level (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
   | audit {level : Strength} (saved : ScheduleAudit ps a b level) : BehaviorEvidence ps a b level
 
 theorem restrictFamily {worlds : World → Prop} {ps : List HostPromise} {a b : Program}
@@ -67,18 +70,49 @@ def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : P
   match evidence with
   | .initial same => .initial same
   | .machine checked => .machine (restrictFamily checked admit)
+  | .observation same => .observation (same.mono admit)
   | .audit saved => .audit (saved.mono admit)
+
+/-- The first row selects the observation rule. The script alone cannot
+supply a proof; every branch inspects the installed schedules. -/
+def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise)
+    (steps : Thunk (Option (List Nat)) := Thunk.mk fun _ => none) :
+    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  match unitsOf pair.before.linked with
+  | (_, .decl _ _ (.new ..), _) :: _ | (_, .decl _ _ (.obj _), _) :: _ =>
+    if host : ps = [.ecmascript] then
+      let ⟨same⟩ ← WeakMapMachine.check pair
+      return ⟨by rw [host]; exact same⟩
+    else none
+  | (_, .throw _, _) :: _ =>
+    let ⟨checked⟩ ← PrivateThrow.entry? pair steps.get
+    return ⟨checked.equivalent ps⟩
+  | _ => ProjectedStop.check? pair ps
+
+def scriptObservation? {ps : List HostPromise} {p q : Program}
+    (level : Strength) (pair : CheckedProbePair p q) (plan : ExchangePlan ps p q) :
+    Option (PLift (Machine.Suspending.Equivalent level (HostPromise.Worlds ps) p q)) := do
+  let .script _ steps := plan | none
+  match h : level with
+  | .allOutcomes => none
+  | .endings =>
+    let ⟨checked⟩ ← PrivateThrow.entry? pair steps.materialize
+    return ⟨by rw [h]; exact (checked.endings ps).2⟩
+  | .upToStop =>
+    let ⟨same⟩ ← stoppedPreview? pair ps (Thunk.mk fun _ => steps.materialize)
+    return ⟨by rw [h]; exact same⟩
 
 /-- When startup has an exact family, use its admitted machine guarantee
 for the schedule too. A script alone still needs its row certificate. -/
 def ExchangePlan.evidence {ps : List HostPromise} {p q : Program} {level : Strength}
     (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) (audit : ScheduleAudit ps p q level) :
     BehaviorEvidence ps p q level :=
-  if exactLevel : level = .allOutcomes then
-    match plan.checkedFor? pair with
-    | some checked => exactLevel.symm ▸ BehaviorEvidence.machine checked.down
+  match plan.checkedFor? pair with
+  | some checked => .machine checked.down
+  | none =>
+    match scriptObservation? level pair plan with
+    | some checked => .observation checked.down
     | none => .audit audit
-  else .audit audit
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
@@ -110,7 +144,7 @@ def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
       .machine (by obtain ⟨_, saved, _⟩ := hit; exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
-      .audit (by obtain ⟨_, h⟩ := hit; exact .seed h)⟩
+      .machine (by obtain ⟨_, h⟩ := hit; exact ⟨h.exports, fun w _ => h.machine.before w⟩)⟩
   | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
       .machine (by cases hit with | found saved _ => exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
