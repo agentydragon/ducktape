@@ -948,6 +948,14 @@ inversions. The [two-slot test](Operations/ArithmeticCutsTest.lean) discharges
 these obligations for occurrences 2 and 5 after the prefix `0134`. The
 [staging test](Operations/PreferredStageTest.lean) exercises whole layouts.
 
+**Proof substitutions.** [Adjacent replay](Operations/StableRead.lean)
+can use a promised property or RegExp substitution to prove a crossing,
+including a read in the preceding rows. Only the proof sees the substitutes.
+The next position, any refusal and the final row comparison use the original
+statements and captures. [The constructor test](Operations/RegExpAuditTest.lean)
+rejects a target that replaces the constructor with its padded literal even
+when the requested swap is valid.
+
 **Reached calls (test only).** At a checked cut, [call effects](Operations/ReachedCallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
 and a lexical peer, or a captured counter writer and a literal marker.

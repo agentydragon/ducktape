@@ -54,7 +54,7 @@ inductive ProjectionRows (ps : List HostPromise) : List LinkedUnit → List Link
   | cons {u v us vs} (first : ProjectedRow ps u v) (rest : ProjectionRows ps us vs) :
       ProjectionRows ps (u :: us) (v :: vs)
 
-private def project (ps : List HostPromise) (u : LinkedUnit) :
+def project (ps : List HostPromise) (u : LinkedUnit) :
     (v : LinkedUnit) × PLift (ProjectedRow ps u v) :=
   match u with
   | (_, .decl _ _ e, _) =>
@@ -63,10 +63,10 @@ private def project (ps : List HostPromise) (u : LinkedUnit) :
     | none => ⟨_, ⟨.keep _⟩⟩
   | other => ⟨_, ⟨.keep other⟩⟩
 
-def projected (ps : List HostPromise) (us : List LinkedUnit) :=
+@[expose] def projected (ps : List HostPromise) (us : List LinkedUnit) :=
   us.map fun u => (project ps u).1
 
-/-- A filtered constructor cannot be recovered by the projected retry.
+/-- A filtered constructor cannot be recovered by a projected step.
 Other rows may still project on either side of this declaration. -/
 theorem projected_after_write (ps : List HostPromise) {written : List HostRef}
     (hit : HostRef.binding "RegExp" ∈ written) (pre post : List LinkedUnit)
