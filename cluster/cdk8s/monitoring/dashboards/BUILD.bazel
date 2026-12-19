@@ -119,6 +119,7 @@ grafana_dashboard_visual_test(
 # Temporary upstream-renderer comparison against the existing recorded fixtures.
 [py_test(
     name = "renderer_spike_" + name,
+    size = "medium",
     srcs = ["//grafana/visual_tests:test_image_renderer_spike.py"],
     data = [
         dashboard,
@@ -156,6 +157,7 @@ grafana_dashboard_visual_test(
 # Test real PromQL and an injected panel error in the renderer's own browser.
 [py_test(
     name = "renderer_spike_query_backed_" + scenario,
+    size = "medium",
     srcs = ["//grafana/visual_tests:test_query_backed_renderer_spike.py"],
     data = [":piraeus-storage.json"],
     env = {
