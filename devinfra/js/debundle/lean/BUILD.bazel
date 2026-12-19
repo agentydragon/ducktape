@@ -3888,6 +3888,8 @@ lean_proof_test(
     name = "corejs_machine_call_isolation_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineCallIsolation"],
     required_theorems = [
+        "CoreJS.Machine.execStmt_preservesWritable",
+        "CoreJS.Machine.runUnits_preservesWritable",
         "CoreJS.Machine.isolatedCallFrame",
         "CoreJS.Machine.isolatedCall",
         "CoreJS.Machine.machineFrames",

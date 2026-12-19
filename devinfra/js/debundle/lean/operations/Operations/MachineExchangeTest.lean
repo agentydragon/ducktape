@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.MachineCallIsolation
 import Operations.StartupTransfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -310,6 +311,22 @@ public def main (args : List String) : IO Unit := do
     return
   if aliasCase then
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
+    -- Both destinations exist before start(). Only a hoisted var is writable:
+    -- transport that guard across the compiled call and seed, at every budget.
+    for u in [spare, alias] do
+      let (_, .decl kind name _, env) := u | throw (IO.userError "expected a declaration")
+      let some c := env.vars.lookup name | throw (IO.userError s!"missing {name}")
+      if h : writableAt probe.ready c then
+        unless kind == .var do throw (IO.userError s!"unexpected writable lexical destination {name}")
+        have atCut (w : World) (d : Display) (n : Nat) (t : State w)
+            (ran : Machine.runUnits n [start, seed] (linkState w d probe.ready) = .ok () t) :
+            Writable t c := Machine.runUnits_preservesWritable ran (writable_of_writableAt h)
+        match ran : Machine.runUnits 256 [start, seed] left.ready with
+        | .ok () t =>
+          have _guard := atCut world [] 256 t ran
+          unless writableAt t c do throw (IO.userError s!"lost writable {name} after start()")
+        | _ => throw (IO.userError "async prefix did not complete")
+      else if kind == .var then throw (IO.userError s!"uninitialized var destination {name}")
     let moved := [start, seed, alias, spare]
     let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)

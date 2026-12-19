@@ -3873,6 +3873,7 @@ test_runner(
     deps = [
         ":operations_startup_transfer",
         ":operations_suspend_exchange",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
