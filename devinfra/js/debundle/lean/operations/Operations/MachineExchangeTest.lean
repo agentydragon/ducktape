@@ -335,14 +335,20 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    let lexicalPair := (spare.stmt matches .decl .const ..) && (alias.stmt matches .decl .const ..)
-    if mode == "alias" && lexicalPair then
+    if mode == "alias" then
       let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
       let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
-      unless layout.checkedFor?.isSome do throw (IO.userError "missing family after the seed write")
+      unless layout.checkedFor?.isSome do throw (IO.userError "missing family for the installed alias exchange")
+      for row in [spare,alias] do
+        if let (id,.decl .var name rhs,env) := row then
+          let some readonly := env.vars.lookup "result" | throw (IO.userError "missing lexical control")
+          let redirected : LinkedUnit := (id,.decl .var name rhs,{env with vars := (name,readonly) :: env.vars})
+          let peer := if row.id == spare.id then alias else spare
+          if (MachineLiveBindings.linkedStep? probe.ready [start,seed] redirected peer).isSome then
+            throw (IO.userError "linked write accepted a redirected immutable destination")
     else
       let .behavioral _ _ (.script _ saved) := next.layout.proof
-        | throw (IO.userError "unproved live destination received a family")
+        | throw (IO.userError "unchecked lexical seed received a family")
       unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
