@@ -395,7 +395,7 @@ resource "kubernetes_secret_v1" "ledger_and_cpap" {
   }
 }
 
-# Preserve the existing haku/haku-state path. The Ducktape mirror stays on Forgejo.
+# Preserve the existing haku/haku-state path. Ducktape source stays on GitHub (the ducktape_images project below holds only the registry).
 resource "gitlab_group" "haku" {
   name             = "Haku"
   path             = "haku"
