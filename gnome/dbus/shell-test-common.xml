@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<node>
+  <interface name="works.allegedly.ShellTest">
+    <method name="OpenMenu"/>
+    <method name="WaitForPaint"/>
+    <method name="CloseMenu"/>
+    <method name="GetActorTree">
+      <arg name="tree" type="s" direction="out"/>
+    </method>
+    <method name="GetMenuGeometry">
+      <arg name="rect" type="(iiii)" direction="out"/>
+    </method>
+  </interface>
+</node>

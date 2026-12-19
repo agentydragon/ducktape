@@ -2,6 +2,7 @@
 
 import ast
 import json
+import os
 import re
 import shlex
 import tempfile
@@ -22,9 +23,15 @@ from testcontainers.core.container import DockerContainer
 
 from devinfra.testing.output_writer import BoundTestOutputs
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from gnome.testing.layout import ActorNode, draw_layout_overlay
 
 _HIDE_CLOCK = "hide-clock@test.invalid"
 _EXTENSIONS_DIR = Path("/usr/share/gnome-shell/extensions")
+
+
+def layout_debug_enabled() -> bool:
+    """Whether `GNOME_LAYOUT_DEBUG=1` asks captures to publish their actor tree and layout overlay."""
+    return os.environ.get("GNOME_LAYOUT_DEBUG") == "1"
 
 
 def exec_output(result: ExecResult) -> tuple[bytes, bytes]:
@@ -56,12 +63,20 @@ def _control_args(name: str, address: str | None) -> str:
 
 class GnomeSession:
     def __init__(
-        self, container: Container, *, screenshot_dir: Path, extension: str, destination: str, fake_destination: str
+        self,
+        container: Container,
+        *,
+        screenshot_dir: Path,
+        extension: str,
+        destination: str,
+        shell_interface: str,
+        fake_destination: str,
     ) -> None:
         self.container = container
         self.screenshot_dir = screenshot_dir
         self.extension = extension
         self.destination = destination
+        self.shell_interface = shell_interface
         self.fake_destination = fake_destination
 
     def exec(self, command: str, *, detach: bool = False) -> ExecResult:
@@ -150,44 +165,49 @@ class GnomeSession:
     def control_available(self, destination: str, *, address: str | None = None) -> bool:
         return bool(self.exec(f"gdbus introspect {_control_args(destination, address)}").exit_code == 0)
 
-    def dbus_call(self, destination: str, method: str, *args: str, address: str | None = None) -> bytes:
+    def dbus_call(self, destination: str, method: str, *args: str, interface: str, address: str | None = None) -> bytes:
         # gdbus replaces non-ASCII text with '?' in the container's default C locale.
         result = self.exec(
             f"LC_ALL=C.UTF-8 gdbus call {_control_args(destination, address)} --timeout 10 "
-            + shlex.join(["--method", destination + "." + method, *args])
+            + shlex.join(["--method", interface + "." + method, *args])
         )
         stdout, stderr = exec_output(result)
         if result.exit_code != 0:
-            raise RuntimeError(f"{destination}.{method} failed: {(stdout + stderr).decode(errors='replace')}")
+            raise RuntimeError(f"{interface}.{method} failed: {(stdout + stderr).decode(errors='replace')}")
         return stdout
 
     def call(self, method: str, *args: str) -> bytes:
-        return self.dbus_call(self.destination, method, *args)
+        """Call the extension's own test interface."""
+        return self.dbus_call(self.destination, method, *args, interface=self.destination)
+
+    def shell_call(self, method: str, *args: str) -> bytes:
+        """Call the menu controls every extension shares (`gnome/dbus/shell-test-common.xml`)."""
+        return self.dbus_call(self.destination, method, *args, interface=self.shell_interface)
 
     def reload(self, fixture_path: str) -> None:
         self.call("Reload", fixture_path)
         self.wait_for_paint()
 
     def wait_for_paint(self) -> None:
-        self.call("WaitForPaint")
+        self.shell_call("WaitForPaint")
 
     def open_menu(self) -> tuple[int, int, int, int]:
-        self.call("OpenMenu")
+        self.shell_call("OpenMenu")
         self.wait_for_paint()
         # Opening a submenu can queue another layout during the first paint.
-        previous = self.geometry("GetMenuGeometry")
+        previous = self.geometry("GetMenuGeometry", interface=self.shell_interface)
         deadline = time.monotonic() + 15
         while True:
             self.wait_for_paint()
-            current = self.geometry("GetMenuGeometry")
+            current = self.geometry("GetMenuGeometry", interface=self.shell_interface)
             if current == previous:
                 return current
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Menu geometry did not settle across paints: {previous} -> {current}")
             previous = current
 
-    def geometry(self, method: str) -> tuple[int, int, int, int]:
-        output = self.call(method)
+    def geometry(self, method: str, *, interface: str) -> tuple[int, int, int, int]:
+        output = self.dbus_call(self.destination, method, interface=interface)
         match = re.search(rb"\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)", output)
         if match is None:
             raise RuntimeError(f"{method} returned unparseable output: {output!r}")
@@ -196,8 +216,11 @@ class GnomeSession:
             raise AssertionError(f"{method} returned non-positive dimensions after paint: {geometry}")
         return geometry
 
+    def actor_tree(self) -> ActorNode:
+        return ActorNode.model_validate_json(string_reply(self.shell_call("GetActorTree")))
+
     def close_menu(self) -> None:
-        self.call("CloseMenu")
+        self.shell_call("CloseMenu")
 
     def screenshot(self) -> bytes:
         self.wait_for_paint()
@@ -260,6 +283,7 @@ def gnome_session(
             screenshot_dir=screenshot_dir,
             extension=extension,
             destination=_control_name(extension_dir / "dbus/shell-test.xml"),
+            shell_interface=_control_name(extension_dir / "dbus/shell-test-common.xml"),
             fake_destination=_control_name(fake_control),
         )
         failure: BaseException | None = None
@@ -308,19 +332,58 @@ def crop_panel_menu(full: Image.Image, geometry: tuple[int, int, int, int], *, l
 
 @dataclass(frozen=True)
 class GnomeMenuCapture:
-    """Publish crops from a shared GNOME session under one test's output identity."""
+    """Publish crops from a shared GNOME session under one test's output identity.
+
+    With `layout_debug`, each capture also publishes the shell's actor tree as JSON and the
+    screenshot with every actor outlined. The session's extension must export `GetActorTree`.
+    """
 
     session: GnomeSession
     outputs: BoundTestOutputs
     title: str
+    layout_debug: bool = False
 
     def capture(
         self, geometry: tuple[int, int, int, int], *, label: str, checkpoint: str | None = None, left_padding: int = 0
     ) -> Path:
+        tree = self.session.actor_tree() if self.layout_debug else None
         with Image.open(BytesIO(self.session.screenshot())) as full:
+            if tree is not None:
+                self._publish_layout(
+                    tree, full, geometry, label=label, checkpoint=checkpoint, left_padding=left_padding
+                )
             cropped = crop_panel_menu(full, geometry, left_padding=left_padding)
             png = BytesIO()
             cropped.save(png, format="PNG")
         return self.outputs.publish(
             checkpoint=checkpoint, role="screenshot", data=png.getvalue(), suffix="png", label=label, title=self.title
+        )
+
+    def _publish_layout(
+        self,
+        tree: ActorNode,
+        full: Image.Image,
+        geometry: tuple[int, int, int, int],
+        *,
+        label: str,
+        checkpoint: str | None,
+        left_padding: int,
+    ) -> None:
+        self.outputs.publish(
+            checkpoint=checkpoint,
+            role="layout-tree",
+            data=tree.model_dump_json(by_alias=True, indent=2),
+            suffix="json",
+            label=f"{label} actor tree",
+            title=self.title,
+        )
+        png = BytesIO()
+        crop_panel_menu(draw_layout_overlay(full, tree), geometry, left_padding=left_padding).save(png, format="PNG")
+        self.outputs.publish(
+            checkpoint=checkpoint,
+            role="layout-overlay",
+            data=png.getvalue(),
+            suffix="png",
+            label=f"{label} layout overlay",
+            title=self.title,
         )

@@ -10,14 +10,21 @@ export function loadInterfaceXml(filename) {
 }
 
 // Test controls use their XML interface name as the bus name and its components as the object path.
-export function exportTestControl(filename, methods) {
+// Each `shared` entry is `{filename, methods}`: another interface exported on the same object path,
+// without owning a bus name of its own.
+export function exportTestControl(filename, methods, shared = []) {
   const control = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(filename), methods);
   const name = control.get_info().name;
-  control.export(Gio.DBus.session, "/" + name.replaceAll(".", "/"));
+  const path = "/" + name.replaceAll(".", "/");
+  const controls = [
+    control,
+    ...shared.map((entry) => Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(entry.filename), entry.methods)),
+  ];
+  for (const exported of controls) exported.export(Gio.DBus.session, path);
   const owner = Gio.bus_own_name(Gio.BusType.SESSION, name, Gio.BusNameOwnerFlags.NONE, null, null, null);
   return () => {
     Gio.bus_unown_name(owner);
-    control.unexport();
+    for (const exported of controls) exported.unexport();
   };
 }
 
