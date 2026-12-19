@@ -51,8 +51,10 @@ for the captured input and staged files.
 <a id="stage-r"></a>
 
 **R · Checked representation and fixed layout · Frontend owner · Partial.**
-[ScalarAuthored](Operations/ScalarAuthored.lean) checks one captured inventory,
-its owners and effective requests. Generalize the link from frozen intent
+[InspectedIntent](Operations/InspectedIntent.lean) checks one captured
+inventory, original occurrences and ordered requests against inspected
+parts. It preserves original public export addresses. Generalize the
+link from frozen intent
 to both graphs, accounting for each source unit, retained declaration and
 generated edge across entries and cycles. [Selector coverage](Operations/SelectorCoverage.lean)
 alone leaves cell identity open. Check the [packed export](corpus_bindings_test.mjs)
@@ -72,13 +74,12 @@ on each side of its snapshot. A read set alone misses the write.
 <a id="stage-v"></a>
 
 **V · Schedule validator · Composition owner · Partial.**
-[ScalarSchedule.check](Operations/ScalarSchedule.lean) checks occurrence
-slots on both links and scans conflicts. Its witness composes independent
-literal writes for both runners. Other rows are barriers, including the
-guarded copies in E. Extending the scan requires R's alignment and E's
-guards at every cut the new exchanges reach.
-Check the [arithmetic layouts](corpus_arithmetic_test.mjs) that
-preserve the snapshot or change it from 10 to 15.
+[CommonEntry](Operations/CommonEntry.lean) chooses one scan for literal
+writes, including inert projection, or a guarded arithmetic or call proof
+on the full order. Keep the [snapshot controls](corpus_arithmetic_test.mjs).
+A layout needing both projection and guarded exchanges still needs a
+composition proof. Carry the graph's effective promises through both
+runner proofs; see [retry selection](ALGORITHM.md#independent-retries).
 
 <a id="stage-s"></a>
 
@@ -118,33 +119,26 @@ a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 <a id="stage-m"></a>
 
 **M · Differential migration · Integration owner · Blocked on S and A.**
-The [private preparation step](ALGORITHM.md#one-layout-attempt) links
-one candidate before the existing motion check. In separate test overlays,
-the old selector chose [six staged layouts](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback)
-that passed the common checker after readback, and 11 library attempts
-plus two raw attempts agreed on direct verdicts and accepted strengths.
-Neither comparison replaces the strict caller.
+The [six staged layouts](Operations/PreferredStageTest.lean) join V, S and A
+on the preferred batch. Keep them as regressions. Each still requires a
+legacy plain `allOutcomes` resume. [InstalledExact](Operations/InstalledExact.lean)
+combines semantic evidence with public export preservation for a fixed
+pair. Selection and physical readback remain separate obligations.
 
-Bind both proofs to the same published graph. Run old and new routes on
-identical inputs and assumptions for every attempt, including refusals
-and retries. Check which attempt wins. Compare verdicts, refusal reasons,
-owners, emitted files, native observations and cost across the [controls and
-libraries](#test-inputs). Require a reviewed report explaining every delta
-before switching callers. A wrong acceptance blocks migration immediately.
-
-The three arithmetic and three call layouts remain **six M blockers**.
-The [single-scan design](ALGORITHM.md#choosing-one-scan) recovered three
-lost scalar controls in separate focused tests. Integrate one validator
-and replay both sets, the changing-snapshot controls and a layout needing
-both inert projection and guarded exchanges. Recheck S and A on the same
-candidate. Keep M open through differential and cost review.
+Before switching callers, compare both selectors on identical inputs and
+promises. Let each reach its own retries and source-order proposals.
+[An independent comparison](ENGINEERING_LOG.md#2026-12-18-retry-selection)
+changed seven winners despite matching final strengths. Explain each
+change in reach, winner, diagnostic or coverage. Check the actual winning
+requests, owners, emitted files and native observations on the [controls
+and libraries](#test-inputs). Require a reviewed [cost comparison](ALGORITHM.md#cost)
+through publication. A wrong acceptance blocks migration immediately.
 
 <a id="stage-d"></a>
 
 **D · Delete superseded routes · Checker maintainer · Blocked on M.**
-The scalar tests still rely on `applyAll` for placement, installation
-and export preservation. Trace each [legacy proof](PROOF_INVENTORY.md)
-to all its callers, including startup and publication. Remove each old
+Trace each [legacy proof](PROOF_INVENTORY.md) to all its callers,
+including startup and publication. Remove each old
 route and fallback only after all callers consume the replacement
 theorem. Require a reference audit and [passing checks](VERIFICATION_ROADMAP.md#recheck-after-a-change)
 including axiom audits and rejection without output after deletion.
