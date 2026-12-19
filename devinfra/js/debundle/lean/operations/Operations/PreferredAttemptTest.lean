@@ -1,7 +1,7 @@
 module
 
 import Operations.SelectorResolution
-import EsmSplit.CoreJS.SyntaxMatch
+public import Operations.PreferredChoice
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import NativeJs.Input
@@ -17,16 +17,27 @@ private def b := "main/b.mjs"
 private def requests (p : Program) (file : String) :=
   (p.find file).map fun m => (m.imports.map (·.source)).eraseDups
 
-/-- Supply false for both inspections. Only executePreferred tells us which
-proposal won. Its source-order fallback is a fresh batch. -/
-private def inspect (current : GraphState) (steps : List Step) (order : List String) : IO (BatchAttempt current) := do
-  let .batch moves imports .checked := Step.batch steps | throw (IO.userError "expected checked batch")
-  match current.inspectBatch [] moves imports .checked false with
-  | .error why => throw (IO.userError why.reason)
-  | .ok attempt =>
-    unless requests attempt.candidate entry == some order && requests attempt.candidate side == some [dep] do
-      throw (IO.userError "inspected different requests")
-    return attempt
+deriving instance DecidableEq for Move
+deriving instance DecidableEq for Step
+
+/-- Read the batch out of the selection the production selector actually
+returned. The independent inspection supplies the request-order fixture and
+its receipt; identifying the outer choice does not force either resume. -/
+private def inspectSelected (current : GraphState) (run : Selection current [] false)
+    (expected : List String) : IO Unit := do
+  match batch : operations false run.steps.toList with
+  | [.batch moves rows order] =>
+    match seen : current.inspectBatch [] moves rows order false with
+    | .error why => throw (IO.userError why.reason)
+    | .ok attempt =>
+      unless requests attempt.candidate entry == some expected &&
+          requests attempt.candidate side == some [dep] do throw (IO.userError "inspected different requests")
+      match full : attempt.resume.get with
+      | .ok .allOutcomes =>
+        have _ := PreferredChoice.selected_plain batch seen full
+        pure ()
+      | _ => throw (IO.userError "expected an all-outcomes plain receipt")
+  | _ => throw (IO.userError "selected log is not one batch")
 
 public def main : IO Unit := do
   let input ← IO.ofExcept <| [(entry, "import './side.mjs'; const a=missingA; const b=missingB; export {a,b};"),
@@ -43,28 +54,37 @@ public def main : IO Unit := do
       sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 src.source.toUTF8)) }
     return origin.checked.chunk
   let importer ← resolve side "side" #[] (some #[.chunk "dep"])
-  for explicit in [true, false] do
-    let row : Option (Array AuthoredSpec.DeclaredImport) := if explicit then some #[.chunk "side", .module "b", .module "a"] else none
-    let main ← resolve entry "main" #[pin "b", pin "a"] row
-    let chunks := [main, importer]
+  -- Mixed explicit/inferred lists can reorder the entry only if it was
+  -- inferred. With every list inferred, an already ordered ordinary run
+  -- also has a fresh source-order proposal.
+  for (explicit, ordered) in [(true,false), (false,false), (false,true)] do
+    let row : Option (Array AuthoredSpec.DeclaredImport) :=
+      if explicit then some #[.chunk "side", .module "b", .module "a"] else none
+    let owners := if ordered then #[pin "a", pin "b"] else #[pin "b", pin "a"]
+    let main ← resolve entry "main" owners row
+    let chunks := if ordered then [main] else [main, importer]
     let steps ← IO.ofExcept (Resolved.steps input chunks [⟨"side",side⟩, ⟨"dep",dep⟩] [])
-    let first ← inspect current steps [side,b,a]
-    let .error firstWhy := first.resume.get | throw (IO.userError "unsafe first attempt passed motion")
-    let .error ordinary := execute current [] false steps | throw (IO.userError "ordinary selector accepted")
-    unless firstWhy.scheduleFailure.isSome && ordinary.refusal.reason == firstWhy.reason do
-      throw (IO.userError "first attempt lost its schedule refusal")
-    let result := executePreferred current [] false chunks steps
-    if explicit then
-      unless (sourceOrder? current [] chunks steps).isNone do throw (IO.userError "replaced explicit row")
-      let .error rejected := result | throw (IO.userError "accepted explicit reversed row")
-      unless rejected.operation == ordinary.operation && rejected.refusal.reason == firstWhy.reason &&
+    let expected := if ordered then [side,a,b] else [side,b,a]
+    unless (steps.flatMap (·.imports)).reverse.lookup entry == some expected do
+      throw (IO.userError "unexpected ordinary request list")
+    let offer := sourceOrder? current [] chunks steps
+    match executePreferred current [] false chunks steps with
+    | .error rejected =>
+      unless explicit && offer.isNone do throw (IO.userError rejected.refusal.reason)
+      let .error ordinary := execute current [] false steps | throw (IO.userError "ordinary succeeded")
+      unless rejected.operation == ordinary.operation && rejected.refusal.reason == ordinary.refusal.reason &&
           rejected.refusal.scheduleFailure.isSome do throw (IO.userError "preferred selector lost first refusal")
-    else
-      let some (proposal, _) := sourceOrder? current [] chunks steps | throw (IO.userError "no fallback")
-      let second ← inspect current [proposal] [side,a,b]
-      let .ok strength := second.resume.get | throw (IO.userError "fallback failed motion")
-      let (selected, _) ← IO.ofExcept (result.mapError (·.refusal.reason))
-      unless selected.state.startupUnits == current.startupUnits && strength == selected.state.layout.strength &&
-          (SyntaxMatch.programEq second.candidate selected.state.layout.installed).isSome &&
-          (SyntaxMatch.programEq first.candidate selected.state.layout.installed).isNone do
-        throw (IO.userError "selected installation does not identify the successful fallback")
+    | .ok (run, _) =>
+      if explicit then throw (IO.userError "accepted reversed explicit row")
+      let some (proposal, _) := offer | throw (IO.userError "no source-order proposal")
+      if steps = [proposal] then throw (IO.userError "indistinguishable source steps")
+      unless run.state.startupUnits == current.startupUnits do throw (IO.userError "lost startup order")
+      if ordered then
+        unless run.steps.toList = steps do throw (IO.userError "ordered original lost priority")
+        let (alternate, _) ← IO.ofExcept ((execute current [] false [proposal]).mapError (·.refusal.reason))
+        unless alternate.state.startupUnits == current.startupUnits do throw (IO.userError "expected two ordered choices")
+      else
+        unless run.steps.toList = [proposal] do throw (IO.userError "wrong fallback request")
+        let .error ordinary := execute current [] false steps | throw (IO.userError "expected original refusal")
+        unless ordinary.refusal.scheduleFailure.isSome do throw (IO.userError ordinary.refusal.reason)
+      inspectSelected current run [side,a,b]
