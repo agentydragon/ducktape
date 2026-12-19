@@ -1144,7 +1144,21 @@ expose the library's private `hidden` binding. The observer sees the extra
 export on the same links even when resuming reports the motion failure
 first. No second plan is needed.
 
-Use `GraphState.inspectBatch` when the comparison needs export proofs.
+The [paired test](Operations/PairedComparisonTest.lean) checks both retention
+settings. [`PairedComparison.certify`](Operations/PairedComparison.lean) runs
+the common schedule check on the observed pair before forcing the export
+check from the same preparation. With the reads in order, the schedule
+passes but the extra `hidden` export still blocks certification. With both
+faults the common checker reports `conflicting schedule` first.
+
+The certificate compares `s.installed` with `a.candidate` for the entry
+and the original modules in `s.before.modules`. `observeBeforeMotion_parts`
+identifies the plan for this flag. `observeBeforeMotion_placement` proves
+that installing `s.templates` on `a.program` yields that candidate and that
+the program realizes `s.layout.moves ++ moves`. This compares against the
+installed baseline; it does not prove a transition from the current layout.
+
+Use `GraphState.inspectBatch` when exports should be checked first.
 It shares the same preparation and checks the entry cells on the resulting linked
 pair and then the other original exports independently of motion. If both
 exports and motion fail, inspection can report an export mismatch while
