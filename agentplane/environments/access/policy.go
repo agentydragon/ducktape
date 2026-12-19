@@ -66,16 +66,16 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		if seen[bindSession] && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
-		if selector.Sandbox != nil && selector.Sandbox.Name == "" {
-			return Rule{}, fmt.Errorf("environments[%d].sandbox.name is required", i)
+		if selector.Sandbox != nil && !selector.Sandbox.Valid() {
+			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID or legacy name", i)
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity
 			if (identity.UID != "") == identity.Self {
-				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires a UID only for a named Identity", i)
+				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires exactly one of UID or self", i)
 			}
-			if (identity.Name != "") == identity.Self {
-				return Rule{}, fmt.Errorf("environments[%d].boundIdentity must set exactly one of name or self", i)
+			if identity.Self && identity.Name != "" {
+				return Rule{}, fmt.Errorf("environments[%d].boundIdentity cannot name an Identity with self", i)
 			}
 		}
 	}
@@ -134,7 +134,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if environment.Name != target.Name || (target.UID != "" && target.UID != environment.UID) {
+		if !target.Matches(environment.Name, environment.UID) {
 			return false
 		}
 	}
@@ -146,7 +146,7 @@ func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, env
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if identity.UID == "" || *environment.Identity != identity {
+		if identity.UID == "" || environment.Identity.UID != identity.UID || (identity.Name != "" && environment.Identity.Name != identity.Name) {
 			return false
 		}
 	}

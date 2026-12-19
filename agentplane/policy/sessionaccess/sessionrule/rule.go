@@ -26,7 +26,7 @@ type Rule struct {
 
 func ParseRule(r policyapi.Rule) (Rule, error) {
 	target := r.TargetIdentity
-	if r.Type != RuleType || target == nil || target.Name == "" || len(r.Operations) == 0 {
+	if r.Type != RuleType || target == nil || len(r.Operations) == 0 {
 		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
 	}
 	if err := uuid.Validate(string(target.UID)); err != nil {

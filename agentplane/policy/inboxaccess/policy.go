@@ -34,6 +34,11 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	if rule.Targets == nil || (len(rule.Targets.Sandboxes) == 0 && len(rule.Targets.InboxTags) == 0 && !rule.Targets.AllSandboxes) {
 		return Rule{}, errors.New("targets must name a Sandbox or an inbox tag, or set allSandboxes")
 	}
+	for _, target := range rule.Targets.Sandboxes {
+		if !target.Valid() {
+			return Rule{}, errors.New("Sandbox target requires a UID or legacy name")
+		}
+	}
 	return Rule{Targets: *rule.Targets}, nil
 }
 
@@ -51,7 +56,7 @@ func (r Rule) covers(recipient Recipient) bool {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if target.Name == recipient.Name && (target.UID == "" || target.UID == recipient.UID) {
+		if target.Matches(recipient.Name, recipient.UID) {
 			return true
 		}
 	}

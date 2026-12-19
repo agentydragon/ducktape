@@ -164,6 +164,20 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(changed.GetPolicySet(), replacement)
+	bound.Name = ""
+	bound.Uid = uid
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "deleted UID without a name", err, codes.NotFound)
+	bound.Uid = replacement
+	spec.Rules[0].Environments[0].Sandbox = &resourcepb.SandboxTarget{Uid: uuid.NewString()}
+	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := changed.GetPolicySet().GetSpec().GetRules()[0].GetEnvironments()[0]
+	if !proto.Equal(got, spec.Rules[0].Environments[0]) {
+		t.Fatalf("UID-only selector changed on write: %v", got)
+	}
 }
 
 func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {

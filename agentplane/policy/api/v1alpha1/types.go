@@ -88,7 +88,7 @@ type Rule struct {
 
 type SessionIdentity struct {
 	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name" proto:"1"`
+	Name string `json:"name,omitempty" proto:"1"`
 	// +kubebuilder:validation:Format=uuid
 	UID types.UID `json:"uid" proto:"2"`
 }
@@ -179,9 +179,8 @@ type GitHubPRAuthor struct {
 // combine additively.
 // +kubebuilder:validation:XValidation:rule="has(self.sandboxes) || has(self.inboxTags) || (has(self.allSandboxes) && self.allSandboxes)",message="Name a Sandbox or an inbox tag, or set allSandboxes."
 type SandboxTargets struct {
-	// Sandboxes names Sandboxes directly.
-	// +listType=map
-	// +listMapKey=name
+	// Sandboxes may include multiple UID-only targets without names.
+	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
 	Sandboxes []SandboxTarget `json:"sandboxes,omitempty" proto:"1"`
 	// AllSandboxes covers every Sandbox in the namespace, including ones created later.
@@ -195,36 +194,45 @@ type SandboxTargets struct {
 	InboxTags []string `json:"inboxTags,omitempty" proto:"3"`
 }
 
-// SandboxTarget is one Sandbox by name. Without a UID it also covers a deleted and recreated
-// Sandbox of that name; with one, only that incarnation.
+// SandboxTarget matches every supplied field. Legacy name-only targets follow replacements.
+// +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a Sandbox UID or legacy name."
 type SandboxTarget struct {
 	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name" proto:"1"`
+	Name string `json:"name,omitempty" proto:"1"`
 	// UID pins the target to one incarnation of the Sandbox.
 	// +kubebuilder:validation:Format=uuid
 	UID types.UID `json:"uid,omitempty" proto:"2"`
+}
+
+// Valid rejects an unconstrained reference. Name-only targets are legacy dynamic selectors.
+func (t SandboxTarget) Valid() bool {
+	return t.Name != "" || t.UID != ""
+}
+
+// Matches keeps both constraints on previously issued name-and-UID grants.
+func (t SandboxTarget) Matches(name string, uid types.UID) bool {
+	return t.Valid() && (t.Name == "" || t.Name == name) && (t.UID == "" || t.UID == uid)
 }
 
 // EnvironmentSelector matches a Sandbox when every field it names matches. Rules match when any
 // one of their selectors matches.
 // +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name a Sandbox or a bound Identity."
 type EnvironmentSelector struct {
-	// Sandbox matches one Sandbox by name, optionally pinned to one incarnation by UID.
+	// Sandbox matches one Sandbox by UID or legacy name.
 	Sandbox *SandboxTarget `json:"sandbox,omitempty" proto:"1"`
 	// BoundIdentity matches a Sandbox whose spec.identity names this Identity when the rule is checked.
 	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty" proto:"2"`
 }
 
-// BoundIdentitySelector matches a Sandbox bound to one named Identity or to the rule's subject.
-// +kubebuilder:validation:XValidation:rule="has(self.name) != (has(self.self) && self.self)",message="Set exactly one of name or self."
-// +kubebuilder:validation:XValidation:rule="!has(self.uid) || has(self.name)",message="Only a named bound Identity may specify a UID."
+// BoundIdentitySelector selects a specific Identity or the rule's subject.
+// +kubebuilder:validation:XValidation:rule="(has(self.name) || has(self.uid)) != (has(self.self) && self.self)",message="Specify an Identity or self, exclusively."
 type BoundIdentitySelector struct {
 	// Name is the exact name of the Sandbox's bound Identity.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty" proto:"1"`
 	// Self names the Identity of the binding's subject, resolved for each lookup.
 	Self bool `json:"self,omitempty" proto:"2"`
-	// UID pins a named Identity at admission. Self uses the authenticated subject UID.
+	// UID pins a specific Identity. Self uses the authenticated subject UID.
 	// +kubebuilder:validation:Format=uuid
 	UID string `json:"uid,omitempty" proto:"3"`
 }

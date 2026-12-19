@@ -53,6 +53,9 @@ func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
 		sandbox Recipient
 		want    bool
 	}{
+		{"UID only", named(policyapi.SandboxTarget{UID: currentUID}), recipient(), true},
+		{"replaced UID", named(policyapi.SandboxTarget{UID: formerUID}), recipient(), false},
+		{"empty selector", named(policyapi.SandboxTarget{}), recipient(), false},
 		{"named without a UID", named(policyapi.SandboxTarget{Name: "test-recipient"}), recipient(), true},
 		{"named with its UID", named(policyapi.SandboxTarget{Name: "test-recipient", UID: currentUID}), recipient(), true},
 		{"named with another incarnation's UID", named(policyapi.SandboxTarget{Name: "test-recipient", UID: formerUID}), recipient(), false},
