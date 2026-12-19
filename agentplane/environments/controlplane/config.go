@@ -1,4 +1,4 @@
-package main
+package controlplane
 
 import (
 	"errors"
@@ -22,21 +22,22 @@ const (
 	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
 )
 
-// config is the settings file (config.proto) with its bind-address defaults applied, plus the database URL, which a
+// Config is the settings file (config.proto) with its bind-address defaults applied, plus the database URL, which a
 // Secret supplies through the environment.
-type config struct {
+type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
 }
 
-func loadConfig() (config, error) {
+// LoadConfig reads the Environments settings and database secret.
+func LoadConfig() (Config, error) {
 	path := os.Getenv(configFileEnv)
 	if strings.TrimSpace(path) == "" {
-		return config{}, fmt.Errorf("%s is required", configFileEnv)
+		return Config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
 	settings := &environmentsconfig.Settings{}
 	if err := protosettings.Load(path, settings); err != nil {
-		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
+		return Config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
 	}
 	if settings.MetricsBindAddress == nil {
 		settings.MetricsBindAddress = proto.String(":8080")
@@ -44,15 +45,15 @@ func loadConfig() (config, error) {
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
 	}
-	c := config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
+	c := Config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
 	if err := validateConfig(c); err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 	return c, nil
 }
 
 // validateConfig checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
-func validateConfig(c config) error {
+func validateConfig(c Config) error {
 	s := c.settings
 	if c.databaseURL == "" {
 		return fmt.Errorf("record_store needs %s", databaseURLEnv)

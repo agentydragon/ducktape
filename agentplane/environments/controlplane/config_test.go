@@ -1,4 +1,4 @@
-package main
+package controlplane
 
 import (
 	"path/filepath"
@@ -66,7 +66,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		t.Setenv("AGENTPLANE_SANDBOX_CONTROLLER_"+name, "from-environment")
 	}
 
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,14 +98,14 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 
 func TestLoadConfigRequiresConfigFilePath(t *testing.T) {
 	t.Setenv(configFileEnv, " \t")
-	if _, err := loadConfig(); err == nil {
+	if _, err := LoadConfig(); err == nil {
 		t.Fatal("started without a settings file path")
 	}
 }
 
 func TestLoadConfigRejectsMissingFile(t *testing.T) {
 	t.Setenv(configFileEnv, filepath.Join(t.TempDir(), "missing.yaml"))
-	if _, err := loadConfig(); err == nil {
+	if _, err := LoadConfig(); err == nil {
 		t.Fatal("started without the required settings file")
 	}
 }
@@ -115,7 +115,7 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 	settings = strings.Replace(settings, "health_probe_bind_address: \":9091\"\n", "", 1)
 	t.Setenv(configFileEnv, settingsFile(t, settings))
 
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, content))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("started with invalid settings")
 			}
 		})
@@ -179,7 +179,7 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 				t.Fatal("test fixture no longer contains the replaced setting")
 			}
 			t.Setenv(configFileEnv, settingsFile(t, invalid))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted an invalid runner Gateway caller")
 			}
 		})
@@ -213,12 +213,12 @@ const environmentRuntimeProxySettings = `  runtime_proxy:
 
 func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings))
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil || c.settings.EnvironmentService != nil {
 		t.Fatalf("existing settings enabled EnvironmentService: %v, %v", c.settings.GetEnvironmentService(), err)
 	}
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
-	c, err = loadConfig()
+	c, err = LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+invalid))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted invalid EnvironmentService settings")
 			}
 		})
@@ -244,7 +244,7 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+environmentRuntimeProxySettings))
-	c, err = loadConfig()
+	c, err = LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	for name, runtimeProxySettings := range invalid {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+runtimeProxySettings))
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted invalid runtime_proxy settings")
 			}
 		})
@@ -284,7 +284,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T) {
 	load := func(t *testing.T, block string) (string, error) {
 		t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+block+recordStoreSettings))
-		c, err := loadConfig()
+		c, err := LoadConfig()
 		return c.settings.GetPolicyService().GetTarget(), err
 	}
 	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
@@ -303,7 +303,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 
 func TestEnabledIdentityClaimsLimits(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", "  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n", 1)))
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestIdentityClaimsRequireStateAndPositiveLimits(t *testing.T) {
 	} {
 		t.Run(strings.TrimSpace(claims), func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", claims, 1)))
-			_, err := loadConfig()
+			_, err := LoadConfig()
 			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
 				t.Fatalf("rule IDs %v, want %s", rules, rule)
 			}
@@ -348,7 +348,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	block := recordStoreSettings
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+block))
 	t.Setenv(databaseURLEnv, url)
-	c, err := loadConfig()
+	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
-	if c, err := loadConfig(); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
+	if c, err := LoadConfig(); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
 		t.Fatalf("template writers: %v, %v", c.settings.GetEnvironmentService(), err)
 	}
 
@@ -372,7 +372,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))
 			t.Setenv(databaseURLEnv, settings.url)
-			if _, err := loadConfig(); err == nil {
+			if _, err := LoadConfig(); err == nil {
 				t.Fatal("started with an inconsistent record_store")
 			}
 		})
@@ -381,7 +381,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 
 func TestSettingsIgnoreAdditions(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+"future_setting: {mode: future}\n"))
-	if _, err := loadConfig(); err != nil {
+	if _, err := LoadConfig(); err != nil {
 		t.Fatal(err)
 	}
 }
