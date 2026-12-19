@@ -16,7 +16,7 @@ import (
 func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
-	first, second := g.follow(t, source, "first"), g.follow(t, source, "second")
+	first, second := g.follow(t, source), g.follow(t, source)
 	lease, err := g.state.Acquire(t.Context(), g.access())
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
@@ -43,32 +43,12 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_repository_access WHERE app_id = $1`, g.app); got != 1 {
 		t.Errorf("%d access rows, want the one both share", got)
 	}
-	if entries := g.entries(t, g.sessionID); len(entries) != 0 {
-		t.Errorf("entries %+v, want an untouched mailbox", entries)
-	}
-}
-
-func TestSubscriptionWritesReturnCurrentGitHubStatus(t *testing.T) {
-	g := newGitHubFixture(t)
-	source := g.source(githubmodel.PullRequestSubject{Number: 7})
-	sub := g.follow(t, source, "follow")
-	g.validate(t, g.access())
-	want := g.get(t, sub.ID).SourceStatus
-	renewed := g.renew(t, sub.ID, 1, 30)
-	requireEqual(t, renewed.SourceStatus, want)
-	replay, err := g.Subscribe(t.Context(), g.owner, g.creation(source, "follow"), sourceadapter.GitHubAuthorization{Access: g.access()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireEqual(t, replay, renewed)
-	cancelled := g.cancel(t, sub.ID)
-	requireEqual(t, cancelled.SourceStatus, want)
-	requireEqual(t, g.cancel(t, sub.ID), cancelled)
+	g.requireMailboxUntouched(t)
 }
 
 func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	lease, err := g.state.Acquire(t.Context(), g.access())
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
@@ -87,7 +67,7 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 	for _, success := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "success"}[success], func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			lease, err := g.state.Acquire(t.Context(), g.access())
 			if err != nil || lease == nil {
 				t.Fatalf("lease = %v, %v", lease, err)
@@ -103,9 +83,7 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 			if subscription := g.get(t, sub.ID); subscription.Failure != nil || subscription.LastSuccessAt != nil || subscription.RetryAt != nil {
 				t.Errorf("subscription %+v took on the shared grant's state", subscription)
 			}
-			if entries := g.entries(t, g.sessionID); len(entries) != 0 {
-				t.Errorf("entries %+v, want an untouched mailbox", entries)
-			}
+			g.requireMailboxUntouched(t)
 		})
 	}
 }

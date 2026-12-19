@@ -85,8 +85,8 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
-			first := g.follow(t, source, "review-first")
-			second := g.follow(t, source, "review-second")
+			first := g.follow(t, source)
+			second := g.follow(t, source)
 			g.observePullRequest(t, first, githubmodel.PullRequestObservation{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -121,7 +121,7 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 				t.Errorf("review observation = %+v, want review on its original commit", payload)
 			}
 
-			late := g.followIn(t, "late-review-observer", source, "review-late")
+			late := g.followIn(t, "late-review-observer", source)
 			g.reconcileSubscription(t, late)
 			lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 			if len(lateEntries) != 1 {
@@ -143,8 +143,8 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	dismissedSource := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{
 		Event: githubmodel.EventPullRequestReview, Actions: []string{"dismissed"},
 	})
-	submitted := g.follow(t, submittedSource, "submitted-review")
-	dismissed := g.follow(t, dismissedSource, "dismissed-review")
+	submitted := g.follow(t, submittedSource)
+	dismissed := g.follow(t, dismissedSource)
 	g.observePullRequest(t, submitted, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -192,7 +192,7 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	}
 
 	late := g.followIn(t, "dismissed-review-current", g.source(githubmodel.PullRequestSubject{Number: 7},
-		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}), "dismissed-current")
+		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}))
 	g.reconcileSubscription(t, late)
 	lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 	if len(lateEntries) != 1 {
@@ -210,7 +210,7 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7},
-		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}), "review-description-dedup")
+		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -254,7 +254,7 @@ func TestGitHubPRLifecyclePollProjectsCloseAndReopenActions(t *testing.T) {
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{
 		Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"},
 	})
-	sub := g.follow(t, source, "close-reopen-pr")
+	sub := g.follow(t, source)
 	open := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -296,7 +296,7 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	closedSource := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{
 		Event: githubmodel.EventPullRequest, Actions: []string{"closed"},
 	})
-	closed := g.followIn(t, "closed-pr", closedSource, "closed-pr")
+	closed := g.followIn(t, "closed-pr", closedSource)
 	g.observePullRequest(t, closed, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -329,7 +329,7 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	reopenedSource := g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{
 		Event: githubmodel.EventPullRequest, Actions: []string{"reopened"},
 	})
-	reopened := g.followIn(t, "reopened-pr", reopenedSource, "reopened-pr")
+	reopened := g.followIn(t, "reopened-pr", reopenedSource)
 	g.observePullRequest(t, reopened, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -373,7 +373,7 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}), "fenced-reviews")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}))
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -401,7 +401,7 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
-	sub := g.follow(t, source, "retained-review")
+	sub := g.follow(t, source)
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -430,7 +430,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 		t.Errorf("retained mailbox observation copies = %d, want one", got)
 	}
 
-	late := g.followIn(t, "after-review-retention", source, "late-after-retention")
+	late := g.followIn(t, "after-review-retention", source)
 	g.reconcileSubscription(t, late)
 	lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 	if len(lateEntries) != 1 || lateEntries[0].Event.(githubmodel.ObservationEvent).Sequence != sequence {
@@ -493,7 +493,7 @@ func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
 func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	open := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,

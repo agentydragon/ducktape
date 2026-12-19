@@ -9,10 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
-
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -32,17 +31,17 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
-func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (subscriptionstore.Owner, subscriptionstore.Subscription) {
+// seedSubscription follows a Dispatcher watch through the current store.
+func seedSubscription(t *testing.T, db *sql.DB) (subscriptionstore.Owner, uuid.UUID) {
 	t.Helper()
 	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
-	subscription, err := legacytest.Default(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
-		SessionID: sessionID, IdempotencyKey: "adoption-subscription",
-		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
-	}, sourceadapter.ActionsAuthorization{})
-	if err != nil {
+	id := uuid.New()
+	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, owner,
+		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), sourceadapter.ActionsAuthorization{},
+		time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal("seed subscription:", err)
 	}
-	return owner, subscription
+	return owner, id
 }
 
 func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
@@ -50,10 +49,10 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	owner, subscription := seedSubscription(t, db, "fresh-session")
+	owner, id := seedSubscription(t, db)
 	var owned int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1 AND session_id = $2 AND owner_identity_name = $3 AND owner_identity_uid = $4`,
-		subscription.ID, subscription.SessionID, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
+		id, subscriptionstore.ProviderKey(id), owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 36)
@@ -232,7 +231,7 @@ func version35Database(t *testing.T) *sql.DB {
 
 func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 	db := version35Database(t)
-	_, subscription := seedSubscription(t, db, "existing-session")
+	_, subscription := seedSubscription(t, db)
 	postgres.Exec(t, db, `DROP INDEX ix_github_delivery_match_event_fanout`)
 	before := readHistory(t, db)
 	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "Incomplete Notifications v35 schema") {
@@ -241,7 +240,7 @@ func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 	if after := readHistory(t, db); !slices.Equal(before, after) {
 		t.Fatalf("Goose history changed from %v to %v", before, after)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id = $1`, subscription.ID) != 1 {
+	if postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id = $1`, subscription) != 1 {
 		t.Fatal("lost existing subscription")
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE relnamespace = current_schema()::regnamespace
@@ -252,9 +251,10 @@ func TestBaselineRejectsIncompleteVersion35(t *testing.T) {
 
 func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 	db := version35Database(t)
-	_, subscription := seedSubscription(t, db, "existing-session")
-	// Migration 51 deletes this legacy-keyed seed.
-	migratetest.UpTo(t, db, schema, 50)
+	_, subscription := seedSubscription(t, db)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	assertApplied(t, db, 35)
 	assertApplied(t, db, 36)
 	assertApplied(t, db, 37)
@@ -263,7 +263,7 @@ func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 		t.Fatal("payload expiry index is not usable after upgrade")
 	}
 	postgres.Exec(t, db, `INSERT INTO github_branch_subscription_checkpoint(subscription_id,version)
-		VALUES ($1,nextval('github_branch_observation_version'))`, subscription.ID)
+		VALUES ($1,nextval('github_branch_observation_version'))`, subscription)
 	if postgres.Count(t, db, `SELECT count(*) FROM github_branch_observation`) != 0 {
 		t.Fatal("unexpected observation after upgrade")
 	}
@@ -366,13 +366,13 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 func TestCommentRepairMigrationPreservesSubscriptionsAndOpaqueFeedback(t *testing.T) {
 	db := cloneDatabase(t)
 	migratetest.UpTo(t, db, schema, 47)
-	_, old := seedSubscription(t, db, "active-before-roll")
+	_, old := seedSubscription(t, db)
 	migratetest.UpTo(t, db, schema, 48)
 	if err := migratetest.Through(t, schema, 47).Up(t.Context(), db); err != nil {
 		t.Fatal("previous binary startup:", err)
 	}
-	_, current := seedSubscription(t, db, "created-during-roll")
-	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id IN ($1,$2) AND github_comments_since IS NOT NULL`, old.ID, current.ID); got != 2 {
+	_, current := seedSubscription(t, db)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id IN ($1,$2) AND github_comments_since IS NOT NULL`, old, current); got != 2 {
 		t.Fatalf("subscriptions with repair boundaries = %d, want 2", got)
 	}
 	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id,full_name) VALUES (1,'owner/repo')`)

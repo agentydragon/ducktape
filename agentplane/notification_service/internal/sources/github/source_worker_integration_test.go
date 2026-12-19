@@ -12,7 +12,7 @@ import (
 
 func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("bootstrap = %v, %v; want one processed source job", worked, err)
@@ -42,7 +42,7 @@ func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("webhook = %v, %v; want one processed source job", worked, err)
 	}
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("webhook mailbox = %+v; want one durable event before delivery", entries)
 	}
@@ -53,7 +53,7 @@ func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.
 
 func TestFailedGitHubReadReportsOneRetry(t *testing.T) {
 	h := newHarness(t)
-	sub := h.follow(pullRequestSource(7), "follow")
+	sub := h.follow(pullRequestSource(7))
 	h.provider.appID++ // The binding belongs to a different App now.
 	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
 	logs := testlog.Capture(t)

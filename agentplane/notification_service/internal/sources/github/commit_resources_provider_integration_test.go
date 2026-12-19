@@ -23,11 +23,11 @@ func completedCheckRun(id int64) string {
 
 func TestCheckRunsRepairAMissedWebhookAfterRestartAndSharesTheRead(t *testing.T) {
 	h := newHarness(t)
-	first := h.follow(pullRequestSource(7), "first")
-	second := h.follow(pullRequestSource(7), "second")
+	first := h.follow(pullRequestSource(7))
+	second := h.follow(pullRequestSource(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if entries := h.entries(first.SessionID); len(entries) != 0 {
+	if entries := h.entries(); len(entries) != 0 {
 		t.Fatalf("initial entries = %d, want none", len(entries))
 	}
 
@@ -37,7 +37,7 @@ func TestCheckRunsRepairAMissedWebhookAfterRestartAndSharesTheRead(t *testing.T)
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want the recovered check", len(entries))
 	}
@@ -56,19 +56,19 @@ func TestCheckRunsRepairAMissedWebhookAfterRestartAndSharesTheRead(t *testing.T)
 	if got := h.fake.Count(checkRunsPath); got != 2 {
 		t.Fatalf("check reads after wake = %d, want 2", got)
 	}
-	if got := len(h.entries(first.SessionID)); got != 2 {
+	if got := len(h.entries()); got != 2 {
 		t.Fatalf("entries after comment = %d, want check + comment", got)
 	}
 }
 
 func TestCheckRunPermissionFailureDoesNotBlockOrdinaryWebhookDelivery(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	h.fake.Respond(checkRunsPath, http.StatusForbidden, nil, `{"message":"Resource not accessible by integration"}`)
 	h.ingest("issue_comment", comment(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if got := len(h.entries(subscription.SessionID)); got != 1 {
+	if got := len(h.entries()); got != 1 {
 		t.Fatalf("entries = %d, want the ordinary comment", got)
 	}
 	view := h.subscription(subscription.ID)
@@ -82,13 +82,13 @@ func TestCheckRunPermissionFailureDoesNotBlockOrdinaryWebhookDelivery(t *testing
 
 func TestCommentOnlySubscriptionDoesNotPollCommitResources(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "comments")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(h.claim())
 	if got := h.fake.Count(checkRunsPath); got != 0 {
 		t.Fatalf("Check-run reads = %d for a comment-only subscription", got)
 	}
-	if got := len(h.entries(subscription.SessionID)); got != 1 {
+	if got := len(h.entries()); got != 1 {
 		t.Fatalf("entries = %d, want comment", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestPendingMergeabilityDoesNotAccelerateCommitResourceReads(t *testing.T) {
 	h := newHarness(t)
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil,
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":null,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
-	h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	claim := h.claim()
 	h.reconcileAll(claim)
 	postgres.Exec(h.t, h.db, `UPDATE github_subject SET next_attempt = now()`)
@@ -112,7 +112,7 @@ func TestPollingAndACompleteWebhookProduceOneCheckObservation(t *testing.T) {
 	for _, webhookFirst := range []bool{true, false} {
 		t.Run(fmt.Sprintf("webhook_first_%t", webhookFirst), func(t *testing.T) {
 			h := newHarness(t)
-			subscription := h.follow(pullRequestSource(7), "follow")
+			h.follow(pullRequestSource(7))
 			claim := h.claim()
 			h.reconcileAll(claim)
 			payload := check(fixture.SHA)
@@ -137,7 +137,7 @@ func TestPollingAndACompleteWebhookProduceOneCheckObservation(t *testing.T) {
 				poll()
 				webhook()
 			}
-			if got := len(h.entries(subscription.SessionID)); got != 1 {
+			if got := len(h.entries()); got != 1 {
 				t.Fatalf("entries = %d, want one check observation across both paths", got)
 			}
 		})
@@ -154,7 +154,7 @@ func TestCommitResourcePermissionFailuresAreIndependent(t *testing.T) {
 	for _, failChecks := range []bool{true, false} {
 		t.Run(fmt.Sprintf("fail_checks_%t", failChecks), func(t *testing.T) {
 			h := newHarness(t)
-			subscription := h.follow(pullRequestSource(7), "follow")
+			subscription := h.follow(pullRequestSource(7))
 			h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
 			h.fake.Respond(commitStatusesPath, http.StatusOK, nil, successfulCommitStatus(41))
 			failedPath := commitStatusesPath
@@ -166,7 +166,7 @@ func TestCommitResourcePermissionFailuresAreIndependent(t *testing.T) {
 			h.fake.Respond(failedPath, http.StatusForbidden, nil, `{"message":"Resource not accessible by integration"}`)
 			h.ingest("issue_comment", comment(7))
 			h.reconcileAll(h.claim())
-			entries := h.entries(subscription.SessionID)
+			entries := h.entries()
 			if len(entries) != 2 {
 				t.Fatalf("entries = %d, want comment plus independently recovered resource", len(entries))
 			}
@@ -204,7 +204,7 @@ func TestCommitResourceSelectionOnlyReadsTheSelectedAPI(t *testing.T) {
 	for _, selected := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventStatus} {
 		t.Run(string(selected), func(t *testing.T) {
 			h := newHarness(t)
-			h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: selected}), "follow")
+			h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: selected}))
 			h.reconcileAll(h.claim())
 			wantChecks, wantStatuses := 0, 0
 			if selected == githubmodel.EventCheckRun {
@@ -221,8 +221,8 @@ func TestCommitResourceSelectionOnlyReadsTheSelectedAPI(t *testing.T) {
 
 func TestCheckRunStatesRemainDistinctAndOnlyDefaultCompletionNotifies(t *testing.T) {
 	h := newHarness(t)
-	defaults := h.follow(pullRequestSource(7), "defaults")
-	allStates := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "all-states")
+	defaults := h.follow(pullRequestSource(7))
+	allStates := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}))
 	claim := h.claim()
 	for index, status := range []string{"queued", "waiting", "in_progress", "completed"} {
 		conclusion := ""
@@ -233,7 +233,7 @@ func TestCheckRunStatesRemainDistinctAndOnlyDefaultCompletionNotifies(t *testing
 		postgres.Exec(h.t, h.db, `UPDATE github_commit_refresh SET last_success_at = now() - interval '20 minutes' WHERE event = 'check_run'`)
 		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 		h.reconcileAll(claim)
-		entries := h.entries(defaults.SessionID)
+		entries := h.entries()
 		if len(entries) != index+1 {
 			t.Fatalf("after %s: entries = %d, want %d distinct native states", status, len(entries), index+1)
 		}
@@ -261,13 +261,13 @@ func TestCheckRunStatesRemainDistinctAndOnlyDefaultCompletionNotifies(t *testing
 
 func TestExplicitCheckRunActionsSelectActualWebhookActivity(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"created"}}), "created")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"created"}}))
 	payload := check(fixture.SHA)
 	payload["action"] = "created"
 	payload["check_run"] = map[string]any{"id": 31, "name": "build", "head_sha": fixture.SHA, "status": "waiting"}
 	h.ingest("check_run", payload)
 	h.reconcileAll(h.claim())
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want actual created webhook only", len(entries))
 	}

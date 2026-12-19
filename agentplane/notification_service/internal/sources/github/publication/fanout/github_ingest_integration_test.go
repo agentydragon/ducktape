@@ -192,7 +192,7 @@ func TestBodyExpirySkipsLockedReceiptWhileIngressHoldsGitHubLock(t *testing.T) {
 
 func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "legacy")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	ingest := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("temporary"))
 	raw := []byte(fmt.Sprintf(
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
@@ -387,7 +387,7 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 	for _, event := range []string{"installation", "installation_repositories"} {
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.refreshSubject(t, sub.Subject, g.validate(t, g.access()))
 			// A refresh in flight holds a lease on each.
 			postgres.Exec(t, g.db, `UPDATE github_repository_access SET claim = gen_random_uuid(), claim_until = now() + interval '30 seconds' WHERE app_id = $1`, g.app)
@@ -449,7 +449,7 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 	for _, event := range []string{"installation", "installation_repositories"} {
 		t.Run(event, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			access, err := g.state.Acquire(t.Context(), g.access())
 			if err != nil || access == nil {
 				t.Fatalf("lease = %v, %v", access, err)
@@ -501,12 +501,12 @@ func (g githubFixture) wakeState(t *testing.T, sub githubSubscription) wakeState
 func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
-	idle := g.follow(t, source, "idle")
-	backedOff := g.followIn(t, "backed-off", source, "backed-off")
-	cancelled := g.followIn(t, "cancelled", source, "cancelled")
-	expired := g.followIn(t, "expired", source, "expired")
+	idle := g.follow(t, source)
+	backedOff := g.followIn(t, "backed-off", source)
+	cancelled := g.followIn(t, "cancelled", source)
+	expired := g.followIn(t, "expired", source)
 	otherApp := newGitHubFixtureAt(t, g.databaseURL)
-	foreign := otherApp.follow(t, source, "other-app")
+	foreign := otherApp.follow(t, source)
 
 	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
@@ -549,7 +549,7 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 
 func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "already-due")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	due := now().Add(-5 * time.Minute)
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, due)
 
@@ -562,7 +562,7 @@ func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
 
 func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	g := newGitHubFixture(t)
-	g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}), "follow")
+	g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}))
 	check := observeFanoutWakeups(t, g)
 	delivery := g.delivery("issues", onIssue(7))
 	check("a new delivery", true, func() { g.ingest(t, delivery) })
@@ -579,7 +579,7 @@ func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) {
 	g := newGitHubFixture(t)
 	collect := observeReceiptQueue(t, g.coordinator)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	before := g.wakeState(t, sub)
 	postgres.Exec(t, g.db, `
 		CREATE FUNCTION reject_mailbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -750,7 +750,7 @@ func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
 
 func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	delivered := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("copied"))
 	claim := g.claimSubscription(t, sub.ID)
 	if err := g.record(t, claim, g.prepare(t, sub)); err != nil {
@@ -817,7 +817,7 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.CommitSubject{SHA: commitA})
-	first := g.follow(t, source, "first")
+	first := g.follow(t, source)
 	g.addRevision(t, first.Subject, commitA)
 	receive := func(label string, async bool) {
 		t.Helper()
@@ -827,7 +827,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 		}
 	}
 	receive("early", true)
-	late := g.follow(t, source, "late")
+	late := g.follow(t, source)
 	receive("late", false)
 	cutoff := time.Now().Add(time.Hour)
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {

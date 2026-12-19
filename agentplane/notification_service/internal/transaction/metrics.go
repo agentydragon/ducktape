@@ -26,7 +26,6 @@ const (
 	OperationCleanupPayloads
 	OperationCleanup
 	OperationSubscriptionClaim
-	OperationSubscriptionWrite
 	OperationSourceStatus
 	OperationSourceSchedule
 	operationCount
@@ -54,8 +53,6 @@ func (operation Operation) String() string {
 		return "github.cleanup"
 	case OperationSubscriptionClaim:
 		return "subscription.claim"
-	case OperationSubscriptionWrite:
-		return "subscription.write"
 	case OperationSourceStatus:
 		return "subscription.source_status"
 	case OperationSourceSchedule:

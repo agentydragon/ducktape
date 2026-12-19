@@ -24,11 +24,11 @@ func reviewList(state string) string {
 func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	h := newHarness(t)
 	source := pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
-	first := h.follow(source, "first")
-	second := h.follow(source, "second")
+	first := h.follow(source)
+	second := h.follow(source)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if entries := h.entries(first.SessionID); len(entries) != 0 {
+	if entries := h.entries(); len(entries) != 0 {
 		t.Fatalf("initial entries = %d, want no reviews", len(entries))
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("APPROVED"))
@@ -36,7 +36,7 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want one recovered review", len(entries))
 	}
@@ -59,19 +59,19 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	postgres.Exec(h.t, h.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.reconcileAll(claim)
-	if entries := h.entries(first.SessionID); len(entries) != 2 {
+	if entries := h.entries(); len(entries) != 2 {
 		t.Fatalf("entries = %d, want review plus dismissal", len(entries))
 	}
 }
 
 func TestReviewPermissionFailureDoesNotBlockCommentsOrCommitResources(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7), "follow")
+	subscription := h.follow(pullRequestSource(7))
 	h.fake.Respond(reviewsPath, http.StatusForbidden, nil, `{"message":"Resource not accessible by integration"}`)
 	h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(h.claim())
-	if got := len(h.entries(subscription.SessionID)); got != 2 {
+	if got := len(h.entries()); got != 2 {
 		t.Fatalf("entries = %d, want comment and CI despite review failure", got)
 	}
 	view := h.subscription(subscription.ID)
@@ -85,10 +85,10 @@ func TestReviewPermissionFailureDoesNotBlockCommentsOrCommitResources(t *testing
 
 func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"}}), "lifecycle")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"}}))
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if got := len(h.entries(subscription.SessionID)); got != 0 {
+	if got := len(h.entries()); got != 0 {
 		t.Fatalf("initial OPEN emitted %d entries, want quiet baseline", got)
 	}
 	for i, state := range []string{"closed", "open"} {
@@ -97,7 +97,7 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 		h.restart()
 		h.reconcileAll(claim)
-		entries := h.entries(subscription.SessionID)
+		entries := h.entries()
 		if len(entries) != i+1 {
 			t.Fatalf("after %s: entries = %d, want %d", state, len(entries), i+1)
 		}
@@ -109,7 +109,7 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 
 func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	h := newHarness(t)
-	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest}), "lifecycle")
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest}))
 	claim := h.claim()
 	h.reconcileAll(claim)
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil, fmt.Sprintf(`{"number":7,"state":"closed","merged":true,"base":{"ref":"main","sha":%q},"mergeable":null,"head":{"sha":%q,"repo":{"id":100,"full_name":"owner/repo"}}}`, fixture.BaseSHA, fixture.SHA))
@@ -117,7 +117,7 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.entries(subscription.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want recovered merge", len(entries))
 	}
@@ -137,7 +137,7 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 		},
 	})
 	h.reconcileAll(claim)
-	if got := len(h.entries(subscription.SessionID)); got != 1 {
+	if got := len(h.entries()); got != 1 {
 		t.Fatalf("entries = %d after late webhook, want the same recovered merge only", got)
 	}
 }

@@ -22,7 +22,6 @@ go_test(
     deps = [
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/subscriptionstore",
-        "//agentplane/notification_service/internal/subscriptionstore/legacytest",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/model",
         "//agentplane/postgres/migrate/migratetest",

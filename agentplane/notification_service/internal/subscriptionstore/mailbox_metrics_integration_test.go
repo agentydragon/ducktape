@@ -47,13 +47,13 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testin
 		}
 		return got
 	}
-	fail := func(key, message string, cancel bool) Subscription {
+	fail := func(message string, expire bool) Subscription {
 		t.Helper()
-		sub := f.subscribe(t, f.body(key))
+		sub := f.follow(t, actionsSource())
 		claim := f.sourceClaim(t)
 		due := f.source(t, claim)
-		if cancel {
-			f.cancel(t, sub.ID)
+		if expire {
+			f.expire(t, sub.ID)
 		}
 		if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, message, time.Minute); err != nil {
 			t.Fatal(err)
@@ -63,12 +63,14 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testin
 		}
 		return sub
 	}
-	first := fail("first", model.MailboxSessionClosed, false)
-	second := fail("second", model.MailboxSessionClosed, false)
-	missing := fail("missing", model.MailboxMissing, false)
-	fail("old dispatcher", model.MailboxError, false)
-	fail("unrelated", "unbounded source error", false)
-	fail("cancelled mid-read", model.MailboxSessionClosed, true)
+	first := fail(model.MailboxSessionClosed, false)
+	second := fail(model.MailboxSessionClosed, false)
+	missing := fail(model.MailboxMissing, false)
+	fail(model.MailboxError, false)
+	fail("unbounded source error", false)
+	// Expired mid-read.
+	fail(model.MailboxSessionClosed, true)
+	// Each Dispatcher watch has its own scheduling key, so the sessions gauge counts every watch as a destination.
 	want := map[string]int64{
 		"agentplane_notifications_mailbox_retries_total/session_closed/actions": 2,
 		"agentplane_notifications_mailbox_retries_total/no_mailbox/actions":     1,
@@ -76,14 +78,14 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testin
 		"agentplane_notifications_mailbox_retry_subscriptions/session_closed":   2,
 		"agentplane_notifications_mailbox_retry_subscriptions/no_mailbox":       1,
 		"agentplane_notifications_mailbox_retry_subscriptions/other":            1,
-		"agentplane_notifications_mailbox_retry_sessions/session_closed":        1,
+		"agentplane_notifications_mailbox_retry_sessions/session_closed":        2,
 		"agentplane_notifications_mailbox_retry_sessions/no_mailbox":            1,
 		"agentplane_notifications_mailbox_retry_sessions/other":                 1,
 	}
 	requireEqual(t, collect(), want)
 
-	f.cancel(t, first.ID)
-	postgres.Exec(t, f.db, "UPDATE subscription SET expires_at = now() WHERE id = $1", missing.ID)
+	f.expire(t, first.ID)
+	f.expire(t, missing.ID)
 	// Simulate recovery independently of the provider that clears the failure.
 	postgres.Exec(t, f.db, "UPDATE subscription SET error=NULL, error_kind=NULL, error_since=NULL, error_observed_at=NULL WHERE id=$1", second.ID)
 	for _, reason := range []string{"session_closed", "no_mailbox"} {

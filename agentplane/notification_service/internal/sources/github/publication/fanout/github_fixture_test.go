@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
-
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -42,10 +40,9 @@ var (
 )
 
 // githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
-// that its subscriptions deliver to, and the shared GitHub state.
+// that its watches deliver to through a fake Dispatcher, and the shared GitHub state.
 type githubFixture struct {
 	*subscriptionstore.Store
-	*legacytest.Fixture
 	db                            *sql.DB
 	databaseURL                   string
 	runner                        *transaction.Runner
@@ -72,7 +69,7 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 	base := 1<<41 + rand.Int64N(1<<40)
 	mailbox := &mailboxtesting.Fake{}
 	return githubFixture{
-		Store: store, Fixture: legacytest.Default(db), db: db, databaseURL: databaseURL, runner: runner,
+		Store: store, db: db, databaseURL: databaseURL, runner: runner,
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
 		state:       githubstate.New(db, runner, testFreshness, publication.Adapter{}),
@@ -85,26 +82,22 @@ func utc(at time.Time) *time.Time {
 	return &value
 }
 
-func (g githubFixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) subscriptionstore.Subscription {
-	t.Helper()
-	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() + $3 * interval '1 day',
-		version = version + 1 WHERE id = $1 AND version = $2`, id, version, lifetimeDays)
-	return g.get(t, id)
-}
-
-func (g githubFixture) cancel(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
-	t.Helper()
-	postgres.Exec(t, g.db, "UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1 AND NOT cancelled", id)
-	return g.get(t, id)
-}
-
 func (g githubFixture) get(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
-	subscription, err := g.GetSubscription(t.Context(), g.owner, id)
+	subscription, err := g.ProviderSubscription(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return subscription
+	if subscription == nil {
+		t.Fatalf("watch %s has no stored status", id)
+	}
+	return *subscription
+}
+
+// expire ends the watch's lease, as a Dispatcher that stops refreshing it does.
+func (g githubFixture) expire(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, id)
 }
 
 // access is the installation's grant on the fixture's repository.
@@ -205,29 +198,27 @@ type githubSubscription struct {
 	Subject   githubstate.SubjectKey
 }
 
-// follow subscribes the fixture's Session to the source, under the fixture's grant.
-func (g githubFixture) follow(t *testing.T, source githubmodel.Source, key string) githubSubscription {
+// follow binds a new Dispatcher watch of the source for the fixture's Session, under the fixture's grant.
+func (g githubFixture) follow(t *testing.T, source githubmodel.Source) githubSubscription {
 	t.Helper()
-	return g.followIn(t, "", source, key)
+	return g.followIn(t, "", source)
 }
 
-// followIn subscribes another Session of the fixture's owner, keyed by label, to the source. An empty label
-// is the fixture's own Session mailbox.
-func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.Source, key string) githubSubscription {
+// followIn binds a new watch for another Session of the fixture's owner, keyed by label. An empty label is the
+// fixture's own Session.
+func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.Source) githubSubscription {
 	t.Helper()
 	subject, err := githubstate.NewSubjectKey(g.repository, source.Subject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	access := g.access()
-	subscription, err := g.Subscribe(t.Context(), g.owner, sourceadapter.Subscribe{
-		SessionID: g.sessionForLabel(label), IdempotencyKey: key,
-		Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7,
-	}, sourceadapter.GitHubAuthorization{Access: access})
-	if err != nil {
+	id := uuid.New()
+	if err := g.followSource(t, id, sourceadapter.WrapGitHubSource(source), sourceadapter.GitHubAuthorization{Access: g.access()}); err != nil {
 		t.Fatal(err)
 	}
-	return githubSubscription{ID: subscription.ID, SessionID: subscription.SessionID, Source: source, Subject: subject}
+	sessionID := g.sessionForLabel(label)
+	g.mailbox.Route(subscriptionstore.ProviderKey(id), sessionID)
+	return githubSubscription{ID: id, SessionID: sessionID, Source: source, Subject: subject}
 }
 
 // sessionForLabel gives each label its own distinct Session identity.
@@ -236,6 +227,12 @@ func (g githubFixture) sessionForLabel(label string) string {
 		return g.sessionID
 	}
 	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(g.sessionID+"/"+label)).String()
+}
+
+// followSource binds Dispatcher watch id to the source under the authorization, with a week's lease.
+func (g githubFixture) followSource(t *testing.T, id uuid.UUID, source sourceadapter.Source, authorization sourceadapter.Authorization) error {
+	t.Helper()
+	return g.Follow(t.Context(), id, g.owner, source, authorization, time.Now().Add(7*24*time.Hour))
 }
 
 // claimSubscription makes the subscription due and claimed by a worker, as a claim of it does.

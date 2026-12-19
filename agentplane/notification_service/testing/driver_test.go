@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -28,6 +26,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
@@ -65,9 +64,8 @@ type processConfig struct {
 }
 
 type seededSubscription struct {
-	ID             string `json:"id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	RequestID      string `json:"request_id"`
+	ID        string `json:"id"`
+	RequestID string `json:"request_id"`
 }
 
 type processReady struct {
@@ -242,23 +240,17 @@ func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscr
 	t.Helper()
 	db := postgres.Open(t, c.databaseURL)
 	requestID := uuid.New()
-	idempotencyKey := "notification-process-" + uuid.NewString()
-	created, err := legacytest.Default(db).Subscribe(t.Context(), subscriptionstore.Owner{
-		Identity: owner,
-	}, sourceadapter.Subscribe{
-		SessionID:      "notification-process-" + uuid.NewString(),
-		IdempotencyKey: idempotencyKey,
-		Source:         sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}),
-		LifetimeDays:   7,
-	}, sourceadapter.ActionsAuthorization{})
-	if err != nil {
+	id := uuid.New()
+	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, subscriptionstore.Owner{Identity: owner},
+		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}), sourceadapter.ActionsAuthorization{},
+		time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	// Keep the real row listable without letting the worker call an absent Action Service.
-	if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, created.ID); err != nil {
+	// Keep the real row without letting the worker call an absent Action Service.
+	if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	return seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
+	return seededSubscription{ID: id.String(), RequestID: requestID.String()}
 }
 
 // localProcessOwner registers uri's workload in a local PolicyService and returns its Identity.

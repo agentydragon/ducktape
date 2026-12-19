@@ -43,8 +43,8 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("before the subscription"))
-	first := g.follow(t, source, "first")
-	second := g.follow(t, source, "overlap")
+	first := g.follow(t, source)
+	second := g.follow(t, source)
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(8), labelled("another pull request"))
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("owed"))
 
@@ -61,7 +61,7 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 
 func TestRedeliveryIsNotDeliveredAgain(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	once := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("once"))
 	g.reconcileAll(t, sub)
 
@@ -83,7 +83,7 @@ func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 	issue := g.source(githubmodel.IssueSubject{Number: 7})
 	closed := g.source(githubmodel.IssueSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventIssues, Actions: []string{"closed"}})
 	pullRequest := g.source(githubmodel.PullRequestSubject{Number: 7})
-	subs := []githubSubscription{g.follow(t, issue, "issue"), g.follow(t, closed, "closed"), g.follow(t, pullRequest, "pull-request")}
+	subs := []githubSubscription{g.follow(t, issue), g.follow(t, closed), g.follow(t, pullRequest)}
 
 	g.deliver(t, "issues", withAction("opened"), onIssue(7), labelled("opened"))
 	g.deliver(t, "issues", withAction("closed"), onIssue(7), labelled("closed"))
@@ -114,7 +114,7 @@ func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 
 func TestDefaultFiltersMatchBySubjectLinkOrByCommit(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.addRevision(t, sub.Subject, commitA)
 
 	g.deliver(t, "check_run", withAction("created"), atCommit(commitA), labelled("check run not completed"))
@@ -144,7 +144,7 @@ func TestWorkflowJobsMatchByCommitAndAction(t *testing.T) {
 	for name, subject := range subjects {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob, Actions: []string{"completed"}}), "follow")
+			sub := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob, Actions: []string{"completed"}}))
 			g.addRevision(t, sub.Subject, commitA)
 
 			g.deliver(t, "workflow_job", withAction("in_progress"), atCommit(commitA), labelled("in progress"))
@@ -162,7 +162,7 @@ func TestBranchFollowsItsActivityAndCommitFollowsOnlyItsCI(t *testing.T) {
 	for name, subject := range map[string]githubmodel.Subject{"branch": githubmodel.BranchSubject{Name: "devel"}, "commit": githubmodel.CommitSubject{SHA: commitA}} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(subject), "follow")
+			sub := g.follow(t, g.source(subject))
 			if name == "commit" {
 				// A fixed commit is the revision its refresh records.
 				g.addRevision(t, sub.Subject, commitA)
@@ -200,7 +200,7 @@ func TestACommitSeenLaterBringsInTheDeliveriesThatWaitedForIt(t *testing.T) {
 				}
 				// The check run before the subscription is no replay when the commit turns out to be the subject's.
 				g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("before the subscription"))
-				sub := g.follow(t, g.source(subject), "follow")
+				sub := g.follow(t, g.source(subject))
 				g.addRevision(t, sub.Subject, commitA)
 				if ciFirst {
 					g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("check run of the new commit"))
@@ -239,7 +239,7 @@ func TestACommitSeenLaterBringsInTheDeliveriesThatWaitedForIt(t *testing.T) {
 
 func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 
 	failure := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("failure"))
 	success := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("success"))
@@ -282,8 +282,8 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 			if event == "check_run" || event == "check_suite" {
 				subject, link = githubmodel.PullRequestSubject{Number: 7}, onPullRequest(7)
 			}
-			byDefault := g.follow(t, g.source(subject), "default")
-			explicit := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventName(event)}), "explicit")
+			byDefault := g.follow(t, g.source(subject))
+			explicit := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventName(event)}))
 
 			// A check that names no subject comes first, and only the later delivery says which commit it is for.
 			g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("check without a subject"))
@@ -329,7 +329,7 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	for i := range DeliveryPageSize + 2 {
 		g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(fmt.Sprintf("%040x", i)))
 	}
-	sub := g.follow(t, source, "follow")
+	sub := g.follow(t, source)
 	g.deliver(t, "check_run", withAction("created"), atCommit(fmt.Sprintf("%040x", 1)), labelled("not completed"))
 	for i := range DeliveryPageSize + 2 {
 		g.deliver(t, "check_run", withAction("completed"), atCommit(fmt.Sprintf("%040x", 1)), labelled(fmt.Sprint("check run ", i)))
@@ -368,7 +368,7 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 
 func TestPRMatchesOnlyBaseCIWithAccessToBothRepositories(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	fork := g.fork(1000)
 	grant := g.grant(t, g.installation+1, fork)
 	g.validate(t, grant)

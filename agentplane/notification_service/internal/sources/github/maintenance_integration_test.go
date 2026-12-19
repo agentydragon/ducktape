@@ -101,7 +101,7 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	h := newHarness(t)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainIndefinitely()}
 	repositoryID := seedMergeabilityHistory(t, h)
-	h.follow(pullRequestSource(7), "retention")
+	h.follow(pullRequestSource(7))
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', '{}', now() - interval '4000 days')`)

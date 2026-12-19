@@ -20,7 +20,7 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
 	}
-	sub := h.follow(source, "branch")
+	sub := h.follow(source)
 	claim := h.claim()
 	h.reconcile(claim)
 	// Recording the first head wakes overlapping followers, including this claim. The
@@ -36,7 +36,7 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	}
 	check := func(wantCount int, head, previous *string, seen *bool) {
 		t.Helper()
-		entries := h.entries(sub.SessionID)
+		entries := h.entries()
 		if len(entries) != wantCount {
 			t.Fatalf("got %d entries, want %d", len(entries), wantCount)
 		}
@@ -101,11 +101,11 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
 	}
-	first := h.follow(source, "first")
-	second := h.follow(source, "second")
+	first := h.follow(source)
+	second := h.follow(source)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	entries := h.entries(first.SessionID)
+	entries := h.entries()
 	if len(entries) != 1 {
 		t.Fatalf("baseline entries = %d, want one", len(entries))
 	}
@@ -127,7 +127,7 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.reconcileAll(claim)
-	entries = h.entries(first.SessionID)
+	entries = h.entries()
 	if len(entries) != 2 {
 		t.Fatalf("entries after repair = %d, want baseline and changed head", len(entries))
 	}
@@ -140,7 +140,7 @@ func TestBranchObservationDistinguishesAReceivedWebhook(t *testing.T) {
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
 	}
-	sub := h.follow(source, "branch")
+	h.follow(source)
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.head = nextSHA })
@@ -150,7 +150,7 @@ func TestBranchObservationDistinguishesAReceivedWebhook(t *testing.T) {
 		"ref":          "refs/heads/devel", "after": nextSHA,
 	})
 	h.reconcile(claim)
-	entries := h.entries(sub.SessionID)
+	entries := h.entries()
 	if len(entries) != 3 {
 		t.Fatalf("got %d entries, want baseline, real webhook, and distinct observation", len(entries))
 	}
@@ -175,7 +175,7 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
 	}
-	sub := h.follow(source, "branch")
+	sub := h.follow(source)
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.head, w.limited = nextSHA, true })
@@ -187,14 +187,14 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
-	if entries := h.entries(sub.SessionID); len(entries) != 1 {
+	if entries := h.entries(); len(entries) != 1 {
 		t.Fatalf("got %d entries while GitHub was rate-limited, want the baseline only", len(entries))
 	}
 	h.world.update(func(w *world) { w.limited = false })
 	postgres.Exec(t, h.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	h.reconcile(claim)
-	entries := h.entries(sub.SessionID)
+	entries := h.entries()
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries after GitHub recovered, want the new head", len(entries))
 	}
@@ -213,7 +213,7 @@ func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
 	}
-	sub := h.follow(source, "branch")
+	sub := h.follow(source)
 	claim := h.claim()
 	h.reconcile(claim)
 	h.world.update(func(w *world) { w.revoked = true })
@@ -221,7 +221,7 @@ func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
-	if entries := h.entries(sub.SessionID); len(entries) != 1 {
+	if entries := h.entries(); len(entries) != 1 {
 		t.Fatalf("got %d entries after losing access, want the baseline only", len(entries))
 	}
 }

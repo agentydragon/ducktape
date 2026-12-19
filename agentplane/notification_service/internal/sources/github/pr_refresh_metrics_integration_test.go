@@ -13,11 +13,11 @@ import (
 
 func TestPRRefreshMetricsCountDistinctSelectedActiveResources(t *testing.T) {
 	h := newHarness(t)
-	h.follow(pullRequestSource(7), "all-first")
-	h.follow(pullRequestSource(7), "all-overlap")
-	h.follow(pullRequestSource(8, model.EventFilter{Event: model.EventPullRequest}), "lifecycle-only")
-	cancelled := h.follow(pullRequestSource(9), "cancelled")
-	expired := h.follow(pullRequestSource(10), "expired")
+	h.follow(pullRequestSource(7))
+	h.follow(pullRequestSource(7))
+	h.follow(pullRequestSource(8, model.EventFilter{Event: model.EventPullRequest}))
+	cancelled := h.follow(pullRequestSource(9))
+	expired := h.follow(pullRequestSource(10))
 
 	postgres.Exec(t, h.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	postgres.Exec(t, h.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID)
@@ -108,7 +108,7 @@ func TestPRRefreshMetricsReportZeroCountsAndOmitAgesWhenThereAreNoSubscriptions(
 
 func TestPRRefreshMetricsOmitSamplesWhenDatabaseReadFails(t *testing.T) {
 	h := newHarness(t)
-	h.follow(pullRequestSource(7), "follow")
+	h.follow(pullRequestSource(7))
 	provider, reader := metrics.New(t)
 	registration, err := h.provider.RegisterPRRefreshMetrics(provider.Meter("github.test"))
 	if err != nil {
@@ -132,7 +132,7 @@ func TestPRRefreshMetricsDistinguishClaimsFromMissingSuccess(t *testing.T) {
 	h.follow(pullRequestSource(7,
 		model.EventFilter{Event: model.EventCheckRun, Actions: []string{"created"}},
 		model.EventFilter{Event: model.EventIssueComment, Actions: []string{"created"}},
-	), "webhook-actions-only")
+	))
 	h.reconcileAll(h.claim())
 	// A lease is outstanding even if its cached success is recent. An
 	// installation generation change invalidates an unexpired grant.

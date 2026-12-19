@@ -1,4 +1,4 @@
-// Package watchrow holds the durable encoding shared by Dispatcher watches and migration fixtures.
+// Package watchrow holds the durable encoding of Dispatcher watches.
 package watchrow
 
 import (

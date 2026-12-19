@@ -18,13 +18,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// requireMailboxUntouched fails unless nothing was appended to the fixture's Session mailbox.
+// requireMailboxUntouched fails unless nothing was appended to the fake Dispatcher mailbox.
 func (g githubFixture) requireMailboxUntouched(t *testing.T) {
 	t.Helper()
-	entries := g.entries(t, g.sessionID)
-	if len(entries) != 0 {
-		t.Fatalf("mailbox holds %d entries, want nothing", len(entries))
-	}
 	if got := len(g.mailbox.Requests()); got != 0 {
 		t.Fatalf("%d events appended to the mailbox, want none", got)
 	}
@@ -41,7 +37,7 @@ func (g githubFixture) claimHolder(t *testing.T, subscriptionID uuid.UUID) uuid.
 
 func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 	// A failure from an earlier attempt ends with the next success.
 	postgres.Exec(t, g.db, `
@@ -76,7 +72,7 @@ func TestRecordingAPageDeliversItAndLeavesQuietSubscriptionIdle(t *testing.T) {
 
 func TestWebhookMakesAnIdleGitHubSubscriptionDueAgain(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	claim := g.claimSubscription(t, sub.ID)
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
@@ -100,15 +96,13 @@ func TestWebhookMakesAnIdleGitHubSubscriptionDueAgain(t *testing.T) {
 
 func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 	for name, change := range map[string]func(g githubFixture, t *testing.T, sub githubSubscription){
-		"cancelled": func(g githubFixture, t *testing.T, sub githubSubscription) { g.cancel(t, sub.ID) },
-		"renewed":   func(g githubFixture, t *testing.T, sub githubSubscription) { g.renew(t, sub.ID, 1, 7) },
 		"expired": func(g githubFixture, t *testing.T, sub githubSubscription) {
 			postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, sub.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
@@ -138,7 +132,7 @@ func TestRecordingNeedsTheClaimOfTheSubscription(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
@@ -159,7 +153,7 @@ func TestIngressAfterTheSnapshotLeavesTheSubscriptionDueAtOnce(t *testing.T) {
 	for name, deliverBefore := range map[string]bool{"a page with a match": true, "an empty page": false} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			if deliverBefore {
 				g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("first"))
 			}
@@ -217,7 +211,7 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 			claim := g.claimSubscription(t, sub.ID)
 			step := g.prepare(t, sub)
@@ -253,7 +247,7 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("first"))
 			g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("second"))
 			claim := g.claimSubscription(t, sub.ID)
@@ -282,7 +276,7 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 
 func TestGenerationChangeDuringSchedulingRollsBackOnlyTheCheckpoint(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 	claim := g.claimSubscription(t, sub.ID)
 	step := g.prepare(t, sub)
@@ -316,7 +310,7 @@ func TestGenerationChangeDuringSchedulingRollsBackOnlyTheCheckpoint(t *testing.T
 func TestDeliveryAlreadyRecordedIsNotRecordedAgain(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7},
-		githubmodel.EventFilter{Event: githubmodel.EventIssueComment}), "follow")
+		githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
 	delivery := g.deliver(t, string(githubmodel.EventIssueComment), onPullRequest(7), withAction("created"), labelled("recorded"))
 	_, position := g.storedDelivery(t, g.app, delivery.DeliveryID)
 	postgres.Exec(t, g.db, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position) VALUES ($1, $2)`, sub.ID, position)
@@ -331,7 +325,7 @@ func TestDeliveryAlreadyRecordedIsNotRecordedAgain(t *testing.T) {
 
 func TestAMailboxThatRefusesTheAppendLeavesTheSubscriptionBehindUntilItAccepts(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
 	claim := g.claimSubscription(t, sub.ID)
 

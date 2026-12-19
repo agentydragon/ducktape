@@ -106,8 +106,8 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 		t.Run(map[bool]string{true: "webhook first", false: "poll first"}[webhookFirst], func(t *testing.T) {
 			g := newGitHubFixture(t)
 			source := g.source(githubmodel.PullRequestSubject{Number: 7})
-			first := g.follow(t, source, "first")
-			second := g.follow(t, source, "second")
+			first := g.follow(t, source)
+			second := g.follow(t, source)
 			g.observePullRequest(t, first, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 			run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 			pollRun := run
@@ -150,7 +150,7 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 			if !bytes.Equal(eventPayload, currentPayload) {
 				t.Errorf("immutable event payload %s differs from current payload %s", eventPayload, currentPayload)
 			}
-			late := g.followIn(t, "late", source, "late")
+			late := g.followIn(t, "late", source)
 			g.reconcileSubscription(t, late)
 			lateEntries := commitObservationEntries(t, g.entries(t, late.SessionID))
 			if len(lateEntries) != 1 || lateEntries[0].Event.(githubmodel.ObservationEvent).Sequence != entries[0].Event.(githubmodel.ObservationEvent).Sequence {
@@ -162,7 +162,7 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 
 func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "seed-check-runs")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 
 	for _, run := range []githubmodel.CheckRun{
@@ -174,7 +174,7 @@ func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T
 		g.ingest(t, normalizedCheckRunDelivery(g, run))
 	}
 
-	late := g.followIn(t, "latest-check-runs", sub.Source, "latest-check-runs")
+	late := g.followIn(t, "latest-check-runs", sub.Source)
 	g.reconcileSubscription(t, late)
 	entries := commitObservationEntries(t, g.entries(t, late.SessionID))
 	if len(entries) != 2 {
@@ -195,7 +195,7 @@ func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T
 
 func TestGitHubCheckRunSnapshotKeepsRunsWithoutAppIDsSeparate(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "missing-check-app")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	for _, run := range []githubmodel.CheckRun{
 		{RepositoryID: g.repository, HeadSHA: commitA, ID: 311, Name: "external", Status: githubmodel.CheckRunCompleted, Conclusion: new("success")},
@@ -204,7 +204,7 @@ func TestGitHubCheckRunSnapshotKeepsRunsWithoutAppIDsSeparate(t *testing.T) {
 		g.ingest(t, normalizedCheckRunDelivery(g, run))
 	}
 
-	late := g.followIn(t, "missing-check-app-late", sub.Source, "missing-check-app-late")
+	late := g.followIn(t, "missing-check-app-late", sub.Source)
 	g.reconcileSubscription(t, late)
 	entries := commitObservationEntries(t, g.entries(t, late.SessionID))
 	if len(entries) != 2 {
@@ -224,7 +224,7 @@ func TestGitHubCheckRunSnapshotKeepsRunsWithoutAppIDsSeparate(t *testing.T) {
 func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("default check runs only completed", func(t *testing.T) {
 		g := newGitHubFixture(t)
-		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "default")
+		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunQueued, "")})
 		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
@@ -253,7 +253,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("unfiltered check runs every native status", func(t *testing.T) {
 		g := newGitHubFixture(t)
 		source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun})
-		sub := g.follow(t, source, "all-states")
+		sub := g.follow(t, source)
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		want := []githubmodel.CheckRunStatus{githubmodel.CheckRunQueued, githubmodel.CheckRunWaiting, githubmodel.CheckRunPending, githubmodel.CheckRunRequested, githubmodel.CheckRunInProgress, githubmodel.CheckRunCompleted}
 		for _, status := range want {
@@ -283,7 +283,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("explicit action filter keeps raw webhook", func(t *testing.T) {
 		g := newGitHubFixture(t)
 		source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"created"}})
-		sub := g.follow(t, source, "created-action")
+		sub := g.follow(t, source)
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitA, githubmodel.CheckRunQueued, "")))
 		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
@@ -309,7 +309,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("commit status selects generated native facts", func(t *testing.T) {
 		g := newGitHubFixture(t)
 		source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventStatus})
-		sub := g.follow(t, source, "statuses")
+		sub := g.follow(t, source)
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		status := commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)
 		g.ingest(t, normalizedCommitStatusDelivery(g, status))
@@ -331,7 +331,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 	g := newGitHubFixture(t)
 	subject := githubstate.SubjectKey{RepositoryID: g.repository, Kind: "pull_request", Key: "7"}
-	statusSub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventStatus}), "statuses")
+	statusSub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventStatus}))
 	g.observePullRequest(t, statusSub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	g.pollCommitStatuses(t, subject, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 50, "ci/unit", githubmodel.CommitStatusPending), commitStatusObservation(g, commitA, 3, "security", githubmodel.CommitStatusFailure)})
 	g.pollCommitStatuses(t, subject, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)})
@@ -349,7 +349,7 @@ func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 		t.Errorf("current contexts = %d, want two", got)
 	}
 
-	runSub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "rerun")
+	runSub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}))
 	g.observePullRequest(t, runSub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	for _, state := range []struct {
 		status     githubmodel.CheckRunStatus
@@ -378,7 +378,7 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			g := newGitHubFixture(t)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "fenced")
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 			key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: test.keyEvent}
 			lease, err := g.state.Acquire(t.Context(), key)
@@ -423,7 +423,7 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 
 func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "retained")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 	if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
@@ -454,7 +454,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
 		t.Errorf("mailbox copies after cleanup = %d, want one", got)
 	}
-	late := g.followIn(t, "late", g.source(githubmodel.PullRequestSubject{Number: 7}), "late")
+	late := g.followIn(t, "late", g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.reconcileSubscription(t, late)
 	if got := len(commitObservationEntries(t, g.entries(t, late.SessionID))); got != 1 {
 		t.Errorf("late current state = %d, want one", got)
@@ -463,7 +463,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 
 func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "typed-completion")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
@@ -561,7 +561,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "check")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	started := now().Add(-time.Minute)
 	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
@@ -597,7 +597,7 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "checks")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
