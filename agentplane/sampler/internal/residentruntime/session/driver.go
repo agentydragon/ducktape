@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -37,6 +38,10 @@ type Driver struct {
 	// continuation is the Session's last completed response that a later request may continue. Only one provider
 	// call runs at a time per Driver.
 	continuation *continuation.Response
+	// socket is the Session's Responses WebSocket on a WEBSOCKET continuation route, opened with the handshake that
+	// socketKey names. A continuation on such a route is one of this socket's responses.
+	socket    *responses.Socket
+	socketKey string
 }
 
 type Dependencies struct {
@@ -118,6 +123,7 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 		heartbeatDone <- err
 	}()
 	activeCommand, executionErr := r.execute(executionCtx, sessionID, owner)
+	r.closeSocket()
 	cancelExecution()
 	heartbeatErr := <-heartbeatDone
 	reason := releaseSettled

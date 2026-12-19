@@ -6,8 +6,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/continuation"
 )
 
-// ContinuationShape continues a stored response with `previous_response_id`. `client_metadata` names the turn, so a
-// continuation may change it. Settings validation allows continuation only on routes that store responses.
+// ContinuationShape continues a response with `previous_response_id`. `client_metadata` names the turn, so a
+// continuation may change it. Over HTTP the provider must store the response, which settings validation requires;
+// over a WebSocket the socket holds its last response.
 var ContinuationShape = continuation.Shape{
 	History:  "input",
 	Volatile: []string{"client_metadata"},

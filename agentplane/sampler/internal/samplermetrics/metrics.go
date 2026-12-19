@@ -495,6 +495,11 @@ const (
 	ContinuationSent ContinuationOutcome = "continued"
 	// ContinuationRefused: the provider refused the continued request before streaming; it was resent in full.
 	ContinuationRefused ContinuationOutcome = "refused"
+	// ContinuationLost: the Session's WebSocket failed before the response started, as when the provider closed it
+	// while idle; the request was resent in full on a new socket.
+	ContinuationLost ContinuationOutcome = "lost"
+	// ContinuationNoSocket: the WebSocket handshake failed, so the request went over HTTP in full.
+	ContinuationNoSocket ContinuationOutcome = "no_socket"
 )
 
 func ProviderContinuation(ctx context.Context, route string, outcome ContinuationOutcome) {

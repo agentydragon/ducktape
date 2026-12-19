@@ -15,6 +15,7 @@ go_library(
         "observations.go",
         "provider.go",
         "responses.go",
+        "socket.go",
         "stored.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/providers/responses",
@@ -30,7 +31,9 @@ go_library(
         "//agentplane/sampler/internal/continuation",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/providerio",
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/protocol",
+        "@com_github_coder_websocket//:websocket",
     ],
 )
 
