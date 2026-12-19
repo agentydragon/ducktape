@@ -115,10 +115,40 @@ private def queued : IO Unit := do
         throw (IO.userError "ignored the queued closure's edge to the changed cell")
     | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
 
+/-- A one-element array initializer costs more than the throw. This real
+projected result cannot transfer even user throws at every identical bound.
+It does not refute comparison at separately sufficient bounds. -/
+private def arrayBoundary : IO Unit := do
+  let stop := (1, Stmt.throw (.bool true))
+  let init := (2, Stmt.decl .const "hidden" (.arr [.null]))
+  let mk := fun rows => Program.mk "entry" [⟨"entry", [], rows, []⟩]
+  let p := mk [stop, init]
+  let q := mk [init, stop]
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .exchanged _ choice _ (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true) |
+    throw (IO.userError "expected projected array pivot without a family")
+  unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
+  let script := steps.materialize
+  unless script == some [0] do throw (IO.userError "expected a single array exchange")
+  if (PrivateThrow.check? work script).isSome then
+    throw (IO.userError "accepted a declaration with a different budget")
+  match src : Machine.runProgram World.probe [] 4 p, dst : Machine.runProgram World.probe [] 4 q with
+  | .throw (.bool true) s, .fuel =>
+    have _different : ¬ EndingsAt (Machine.runProgram World.probe [] 4 p) (Machine.runProgram World.probe [] 4 q) := by
+      rw [src, dst]
+      intro h
+      exact (h.user (.bool true) (snapshot s (.bool true))).mp ⟨rfl, rfl⟩
+    pure ()
+  | _, _ => throw (IO.userError "expected a throw and exhaustion at four")
+  for prog in [p, q] do
+    let .throw (.bool true) _ := Machine.runProgram World.probe [] 128 prog |
+      throw (IO.userError "expected both sufficient-budget throws")
+
 public def main : IO Unit := do
   primitive (.str "interrupted") (.str "interrupted")
   primitive (.num 17) (.num 17) (alias := true)
   queued
+  arrayBoundary
   let p := program false (.var "hidden")
   let q := program true (.var "hidden")
   let pair ← IO.ofExcept (checkProbePair p q)
