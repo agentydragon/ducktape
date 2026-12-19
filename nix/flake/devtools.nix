@@ -26,8 +26,8 @@ let
   };
   buildBuddyRunnerTools = builtins.attrValues buildBuddyRunnerPackages;
 
-  # All hooks in .pre-commit-config.yaml use this shared Nix tool environment.
-  preCommitPackages = [
+  # Tools installed before pre-commit selects its hooks.
+  preCommitBootstrapPackages = [
     buildBuddyRunnerPackages.bb
     ducktapePkgs.bbr
     ducktapePkgs.ducktape-git-hooks
@@ -47,8 +47,11 @@ let
     pkgs.kubeconform
     pkgs.tflint
     checkov
-    rustToolchain.rustfmt
   ];
+
+  # Developer and agent environments also support running the hooks offline.
+  preCommitRustfmt = rustToolchain.rustfmt;
+  preCommitPackages = preCommitBootstrapPackages ++ [ preCommitRustfmt ];
 
   # Shared developer tool core used by `.#devtools` and Claude Code web's
   # Home Manager profile. The devShell and `.#devtools` also include
@@ -124,6 +127,8 @@ in
     buildBuddyRunnerTools
     localOnlyPackages
     preCommitPackages
+    preCommitBootstrapPackages
+    preCommitRustfmt
     systemLibs
     devToolPackages
     ;
