@@ -28,6 +28,7 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
@@ -265,70 +266,9 @@ class SandboxController(Construct):
             service_account=account,
             database_url=database_url,
         )
-        client = workload_tls.mount_client_certificate(
-            environments_scope, container=environments_workload.container, name="environments"
+        mount_settings(
+            environments_scope, env, environments_workload, authority, runtime_proxy_readers, template_writers
         )
-        proxy_client = workload_tls.mount_client_certificate(
-            environments_scope, container=environments_workload.container, name="environments-runtime-proxy"
-        )
-        workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
-        serving = config_pb2.EnvironmentService(
-            rpc=client.spiffe_listener(environments.port.number),
-            policy_namespace=namespace,
-            service_readers=sorted(authority.service_readers),
-            service_managers=sorted(authority.service_managers),
-            service_launchers=sorted(authority.service_launchers),
-            service_operators=sorted(authority.service_operators),
-            wake_service_callers=sorted(authority.wake_service_callers),
-            wake_executors=sorted(authority.wake_executors),
-            service_delegation=authority.service_delegation,
-            runtime_proxy=config_pb2.RuntimeProxy(
-                runner_security=proxy_client.mtls(),
-                readers=sorted(runtime_proxy_readers),
-                controller_callers=[SANDBOX_CONTROLLER_URI],
-            ),
-            runtime_catalog=env.runtime_catalog,
-            resource_metrics=(
-                config_pb2.ResourceMetrics(
-                    url=f"{mimir.GATEWAY_URL}/prometheus",
-                    request_timeout=Duration(seconds=3),
-                    max_sample_age=Duration(seconds=150),
-                )
-                if env.resource_metrics_enabled
-                else None
-            ),
-            # Rendered only when set, like the other opt-in keys.
-            independent_volume_defaults=env.independent_volume_defaults or None,
-            template_writers=sorted(template_writers),
-        )
-        environments_settings = config_pb2.Settings(
-            environment_service=serving,
-            policy_service=peertls_config_pb2.PolicyServicePeer(
-                target=policy_controller.tls_service(namespace).authority,
-                tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
-            ),
-            runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
-            runner_security=client.mtls(),
-            # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
-            identity_claims=config_pb2.IdentityClaims(
-                enabled=config_pb2.IdentityClaims.Enabled(
-                    request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)
-                )
-            ),
-            namespace=namespace,
-            metrics_bind_address=f":{_METRICS_PORT.number}",
-            health_probe_bind_address=f":{_HEALTH_PORT}",
-            runner_gateway_target=environments.authority,
-            lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
-            record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
-        )
-        SettingsFile(
-            environments_scope,
-            "settings",
-            metadata=ApiObjectMetadata(name="environments-settings", namespace=namespace),
-            content=yaml_config(environments_settings),
-            path="/etc/agentplane-environments/config.yaml",
-        ).mount_into(environments_workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add the scoped receiver network policy and metrics scrape."""
@@ -439,3 +379,95 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
     RoleBinding(
         scope, "role-binding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)
+
+
+def platform_authority(env: Environment) -> EnvironmentServiceAuthority:
+    return environment_service_authority(
+        env,
+        launchers=actions.orchestration_callers(env),
+        operator_service_callers=OPERATOR_SERVICE_CALLERS,
+        wake_service_callers=WAKE_SERVICE_CALLERS,
+        delegate_to_actions=environment_service_delegation_actor(env) is not None,
+    )
+
+
+PLATFORM_TEMPLATE_WRITERS = frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI})
+
+
+def mount_settings(
+    scope: Construct,
+    env: Environment,
+    workload: ServiceWorkload,
+    authority: EnvironmentServiceAuthority,
+    runtime_proxy_readers: Iterable[str],
+    template_writers: Set[str],
+    *,
+    embedded: bool = False,
+) -> None:
+    namespace = env.namespace
+    environments = environment_service.environments_service(namespace)
+    client = workload_tls.mount_client_certificate(scope, container=workload.container, name="environments")
+    proxy_client = workload_tls.mount_client_certificate(
+        scope, container=workload.container, name="environments-runtime-proxy"
+    )
+    if not embedded:
+        workload_tls.mount_trust_bundle(scope, workload.container)
+    serving = config_pb2.EnvironmentService(
+        rpc=client.spiffe_listener(environments.port.number),
+        policy_namespace=namespace,
+        service_readers=sorted(authority.service_readers),
+        service_managers=sorted(authority.service_managers),
+        service_launchers=sorted(authority.service_launchers),
+        service_operators=sorted(authority.service_operators),
+        wake_service_callers=sorted(authority.wake_service_callers),
+        wake_executors=sorted(authority.wake_executors),
+        service_delegation=authority.service_delegation,
+        runtime_proxy=config_pb2.RuntimeProxy(
+            runner_security=proxy_client.mtls(),
+            readers=sorted(runtime_proxy_readers),
+            controller_callers=[SANDBOX_CONTROLLER_URI],
+        ),
+        runtime_catalog=env.runtime_catalog,
+        resource_metrics=(
+            config_pb2.ResourceMetrics(
+                url=f"{mimir.GATEWAY_URL}/prometheus",
+                request_timeout=Duration(seconds=3),
+                max_sample_age=Duration(seconds=150),
+            )
+            if env.resource_metrics_enabled
+            else None
+        ),
+        # Rendered only when set, like the other opt-in keys.
+        independent_volume_defaults=env.independent_volume_defaults or None,
+        template_writers=sorted(template_writers),
+    )
+    environments_settings = config_pb2.Settings(
+        environment_service=serving,
+        policy_service=peertls_config_pb2.PolicyServicePeer(
+            target=policy_controller.tls_service(namespace).authority,
+            tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+        ),
+        runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+        runner_security=client.mtls(),
+        # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
+        identity_claims=config_pb2.IdentityClaims(
+            enabled=config_pb2.IdentityClaims.Enabled(
+                request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)
+            )
+        ),
+        namespace=namespace,
+        metrics_bind_address="0" if embedded else f":{_METRICS_PORT.number}",
+        health_probe_bind_address=f":{_HEALTH_PORT}",
+        runner_gateway_target=environments.authority,
+        lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
+        record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
+    )
+    SettingsFile(
+        scope,
+        "settings",
+        metadata=ApiObjectMetadata(
+            name="sessions-environments-settings" if embedded else "environments-settings", namespace=namespace
+        ),
+        content=yaml_config(environments_settings),
+        path="/etc/agentplane-environments/config.yaml",
+    ).mount_into(workload.container, env=CONFIG_FILE_ENV)

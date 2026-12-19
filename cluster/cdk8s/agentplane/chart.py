@@ -16,7 +16,6 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
 
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import crossplane_provider_agentplane, namespaces, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -131,7 +130,6 @@ def environment_chart(
     sandbox_pod.add_tool_config(chart, env)
     app_caller = {app_account: app_component.service(env.namespace).pods}
     orchestration_callers = actions.orchestration_callers(env)
-    environment_delegation_actor = sandbox_controller.environment_service_delegation_actor(env)
     history_delegation_actor = (
         ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
         if actions.history_service_delegation_enabled(env)
@@ -230,16 +228,10 @@ def environment_chart(
         "sandbox-controller",
         env,
         environments_image=f"{image_automation.GITLAB_REGISTRY}/agentplane-environments:unset",
-        authority=sandbox_controller.environment_service_authority(
-            env,
-            launchers=orchestration_callers,
-            operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
-            wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=environment_delegation_actor is not None,
-        ),
+        authority=sandbox_controller.platform_authority(env),
         runtime_proxy_readers=(),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
-        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        template_writers=sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,

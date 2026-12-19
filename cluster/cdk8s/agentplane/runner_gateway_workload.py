@@ -17,6 +17,9 @@ from cdk8s_plus_34 import (
     EnvValue,
     MemoryResources,
     PercentOrAbsolute,
+    Role,
+    RoleBinding,
+    RolePolicyRule,
     ServiceAccount,
     k8s,
 )
@@ -51,16 +54,19 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     runner_gateway,
     runtime_gateway,
+    sandbox_controller,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
+from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
+from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, ServiceRef
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
@@ -105,6 +111,13 @@ def _add_dispatcher_workload(
         scope,
         env,
         serves=[endpoint],
+        extra_ports=[
+            Port(
+                name="environments", number=environment_service.environments_service(env.namespace).pod_port
+            ).container_port()
+        ]
+        if env.embed_environment_api
+        else [],
         container=endpoint.name,
         image=image,
         env_variables={database_env: database_url, **(container_env or {})},
@@ -128,7 +141,7 @@ def _add_dispatcher_workload(
         telemetry_enabled=True,
         metrics_enabled=True,
         service_account=service_account,
-        automount_service_account_token=False,
+        automount_service_account_token=env.embed_environment_api,
         registry_secret_name=registry_secret_name,
         placement=placement,
         go_memory_limit=True,
@@ -177,7 +190,6 @@ class RunnerGateway(Construct):
             prerequisites,
             "account",
             metadata=ApiObjectMetadata(name=endpoint.name, namespace=namespace),
-            # Sessions reads and wakes Sandboxes through EnvironmentService; it has no Kubernetes API access.
             automount_token=False,
         )
         workload_tls.certificate(
@@ -212,6 +224,38 @@ class RunnerGateway(Construct):
             memory_limit=memory_limit,
             service_account=account,
         )
+        if env.embed_environment_api:
+            api = Construct(sessions, "environment-api")
+            meta = ApiObjectMetadata(name="sessions-environment-api", namespace=namespace)
+            role = Role(
+                api,
+                "role",
+                metadata=meta,
+                rules=[
+                    RolePolicyRule(
+                        resources=[custom_resource("", "pods"), custom_resource("", "serviceaccounts")],
+                        verbs=["get", "list", "watch"],
+                    ),
+                    # Independent volume management, separate from workload reconciliation.
+                    RolePolicyRule(
+                        resources=[custom_resource("", "persistentvolumeclaims")], verbs=["get", "create", "delete"]
+                    ),
+                    RolePolicyRule(resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get"]),
+                ],
+            )
+            RoleBinding(api, "binding", metadata=meta, role=role).add_subjects(account)
+            sessions_workload.container.env.add_variable(
+                sandbox_controller.DATABASE_URL_ENV, Database.ENVIRONMENTS.url(api, namespace=namespace)
+            )
+            sandbox_controller.mount_settings(
+                api,
+                env,
+                sessions_workload,
+                sandbox_controller.platform_authority(env),
+                (),
+                sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
+                embedded=True,
+            )
         serving_tls = workload_tls.mount_service_certificate(
             sessions, container=sessions_workload.container, name="sessions"
         )
@@ -248,6 +292,7 @@ class RunnerGateway(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
+            embed_environment_api_only=env.embed_environment_api or None,
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
@@ -304,6 +349,10 @@ class RunnerGateway(Construct):
             *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
+        if self.env.embed_environment_api:
+            outbound.append(EgressRule.to_entities(Entity.KUBE_APISERVER))
+            if self.env.resource_metrics_enabled:
+                outbound.append(mimir.GATEWAY.egress())
         NetworkPolicy(
             self,
             "sessions-network-policy",
