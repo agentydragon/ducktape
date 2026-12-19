@@ -134,6 +134,7 @@ grafana_dashboard_visual_test(
     tags = ["manual"],
     deps = [
         "//devinfra/testing:undeclared_outputs",
+        "//grafana/visual_tests:fixture_codec",
         "//grafana/visual_tests:recorded",
         "//grafana/visual_tests:renderer_spike_fixtures",
         "//grafana/visual_tests:visual_harness",

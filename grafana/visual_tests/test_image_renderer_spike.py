@@ -19,6 +19,7 @@ from docker.models.networks import Network
 from python.runfiles import Runfiles
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from grafana.visual_tests.fixture_codec import expand_fixture
 from grafana.visual_tests.recorded import recorded_result, validate_fixture
 from grafana.visual_tests.renderer_spike_fixtures import load_images
 from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
@@ -41,7 +42,7 @@ class Recording:
 def recording() -> Recording:
     root = Runfiles.CreateOrRaise().root()
     dashboard = json.loads((root / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text())
-    fixture = json.loads((root / os.environ["GRAFANA_FIXTURE_RLOCATION"]).read_text())
+    fixture = expand_fixture(json.loads((root / os.environ["GRAFANA_FIXTURE_RLOCATION"]).read_text()))
     validate_fixture(dashboard, fixture)
     if os.environ.get("INJECT_QUERY_ERROR") == "1":
         dashboard["panels"] = [panel for panel in dashboard["panels"] if panel.get("id") == 26]
