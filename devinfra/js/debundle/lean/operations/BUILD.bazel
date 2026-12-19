@@ -2618,7 +2618,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_joint_placement",
-        ":operations_property_read_audit",
+        ":operations_property_read",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
     ],
@@ -4932,10 +4932,9 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_machine_expression",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic_recognition",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -4971,10 +4970,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.conditional",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declarationBudget",
-        "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
-        "EsmSplit.Approaches.Operations.MachineProjection.Reads.stableBinding",
         "EsmSplit.Approaches.Operations.MachineProjection.destination?",
         "EsmSplit.Approaches.Operations.MachineProjection.directBinary?",
         "EsmSplit.Approaches.Operations.MachineProjection.intrinsic?",
@@ -5594,6 +5591,13 @@ executable_test(
 )
 
 executable_test(
+    name = "operations_machine_registry_test",
+    src = "Operations/MachineRegistryTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
+executable_test(
     name = "operations_machine_dense_spread_test",
     src = "Operations/MachineDenseSpreadTest.lean",
     module_system = True,
@@ -5815,7 +5819,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_joint_placement",
-        ":operations_record_rotation_audit",
+        ":operations_record_rotation",
         ":operations_schedule",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
@@ -11844,7 +11848,7 @@ executable_test(
     src = "Operations/ReachedFieldsTest.lean",
     module_system = True,
     deps = [
-        ":operations_record_rotation_audit",
+        ":operations_record_rotation",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

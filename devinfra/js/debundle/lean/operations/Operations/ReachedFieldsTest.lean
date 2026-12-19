@@ -1,6 +1,6 @@
 module
 
-import Operations.RecordRotationAudit
+import Operations.RecordRotation
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -37,10 +37,8 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
     | throw (IO.userError "ordinary lookup missed the inherited key")
   unless observed == 11 && (ReachedRecord.field? inherited addr record.env owner "prototypeKey").isNone do
     throw (IO.userError "read an inherited value as own")
-  -- Both all-fuel certificates give the same post-state at their respective
-  -- thresholds (width + 3 levels, or 6 * width + 6 machine ticks).
+  -- Setup and return cost six ticks; each property adds six more.
   unless ReachedRecord.width record == count do throw (IO.userError "wrong record width")
-  have _ := built.eval World.probe []
   have _ := built.machine World.probe []
   let ticks := count*6+6
   let state := linkState World.probe [] linked.ready

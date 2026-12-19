@@ -26,7 +26,7 @@ theorem callee (read : w.StableRead (.binding binding) (.identity identity))
     (Machine.run (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
       Machine.run n (.args env es, .newArgs (.host identity) :: k) := by
   funext s
-  exact (Evaluates.beforeArguments (Reads.stableBinding (s := s) (env := env) read plain) es k n).2
+  exact (Evaluates.beforeArguments (Evaluates.stableBinding (s := s) (env := env) read plain) es k n).2
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation)
 at the reached state. The argument proof supplies the values and remaining

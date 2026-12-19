@@ -1,7 +1,7 @@
 module
 
 import Operations.JointPlacement
-import Operations.RecordRotationAudit
+import Operations.RecordRotation
 import Operations.StartupTransfer
 import Operations.Schedule
 import EsmSplit.CoreJS.AppendExchangeReplay
@@ -106,8 +106,11 @@ public def main : IO Unit := do
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
-    have _ := saved.checked.before w admitted []
-    have _ := saved.extendRuns comparison.runs
+    have _prefix := comparison.machine w admitted []
+    have _drained (n : Nat) : Machine.runProgram w [] n p = Machine.runProgram w [] n q :=
+      MachineCheckpoint.transfer (saved.checked.before w admitted [] n)
+    let .ok () _ := Machine.runProgram w [] referenceFuel p | throw (IO.userError "source did not drain")
+    let .ok () _ := Machine.runProgram w [] referenceFuel q | throw (IO.userError "candidate did not drain")
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")

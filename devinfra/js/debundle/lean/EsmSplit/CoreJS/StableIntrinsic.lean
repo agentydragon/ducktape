@@ -101,10 +101,6 @@ theorem ValueShape.evaluate {d : StableIntrinsic} {e : Expr} (shape : ValueShape
         rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw direct env n, kind]
         exact ⟨_, rfl⟩⟩
 
-def evalValue? (d : StableIntrinsic) (e : Expr) : Option (PLift (Evaluates d e)) := do
-  let ⟨shape⟩ ← d.recognize? e
-  return ⟨shape.evaluate⟩
-
 end StableIntrinsic
 
 end CoreJS
