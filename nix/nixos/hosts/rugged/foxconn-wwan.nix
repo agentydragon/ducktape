@@ -316,6 +316,10 @@ in
       "" # clear systemd's list-merge so our value replaces the unit's default
       "${pkgs.modemmanager}/sbin/ModemManager --test-low-power-suspend-resume"
     ];
+    # With that flag, SIGTERM makes MM wait on sleep preparation until systemd's 90 s
+    # stop timeout kills it, stalling `nixos-rebuild switch` with NetworkManager already
+    # stopped (no network). Observed 2026-12-18.
+    systemd.services.ModemManager.serviceConfig.TimeoutStopSec = "10s";
 
     # Investigation-only; a systemd switch attaches the kprobe immediately,
     # and systemd restarts it on future boots. It does not alter modem policy.
