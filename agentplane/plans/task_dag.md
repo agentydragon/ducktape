@@ -1265,6 +1265,7 @@ flowchart LR
     SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
+    SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1605,6 +1606,19 @@ compaction.
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
 thread.
+
+### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
+
+**Decision, unscheduled (operator, 2026-12-19).** Direct Anthropic Messages calls bypass LLM ingress
+and LiteLLM, so they leave no Langfuse generation. A Responses WebSocket turn's generation carries
+its Session but not its step or attempt: LiteLLM copies each turn's metadata from the handshake
+([plan](../sampler/plans/incremental_input.md#websocket-path)). Alternatives: route the
+Anthropic routes through LLM ingress and LiteLLM; add Sampler-side Langfuse export, possibly optional
+per route ([sketch](../sampler/plans/anthropic.md#optional-langfuse-export)); or both. No
+recommendation yet. Question for review: which calls must reach Langfuse, with which attribution?
+
+**Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
+the gaps.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 

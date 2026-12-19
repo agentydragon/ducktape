@@ -4221,6 +4221,8 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    websockets:
+      max_connections: 50
 immutable: false
 ---
 apiVersion: cilium.io/v2
