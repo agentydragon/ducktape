@@ -660,6 +660,24 @@ uninitialized read or a write to a read-only binding can leave `area`
 initialized to 42 instead of uninitialized on the same throw, even when
 the addresses are disjoint.
 
+**Arithmetic order and cuts (test only).** [ArithmeticScan](Operations/ArithmeticScan.lean)
+classifies each dense source slot once. The caller projects slots through
+the source keys to the indexed linked rows. A lexical declaration can read
+numbers and linked variables with addition and multiplication. An assignment
+at the root of its initializer also writes the inner destination. Calls,
+unresolved bindings and other unsupported rows remain barriers. The existing
+frontier checks the proposed order. [Both runners](Operations/ArithmeticScanTest.lean)
+show why passing this check alone cannot justify a swap on an abrupt exit.
+
+[ArithmeticCuts](Operations/ArithmeticCuts.lean) derives predecessors from
+source order, ranks and conflicts in the proof. The checker never enumerates
+pairs. At a closed cut enabling a read, earlier writers of its cell have
+run and later writers have not. The caller still supplies the initial
+invariant, preservation on normal steps and equal results for enabled
+inversions. The [two-slot test](Operations/ArithmeticCutsTest.lean) discharges
+these obligations for occurrences 2 and 5 after the prefix `0134`. This
+local comparison leaves the six whole-layout blockers above open.
+
 **Reached calls (test only).** At a checked cut, [call effects](Operations/ReachedCallEffects.lean)
 turn frontier independence into a pair exchange for a nullary reader
 and a lexical peer, or a captured counter writer and a literal marker.

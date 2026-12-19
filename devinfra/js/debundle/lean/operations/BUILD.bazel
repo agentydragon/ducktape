@@ -11972,3 +11972,74 @@ lean_proof_test(
     ],
     deps = [":operations_reached_call_guard"],
 )
+
+lean_library(
+    name = "operations_arithmetic_scan",
+    testonly = True,
+    srcs = ["Operations/ArithmeticScan.lean"],
+    module_system = True,
+    deps = [":operations_scalar_schedule"],
+)
+
+executable_test(
+    name = "arithmetic_scan_test",
+    src = "Operations/ArithmeticScanTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_scan",
+    ],
+)
+
+lean_proof_test(
+    name = "arithmetic_scan_axioms_test",
+    modules = ["Operations.ArithmeticScan"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticScan.hitRow",
+    ],
+    deps = [":operations_arithmetic_scan"],
+)
+
+lean_library(
+    name = "operations_arithmetic_cuts",
+    testonly = True,
+    srcs = ["Operations/ArithmeticCuts.lean"],
+    module_system = True,
+    deps = [":operations_arithmetic_scan"],
+)
+
+lean_proof_test(
+    name = "arithmetic_cuts_axioms_test",
+    modules = ["Operations.ArithmeticCuts"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArithmeticCuts.cuts",
+        "EsmSplit.Approaches.Operations.ArithmeticCuts.guardWindow",
+        "EsmSplit.Approaches.Operations.ArithmeticCuts.plan",
+        "EsmSplit.Approaches.Operations.ArithmeticCuts.readWindow",
+    ],
+    deps = [":operations_arithmetic_cuts"],
+)
+
+test_runner(
+    name = "arithmetic_cuts_runner",
+    src = "Operations/ArithmeticCutsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_arithmetic_audit",
+        ":operations_arithmetic_cuts",
+    ],
+)
+
+js_test(
+    name = "arithmetic_cuts_test",
+    data = [
+        "fixtures/cli/arithmetic_order/entry.mjs",
+        ":arithmetic_cuts_runner",
+    ],
+    entry_point = "arithmetic_cuts_test.mjs",
+    env = {
+        "CUT_RUNNER": "$(rootpath :arithmetic_cuts_runner)",
+        "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
+    },
+)
