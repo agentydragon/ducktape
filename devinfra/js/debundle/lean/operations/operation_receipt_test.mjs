@@ -27,7 +27,7 @@ function fixture(source) {
     }
     return { out, verdict };
   }
-  function authored(status, requests, flags = [], options = ["--keep-going"]) {
+  function authored(status, requests, flags = [], options = ["--renames=on"]) {
     const owners = Object.keys(requests);
     const modules = path.join(dir, "modules");
     mkdirSync(modules);
@@ -139,7 +139,7 @@ for (const flags of [[], ["--lower-all"]]) {
     const duplicate = { ...request, units: [1] };
     const { verdict } = fixture(source).run(1, [...flags, "--keep-going"], [request, duplicate]);
     assert.match(verdict.reason, /unknownHost/);
-    assert.deepEqual(verdict.accepted, [1]);
+    assert.deepEqual(verdict.checks[0].ids, [1]);
     assert.deepEqual(
       verdict.refused.map((r) => [r.operation, r.request]),
       [[2, duplicate]]
@@ -151,42 +151,34 @@ for (const flags of [[], ["--lower-all"]]) {
   });
 }
 
-for (const sequential of [true, false]) {
-  test("one layout guarantee per checked transition; sequential=" + sequential, () => {
-    const f = fixture(`
+test("one layout guarantee for the complete authored graph", () => {
+  const f = fixture(`
       function left(n) { return n === 0 ? 1 : right(n - 1); }
       function right(n) { return n === 0 ? 0 : left(n - 1); }
       function answer() { return right(5); }
       export {answer};`);
-    const run = f.authored(
-      0,
-      { left: ["right"], right: ["left"], answer: ["right"] },
-      sequential ? ["--sequential"] : []
-    );
-    assert.equal(run.verdict.renameMembers, true);
-    const { accepted, checks, guarantees } = run.verdict;
-    assert.deepEqual(accepted, [1, 2, 3]);
-    assert.deepEqual(
-      checks.map((c) => c.ids),
-      [[1, 2, 3]]
-    );
-    assert.deepEqual(
-      guarantees.map(({ operation, level, coverage }) => [operation, level, coverage]),
-      [1].map((id) => [id, "all-outcomes", "covered"])
-    );
-    f.replay(run);
-  });
-}
+  const run = f.authored(0, { left: ["right"], right: ["left"], answer: ["right"] }, []);
+  assert.equal(run.verdict.renameMembers, true);
+  const { checks, guarantees } = run.verdict;
+  assert.deepEqual(
+    checks.map((c) => c.ids),
+    [[1, 2, 3]]
+  );
+  assert.deepEqual(
+    guarantees.map(({ operation, level, coverage }) => [operation, level, coverage]),
+    [1].map((id) => [id, "all-outcomes", "covered"])
+  );
+  f.replay(run);
+});
 
 const loaderSource = `
     function loader() { return import("./main/loader.mjs"); }
     function usable() { return 10; }
     export { loader,usable };`;
 
-test("batch refusal is final even with keep-going", () => {
+test("batch refusal retains the complete request", () => {
   const run = fixture(loaderSource).authored(1, { loader: [], usable: [] });
-  const { batchCheck, batchRefusal, accepted } = run.verdict;
-  assert.deepEqual(accepted, []);
+  const { batchCheck, refusal: batchRefusal } = run.verdict;
   assert.equal(run.verdict.checks, undefined);
   assert.deepEqual(batchCheck.ids, [1, 2]);
   assert.deepEqual(
@@ -199,11 +191,17 @@ test("batch refusal is final even with keep-going", () => {
   );
 });
 
-test("sequential mode cannot drop a refused owner from a declared chunk row", () => {
-  const { verdict } = fixture(loaderSource).authored(1, { loader: [], usable: [] }, ["--sequential"]);
-  assert.match(verdict.reason, /chunk refused as one step/);
-  assert.equal(verdict.checks, undefined);
-});
+for (const flag of ["--sequential", "--exclude", "--keep-going"]) {
+  test("authored layouts cannot opt into partial execution with " + flag, () => {
+    const f = fixture("function usable() { return 10; } export {usable};");
+    const { verdict } =
+      flag === "--keep-going"
+        ? f.authored(1, { usable: [] }, [], [flag])
+        : f.authored(1, { usable: [] }, flag === "--exclude" ? [flag, "main::usable"] : [flag]);
+    assert.match(verdict.reason, /complete batch|only available for raw/);
+    assert.equal(verdict.checks, undefined);
+  });
+}
 
 test("a rejected cycle cannot be split into singleton attempts", () => {
   const f = fixture(`
@@ -211,8 +209,8 @@ test("a rejected cycle cannot be split into singleton attempts", () => {
     function middle(load) { return load ? import("./main/middle.mjs") : start; }
     function end() { return middle(false) === start; }
     export { start, middle, end };`);
-  const run = f.authored(1, { start: ["end"], middle: ["start"], end: ["middle", "start"] }, ["--sequential"]);
-  assert.match(run.verdict.reason, /chunk refused as one step/);
+  const run = f.authored(1, { start: ["end"], middle: ["start"], end: ["middle", "start"] });
+  assert.deepEqual(run.verdict.batchCheck.ids, [1, 2, 3]);
   assert.equal(run.verdict.checks, undefined);
 });
 
@@ -221,7 +219,7 @@ for (const stop of [false, true]) {
     const f = fixture('import {item} from "./dep.mjs"; export {item};');
     f.write("dep.mjs", (stop ? "typeof missingHost;" : "") + "export const item=4;");
     const { verdict } = f.authored(stop ? 1 : 0, {}, ["--chunk", "dep=dep.mjs"]);
-    assert.deepEqual(verdict.accepted, [1]);
+    assert.deepEqual(verdict.checks[0].ids, [1]);
     assert.deepEqual(
       verdict.guarantees.map((g) => g.coverage),
       ["not-applicable"]

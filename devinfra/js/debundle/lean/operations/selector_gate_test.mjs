@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
-test("standalone selectors keep both duplicate claims refused, and publish the surviving alias", async () => {
+test("duplicate claims block the entire rename batch", async () => {
   const claims = "selector_gate/claims";
   const { verdict: strict } = runSpec(claims, { flags: ["--renames=on"], expected: 1 });
   assert.match(strict.reason, /number/);
@@ -15,15 +15,6 @@ test("standalone selectors keep both duplicate claims refused, and publish the s
     return verdict;
   }
   await check({ flags: ["--renames=off"] }, "render");
-  const partial = await check({ flags: ["--keep-going", "--renames=on"], expected: 2 }, "display");
-  assert.deepEqual(
-    partial.refused.map((r) => r.request.binding),
-    ["a", "b"]
-  );
-  assert.deepEqual(
-    partial.renames.map((r) => r.binding),
-    ["render"]
-  );
 });
 
 test("two public names follow a captured write, but the startup snapshot cannot precede it", async () => {

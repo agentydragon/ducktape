@@ -266,9 +266,8 @@ Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
 entry, even inside batches. Neither `import_order` nor the planner's
 `.exact []` sentinel supplies the missing row. [Resolved.steps](Operations/Resolved.lean)
-freezes the requests once for both batch and sequential callers. One
-chunk is indivisible because there is no authored intermediate entry
-row. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
+freezes the requests once for a single atomic batch. Neither a prefix
+of owners nor a subset of aliases can publish. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
 side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
 checks that the resulting operations reproduce the emitted tree.
 `split_intervals` cannot supply owners or requests.

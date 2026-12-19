@@ -115,13 +115,6 @@ test("a same-body substitute is not the registered export", () => {
   assert.match(run("wrong", 1, { callback: "other" }).verdict.reason, /not the configured export/);
 });
 
-test("pin the accepted owner and rename IDs before publication", () => {
-  const flags = ["--keep-going"];
-  assert.deepEqual(run("kept", 0, { accepted: [1, 2, 3] }, flags).verdict.accepted, [1, 2, 3]);
-  assert.match(run("lost", 1, { accepted: [1, 2] }, flags).verdict.reason, /accepted callback IDs/);
-  assert.match(run("unpinned", 1, {}, flags).verdict.reason, /pinned/);
-});
-
 test("registration cannot bypass certification or combine worlds", () => {
   run("preview", 1, {}, ["--placement-only"]);
   run("world", 1, {}, ["--host-promise", "ecmascript"]);
@@ -130,7 +123,7 @@ test("registration cannot bypass certification or combine worlds", () => {
   run("compilation", 1, {}, ["--reference-string-compilation"]);
 });
 
-test("a refused earlier edit leaves a hole in the required pin", () => {
+test("a refused earlier edit blocks callback publication", () => {
   // Attempting to rename spare to live collides with the original declaration.
   write(
     "modules/extra.yaml",
@@ -140,12 +133,7 @@ members:
     selector: {binding: {name: spare, kind: variable_declarator}}
 `
   );
-  const flags = ["--keep-going"];
-  const { verdict } = run("partial", 2, { accepted: [1, 2, 4] }, flags);
-  assert.deepEqual(verdict.accepted, [1, 2, 4]);
-  assert.deepEqual(
-    verdict.refused.map((r) => [r.operation, r.category]),
-    [[3, "collision"]]
-  );
-  assert.match(run("compressed", 1, { accepted: [1, 2, 3] }, flags).verdict.reason, /accepted callback IDs/);
+  const { verdict } = run("collision", 1);
+  assert.match(verdict.reason, /live/);
+  assert.equal(verdict.renames, undefined);
 });

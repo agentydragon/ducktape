@@ -106,8 +106,7 @@ exception value can leave different heaps. Preserve the original
 
 **R · One authored graph.** [Resolved](Operations/Resolved.lean) requires
 explicit requests for the entry, each authored chunk and each emitted
-owner. One step contains the chunk's entire layout; neither failure nor
-exclusion regenerates its rows. The CLI rejects `split_intervals` and
+owner. The CLI checks all chunks and requested renames atomically. The CLI rejects `split_intervals` and
 does not propose helper files during publication. Raw logs already require declared requests for moves,
 batches and phases. [Graph](Operations/Graph.lean) checks a declared batch
 against final ownership, builds each touched file once and reports failure

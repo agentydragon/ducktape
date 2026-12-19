@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
@@ -16,7 +16,7 @@ export function runSpec(
     ecmascript = false,
     flags = [],
     chunks = [],
-    exclude = [],
+    modules,
     expected = 0,
     preview,
   } = {}
@@ -30,6 +30,8 @@ export function runSpec(
     source = path.join(tmp, entry);
     copyFileSync(path.join(root, entry + ".txt"), source);
   }
+  const manifest = path.join(tmp, "selectors.json");
+  if (modules) writeFileSync(manifest, JSON.stringify(modules.map((file) => path.join(root, "modules", file))));
   const args = [
     ...(ecmascript ? ["--host-promise", "ecmascript"] : ["--deployment", path.join(fixtures, "deployment.json")]),
     "--lower-all",
@@ -40,8 +42,8 @@ export function runSpec(
     path.join(root, "modules"),
     "--chunk",
     "main=" + entry,
+    ...(modules ? ["--modules-manifest", manifest] : []),
     ...chunks.flatMap((chunk) => ["--chunk", chunk]),
-    ...exclude.flatMap((owner) => ["--exclude", owner]),
     source,
     out,
   ];

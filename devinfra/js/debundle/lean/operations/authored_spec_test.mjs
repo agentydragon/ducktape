@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -31,15 +31,6 @@ function run(name, { entry = source, spec = config, owners = modules, flags = []
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
-}
-
-function subsetConfig(name, owners) {
-  const spec = path.join(tmp, name + ".yaml");
-  writeFileSync(
-    spec,
-    readFileSync(config, "utf8").split("chunk_imports:")[0] + "chunk_imports: {main: " + moduleImports(owners) + "}\n"
-  );
-  return spec;
 }
 
 // Deployment checks and the model-stop control keep all moved declarations in order.
@@ -79,17 +70,6 @@ function observe(entry) {
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
-}
-
-function tree(dir, prefix = "") {
-  const files = {};
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const relative = path.join(prefix, entry.name);
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) Object.assign(files, tree(file, relative));
-    else files[relative] = readFileSync(file, "utf8");
-  }
-  return files;
 }
 
 async function load(dir, file) {
@@ -505,7 +485,7 @@ chunk_imports: {main: [{module: right}]}
   }
 });
 
-test("the full authored layout is a preview in both batch and sequential order", () => {
+test("the full authored layout is a preview as one batch", () => {
   const batch = run("authored");
   refusedExchange(batch);
   const { namedUnits } = batch.verdict.allOutcomesFailure;
@@ -513,17 +493,11 @@ test("the full authored layout is a preview in both batch and sequential order",
     namedUnits.map(({ source }) => fixture.slice(...source.range)),
     ['record("start");', 'label = "area"']
   );
-  refusedExchange(run("authored-sequential", { selectorFlags: ["--sequential"] }));
   const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { flags });
-  const sequential = run("sequential-preview", { flags, selectorFlags: ["--sequential"] });
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
-  for (const preview of [verdict, sequential.verdict]) {
-    assert.equal(preview.mode, "placement-only");
-    assert.equal(preview.certificateStartup, undefined);
-  }
-  assert.deepEqual(tree(sequential.out), tree(out));
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(
     verdict.moves.map(({ owner, target, units, importOrder }) => ({ owner, target, units, importOrder })),
     [
@@ -556,35 +530,6 @@ test("an atomic rename collision reports the refusal without claiming the planne
   assert.equal(existsSync(out), false);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.renames, undefined);
-});
-
-test("authored keep-going certifies the accepted edits and reports a refused rename", () => {
-  const flags = ["--keep-going"];
-  const partial = run("keep-going", {
-    flags,
-    spec: subsetConfig("subset", ["geometry/size", "geometry/area"]),
-    selectorFlags: ["--exclude", "main::text/describe"],
-  });
-  certified(partial, 2);
-  assert.deepEqual(observe(path.join(partial.out, "main.js")), observe(source));
-
-  const denied = run("keep-full", { flags });
-  refusedExchange(denied);
-  const preview = run("keep-preview", { flags: [...flags, "--placement-only"] });
-  assert.equal(preview.status, 2, JSON.stringify(preview.verdict));
-  assert.equal(preview.verdict.mode, "placement-only");
-  assert.equal(preview.verdict.certificateStartup, undefined);
-  for (const { verdict } of [partial, preview]) {
-    assert.equal(verdict.status, "partial");
-    assert.ok(verdict.renames.length > 0);
-    assert.ok(verdict.refused.some(({ category }) => category === "collision"));
-  }
-  assert.deepEqual(
-    preview.verdict.moves.map(({ owner }) => owner),
-    ["geometry/size", "geometry/area", "text/describe"]
-  );
-  assert.ok(existsSync(path.join(preview.out, "main/geometry/size.mjs")));
-  assert.deepEqual(observe(path.join(preview.out, "main.js")), observe(source));
 });
 
 test("Window preview reports machine coverage for the staged declarations", () => {
@@ -718,44 +663,19 @@ test("typeof-only startup evidence cannot override a known global binding", () =
   assert.equal(unanswered.status, 0, JSON.stringify(unanswered.verdict));
 });
 
-test("a model stop blocks certified publication after a rename collision", () => {
+test("a model stop blocks certified publication after successful placement", () => {
   const entry = path.join(tmp, "main.js");
   // Keep the moved declarations in order and stop in the retained entry.
   writeFileSync(entry, declarations + "\nconst items = [1]; items.length = 0;");
-  const { out, status, verdict } = run("stopped", { entry, flags: ["--keep-going"] });
+  const { out, status, verdict } = run("stopped", { entry, flags: ["--renames=off"] });
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
-  assert.ok(verdict.renames.length > 0);
-  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "model");
   assert.match(verdict.reference.reason, /array length/);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
-});
-
-test("sequential authored steps publish the same modules as one batch", () => {
-  const selectorFlags = ["--exclude", "main::text/describe"];
-  const spec = subsetConfig("sequential", ["geometry/size", "geometry/area"]);
-  const batch = run("batch", { spec, selectorFlags });
-  const sequential = run("sequential", { spec, selectorFlags: [...selectorFlags, "--sequential"] });
-  const original = observe(source);
-  assert.deepEqual(original, {
-    keys: ["describe", "events", "width"],
-    description: "area: 42",
-    width: 6,
-    events: "start",
-  });
-  for (const result of [batch, sequential]) {
-    certified(result);
-    assert.deepEqual(
-      result.verdict.moves.map(({ owner }) => owner),
-      ["geometry/size", "geometry/area"]
-    );
-    assert.deepEqual(observe(path.join(result.out, "main.js")), original);
-  }
-  assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
 test("reject repeated selector inputs before reading their paths", () => {
@@ -768,35 +688,6 @@ test("reject repeated selector inputs before reading their paths", () => {
     assert.equal(verdict.reason, `${flag} can be specified only once`);
     assert.equal(existsSync(out), false);
   }
-});
-
-test("explicit exclusions may leave no moves after reading every declared selector", async () => {
-  const owners = ["geometry/size", "geometry/area", "text/describe"];
-  const manifest = path.join(tmp, "selectors.json");
-  const entry = path.join(tmp, "main.js");
-  writeFileSync(
-    entry,
-    'const width = 3, height = 4; const area = width * height; const label = "size: "; export function describe() { return label + area; }'
-  );
-  writeFileSync(manifest, JSON.stringify(owners.map((owner) => path.join(modules, "main", owner + ".yaml"))));
-  const { out, status, verdict } = run("all-excluded", {
-    spec: subsetConfig("empty", []),
-    entry,
-    flags: [],
-    selectorFlags: ["--modules-manifest", manifest, ...owners.flatMap((owner) => ["--exclude", "main::" + owner])],
-  });
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.deepEqual(Object.keys(tree(out)), ["main.js"]);
-  assert.equal((await load(out, "main.js")).describe(), "size: 12");
-});
-
-test("a move that needs an excluded authored owner is refused", () => {
-  const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
-  assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.match(verdict.reason, /geometry\/area\.mjs/);
-  assert.equal(existsSync(out), false);
 });
 
 test("authored chunk imports preserve provider order and refuse missing or reordered providers", async () => {
@@ -825,7 +716,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   function runChunk(
     name,
     imports,
-    { flags = [], selectorFlags = [], providerRow = ["geometry/size", "geometry/area", "text/describe"] } = {}
+    { flags = [], providerRow = ["geometry/size", "geometry/area", "text/describe"] } = {}
   ) {
     const spec = path.join(dir, `${name}.yaml`);
     writeFileSync(
@@ -849,7 +740,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
         "events=events.js",
         "--chunk",
         "provider=lib/input.js",
-        ...selectorFlags,
         entry,
         out,
       ],
@@ -864,15 +754,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const original = observe(entry);
   assert.deepEqual(original, { keys: ["describe", "events"], description: "area: 42", events: "before:start" });
   assert.deepEqual(observe(reversed), { ...original, events: "start" });
-  const area = { chunk: "provider", module: "geometry/area" };
-  const strict = runChunk("ordered-area", [before, area, provider], {
-    selectorFlags: ["--exclude", "provider::text/describe"],
-    providerRow: ["geometry/size", "geometry/area"],
-  });
-  certified(strict);
-  assert.ok(strict.verdict.moves.some(({ owner, chunk }) => owner === "geometry/area" && chunk === "provider"));
-  assert.deepEqual(observe(path.join(strict.out, "main.js")), original);
-
   const ordered = [before, providerOwner, provider];
   refusedExchange(runChunk("ordered", ordered));
   const accepted = runChunk("ordered-preview", ordered, { flags: ["--placement-only"] });

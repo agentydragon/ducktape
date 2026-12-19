@@ -675,34 +675,14 @@ failure, and a linked-pivot refusal can turn on units outside the named pair
 (`unit 2211 has access to the moved region of unit 2216`), so `implicated` is
 a lead, neither minimal nor complete.
 
-**Finding the accepted owners.** A refused authored batch stops without
-publication. Use `--sequential --keep-going` to check each step independently.
-Dropping the implicated owners and checking the rest as a batch
-again was measured and is not offered: on the 46-owner smoke subset it kept
-9 owners (35 units) where one owner at a time keeps 29 (120), because
-`implicated` blames the first failing pair, and on the 61-owner placement it
-did not finish in 900 s, one batch check per dropped owner.
-
-**Historical measurements before retry removal** (Excalidraw pilots, `--keep-going`, 2026-12-04; bbr invocations
-`1847b711-13e5-4b82-a1f7-26f7a2ce3735` batch first,
-`7b39a9a9-a123-466c-8037-ae39c1c2bcf4` `--sequential`):
-
-| Placement               | Accepted             | Batch first | `--sequential` |
-| ----------------------- | -------------------- | ----------- | -------------- |
-| Full spec, 61 owners    | 9 owners, 118 units  | 91 s        | 85 s           |
-| Smoke subset, 46 owners | 29 owners, 120 units | 95 s        | 76 s           |
-
-With the other 52 owners excluded, the 9 accepted owners check as one batch in
-17.6 s (`87e98878-7a4f-45a5-b6b5-8e0da1a19049`), against 18.9 s for the same
-9 moves one at a time before batches (`cb3394e7-a155-46d6-9549-67b392cbdb22`).
-The per-move check is a small part of a run: parsing, decoding and publishing
-dominate. A refused batch adds its one check, 6 s when a
-move fails to plan and 19 s when the linked schedule is refused.
+**Authored layouts.** Check all owners in one batch. A refused owner
+or requested rename blocks publication. To check a smaller split, supply
+a complete spec for that split.
 
 ### Keep going past refusals
 
-`--keep-going` (before the other arguments, with a request file or
-`--spec-config`, and an output directory) checks every operation and skips each
+`--keep-going` (before the other arguments, with a raw request file
+and an output directory) checks every operation and skips each
 refused one. The retained layout must pass the same publication gate to emit an
 output. The verdict adds
 `accepted` (operation numbers) and `refused`, one
@@ -740,12 +720,6 @@ with a single input file the first operation names the entry. A request-file run
 therefore equals the strict run without its refused operations when that run
 reads the input the same way. For example, the refused operations' sources are
 named by other operations or `--lower-all` is set, and operation 1 was accepted.
-
-With `--spec-config`, a refused step's owners stay in their chunk, exactly as
-with `--exclude`. Each step is converted after the previous one is checked
-(`Resolved.convert`), so later owners' `importOrder` never names a refused
-target. The run equals the strict run with every refused owner excluded. The
-verdict's `moves` lists only the accepted moves.
 
 A move extracts single-name `const` and `let` declarations, function
 declarations (including async and generator functions), class declarations,
@@ -1490,8 +1464,8 @@ The config provides `module_roots` and per-chunk `import_order`; `--chunk`
 binds those chunk IDs to files relative to the entry. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
-published. `--exclude`, `--sequential`, and `--renames` apply to these authored
-selectors. Regex selectors support the syntax used by the current specs;
+published. Authored selectors reject `--exclude`, `--sequential`, and
+`--keep-going`. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
 Use a public ESM name to pin a declaration whose local spelling is minified.
@@ -1530,7 +1504,7 @@ in `claim_statement` patterns are rejected.
 Use lowercase owner paths for portability. The YAML reader lowercases ASCII
 letters in owner paths, including `import_order` and `imports`. For example,
 `Core/Base.yaml` under a module root for chunk `main` defines `core/base`.
-Use `--exclude main::core/base` on the CLI. The emitted file is
+The emitted file is
 `main/core/base.mjs`; a sibling owner `view/widget` imports it as
 `../core/base.mjs`. Two files in the same chunk cannot define both
 `Core/Base` and `core/base`, even on a case-sensitive filesystem.
@@ -1570,8 +1544,7 @@ identifiers still use the existing alpha-renaming rules.
 resolver before a move runs:
 
 - **Moves.** One move per owner, in `import_order`, from the chunk to
-  `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
-  owner's assigned units in the chunk. Operations rejects a nonempty
+  `<chunk dir>/<chunk ID>/<owner>.mjs`. Operations rejects a nonempty
   `imports:` list for an owner with no assigned units
   because there is no output module to carry those requests.
 - **Steps.** One atomic step per chunk, including a chunk with only a
@@ -1585,8 +1558,7 @@ resolver before a move runs:
   Every emitted owner needs `imports:`, even when empty. Write `[]` for
   no requests. `import_order` lists owners; it supplies no requests.
 
-The checker uses the same rows after exclusions. Remove any references to
-excluded owners in the spec. A different order can change
+A different order can change
 which initializer runs first, even if it names the same modules.
 
 For example, suppose `root` installs a getter that reads `external`, and both
@@ -1610,14 +1582,8 @@ finish before `external` and finally `body`. Dropping the side-effect import
 or reversing the visits from `body` would run `external` first. The checker
 refuses that swap because the second registration may throw.
 
-The steps form one [batch](#batches); `--sequential` checks each step as its
-own operation instead. The verdict carries the converted `moves` (chunk,
-owner, target, units, `importOrder` and `members`), so a refusal names owners:
-the batch refusal's `implicated` positions, or `operation N` (a step) with
-`--sequential`. With `--keep-going`, a refused batch is reported as
-`batchRefusal`, with its `batchCheck` and `batchMoves`. It produces no output.
-With `--sequential --keep-going`, a refused multi-owner chunk ends the run:
-the joint refusal does not establish that each owner would fail individually.
+The steps form one [batch](#batches). On failure, inspect the verdict's
+`batchCheck`, `batchMoves` and `refusal` fields.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
@@ -1758,29 +1724,8 @@ the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
-`--spec-config` accepts `--renames=on|off`. Renames default to `on` with
-`--keep-going` and `off` without it. With `--renames=on` and no `--keep-going`,
-the first refused rename stops the run. With [`--keep-going`](#keep-going-past-refusals),
-Operations reports each refused rename and publishes the remaining changes
-only if the surviving layout passes the publication checks.
-
-Each rename refusal in `refused` adds `category`, so reports can count them
-by kind:
-
-| `category`                            | The rename check refused because                           |
-| ------------------------------------- | ---------------------------------------------------------- |
-| `opaque-name`                         | opaque code may name a function or class after the binding |
-| `collision`                           | the readable name could collide with a binding or global   |
-| `duplicate-name`                      | another member of the same chunk claims the readable name  |
-| `inline-export`                       | an inline export publishes the binding                     |
-| `shorthand-property`                  | the binding appears in a shorthand property or pattern     |
-| `unknown-syntax`                      | syntax the frontend does not model mentions either name    |
-| `invalid-name`                        | the readable name is not a valid binding name              |
-| `not-declared`, `module`, `unchanged` | the request does not match the current state               |
-
-A `duplicate-name` refuses every claim, never the second only, so the outcome
-does not depend on order. A chunk is one original module, with one display
-table. Move refusals and request-file refusals carry no `category`.
+Renames default to off. With `--renames=on`, a collision or other
+refusal stops the whole run. Even a valid prefix of aliases cannot publish.
 
 For a [direct name selector](Operations/SelectorResolution.lean), the checker
 looks up the original spelling in the split source declarations. It requires
@@ -1798,17 +1743,9 @@ select declarators, or keep the declaration as context before the statement
 you want to move.
 
 [Coverage](Operations/SelectorCoverage.lean) accounts for each requested
-owner in each input chunk. An explicit exclusion may leave a group in
-place. Every other group must move or, under `--keep-going`, fail its own
-check on a prefix of the accepted steps. A failed batch cannot excuse a
-missing group. Nor can a refusal for a different declaration under the
-same owner name.
-
-[Publication](Operations/SelectorReadback.lean) checks the retained selections
-against the resolved owner rows and the moves actually applied to the graph.
-The placement proof uses the same decoded output as startup. Under
-`--keep-going`, a refused alias leaves the original spelling in the output;
-only successful renames appear in `renames`. The [CLI tests](selector_resolution_test.mjs)
+owner in each input chunk. Every group must move. [Publication](Operations/SelectorReadback.lean)
+checks the selections against the resolved owners and the moves actually
+applied to the graph. The [CLI tests](selector_resolution_test.mjs)
 load the emitted entry and each selected module in Node.
 
 ## Sequential placement
