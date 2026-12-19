@@ -3137,6 +3137,18 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_public_exports",
+    testonly = False,
+    srcs = ["Operations/PublicExports.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+    ],
+)
+
+lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
@@ -3146,6 +3158,7 @@ lean_library(
         ":operations_literal_writer_route",
         ":operations_move",
         ":operations_placement_intent",
+        ":operations_public_exports",
         ":operations_rename",
         ":operations_schedule",
         ":operations_schedule_report",
@@ -13159,8 +13172,9 @@ lean_library(
     srcs = ["Operations/InstalledExact.lean"],
     module_system = True,
     deps = [
-        ":operations_common_validator",
-        ":operations_graph_trace",
+        ":operations_machine_schedule",
+        ":operations_public_exports",
+        ":operations_startup_checkpoint",
     ],
 )
 
@@ -13168,14 +13182,86 @@ lean_proof_test(
     name = "installed_exact_axioms_test",
     modules = ["Operations.InstalledExact"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.InstalledExact.ofResult",
-        "EsmSplit.Approaches.Operations.InstalledExact.ofResultFor",
         "EsmSplit.Approaches.Operations.InstalledExact.observe",
-        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule",
         "EsmSplit.Approaches.Operations.InstalledExact.startup",
-        "EsmSplit.Approaches.Operations.InstalledExact.readback",
     ],
     deps = [":operations_installed_exact"],
+)
+
+executable_test(
+    name = "installed_machine_test",
+    src = "Operations/InstalledMachineTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_installed_exact",
+        ":operations_ordered_placement",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+assert_no_deps(
+    name = "installed_exact_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean/operations:operations_common_validator$",
+        "//devinfra/js/debundle/lean/operations:operations_fixed_layout_contract$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:installed_exact_axioms_test",
+        "//devinfra/js/debundle/lean/operations:installed_machine_test",
+        "//devinfra/js/debundle/lean/operations:operations_installed_exact",
+    ],
+)
+
+lean_library(
+    name = "operations_installed_readback",
+    testonly = True,
+    srcs = ["Operations/InstalledReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        ":operations_installed_exact",
+    ],
+)
+
+lean_proof_test(
+    name = "installed_readback_axioms_test",
+    modules = ["Operations.InstalledReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.InstalledExact.readback"],
+    deps = [":operations_installed_readback"],
+)
+
+assert_no_deps(
+    name = "installed_readback_no_validator_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_common_validator$",
+        "//devinfra/js/debundle/lean/operations:operations_installed_exact_legacy$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_installed_readback"],
+)
+
+lean_library(
+    name = "operations_installed_exact_legacy",
+    testonly = True,
+    srcs = ["Operations/InstalledExactLegacy.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_validator",
+        ":operations_graph",
+        ":operations_installed_exact",
+    ],
+)
+
+lean_proof_test(
+    name = "installed_exact_legacy_axioms_test",
+    modules = ["Operations.InstalledExactLegacy"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InstalledExact.ofResult",
+        "EsmSplit.Approaches.Operations.InstalledExact.ofResultFor",
+        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule",
+        "EsmSplit.Approaches.Operations.InstalledExact.savedSchedule_strength",
+    ],
+    deps = [":operations_installed_exact_legacy"],
 )
 
 executable_test(
@@ -13183,7 +13269,7 @@ executable_test(
     src = "Operations/InstalledExactTest.lean",
     module_system = True,
     deps = [
-        ":operations_installed_exact",
+        ":operations_installed_exact_legacy",
         ":operations_literal_view",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13227,7 +13313,7 @@ executable_test(
         ":operations_admitted_capture_cut",
         ":operations_aligned_scalar_fixture",
         ":operations_common_entry",
-        ":operations_installed_exact",
+        ":operations_installed_exact_legacy",
         ":operations_scalar_startup",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13252,7 +13338,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_common_entry",
-        ":operations_installed_exact",
+        ":operations_installed_exact_legacy",
     ],
 )
 

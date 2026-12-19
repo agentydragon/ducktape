@@ -1375,18 +1375,22 @@ combines [file checks](../EsmSplit/ModuleFiles.lean),
 pieces of evidence. The proposed scan and its composition proof are
 not established by these routes.
 
-For one inspected batch, index the semantic receipt by the **installed
-baseline and candidate**. Prove evaluator equality for admitted worlds,
-machine equality before jobs at the same display and fuel, and preservation
-of the original modules' public bindings. Entry export identity alone does
-not cover an extra export from another module. The test-only
-[installed exact bridge](Operations/InstalledExact.lean) transfers a
-completed source startup using these facts. For an existing `CheckedSchedule`
-caller, retain the two probe links' ready-state equality from alignment:
-the exact evaluator rows then supply `.linked` behavior evidence, and an
-**unconditional**, all-fuel checkpoint supplies the saved machine proof.
-Neither adapter needs an exchange script. A changed active occurrence order
-rules out the ordered route even when the result and export address agree.
+For one inspected batch, index the [installed receipt](Operations/InstalledExact.lean)
+by the **installed baseline and candidate**. Require entry export identity,
+machine equality before jobs for every admitted world, display and fuel,
+and preservation of all original modules' public bindings. An ordered witness
+must cover the full schedules at fuel one, even if their active rows agree.
+With these facts, transfer a completed source startup or an original
+module's live-cell observation. [Strict readback](Operations/InstalledReadback.lean)
+also requires an independent decode and reinstallation of that exact target.
+
+Keep recursive evaluator equality at the [legacy caller](Operations/InstalledExactLegacy.lean).
+An existing `CheckedSchedule` caller uses the two probe links' ready-state
+equality from alignment, exact evaluator rows for `.linked` behavior, and
+an **unconditional**, all-fuel checkpoint for the saved machine proof.
+Machine agreement alone does not establish synchronous evaluator results.
+A changed active occurrence order rules out the ordered route even when
+the result and export address agree.
 
 **Promised worlds (test only).** Reading `Object.defineProperty` before
 `const key = true` can stop on an unanswered host reference. Swapping the

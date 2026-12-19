@@ -3,7 +3,7 @@ module
 import Operations.AdmittedCaptureCut
 import Operations.AlignedScalarFixture
 import Operations.CommonEntry
-import Operations.InstalledExact
+import Operations.InstalledExactLegacy
 import Operations.StartupTransfer
 import Operations.ScalarStartup
 import NativeJs.Input
@@ -68,7 +68,7 @@ public def main : IO Unit := do
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) s.promises)
   let ⟨source⟩ ← IO.ofExcept (checkLinkedStartup hw (plain.pair.before.forWorld ScalarStartup.world []))
   have _normal := receipt.startup source
-  have _eval := receipt.evaluator ScalarStartup.world hw
+  have _eval := r.exactLayout.allOutcomes ScalarStartup.world hw
   have _checkpoint := receipt.machine.before ScalarStartup.world hw
 
   -- The unchanged retained schedule needs no host-specific law.

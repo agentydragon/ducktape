@@ -102,8 +102,11 @@ no longer defines `ordered` or `orderedStartup`. Stage O remains open:
 links for the recursive evaluator, and the strict gate below still
 allows a single-bound transfer.
 
-Migrate the separate [InstalledExact](Operations/InstalledExact.lean)
-test receipt so its consumer need not supply `evaluator`.
+The test-only [InstalledExact](Operations/InstalledExact.lean) receipt
+now transfers startup and live-cell observations using all-bound machine
+evidence and the original modules' public bindings. [Strict readback](Operations/InstalledReadback.lean)
+uses the same receipt with a separate decode and reinstallation.
+The graph still imports legacy schedules, which require recursive results.
 
 Audit the strict [startup consumer](Operations/StartupTransfer.lean).
 `strictSource` checks the strength tag. `checkStartupAt` takes the proof
@@ -141,7 +144,7 @@ replacement theorem and test, or an approved contract change. Close
 these gaps **before** migrating production:
 
 1. Replace recursive [Eval](../EsmSplit/CoreJS/Eval.lean) laws in
-   `FixedLayout.Exact`, `CommonValidator` cuts, [saved schedules](Operations/InstalledExact.lean)
+   `FixedLayout.Exact`, `CommonValidator` cuts, [saved schedules](Operations/InstalledExactLegacy.lean)
    and [test-only move proofs](Operations/LegacyHolds.lean). These are proof
    obligations, not a second CLI startup run. Exact machine equality
    implies machine `endings` and `upToStop` by `Suspending.Equivalent.of_runs`.
