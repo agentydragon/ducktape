@@ -43,7 +43,7 @@ private def suspended : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair .mixed)
   let run ← IO.ofExcept (ScalarStartup.source p [] 256)
-  have _normal := ScalarStartup.transfer (h.exactLayout [.ecmascript]) run (h.checkpoint _ _ _)
+  have _normal := ScalarStartup.transfer run (h.checkpoint _ _ _)
   let api ← IO.ofExcept (EntryExports.resolve p.entry pair.before.linked)
   let some cell := api.lookup "result" | throw (IO.userError "missing result")
   unless run.evaluated.jobs.size == 1 && run.final.jobs.isEmpty do throw (IO.userError "expected one resumption")

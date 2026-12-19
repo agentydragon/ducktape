@@ -53,7 +53,7 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) (block
     let exact := witness.exactLayout [.ecmascript]
     have _all := exact.allOutcomes
     let normal ← ScalarStartup.source p []
-    have _normal := ScalarStartup.transfer exact normal (witness.checkpoint _ _ _)
+    have _normal := ScalarStartup.transfer normal (witness.checkpoint _ _ _)
   else
     let .error "active order conflict" := ScalarSchedule.check pair .mixed | throw "accepted the early seed read"
 

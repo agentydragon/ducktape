@@ -39,7 +39,7 @@ private def exercise (root : System.FilePath) (file config exported : String)
       if bad then throw (IO.userError s!"accepted {file}/{config}")
       have _full := (c.exactLayout [.ecmascript]).allOutcomes
       let src ← IO.ofExcept (ScalarStartup.source p [] 128)
-      have _normal := ScalarStartup.transfer (c.exactLayout [.ecmascript]) src (c.checkpoint _ _ _)
+      have _normal := ScalarStartup.transfer src (c.checkpoint _ _ _)
       for n in [0,1] do
         let .fuel := beforeJobs ScalarStartup.world [] n p | throw (IO.userError "expected low fuel")
         let .fuel := beforeJobs ScalarStartup.world [] n q | throw (IO.userError "changed low fuel")

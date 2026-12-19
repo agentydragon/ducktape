@@ -6527,7 +6527,7 @@ lean_library(
     srcs = ["Operations/ScalarStartup.lean"],
     module_system = True,
     deps = [
-        ":operations_fixed_layout_contract",
+        ":operations_machine_startup_evidence",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -6547,10 +6547,21 @@ executable_test(
     src = "Operations/ScalarStartupTest.lean",
     module_system = True,
     deps = [
-        ":operations_legacy_holds",
         ":operations_scalar_startup",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "scalar_startup_no_legacy_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_fixed_layout_contract$",
+        "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:scalar_startup_axioms_test",
+        "//devinfra/js/debundle/lean/operations:scalar_startup_test",
     ],
 )
 

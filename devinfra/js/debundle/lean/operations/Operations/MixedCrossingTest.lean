@@ -22,7 +22,7 @@ private def mixed : IO Unit := do
   let exact := h.exactLayout [.ecmascript]
   have _all := exact.allOutcomes
   let normal ← IO.ofExcept (ScalarStartup.source p [])
-  have _both := ScalarStartup.transfer exact normal (h.checkpoint _ _ _)
+  have _both := ScalarStartup.transfer normal (h.checkpoint _ _ _)
   for prog in [p,q] do
     let .ok () final := Machine.runProgram ScalarStartup.world [] 128 prog | throw (IO.userError "startup failed")
     let link ← IO.ofExcept (checkLink prog)
@@ -98,7 +98,7 @@ private def fifo : IO Unit := do
         throw (IO.userError "allowed two launches to cross")
     else
       let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair .mixed)
-      have _both := ScalarStartup.transfer (h.exactLayout [.ecmascript]) normal (h.checkpoint _ _ _)
+      have _both := ScalarStartup.transfer normal (h.checkpoint _ _ _)
 
 public def main : IO Unit := do
   fifo
