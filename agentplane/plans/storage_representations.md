@@ -166,6 +166,10 @@ at its entry limit before cursor 257. It found no History protection and reporte
 reclaimable bytes. This verified the shared query for the current writer. The former
 writer was checked separately with its original ServiceAccount namespace, name and UID.
 
+A later preview with a 4,096-entry tail found 112 quiescent Sessions and 14,732,988,555
+encoded candidate bytes. None had protection. Repeat the exact comparison after the HTTP
+scans because these estimates do not check individual entries.
+
 ### Avoid writing History events twice
 
 [History append](../history_service/internal/storage/store.go) now settles the pending batch
@@ -205,22 +209,52 @@ pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutof
 22:19 UTC. It scanned 150 Sessions, excluded 298 other writers and rewrote 233 loose rows
 and 218,337 blocks. It replaced 1,079,976 bodies (14,349,614,268 inline bytes), saving
 3,227,143,253 stored payload bytes. One Session accounted for all 1,441 busy bodies.
-Together these account for the full retained count. There were no other skips among
-eligible Sessions. Payload savings do not imply a smaller filesystem footprint.
+On December 19 UTC the two retries of that Session replaced 1,436 and 5 bodies. This
+reconciles the initial retained count. The retries overlapped, so verify the final state
+independently in both stores.
 
-1. **Verify the single-Session retry.** Reconcile its final summary with the 1,441 busy
-   bodies. Check the Job and Pod exited successfully and resolve any skipped ranges.
-   Keep the pinned [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job)
-   for verification and restarts. Before restarting, save the previous results, confirm
-   the old Job and Pod stopped and recheck primary, WAL, replica and disk headroom.
-   Keep the 1 MiB/s throttle and 88 GiB archive guard. Backups remain disabled and deleted.
-   Check ordinary rows and packed blocks in both stores.
-2. **Retire detached storage.** Confirm inline coverage is verified, no
-   cleanup Job or Pod is running and the rollback images also work without the tables.
-   Apply the forward migrations. Verify that
-   `sampler_http_body` and `session_http_body` are absent. Keep the
-   [journal guard](../journalmaintenance/README.md) and its monitor access.
-   This irreversible cleanup is limited to HTTP copies. Leave journal entries in place.
+1. **Review the full dry runs.** The staging `http-body-prune` Job runs `history-retry`
+   in apply mode, then `sampler` and `history` in dry-run mode at 4 MiB/s each. Inspect
+   each container's logs and termination status. Sampler runs as an init container while
+   the Pod still shows Pending. Save the summaries and skipped ranges before removing
+   any Job. Never replay the whole Job as a read-only check.
+   - Sampler logs counts per Session. Sum eligible and pending fragments, oversized
+     sources and unfit blocks. Check failed Sessions and export progress. A dry run
+     estimates coverage from checkpoints. Applying the current writer's prune needs a
+     live History acknowledgement.
+   - History reports loose rows, packed blocks, bodies and skip counters. Reconcile
+     other writers with the intended scope and prior former-writer verification.
+     Investigate missing Sessions and every retained, malformed, oversized, changed,
+     busy or block-limited range. Require no unresolved fragments in either store.
+2. **Prune any remainder.** Preserve the pinned [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
+   Confirm all previous workers have stopped and recheck primary, WAL, replication
+   and disk headroom. Resolve the cause first. Scope guarded retries to affected
+   Sessions at 1 MiB/s with the 88 GiB archive guard. Recheck the affected ranges
+   in preview mode and confirm unchanged cursors, source links and digests.
+3. **Retire the legacy path.** Check that serving and rollback images accept the
+   current ConfigMaps without capture or handoff. Verify reader grants no longer
+   name the tables. Under a bounded lock, abort each migration on any detached row.
+   Verify `sampler_http_body` and `session_http_body` are gone and an old digest
+   still replays. Keep the [journal guard](../journalmaintenance/README.md) and
+   its monitor access. Backups stay disabled. Leave journal entries in place.
+
+#### Check space after HTTP pruning
+
+Measure `sampler_event` and `sampler_event_block` in Sampler and `session_event` and
+`session_event_block` in History, including their TOAST relations and indexes. Check
+`pg_stat_user_tables`, `pg_stat_all_tables` for TOAST, and `pg_stat_progress_vacuum`.
+Record dead tuple estimates and vacuum times. Check old snapshots and slot horizons
+if dead tuples persist. Let an active vacuum finish. If autovacuum has caught up,
+skip the manual pass. Otherwise run ordinary `VACUUM (ANALYZE)` on affected tables
+one at a time with bounded lock waits. Watch WAL, replica lag, free space and append latency.
+
+Compare relation sizes and PVC free space on each replica before and after maintenance.
+Where available, use the free space map to estimate reusable pages. Separate
+the bytes released by dropping detached tables from space reusable inside journal
+relations. Payload savings and dead tuple counts do not measure filesystem recovery.
+Escalate a rewrite or `VACUUM FULL` separately with its lock, headroom and recovery
+plan. Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
+separately if archived objects were deleted. PostgreSQL vacuum does not compact S3 volumes.
 
 #### Measure steady-state WAL production
 
@@ -864,8 +898,9 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Complete the guarded inline cleanup. Review
-   redundant parsed response evidence independently of the conversation redesign.
+1. Verify both HTTP scans, resolve residual bodies and follow the
+   [retirement and vacuum tasks](task_dag.md#http_body_migration--verify-both-stores-and-prune-residual-http-bodies).
+   Review redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
 3. Evaluate projection key/chunk/revision compaction and webhook storage independently, using the
