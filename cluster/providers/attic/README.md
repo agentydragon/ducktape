@@ -37,7 +37,7 @@ The server never returns the private key, so a keypair differing from `keypairSe
 
 ## Deleting
 
-Deleting a cache on the server destroys its stored objects. A `Cache` removes the remote cache on deletion only when its `managementPolicies` include `Delete`. Observe, Create and Update never delete, so a `Cache` with `["Observe", "Create", "Update"]` is safe to remove from Kubernetes. Use `Observe` alone to watch a cache without changing it.
+Deleting a cache on the server destroys its stored objects. A `Cache` removes the remote cache on deletion only when its `managementPolicies` include `Delete`. The deployment sets `ALLOW_REMOTE_DELETE` (required, `true` or `false`); when `false`, Delete fails with `ErrRemoteDeleteDisabled` whatever the policies say, and the resource stays until the policy drops `Delete`. Observe, Create and Update never delete, so a `Cache` with `["Observe", "Create", "Update"]` is safe to remove from Kubernetes. Use `Observe` alone to watch a cache without changing it.
 
 ## Compatibility
 

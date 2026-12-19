@@ -33,9 +33,14 @@ func (e *ImmutableDriftError) Error() string {
 	return fmt.Sprintf("immutable Attic cache setting %s differs: want %q, remote has %q", e.Field, e.Want, e.Remote)
 }
 
+// ErrRemoteDeleteDisabled is returned by Delete when the provider is deployed
+// without permission to destroy remote caches.
+var ErrRemoteDeleteDisabled = errors.New("destroying Attic caches is disabled by the provider deployment")
+
 type connector struct {
-	kube  client.Client
-	usage *resource.ProviderConfigUsageTracker
+	kube        client.Client
+	usage       *resource.ProviderConfigUsageTracker
+	allowDelete bool
 }
 
 func (c *connector) Connect(ctx context.Context, cr *v1alpha1.Cache) (managed.TypedExternalClient[*v1alpha1.Cache], error) {
@@ -50,7 +55,7 @@ func (c *connector) Connect(ctx context.Context, cr *v1alpha1.Cache) (managed.Ty
 	if err != nil {
 		return nil, err
 	}
-	return &external{kube: c.kube, api: api}, nil
+	return &external{kube: c.kube, api: api, allowDelete: c.allowDelete}, nil
 }
 
 // Crossplane grants provider pods broad Secret RBAC. Do not let a managed
@@ -104,8 +109,9 @@ type atticAPI interface {
 }
 
 type external struct {
-	kube client.Client
-	api  atticAPI
+	kube        client.Client
+	api         atticAPI
+	allowDelete bool
 }
 
 // diff returns the in-place changes that make remote match the desired
@@ -213,18 +219,24 @@ func (e *external) Update(ctx context.Context, cr *v1alpha1.Cache) (managed.Exte
 }
 
 func (e *external) Delete(ctx context.Context, cr *v1alpha1.Cache) (managed.ExternalDelete, error) {
+	if !e.allowDelete {
+		return managed.ExternalDelete{}, ErrRemoteDeleteDisabled
+	}
 	return managed.ExternalDelete{}, e.api.Delete(ctx, meta.GetExternalName(cr))
 }
 
 func (e *external) Disconnect(context.Context) error { return nil }
 
-// SetupCache registers the Cache controller.
-func SetupCache(mgr ctrl.Manager, o controller.Options) error {
+// SetupCache registers the Cache controller. allowDelete is the deployment's
+// decision whether a Cache whose management policies include Delete may destroy
+// the remote cache and its stored objects.
+func SetupCache(mgr ctrl.Manager, o controller.Options, allowDelete bool) error {
 	r := managed.NewReconciler(
 		mgr, resource.ManagedKind(v1alpha1.CacheGroupVersionKind),
 		managed.WithTypedExternalConnector[*v1alpha1.Cache](&connector{
-			kube:  mgr.GetClient(),
-			usage: resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{}),
+			kube:        mgr.GetClient(),
+			usage:       resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{}),
+			allowDelete: allowDelete,
 		}),
 		managed.WithPollInterval(o.PollInterval),
 		managed.WithManagementPolicies(),

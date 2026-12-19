@@ -233,11 +233,21 @@ func TestUpdateRefusesImmutableDriftAndAbsence(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	api := &fakeAttic{}
-	if _, err := (&external{api: api}).Delete(context.Background(), newCache()); err != nil {
+	if _, err := (&external{api: api, allowDelete: true}).Delete(context.Background(), newCache()); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(api.deleted, []string{"fake-external"}) {
 		t.Fatalf("deleted = %v", api.deleted)
+	}
+}
+
+func TestDeleteRefusedWhenDeploymentDisallowsIt(t *testing.T) {
+	api := &fakeAttic{}
+	if _, err := (&external{api: api}).Delete(context.Background(), newCache()); !errors.Is(err, ErrRemoteDeleteDisabled) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(api.deleted) != 0 {
+		t.Fatalf("remote cache destroyed: %v", api.deleted)
 	}
 }
 

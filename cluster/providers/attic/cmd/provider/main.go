@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
@@ -31,6 +33,10 @@ func main() {
 }
 
 func run() error {
+	allowDelete, err := strconv.ParseBool(os.Getenv("ALLOW_REMOTE_DELETE"))
+	if err != nil {
+		return fmt.Errorf("ALLOW_REMOTE_DELETE must be true or false: %w", err)
+	}
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -52,7 +58,7 @@ func run() error {
 	if err := provider.Setup(mgr, opts); err != nil {
 		return err
 	}
-	if err := provider.SetupCache(mgr, opts); err != nil {
+	if err := provider.SetupCache(mgr, opts, allowDelete); err != nil {
 		return err
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
