@@ -21,7 +21,8 @@ structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.Modul
   sameUnits : target.evaluated = src.evaluated
   sameFinal : target.final = src.final
   ordered : (next.layout.proof matches .ordered _) = true →
-    OrderedMachine.Evidence next.installed next.layout.installed
+    OrderedMachine.Evidence next.installed next.layout.installed ∧
+    MachineFamily.CheckedFor (HostPromise.Worlds ps) p next.layout.installed
 
 theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay fuel}
     (s : Staged input next tree src) :
@@ -35,23 +36,6 @@ theorem Staged.beforeDrain {input next tree} {src : Evidence ps p w next.startup
     Machine.runUnits fuel (unitsOf src.linked.linked) src.linked.ready =
       Machine.runUnits fuel (unitsOf s.target.linked.linked) s.target.linked.ready := by
   rw [src.units, s.target.units, s.sameUnits]
-
-/-- A successful ordered check used the saved scope proof. Recover it
-even when the log transported the schedule across the equal baseline and
-promise profile. Equality at a single checkpoint alone would not suffice. -/
-theorem ordered_of_transfer {qs a q d n} (promises : qs = ps) (baseline : a = p)
-    {proof : MoveProof qs a q} {saved : OrderedPlacement a q} (ordered : proof = .ordered saved)
-    {pair : CheckedProbePair p q} {hw : HostPromise.Worlds ps w}
-    {l : CheckedLink p w d} {r : CheckedLink q w d} {same}
-    (checked : checkBeforeJobs hw l r n (some ⟨pair, promises ▸ baseline ▸ proof⟩) = .ok same) :
-    OrderedMachine.Evidence a q := by
-  subst proof qs a
-  cases found : saved.before? pair (n+8) with
-  | none =>
-    simp [checkBeforeJobs, scheduleBefore?, CheckedSchedule.machineRoute, MachineRoute.before?, found] at checked
-  | some _ =>
-    have present := ((saved.before?_isSome_iff pair (n+8)).mp (by simp [found])).1
-    exact (saved.machine.get present).down
 
 /-- Use the accepted log's saved schedule at its final display, in the
 world admitted by the source run. -/
@@ -74,17 +58,25 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
   have baseline := GraphState.applyKeepGoing_baseline log
   let original ← state.originalLink
   let saved ← next.layout.link
-  let schedule : CheckedSchedule ps state.installed next.layout.installed :=
-    ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
   let target := saved.forWorld w next.startupDisplay
-  match checked : checkBeforeJobs src.admitted src.linked target n (some schedule) with
-  | .error why => throw why
-  | .ok ⟨same⟩ =>
-    return ⟨decoded, installed, strength, carry src target same, rfl, rfl, by
-      intro ordered
-      cases h : next.layout.proof with
-      | behavioral => simp [h] at ordered
-      | ordered _ => exact ordered_of_transfer promises baseline h checked⟩
+  match tag : next.layout.proof with
+  | .ordered placement =>
+    let pair : CheckedProbePair next.installed next.layout.installed :=
+      ⟨baseline.symm ▸ original.link, saved⟩
+    match found : MachineFamily.orderedFor? ps pair placement with
+    | none => throw "ordered layout lacks all-budget machine evidence"
+    | some ⟨checked⟩ =>
+      have family : MachineFamily.CheckedFor (HostPromise.Worlds ps) state.installed next.layout.installed :=
+        baseline ▸ checked
+      have present := ((MachineFamily.orderedFor?_iff ps pair placement).mp (by simp [found])).1
+      let same := family.before w src.admitted next.startupDisplay (n+8)
+      return ⟨decoded, installed, strength, carry src target same, rfl, rfl, fun _ =>
+        ⟨(placement.machine.get present).down, family⟩⟩
+  | .behavioral .. =>
+    let schedule : CheckedSchedule ps state.installed next.layout.installed :=
+      ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
+    let ⟨same⟩ ← checkBeforeJobs src.admitted src.linked target n (some schedule)
+    return ⟨decoded, installed, strength, carry src target same, rfl, rfl, by simp [tag]⟩
 
 end EsmSplit.Approaches.Operations.MachineStartup
 

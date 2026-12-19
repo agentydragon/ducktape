@@ -6275,7 +6275,10 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.MachineFamily.initialFor?",
+        "EsmSplit.Approaches.Operations.MachineFamily.orderedFromWitness?",
+        "EsmSplit.Approaches.Operations.MachineFamily.orderedFromWitness?_iff",
         "EsmSplit.Approaches.Operations.MachineFamily.orderedFor?",
+        "EsmSplit.Approaches.Operations.MachineFamily.orderedFor?_iff",
         "EsmSplit.Approaches.Operations.CheckedSchedule.checkedFor?",
         "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartupAt_ordered_iff",
@@ -6552,10 +6555,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/StagedLayout.lean"],
     module_system = True,
-    deps = [
-        ":operations_legacy_holds",
-        ":operations_machine_startup",
-    ],
+    deps = [":operations_machine_startup"],
 )
 
 lean_proof_test(
@@ -6563,9 +6563,18 @@ lean_proof_test(
     modules = ["Operations.StagedLayout"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.exactLayout",
-        "EsmSplit.Approaches.Operations.SuspendExchange.exactLayout",
+        "EsmSplit.Approaches.Operations.MachineStartup.Staged.exactRuns",
     ],
     deps = [":operations_staged_layout"],
+)
+
+assert_no_deps(
+    name = "operations_staged_layout_no_legacy_test",
+    forbidden = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_staged_layout",
+        "//devinfra/js/debundle/lean/operations:operations_staged_layout_axioms_test",
+    ],
 )
 
 lean_proof_test(
@@ -6581,7 +6590,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineStartup.carry",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.beforeDrain",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.both",
-        "EsmSplit.Approaches.Operations.MachineStartup.ordered_of_transfer",
         "EsmSplit.Approaches.Operations.MachineStartup.stage",
     ],
     deps = [
@@ -6672,6 +6680,7 @@ test_runner(
         ":operations_machine_startup",
         ":operations_ordered_machine",
         ":operations_reference",
+        ":operations_staged_layout",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
