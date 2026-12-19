@@ -33,8 +33,7 @@ spec:
       isolationCheck:
         enabled: false
   storage:
-    resizeInUseVolumes: false
-    size: 100Gi
+    size: 250Gi
     storageClass: piraeus-hdd-local
 ---
 apiVersion: apps/v1
