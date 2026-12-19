@@ -659,6 +659,22 @@ two launches leave two jobs and a live value of 0. Reversing just the
 launches changes 12 to 21 after drain and must fail the active scan.
 Run `inert_crossing_test` and `mixed_crossing_test`.
 
+**Choosing a view (test only).** [CommonValidator.checkView](Operations/CommonValidator.lean)
+aligns the pair once. [LiteralView.choose](Operations/LiteralView.lean)
+classifies the checked source keys and visits their slots in target order.
+A nonliteral must stay after every earlier slot and before every later
+slot. Try this condition first on the full order and then without inert
+slots. Only if both fail does the caller build a guarded summary.
+
+The chosen view gets one frontier scan. Literal views use
+`ScalarSchedule.checkPrepared`, including the original-head check in
+mixed mode. A guarded view uses the full index. Its producer must supply
+evaluator and machine cuts for the exact plan returned by
+[GuardedPlan.scan](Operations/GuardedPlan.lean), at every fuel bound.
+A conflict or a failed proof ends validation. Success gives exact layout
+for any host promises and equality before jobs, still without a guarantee
+of normal startup.
+
 Within the scalar check, compare initial links and entry exports,
 check source then target uniqueness and key coverage, compare source
 and target rows, then scan conflicts. If another statement also changed

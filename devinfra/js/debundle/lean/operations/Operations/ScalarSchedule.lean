@@ -204,11 +204,11 @@ def prepare (pair : CheckedProbePair p q) : Except String (PreparedSlots pair) :
       by simpa [full, src, dst, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
   return ⟨full, rfl, prepared⟩
 
-def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
+def checkPrepared (pre : PreparedSlots pair) (mode : Mode) :
     Except String (PLift (Witness pair mode)) := do
   let src := source pair
   let dst := target pair
-  let ⟨full, exactIndex, prepared⟩ ← prepare pair
+  let ⟨full, exactIndex, prepared⟩ := pre
   let ⟨start⟩ ← show Except String (PLift (mode = .mixed →
       OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) = true)) from do
     match tag : mode with
@@ -225,6 +225,10 @@ def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
       rw [eq] at checked ok
       exact ⟨prepared.aligned, start, ScheduleIndex.validated checked ok⟩⟩
   else throw (match mode with | .full => "conflicting schedule" | .mixed => "active order conflict")
+
+def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
+    Except String (PLift (Witness pair mode)) := do
+  checkPrepared (← prepare pair) mode
 
 end EsmSplit.Approaches.Operations.ScalarSchedule
 

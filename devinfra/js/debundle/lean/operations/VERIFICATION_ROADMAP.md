@@ -77,6 +77,13 @@ alone could miss.
   first tick, throwing region and launch order. Run `scalar_tree_test`
   for the staged 14 versus redirected 21 in both modes.
 
+- [View selection](Operations/LiteralViewTest.lean): run `literal_view_test`,
+  `literal_view_axioms_test` and [`guarded_plan_test`](Operations/GuardedPlanTest.lean).
+  Check full and mixed literal crossings, the all-inert case at zero
+  ticks and the throw region. Refuse a redirected import, a read before
+  initialization across a barrier and a changed first machine tick.
+  Check both families of cuts on the same guarded plan with sparse IDs.
+
 - [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
   batch must stage the selected input. Refuse a fifth executable unit,
