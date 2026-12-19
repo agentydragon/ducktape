@@ -84,6 +84,14 @@ alone could miss.
   initialization across a barrier and a changed first machine tick.
   Check both families of cuts on the same guarded plan with sparse IDs.
 
+- [Common entry](Operations/CommonEntryTest.lean): run `common_entry_test`
+  and `common_entry_axioms_test` for sparse IDs, aliases, original machine
+  starts and unchanged tails. [`common_layouts_test`](Operations/CommonLayoutsTest.lean)
+  resolves the authored capture and arithmetic batches under both retention
+  settings. Check linked orders, preservation of the snapshot and refusal
+  on 0 to 1, 10 to 15 or an early reference error. These controls exercise
+  the inspected pair before staging.
+
 - [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
   batch must stage the selected input. Refuse a fifth executable unit,

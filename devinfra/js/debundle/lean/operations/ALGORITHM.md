@@ -683,6 +683,15 @@ A conflict or a failed proof ends validation. Success gives exact layout
 for any host promises and equality before jobs, still without a guarantee
 of normal startup.
 
+[CommonValidator.check](Operations/CommonEntry.lean) makes this choice
+for an inspected linked pair. If literal motion cannot cover the
+crossings, split off the common suffix of occurrence IDs. Search the
+remaining source prefix for the first `const x = f()`, using dense slots
+and the aligned lookup. That slot selects the reached-call check.
+Otherwise use the arithmetic prefix. Both checks keep the full aligned
+schedule. An unsupported call after an arithmetic swap can stay fixed;
+changing its row or moving it across the swap still needs validation.
+
 Within the scalar check, compare initial links and entry exports,
 check source then target uniqueness and key coverage, compare source
 and target rows, then scan conflicts. If another statement also changed

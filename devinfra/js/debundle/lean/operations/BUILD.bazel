@@ -12478,6 +12478,72 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_common_entry",
+    testonly = True,
+    srcs = ["Operations/CommonEntry.lean"],
+    module_system = True,
+    deps = [
+        ":operations_common_prefix",
+        ":operations_literal_view",
+        ":operations_projected_suffix",
+        ":operations_reached_call_interval",
+    ],
+)
+
+lean_proof_test(
+    name = "common_entry_axioms_test",
+    modules = ["Operations.CommonEntry"],
+    required_theorems = ["EsmSplit.Approaches.Operations.CommonValidator.check"],
+    deps = [":operations_common_entry"],
+)
+
+executable_test(
+    name = "common_entry_test",
+    src = "Operations/CommonEntryTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_common_entry",
+    ],
+)
+
+lean_library(
+    name = "operations_corpus_batch_fixture",
+    testonly = True,
+    srcs = ["Operations/CorpusBatchFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+test_runner(
+    name = "common_layouts_runner",
+    src = "Operations/CommonLayoutsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_common_entry",
+        ":operations_corpus_batch_fixture",
+        ":operations_scalar_startup",
+    ],
+)
+
+js_test(
+    name = "common_layouts_test",
+    data = [":common_layouts_runner"] + glob([
+        "fixtures/cli/arithmetic_order/**",
+        "fixtures/cli/captures_startup/**",
+    ]),
+    entry_point = "common_layouts_test.mjs",
+    env = {"COMMON_LAYOUTS": "$(rootpath :common_layouts_runner)"},
+)
+
 executable_test(
     name = "guarded_plan_test",
     src = "Operations/GuardedPlanTest.lean",
