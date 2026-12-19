@@ -78,6 +78,7 @@ class AgentplaneDashboard:
         *queries: tuple[str, str],
         min_value: float | None = 0,
         stacked: bool = False,
+        color_by_name: bool = False,
         slot: int | None = None,
     ) -> None:
         # Keep existing panel links stable when a chart moves.
@@ -93,6 +94,8 @@ class AgentplaneDashboard:
         )
         if stacked:
             panel.stacking(StackingConfig().mode(common.StackingMode.NORMAL).group("A")).fill_opacity(50)
+        if color_by_name:
+            panel.color_scheme(FieldColor().mode(dashboard.FieldColorModeId.PALETTE_CLASSIC_BY_NAME))
         if min_value is not None:
             panel.min(min_value)
         for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
