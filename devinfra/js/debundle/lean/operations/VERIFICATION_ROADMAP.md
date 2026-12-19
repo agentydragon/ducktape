@@ -186,6 +186,10 @@ alone could miss.
   root, missing or extra listed source, or a swapped path with identical bytes. Check the
   [emitted exports](scalar_authored_test.mjs) in Node.
 
+- [Machine exchange](Operations/MachineExchangeTest.lean): run
+  `machine_exchange_test` and `operations_machine_exchange_axioms_test`.
+  Check the production schedule after a seed write and with two live
+  sources. Refuse a truncated mixed script and a read before initialization.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.

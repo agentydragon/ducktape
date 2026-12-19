@@ -84,7 +84,8 @@ private def checkRun {ps p w d} (run : MachineStartup.Evidence ps p w d 256)
 
 private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
   let callPrefix := layout == "call"
-  let alias := layout == "alias"
+  let liveAlias := layout == "live-alias"
+  let alias := layout == "alias" || liveAlias
   let exchange := alias || callPrefix || layout == "exchange"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
@@ -175,7 +176,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | none => throw (IO.userError "missing entry module")
             | some m =>
               let run ← checkRun src m.name reject
-              if alias then
+              if liveAlias then
+                -- A successful var write supplies the alias source at every reached cut.
+                let .behavioral _ _ (.machine _) := next.layout.proof
+                  | throw (IO.userError "missing all-budget proof after the seed write")
+              else if alias then
                 -- The async call precedes the swap. The saved script needs the state
                 -- reached with this activation pending, even at the full startup budget.
                 let .behavioral _ _ (.script work saved) := next.layout.proof
@@ -188,6 +193,12 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   throw (IO.userError "expected the checked suffix after the displaced alias")
                 let us := OrderedMachine.active src.linked
                 let vs := OrderedMachine.active staged.target.linked
+                let .error "unsupported source prefix" :=
+                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
+                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
+              if alias then
+                let us := OrderedMachine.active src.linked
+                let vs := OrderedMachine.active staged.target.linked
                 let [start, seed, spare, late] := us.take 4
                   | throw (IO.userError "missing alias prefix")
                 unless vs.map (·.id) == ([start, seed, late, spare] ++ us.drop 4).map (·.id) do
@@ -196,9 +207,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   | throw (IO.userError "failed to reach the alias exchange")
                 unless SuspendExchange.waiting reached run.result run.promise reject do
                   throw (IO.userError "expected the exported activation before the alias exchange")
-                let .error "unsupported source prefix" :=
-                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
-                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
               have transfer := SuspendExchange.staged initialized log staged.strength decoded
                 src.linked staged.target.linked staged.beforeDrain
                 (List.mem_of_find?_eq_some h) run.resolved src.units run.saved (by rw [src.drained]; exact run.done)
