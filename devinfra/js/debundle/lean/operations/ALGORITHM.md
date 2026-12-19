@@ -805,6 +805,15 @@ row runs or the last peer passes, no inversion remains. The tail may throw:
 in the [writer test](Operations/CallIntervalTest.lean), moving the writer
 across a snapshot changes its value from 0 to 1 despite the same throw.
 
+[ReachedCallInterval.prepareAt](Operations/ReachedCallInterval.lean)
+takes the dense source slot of a nullary call. It uses the prepared lookup
+to save each prefix step and its effects. After the common scan, it checks
+that this call moved earlier. At each crossed peer it checks the call in
+that peer's input state and compares its effects with the scheduled ones.
+The local exchange law and scan evidence then give both cuts. The
+[sparse test](Operations/ReachedCallIntervalTest.lean) moves occurrence
+105 from slot 5 past two markers. Only the reader can also cross the snapshot.
+
 #### Choosing one scan
 
 In a [private staging test](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback),

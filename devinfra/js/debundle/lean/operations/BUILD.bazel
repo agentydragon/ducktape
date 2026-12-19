@@ -12464,6 +12464,36 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_reached_call_interval",
+    testonly = True,
+    srcs = ["Operations/ReachedCallInterval.lean"],
+    module_system = True,
+    deps = [
+        ":operations_call_interval",
+        ":operations_common_validator",
+        ":operations_reached_peers",
+    ],
+)
+
+lean_proof_test(
+    name = "reached_call_interval_axioms_test",
+    modules = ["Operations.ReachedCallInterval"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ReachedCallInterval.prepareAt"],
+    deps = [":operations_reached_call_interval"],
+)
+
+executable_test(
+    name = "reached_call_interval_test",
+    src = "Operations/ReachedCallIntervalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_literal_view",
+        ":operations_reached_call_interval",
+    ],
+)
+
+lean_library(
     name = "operations_literal_view",
     testonly = True,
     srcs = ["Operations/LiteralView.lean"],
