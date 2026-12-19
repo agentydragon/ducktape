@@ -290,3 +290,13 @@ func TestCombinedFailureDrainsSibling(t *testing.T) {
 		t.Fatal("returned before Dispatcher drained")
 	}
 }
+
+func TestShadowExcludesActiveController(t *testing.T) {
+	const shadow = "environment_shadow: {interval: 30s, page_size: 10}\n"
+	if _, err := loadTestConfig(t, requiredFile+shadow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadTestConfig(t, requiredFile+shadow+"embed_environments: true\n"); err == nil || err.Error() != "invalid Runner Gateway settings" {
+		t.Fatalf("expected conflicting mode error, got %v", err)
+	}
+}
