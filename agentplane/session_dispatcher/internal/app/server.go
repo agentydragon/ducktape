@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -57,7 +58,31 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
-	return listenAndServe(ctx, c)
+	if c.environments == nil {
+		return listenAndServe(ctx, c)
+	}
+	return runTogether(ctx, func(ctx context.Context) error {
+		return listenAndServe(ctx, c)
+	}, c.environments.Run)
+}
+
+// Neither service can outlive its sibling. Join both before closing telemetry.
+func runTogether(ctx context.Context, sessions, environments func(context.Context) error) error {
+	group, ctx := errgroup.WithContext(ctx)
+	start := func(name string, run func(context.Context) error) {
+		group.Go(func() error {
+			if err := run(ctx); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if ctx.Err() == nil {
+				return fmt.Errorf("%s stopped unexpectedly", name)
+			}
+			return nil
+		})
+	}
+	start("Sessions", sessions)
+	start("Environments", environments)
+	return group.Wait()
 }
 
 func listenAndServe(ctx context.Context, c config) error {

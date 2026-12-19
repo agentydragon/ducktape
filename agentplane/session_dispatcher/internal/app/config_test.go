@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -261,5 +263,30 @@ func TestSubscriptionLimits(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+"subscription_limits: {active_per_session: 3, sessions_per_identity: 4}\n")
 	if limits := c.settings.GetSubscriptionLimits(); err != nil || limits.GetActivePerSession() != 3 || limits.GetSessionsPerIdentity() != 4 {
 		t.Fatalf("subscription limits were not loaded: %v", err)
+	}
+}
+
+func TestEmbeddedRequiresSeparateSettings(t *testing.T) {
+	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
+	if _, err := loadTestConfig(t, requiredFile+"embed_environments: true\n"); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
+		t.Fatalf("expected missing Environments settings, got %v", err)
+	}
+}
+
+func TestCombinedFailureDrainsSibling(t *testing.T) {
+	failure := errors.New("listener failed")
+	drained := make(chan struct{})
+	err := runTogether(t.Context(), func(ctx context.Context) error {
+		<-ctx.Done()
+		close(drained)
+		return ctx.Err()
+	}, func(context.Context) error { return failure })
+	if !errors.Is(err, failure) {
+		t.Fatalf("lost startup error: %v", err)
+	}
+	select {
+	case <-drained:
+	default:
+		t.Fatal("returned before Dispatcher drained")
 	}
 }

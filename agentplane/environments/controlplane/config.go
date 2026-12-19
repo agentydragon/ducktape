@@ -94,3 +94,15 @@ func identityClaimsOwner(
 	}
 	return sandboxclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
+
+// ValidateEmbedded prevents starting a second controller without its management
+// listener or for a different set of workloads than the host Dispatcher.
+func (c Config) ValidateEmbedded(namespace string) error {
+	if c.settings.EnvironmentService == nil {
+		return errors.New("embedded Environments needs environment_service")
+	}
+	if c.settings.GetNamespace() != namespace {
+		return errors.New("embedded Environments namespace must match sandbox_namespace")
+	}
+	return nil
+}
