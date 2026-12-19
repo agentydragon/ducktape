@@ -482,7 +482,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           return { checked, refusals, units := ids.eraseDups.map locate } }
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
-        return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get (.generated plan))
+        return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)
     match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, certificate⟩ =>
