@@ -51,6 +51,7 @@ type RecordingBackend struct {
 	// test ServiceAccount.
 	Identity       *identitypb.Identity
 	GotOpen        *dispatcherpb.CreateSessionRequest
+	GotAttach      *dispatcherpb.AttachSessionRequest
 	OpenErr        error
 	OpenCalls      int
 	GotSubmit      *dispatcherpb.SubmitInputRequest
@@ -199,6 +200,12 @@ func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatche
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
 		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}}, nil
+}
+
+func (b *RecordingBackend) AttachSession(ctx context.Context, request *dispatcherpb.AttachSessionRequest) (*dispatcherpb.AttachSessionResponse, error) {
+	b.assertCaller(ctx)
+	b.GotAttach = proto.CloneOf(request)
+	return &dispatcherpb.AttachSessionResponse{Session: &dispatcherpb.Session{SessionId: request.GetSessionId()}}, nil
 }
 
 func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {

@@ -73,7 +73,7 @@ type CreateSessionArgs struct {
 type AttachSessionArgs struct {
 	SessionID  uuid.UUID `json:"session_id"`
 	Generation int64     `json:"expected_generation" jsonschema:"minimum=1"`
-	Name       string    `json:"environment_name" jsonschema:"minLength=1,maxLength=253"`
+	Name       string    `json:"environment_name,omitempty" jsonschema:"minLength=1,maxLength=253"`
 	UID        uuid.UUID `json:"environment_uid"`
 }
 
@@ -143,7 +143,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.AttachSession, err = catalog.NewServiceInput[AttachSessionArgs](patternBudget, ActionAttachSession,
-		"Resume a detached native Session on an exact Environment with its original Identity and retained storage. Queued work resumes. Retry only the same generation and destination after an uncertain result.",
+		"Resume a detached native Session on an exact Environment with its original Identity and retained storage. Supply the destination UID. If you omit environment_name, the Action reads the Environment to resolve its name. Queued work resumes. Retry only the same generation and destination after an uncertain result.",
 		"Attach native Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}

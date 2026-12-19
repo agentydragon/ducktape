@@ -74,6 +74,31 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	}
 }
 
+func TestAttachResolvesOnlyMissingNamesAndPreservesGeneration(t *testing.T) {
+	const uid = "33333333-3333-4333-8333-333333333333"
+	for _, named := range []bool{false, true} {
+		backend := &serviceexectest.RecordingBackend{T: t}
+		executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
+		args := map[string]any{"session_id": serviceexectest.SessionID, "expected_generation": 7, "environment_uid": uid}
+		wantName := serviceexectest.CallerName
+		if named {
+			wantName = "original-destination"
+			args["environment_name"] = wantName
+		}
+		outcome, err := executor.Attempt(t.Context(), requestFor("attach", args))
+		if err != nil || outcome.State != store.ExecutionSucceeded {
+			t.Fatalf("attach: outcome=%+v err=%v", outcome, err)
+		}
+		if named && backend.GotGet != nil || !named && backend.GotGet.GetEnvironmentUid() != uid {
+			t.Fatalf("named=%v: lookup=%v", named, backend.GotGet)
+		}
+		got := backend.GotAttach
+		if got.GetSessionId() != serviceexectest.SessionID || got.GetExpectedGeneration() != 7 || got.GetDestination().GetUid() != uid || got.GetDestination().GetName() != wantName {
+			t.Fatalf("named=%v: attach request=%v", named, got)
+		}
+	}
+}
+
 func TestOpenUnknownOutcomeIsNotRetried(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, OpenErr: status.Error(codes.Unavailable, "private backend detail")}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)

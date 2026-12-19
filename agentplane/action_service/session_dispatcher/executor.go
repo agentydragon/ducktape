@@ -37,7 +37,9 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	switch action {
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
-	case contract.ActionAttachSession, contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
+	case contract.ActionAttachSession:
+		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true}
+	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
@@ -84,6 +86,13 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		args, err := e.inputs.AttachSession.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
+		}
+		if args.Name == "" {
+			destination, err := environments.Descriptor(ctx, peers, envcontract.TargetRef{UID: args.UID.String()})
+			if err != nil {
+				return nil, err
+			}
+			args.Name = destination.GetName()
 		}
 		response, err := peers.Dispatcher.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
 			SessionId: args.SessionID.String(), ExpectedGeneration: args.Generation,
