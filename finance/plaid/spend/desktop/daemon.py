@@ -162,6 +162,7 @@ class PlaidSpendDaemon:
         self.stream_task: asyncio.Task[None] | None = None
         self.login_task: asyncio.Task[None] | None = None
         self._retry_delay = 2.0
+        self._refreshed_after_401 = False
         self._network_wake = asyncio.Event()
         self.shutting_down = False
 
@@ -347,8 +348,15 @@ class PlaidSpendDaemon:
             self.http, "GET", f"{API_URL}/api/v2/events", headers={"Authorization": f"Bearer {token}"}
         ) as source:
             if source.response.status_code == 401:
+                # One forced refresh covers a token revoked mid-stream. A second 401 in a row means the
+                # server rejects fresh tokens; fail so the caller backs off instead of reconnecting at once.
+                if self._refreshed_after_401:
+                    self._refreshed_after_401 = False
+                    raise RuntimeError("Plaid Spend rejected a freshly issued access token")
+                self._refreshed_after_401 = True
                 await self.auth.access_token_for_api(force_refresh=True)
                 return True
+            self._refreshed_after_401 = False
             source.response.raise_for_status()
             # Keepalives and view updates must not postpone renewal of this connection's bearer.
             try:
