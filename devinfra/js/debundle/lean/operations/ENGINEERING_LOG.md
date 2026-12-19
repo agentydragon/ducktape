@@ -5,6 +5,63 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-18: Nine library splits and two losing proposals
+
+[Nine library tests and one refusal control passed](https://app.buildbuddy.io/invocation/7b095563-b0c2-4520-9c54-00e98740087b)
+in an offline comparison. The run used a private test overlay. The suite
+on `devel` does not yet check these diagnostic differences.
+To reproduce, start from the [unmerged driver](https://github.com/agentydragon-agent/ducktape/commit/1e4a88f99407e468f830c79b26e2442315b5649c)
+on base `7a0b1485`. Apply the [private test runner's](https://app.buildbuddy.io/invocation/51119723-3386-4b8f-94fe-2fa003861607)
+`command-0/library-overlay.patch` with `git apply --index`. Verify that
+`git write-tree` prints `1239b8a4b9245367b8a16cbeb57a26a86899ae43`
+before running the ten targets in the runner log.
+
+Both validators accepted the ordinary proposal for Acorn 8.19.0,
+colord 2.9.3, semver 7.8.6, D3 Shape 1.3.7, D3 Array 3.2.5,
+D3 Polygon 3.0.2 and Marked 18.4.0.
+For YAML and Zod, both validators refused the ordinary batch. Retaining
+requests gave the same module order, so the selector skipped that retry.
+Both validators accepted the first source-order attempt. The CLI
+reported that batch, normal startup and the applied renames (232 for YAML,
+none for Zod). Only the offline comparison reported the losing diagnostics:
+
+| Bundle                | Production check on the losing batch                                                                                          | Scalar check on the same batch                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| YAML 2.9.1, 256 rows  | Cannot exchange IDs 3/4: 4 may throw ahead of 0. The reason also names the `Object.defineProperty` capture crossing unit 249. | ID 4 moves from 4 to 0, ahead of ID 0 (0 to 249).       |
+| Zod 4.6.7, 1,070 rows | Cannot exchange IDs 7/8: 9 may throw ahead of 3.                                                                              | ID 4 moves from 4 to 1,066, ahead of ID 2 (2 to 1,068). |
+
+Positions are zero-based. The scalar result is `conflicting schedule`;
+the scan identifies the first rejected row and an earlier barrier sufficient
+to block it. Neither refusal demonstrates a runtime throw.
+
+All nine used `--host-promise ecmascript`. All used `--renames=on` except
+colord, D3 Polygon and Zod (`--renames=off`). Two results depend
+on additional [realm assumptions](PLAN.md#next-evidence-for-the-browser-free-milestone):
+semver and Zod required `native-object-freeze`, semver also required
+`typeof-undefined:process` and Zod required `ecmascript-global`.
+Zod's reference run also used `--reference-error-realm node`,
+`--reference-string-compilation`, `--reference-absent-global navigator`
+and `--reference-fresh-global` for both `__zod_globalConfig` and `__zod_globalRegistry`.
+
+The [earlier comparison](https://app.buildbuddy.io/invocation/ccaddc1d-fbd8-468a-961c-34849f69b316)
+still passed after dropping YAML's losing phase or changing Zod's retention
+flag and reasons. The revised driver caught all eleven mutations per trace,
+including changed occurrence IDs. It checks the ordered attempts, suppression
+reason, winner and each validator's cause against fixed expectations.
+
+In the [raw operation-log control](https://github.com/agentydragon-agent/ducktape/blob/1e4a88f99407e468f830c79b26e2442315b5649c/devinfra/js/debundle/lean/operations/retained_requests_test.mjs), retention
+changes module order at operation 3. Both attempts fail: the CLI exits 1 with
+no output tree and reports IDs 0/1 in `refusal.scheduleFailure` and 2/3 in
+the nested `retainedRequestsFailure.scheduleFailure`. The offline trace checks
+both attempts in order and has no winner, move checks or candidate startup
+for that last batch. This control exercises a raw log after two successful
+operations. The scalar barriers reverse positions 0/1 and 2/3 respectively.
+
+[Migration](PLAN.md#stage-m) remains blocked. All nine authored splits
+succeeded, so none tested a failed source-order fallback. Agreement on
+the winner and normal startup does not establish identical diagnostics,
+rename decisions or emitted bytes.
+
 ## 2026-12-17: strict splits and the isolated writer
 
 At [1c17a10249f6](https://github.com/agentydragon/ducktape/commit/1c17a10249f6e181c2e8edc3d383f5a83254d4a7),
