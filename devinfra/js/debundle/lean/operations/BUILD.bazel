@@ -2075,9 +2075,13 @@ filegroup(
 [
     js_test(
         name = "corpus_" + group + "_test",
-        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]),
+        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]) + (
+            [":operations_graph_realization_test_runner"] if group == "exports" else []
+        ),
         entry_point = "corpus_" + group + "_test.mjs",
-        env = _PARSE_ENV,
+        env = _PARSE_ENV | (
+            {"GRAPH_REALIZATION": "$(rootpath :operations_graph_realization_test_runner)"} if group == "exports" else {}
+        ),
     )
     for group in [
         "admission",
@@ -8506,12 +8510,35 @@ js_test(
     env = {"SOURCE_RUNNER": "$(rootpath :source_evidence_test_runner)"},
 )
 
+lean_library(
+    name = "operations_live_throw_fixture",
+    testonly = True,
+    srcs = ["Operations/LiveThrowFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_client",
+        ":operations_scalar_tree",
+        ":operations_startup_transfer",
+    ],
+)
+
+lean_proof_test(
+    name = "live_throw_fixture_axioms_test",
+    modules = ["Operations.LiveThrowFixture"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.stage",
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.observe",
+    ],
+    deps = [":operations_live_throw_fixture"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_live_throw_fixture",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
