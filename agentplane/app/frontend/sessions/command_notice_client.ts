@@ -3,10 +3,11 @@ import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import {
   AcknowledgeCommandNoticeRequestSchema,
   BatchGetCommandNoticeAcknowledgementsRequestSchema,
-  CommandNoticeAcknowledgementsSchema,
+  BatchGetCommandNoticeAcknowledgementsResponseSchema,
+  ListCommandNoticeAcknowledgementsResponseSchema,
   type CommandNoticeAcknowledgement,
-  type CommandNoticeAcknowledgements,
   type CommandNoticeRevision,
+  type ListCommandNoticeAcknowledgementsResponse,
 } from "../../app_service_pb";
 import { fetchJson } from "../transport/client";
 import { facadeBody } from "./facade_body";
@@ -44,7 +45,8 @@ export async function getCommandNoticeAcknowledgements(
         post(facadeBody(toJson(BatchGetCommandNoticeAcknowledgementsRequestSchema, request), "threadId"), signal)
       ).then(
         (payload) =>
-          fromJson(CommandNoticeAcknowledgementsSchema, payload, { ignoreUnknownFields: true }).acknowledgements
+          fromJson(BatchGetCommandNoticeAcknowledgementsResponseSchema, payload, { ignoreUnknownFields: true })
+            .acknowledgements
       )
     );
   }
@@ -56,12 +58,12 @@ export async function listCommandNoticeAcknowledgements(
   pageToken: string,
   signal: AbortSignal,
   executionFailures = false
-): Promise<CommandNoticeAcknowledgements> {
+): Promise<ListCommandNoticeAcknowledgementsResponse> {
   const query = new URLSearchParams({
     pageSize: String(PAGE_SIZE),
     ...(pageToken && { pageToken }),
     ...(executionFailures && { executionFailures: "true" }),
   });
   const payload = await fetchJson(`${path(threadId)}?${query}`, { signal, headers: { Accept: "application/json" } });
-  return fromJson(CommandNoticeAcknowledgementsSchema, payload, { ignoreUnknownFields: true });
+  return fromJson(ListCommandNoticeAcknowledgementsResponseSchema, payload, { ignoreUnknownFields: true });
 }

@@ -10,6 +10,10 @@ Record every additional realm assumption.
 
 ## What the checker establishes
 
+These are current checks. [Acceptance](../SPEC.md#acceptance) requires
+one machine throughout. The historical strength tag alone cannot justify
+machine agreement at every budget.
+
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
    discover the reachable modules, bind chunks and resolve selectors.
    [Coverage](Operations/SelectorCoverage.lean) accounts for each requested owner.
@@ -25,7 +29,7 @@ Record every additional realm assumption.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
-3. **Synchronous execution.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
+3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
    interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
    the evaluator results agree in every admitted world, for every common
    display and bound. This includes equal stops. The proof audit interprets
@@ -61,6 +65,24 @@ test those assumptions.
 
 ## What to investigate first
 
+**[Deletion gates](PLAN.md#stage-d).** Verify these on the production
+path and its fixtures before removing the superseded controls:
+
+- Require exact requests for every owner. Pair `[]` with omission in
+  selector YAML and raw logs. Hold placement fixed and change a side-effect
+  edge, entry order or loop back edge. Check the resulting ordered graph or
+  refusal. A failed declared plan must never reach serial planning or retry.
+- For ordered and exchanged rows, compare both machine checkpoints at the
+  original budget. Test zero, one, empty versus inert rows, suspension,
+  pending jobs, callback throws and revoked host reads. Keep the weak-only
+  [WeakMap](Operations/RetainedSelectionTest.lean) case and strict refusal.
+- Corrupt a staged import, alias, placement or writer. Require refusal
+  without promotion from the same readback used on success. Check the
+  CLI, deployment and fixture consumers actually call the shared code.
+- Audit production, proofs and tests after deleting `Eval`. Check erased
+  traces against the same machine. Replace the current guard's positive
+  check for recursive bodies with absence checks on dependencies and IR.
+
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
 and publication conditions and `startup_display_axioms_test` for readback.
@@ -78,10 +100,11 @@ to `Eval`. Proof dependencies still need their own audits.
 outside the default suite. The [fixture](Operations/LiveThrowFixture.lean)
 requires successful source and reinstalled runs before promotion. Node
 checks the held reader, both aliases and snapshot on source and output,
-including both caught throws. Audit `stage` and `observe` with
+including both caught throws. Audit `stage`, `observe` and `sharedSteps` with
 `live_throw_fixture_axioms_test`, and `installed` and `caught` with
-`machine_client_axioms_test`. The next proof must connect intermediate
-states of that same successful exercise.
+`machine_client_axioms_test`. `sharedSteps` links the intermediate states
+of one successful exercise. Reader identity, read results, alias addresses
+and values, and the snapshot remain runtime checks.
 
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
@@ -120,8 +143,8 @@ alone could miss.
   completed source startup across an inert move with a live export.
   Check the receipt and graph adapter with `installed_exact_axioms_test`,
   `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
-  The graph still imports legacy schedules. Check their separate bridge
-  with `installed_exact_test` and `installed_exact_legacy_axioms_test`.
+  The graph still imports legacy schedules. Migrate `installed_exact_test`
+  and replace `installed_exact_legacy_axioms_test` with machine audits.
   Run `machine_fuel_boundary_axioms_test` for the [depth-five counterexample](Operations/MachineFuelBoundary.lean)
   and the proof that this pair lacks ordered links.
 
@@ -239,11 +262,16 @@ entry too would change its value to 15. Reject that layout.
 
 ## What can be removed
 
-- Share [`GraphRealization.restore`](Operations/GraphRealization.lean)
-  with `graphOutput`. To eliminate a second decode, first align the
-  source nodes, paths, profile, pinned files, stand-ins and import premises.
-  Retain both physical and restored slot checks. Restoration can map
-  different printed names to one original name.
+- [Graph output](Operations/GraphOutput.lean) now shares preparation and
+  name restoration. In [the live counter test](corpus_exports_test.mjs),
+  check that the CLI and fixture publish identical entry and counter files.
+  Declaring an empty request list for the entry must leave no output.
+  Next, share one verified readback indexed by the staged tree. Align the
+  original nodes, paths, profile, pinned files, stand-ins and receiver
+  premises before reusing a decode. Account for reported import writes
+  against the physical program, then use the checked result after resolving
+  stand-ins for reinstallation. Retain both physical and restored slot
+  checks: different printed names can restore to one original name.
 - A separate runtime replay for one successful modeled call adds no evidence
   once both sides have the same lookup function and post-drain state.
   In the [default export cases](corpus_exports_test.mjs), read the default,

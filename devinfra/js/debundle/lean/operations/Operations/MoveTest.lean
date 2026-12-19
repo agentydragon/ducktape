@@ -157,11 +157,15 @@ private def testCollectionSites : IO Unit := do
     let .ok linked ready := CoreJS.link p (initialState w p.regions [])
       | throw (IO.userError "link failed")
     let units := unitsOf linked
-    let replay := fun us => replayUnits 32 (CollectionKind.checkSite native?) 0 us ready #[]
-    match replay units with
-    | .ok ⟨.normal 2 _, #[(0, 0, "Map")], _⟩ => pure ()
-    | _ => throw (IO.userError "native Map at the first site should pass")
-    match replay units.reverse with
+    let [site, mutation] := units | throw (IO.userError "expected a Map site and a mutation")
+    let some (0, "Map") ← IO.ofExcept (CollectionKind.checkSite native? site ready)
+      | throw (IO.userError "native Map at the first site should pass")
+    let .normal 2 _ := machineTrace 32 0 units ready
+      | throw (IO.userError "the original schedule did not complete")
+    -- In the reversed schedule the lookup sees the state after the mutation.
+    let .normal 1 changed := machineTrace 32 0 [mutation] ready
+      | throw (IO.userError "the mutation did not complete")
+    match CollectionKind.checkSite native? site changed with
     | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
     | _ => throw (IO.userError "moving the lookup after the mutation should fail")
 

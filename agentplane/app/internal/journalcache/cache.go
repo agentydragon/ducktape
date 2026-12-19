@@ -9,7 +9,6 @@ import (
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	pb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type Cache struct {
@@ -32,7 +31,7 @@ func collect(ctx context.Context, name string, client pb.JournalStatsServiceClie
 	defer ticker.Stop()
 	for {
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
-		sample, err := client.Measure(call, &emptypb.Empty{})
+		sample, err := client.Measure(call, &pb.MeasureRequest{})
 		cancel()
 		if err == nil {
 			dest.Store(sample)

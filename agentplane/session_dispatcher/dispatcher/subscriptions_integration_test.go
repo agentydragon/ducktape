@@ -48,13 +48,15 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("pending: %v %v", sub, err)
 	}
 	ref := &dispatcherpb.SubscriptionRef{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
-	if got, err := client.GetSubscription(ctx, ref); err != nil || !proto.Equal(got, sub) {
+	get := &dispatcherpb.GetSubscriptionRequest{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
+	cancel := &dispatcherpb.CancelSubscriptionRequest{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
+	if got, err := client.GetSubscription(ctx, get); err != nil || !proto.Equal(got, sub) {
 		t.Fatalf("get: %v %v", got, err)
 	}
-	if _, err := peers.otherIdentity.GetSubscription(ctx, ref); status.Code(err) != codes.NotFound {
+	if _, err := peers.otherIdentity.GetSubscription(ctx, get); status.Code(err) != codes.NotFound {
 		t.Fatalf("stranger get: %v", err)
 	}
-	if _, err := peers.otherIdentity.CancelSubscription(ctx, ref); status.Code(err) != codes.NotFound {
+	if _, err := peers.otherIdentity.CancelSubscription(ctx, cancel); status.Code(err) != codes.NotFound {
 		t.Fatalf("stranger cancel: %v", err)
 	}
 	retry := proto.CloneOf(req)
@@ -74,6 +76,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		}
 	}
 	list := &dispatcherpb.ListSubscriptionsRequest{SessionId: req.SessionId}
+	watch := &dispatcherpb.WatchSubscriptionsRequest{SessionId: req.SessionId}
 	page, err := client.ListSubscriptions(ctx, list)
 	if err != nil || len(page.Subscriptions) != 1 || !proto.Equal(page.Subscriptions[0], sub) {
 		t.Fatalf("list: %v %v", page, err)
@@ -85,7 +88,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("app list: %v %v", page, err)
 	}
 	appCtx, stopApp := context.WithCancel(ctx)
-	appWatch, err := peers.component.WatchSubscriptions(appCtx, list)
+	appWatch, err := peers.component.WatchSubscriptions(appCtx, watch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +102,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	if _, err := peers.otherIdentity.ListSubscriptions(ctx, list); status.Code(err) != codes.NotFound {
 		t.Fatalf("stranger list: %v", err)
 	}
-	strangerWatch, err := peers.otherIdentity.WatchSubscriptions(ctx, list)
+	strangerWatch, err := peers.otherIdentity.WatchSubscriptions(ctx, watch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +110,8 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("stranger watch: %v %v", f, err)
 	}
 	for name, ownerOnly := range map[string]func() error{
-		"get":    func() error { _, err := peers.component.GetSubscription(ctx, ref); return err },
-		"cancel": func() error { _, err := peers.component.CancelSubscription(ctx, ref); return err },
+		"get":    func() error { _, err := peers.component.GetSubscription(ctx, get); return err },
+		"cancel": func() error { _, err := peers.component.CancelSubscription(ctx, cancel); return err },
 		"renew": func() error {
 			_, err := peers.component.RenewSubscription(ctx, &dispatcherpb.RenewSubscriptionRequest{Subscription: ref, Version: sub.Version})
 			return err
@@ -118,8 +121,8 @@ func TestSubscriptionLifecycle(t *testing.T) {
 			t.Fatalf("app %s: %v", name, err)
 		}
 	}
-	list.AfterVersion = sub.Version
-	stream, err := client.WatchSubscriptions(ctx, list)
+	watch.AfterVersion = sub.Version
+	stream, err := client.WatchSubscriptions(ctx, watch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +150,14 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	if f, err := stream.Recv(); err != nil || !proto.Equal(f.GetUpsert(), renewed) {
 		t.Fatalf("renewal frame: %v %v", f, err)
 	}
-	cancelled, err := client.CancelSubscription(ctx, ref)
+	cancelled, err := client.CancelSubscription(ctx, cancel)
 	if err != nil || !cancelled.Cancelled {
 		t.Fatalf("cancel: %v %v", cancelled, err)
 	}
 	if f, err := stream.Recv(); err != nil || !proto.Equal(f.GetUpsert(), cancelled) {
 		t.Fatalf("cancel frame: %v %v", f, err)
 	}
-	if again, err := client.CancelSubscription(ctx, ref); err != nil || !proto.Equal(again, cancelled) {
+	if again, err := client.CancelSubscription(ctx, cancel); err != nil || !proto.Equal(again, cancelled) {
 		t.Fatalf("repeat cancel: %v %v", again, err)
 	}
 	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got, cancelled) {
@@ -222,7 +225,7 @@ func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
 	if _, err := app.ListSubscriptions(t.Context(), list); status.Code(err) != codes.Unavailable {
 		t.Fatalf("list: %v", err)
 	}
-	stream, err := app.WatchSubscriptions(t.Context(), list)
+	stream, err := app.WatchSubscriptions(t.Context(), &dispatcherpb.WatchSubscriptionsRequest{SessionId: list.SessionId})
 	if err != nil {
 		t.Fatal(err)
 	}

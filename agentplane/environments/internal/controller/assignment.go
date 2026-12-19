@@ -11,6 +11,11 @@ import (
 
 // Publish only accepted incarnations for the Runtime gateway to dial.
 func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *sandboxapi.RuntimeAssignment {
+	draining := sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb)
+	return runtimeAssignmentForMode(sb, w, snapshot, ready, draining, now)
+}
+
+func runtimeAssignmentForMode(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready, draining bool, now time.Time) *sandboxapi.RuntimeAssignment {
 	previous := sb.Status.RuntimeAssignment
 	var next sandboxapi.RuntimeAssignment
 	if previous != nil {
@@ -26,7 +31,6 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 			next.IncarnationUID = state.Workload.IncarnationUID
 			next.ExpectedPeerURI = peer
 			next.Admission = sandboxapi.RuntimeObserveOnly
-			draining := sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb)
 			if draining {
 				next.Admission = sandboxapi.RuntimeDraining
 			}

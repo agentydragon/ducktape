@@ -3453,6 +3453,21 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_graph_output",
+    testonly = False,
+    srcs = ["Operations/GraphOutput.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_graph_realization",
+        ":operations_spec_comments",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_library(
     name = "operations_graph_realization",
     testonly = False,
     srcs = ["Operations/GraphRealization.lean"],
@@ -6435,6 +6450,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_aligned_scalar_fixture",
+        ":operations_graph_output",
         ":operations_graph_realization",
         ":operations_graph_trace",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -7820,6 +7836,7 @@ lean_library(
         ":operations_frame_map",
         ":operations_fresh_global",
         ":operations_graph",
+        ":operations_graph_output",
         ":operations_graph_trace",
         ":operations_move",
         ":operations_node_vm",
@@ -7842,8 +7859,6 @@ lean_library(
         ":operations_startup_transfer",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
         "@lean4_hash//:fast",
@@ -8569,6 +8584,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.LiveThrowFixture.stage",
         "EsmSplit.Approaches.Operations.LiveThrowFixture.observe",
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.sharedSteps",
     ],
     deps = [":operations_live_throw_fixture"],
 )

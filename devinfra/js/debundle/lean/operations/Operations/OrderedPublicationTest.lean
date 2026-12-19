@@ -35,7 +35,7 @@ private def reinstalledCalls (input : GraphInput) (initial state : GraphState)
   let .isTrue full := decEq state.layout.strength .allOutcomes | throw (IO.userError "weak move")
   let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup admitted src)
   let ⟨startup⟩ ← IO.ofExcept (checkStartupAt completed ⟨pair, state.layout.proof⟩ full)
-  let parts ← IO.ofExcept (ScalarTree.outputParts state)
+  let parts ← IO.ofExcept (ScalarTree.outputParts input state)
   IO.FS.withTempDir fun root => do
     let verdict ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts (root / "out") (root / "work") fun tree => do
       unless (tree.files.get? "token.mjs").isSome do throw (IO.userError "missing extracted module")

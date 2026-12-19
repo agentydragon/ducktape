@@ -29,8 +29,9 @@ workload Identity resolution, typed delegation and handler authorization retain 
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
 require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
 the LISTEN connection, without waiting for leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
-Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches and drains
-RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
+Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches, ends
+EnvironmentService watch streams with `UNAVAILABLE` so their clients reconnect to another replica, and
+drains other RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
 
 EnvironmentService admits workload and exact-role service SVIDs only, without TokenReview. Configure

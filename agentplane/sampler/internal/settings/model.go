@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -64,7 +63,7 @@ func API(model *samplerconfig.Model) protocol.APIStyle {
 	return protocol.APIStyle(model.GetApi())
 }
 
-// ExecEncoding is the model route's exec tool encoding: exec_tool_encoding, else the deprecated exec_encoding.
+// ExecEncoding is the model route's exec tool encoding, or "" when exec_tool_encoding is unset.
 func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	switch model.GetExecToolEncoding() {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM:
@@ -72,39 +71,27 @@ func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_JSON:
 		return protocol.ExecEncodingJSON
 	default:
-		return protocol.ExecEncoding(model.GetExecEncoding())
+		return ""
 	}
 }
 
-// Dialect is the Responses dialect of a responses route, or "" for another API: api_dialect, else the deprecated
-// dialect.
+// Dialect is the Responses dialect of a responses route, or "" for another API.
 func Dialect(model *samplerconfig.Model) responses.Dialect {
-	return responsesDialect(model.GetResponses())
-}
-
-func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
-	switch settings.GetApiDialect() {
+	switch model.GetResponses().GetApiDialect() {
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE:
 		return responses.DialectLite
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD:
 		return responses.DialectStandard
 	default:
-		return responses.Dialect(settings.GetDialect())
+		return ""
 	}
 }
 
-// ContextCompatibleRoutes is route's group in context_compatibility_route_groups, else in the deprecated
-// context_compatibility_groups; nil when route is ungrouped.
+// ContextCompatibleRoutes is route's group in context_compatibility_route_groups; nil when route is ungrouped.
 func (s Settings) ContextCompatibleRoutes(route string) []string {
 	for _, group := range s.GetContextCompatibilityRouteGroups() {
 		if slices.Contains(group.GetRoutes(), route) {
 			return group.GetRoutes()
-		}
-	}
-	for _, routes := range s.GetContextCompatibilityGroups() {
-		names := routeNames(routes.GetValues())
-		if slices.Contains(names, route) {
-			return names
 		}
 	}
 	return nil
@@ -119,21 +106,9 @@ func SameEffect(left, right proto.Message) bool {
 func withoutDefaults(message proto.Message) proto.Message {
 	message = proto.Clone(message)
 	if message != nil {
-		toLegacyForm(message)
 		clearDefaults(message.ProtoReflect())
 	}
 	return message
-}
-
-// toLegacyForm rewrites the enum settings in message into their deprecated form, so either form compares equal.
-// CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
-func toLegacyForm(message proto.Message) {
-	switch settings := message.(type) {
-	case *samplerconfig.ChatCompaction:
-		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
-			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil
-		}
-	}
 }
 
 func clearDefaults(message protoreflect.Message) {

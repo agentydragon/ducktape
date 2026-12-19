@@ -27,8 +27,13 @@ modules and names. Prove that the files actually emitted realize the
 requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
 
-The practical milestone covers the requested modules and names, synchronous
-`all-outcomes` equivalence and [certified startup](lean/SPEC.md#what-success-must-mean).
+The required [execution contract](lean/SPEC.md#acceptance) uses one
+suspending machine. Compare the original and reinstalled split before
+jobs and through the FIFO drain at every original budget, including zero
+and one, in each admitted world and common display. Preserve public live
+cells and [certify normal startup](lean/SPEC.md#what-success-must-mean).
+The recursive evaluator's depth is no longer a contract. See the
+[implementation gaps](lean/operations/PLAN.md#current-priorities).
 Equivalence under arbitrary subsequent client interactions is a
 [research objective](lean/operations/PLAN.md#research-client-interaction-equivalence).
 Test real consumers now, and extend the guarantee one observation at a time.
@@ -58,45 +63,49 @@ possible assignments. If the requested partition cannot be certified,
 refuse it. Any future placement planner belongs upstream: it could propose
 YAML for review, outside the debundler.
 
-Import inference is a convenience. Prefer explicit `imports` and
-`chunk_imports` over adding a search for a workable graph. Requiring
-explicit lists is an acceptable design choice. The current rules for
-omitted lists are below.
+Freeze one layout of whole top-level statements and its complete ordered
+request lists. Check it once. A failed check goes back to the author;
+never infer an order, retain earlier requests or retry a different plan.
 
 ## Import priorities
 
 Every materialized chunk requires an `import_order` entry containing each
 emitted nonentry owner exactly once, including retained empty authored modules
-and generated residual modules. Paths are logical module paths relative to the
+and residual modules. Paths are logical module paths relative to the
 chunk's configured module roots. Entry is implicit and must not appear in the
 list. An all-entry chunk declares `[]`; omission does not select a default.
 
-The supplied priority orders each module's canonical intra-chunk import targets,
-including entry's universal fanout. Imports of entry target the already active
-root. Ordinary ESM DFS determines completion order; the priority is not a promise
-that module bodies finish in that list order. Missing, duplicate, unknown or
-entry owners are errors. A rejected priority is never repaired by trying another
-ordering and does not prove that every ordering would fail.
+Owner priority cannot supply or override any request list. Ordinary
+ESM traversal follows the actual ordered edges. Module bodies need not
+finish in owner priority order.
 
 ### Declared module imports
 
-A module YAML may declare its static imports with `imports:`, an ordered list
-of import entries. An entry with `module` alone names a logical module in the
-same chunk. An entry with `chunk` alone names the entry of that chunk. An
-entry with both keys names a logical module relative to the named chunk's
-module roots. Module paths are canonicalized as in `import_order`.
+Every emitted owner needs an explicit ordered list. Use `imports` for
+each module and `chunk_imports` for each chunk entry. Account for retained
+empty modules and residual owners too. Require the same information from
+operation logs. Write `[]` for no requests; omission is an error even if
+the checker could guess the only possible order.
 
-The config's `chunk_imports` map uses the same entry forms for the static
-imports of chunk entries. List order is the declaration order. Omitting a
-chunk leaves its imports to the consumer to derive. An explicit `[]`
-declares that the entry has no static imports. Canonical placement JSON
-includes `chunk_imports` in the chunk's placement row only when declared.
+An entry names a logical `module` in the same chunk, a `chunk` entry, or a
+`module` relative to the specified `chunk`. Resolve paths as in `import_order`.
+Reject missing rows, duplicates, unknown keys or targets and uncovered
+dependencies. Preserve side-effect requests and list order from input
+through placement, linking, printing and physical readback. Refuse a
+layout the input format cannot express.
 
-Module YAML `imports:` requires a nonempty list. Both declaration sites reject repeated entries
-and unknown keys. The Lean operations checker verifies dependency coverage and
-evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
+**Implementation gap.** The current formats still allow omission and
+module YAML rejects an empty list. A priority or an inferred row in an
+existing spec does not meet this requirement.
 
 ## Unassigned source
+
+The destination policy must resolve to authored owners and explicit
+request lists. In particular, replace `split_intervals` expansion with
+named owners for the separate runs and rows for every affected importer.
+Do not invent a sibling module, residual path or edge to satisfy a
+schedule. The policies below describe existing resolver behavior.
+Generated placements need explicit authoring before certification.
 
 Every configured chunk selects one `unassigned_mode` destination policy:
 

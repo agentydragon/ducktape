@@ -418,3 +418,21 @@ func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
 		t.Fatal(again)
 	}
 }
+
+func TestIdleProbePublishesDrainAndAttemptTogether(t *testing.T) {
+	r, _ := runningWithRuntime(t)
+	sb := getSandbox(t, r)
+	_, w, _ := assignmentWorkload()
+	w.pod.Name = sb.Name
+	w.pod.UID = "uid-pod"
+	snap := RuntimeSnapshot{Target: runtimeTarget(sb, w.pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
+	if err := r.recordQuiesce(t.Context(), sb, w, "uid-pod", snap); err != nil {
+		t.Fatal(err)
+	}
+	stored := getSandbox(t, r)
+	a := stored.Status.RuntimeAssignment
+	if a == nil || a.Admission != sandboxapi.RuntimeDraining || a.AcceptedBootID != "boot" ||
+		stored.Status.QuiesceAttempt == nil || !sandboxRunning(stored) {
+		t.Fatalf("idle probe did not publish a conditional drain: %+v", a)
+	}
+}

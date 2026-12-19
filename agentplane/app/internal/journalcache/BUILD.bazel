@@ -9,6 +9,5 @@ go_library(
     deps = [
         "//agentplane/app:app_service_go_proto",
         "//agentplane/proto:journal_stats_go_proto",
-        "@org_golang_google_protobuf//types/known/emptypb",
     ],
 )

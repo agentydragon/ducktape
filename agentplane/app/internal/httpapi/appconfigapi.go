@@ -17,7 +17,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // RouteRegistrar mounts routes on the app's authenticated HTTP server.
@@ -74,7 +73,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}, nil
 }
 
-func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.ListModelsResponse, error) {
+func (h *AppConfigHandler) ListModels(context.Context, *apppb.ListModelsRequest) (*apppb.ListModelsResponse, error) {
 	response := &apppb.ListModelsResponse{Models: h.config.Settings.GetModels().GetModels()}
 
 	harnessNames := make([]string, 0, len(h.config.Models.Harnesses))
@@ -95,7 +94,7 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 	return response, nil
 }
 
-func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
+func (h *AppConfigHandler) ListSandboxPresets(context.Context, *apppb.ListSandboxPresetsRequest) (*apppb.ListSandboxPresetsResponse, error) {
 	response := &apppb.ListSandboxPresetsResponse{
 		Presets: h.config.Settings.GetSandboxPresetList(), ThreadPresets: map[string]*publicconfig.ThreadPreset{},
 	}

@@ -1268,7 +1268,7 @@ flowchart LR
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
-    SAMPLER_CHAINING_LIVE_CHECKS[Unscheduled: live sanity checks of continued API calls]
+    SAMPLER_CHAINING_LIVE_CHECKS[Operator run: live sanity checks of continued API calls]
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
@@ -1585,7 +1585,7 @@ no implementation or rollout is scheduled by this entry.
 Codex-style continuation as a route setting. On staging (2026-12-19): HTTP `previous_response_id`
 on the direct OpenAI API routes, and the WebSocket transport through LLM ingress and LiteLLM 1.114.2
 on the `chatgpt-sub/oai-responses/gpt-6-luna` canary, both unverified by a live Session. Next: verify
-the canary in a luna Session; `response.interrupt`. Langfuse shows each continued call's new items,
+the canary in a luna Session. Langfuse shows each continued call's new items,
 grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
@@ -1642,16 +1642,17 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 
 ### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
 
-**Unscheduled (operator request 2026-12-19).** Check chaining against the real direct APIs: the
-OpenAI Responses routes (`store` with `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`, through LiteLLM)
-and the Anthropic Messages routes (`message_threads`). Extend the manual
-`//agentplane/sampler:test_live_provider` and `:test_live_anthropic_provider` targets: a Session's
-second sampling request continues the first (`previous_response_id`, `thread: {type: continue}`),
-including across a tool round trip, and the answer uses context that only the earlier turns hold.
-Fake-provider tests already cover the request shapes; this covers what only the providers decide.
-The ChatGPT WebSocket route is out of scope: the luna canary checks it on staging.
+**Tests written, operator run pending (operator request 2026-12-19).** The manual
+`//agentplane/sampler:test_live_provider.live` (`stored` case: an OpenAI API route, `OPENAI_API_MODEL` or
+`openai/oai-responses/gpt-6-luna`, with `store` and `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`) and
+`:test_live_anthropic_provider.live` (`test_live_anthropic_thread_sends_only_new_messages`:
+`message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
+effort change. They check that every sampling request after the first continues the response before
+it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
+effort control goes among a continued request's new messages. The ChatGPT WebSocket route is out of
+scope: the luna canary checks it on staging.
 
-**Exit.** Both manual targets run a continued exchange against the real API and pass.
+**Exit.** Both manual targets pass against the real APIs.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 

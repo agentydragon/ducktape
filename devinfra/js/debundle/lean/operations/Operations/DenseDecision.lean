@@ -179,6 +179,18 @@ theorem Trace.machine (rows : Trace s us t n cost) (w : World) (d : Display) (fu
 
 end
 
+/-- Compare completed traces, keeping every machine fuel bound. The right trace
+also carries the left depth for callers that still store that index. -/
+def pairTraces? {s t u : State World.probe} {us vs : List LinkedUnit} {n m cost price : Nat}
+    (left : Trace s us t n cost) (right : Trace s vs u m price) :
+    Option (PLift (Trace s vs t n cost ∧ ∀ (w : World) (d : Display) (fuel : Nat),
+      Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
+  let .isTrue depth := (inferInstance : Decidable (n = m)) | none
+  let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
+  let ⟨same⟩ ← StateMatch.probe t u
+  return ⟨⟨by rw [same, depth, budget]; exact right, fun w d fuel => by
+    rw [left.machine, right.machine, same, budget]⟩⟩
+
 private def arguments? (plain : Bool) (s : State World.probe) (env : Env) (tables : List Addr) :
     (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
       Option (List JSString) × PLift (Arguments s env es vs n frames need))
@@ -417,22 +429,19 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let watch ← captures? rotated vs script
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
-  let ⟨t, n, cost, before, xs, ⟨left⟩⟩ ← trace? watch start [] us
-  let ⟨u, m, price, after, ys, ⟨right⟩⟩ ← trace? watch start [] vs
+  let ⟨t, _, _, before, xs, ⟨left⟩⟩ ← trace? watch start [] us
+  let ⟨_, _, _, after, ys, ⟨right⟩⟩ ← trace? watch start [] vs
   if watch.isSome then guard (xs.isSome && xs == ys)
-  let .isTrue depth := (inferInstance : Decidable (n = m)) | none
-  let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
-  let ⟨same⟩ ← StateMatch.probe t u
+  let ⟨aligned, runs⟩ := (← pairTraces? left right).down
   -- Equal concrete states can retain different projection facts: a
   -- spread that loses its shape clears only the tables preceding it.
   -- Check a nonliteral common tail once, using facts valid on both sides.
   unless tail.all (literalTail start) do
     let shared := before.filter (after.contains ·)
     guard (trace? none t shared tail).isSome
-  let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩) (by
-    intro w _ d fuel
-    rw [left.machine, right.machine, same, budget])
-  return (saved.checked.unconditional, ⟨.mk work offered saved left (by rw [same, depth, budget]; exact right)⟩)
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩)
+    (fun w _ d fuel => runs w d (fuel+2))
+  return (saved.checked.unconditional, ⟨.mk work offered saved left aligned⟩)
 
 /-- Filtering host reads can narrow observations, but cannot remove or
 synthesize the separate native iterator contract. -/
