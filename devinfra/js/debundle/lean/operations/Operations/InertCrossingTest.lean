@@ -1,6 +1,6 @@
 module
 
-import Operations.InertCrossing
+import Operations.ScalarSchedule
 import Operations.ScalarStartup
 import NativeJs.Input
 
@@ -15,14 +15,14 @@ private def boundaries : IO Unit := do
   let p := program [pause, idle]
   let q := program [idle, pause]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .error "different first machine transition" := InertCrossing.check pair |
+  let .error "different first machine transition" := ScalarSchedule.check pair .mixed |
     throw (IO.userError "missed a leading pause")
   let .unknown .. := beforeJobs World.probe [] 1 p | throw (IO.userError "pause did not stop")
   let .fuel := beforeJobs World.probe [] 1 q | throw (IO.userError "idle head did not exhaust")
 
   let raises : Nat × Stmt := (2, .throw (.num 7))
   let pair ← IO.ofExcept (checkProbePair (program [raises, idle]) (program [idle, raises]))
-  let ⟨h⟩ ← IO.ofExcept (InertCrossing.check pair)
+  let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair .mixed)
   have _abrupt := (h.exactLayout []).allOutcomes
   have _same := h.checkpoint World.probe [] 64
   for p in [program [raises, idle], program [idle, raises]] do
@@ -41,7 +41,7 @@ private def suspended : IO Unit := do
   let [value, task, launch, pad] := m.body | throw (IO.userError "unexpected suspension fixture")
   let q := {p with modules := [{m with body := [value, task, pad, launch]}]}
   let pair ← IO.ofExcept (checkProbePair p q)
-  let ⟨h⟩ ← IO.ofExcept (InertCrossing.check pair)
+  let ⟨h⟩ ← IO.ofExcept (ScalarSchedule.check pair .mixed)
   let run ← IO.ofExcept (ScalarStartup.source p [] 256)
   have _normal := ScalarStartup.transfer (h.exactLayout [.ecmascript]) run (h.checkpoint _ _ _)
   let api ← IO.ofExcept (EntryExports.resolve p.entry pair.before.linked)

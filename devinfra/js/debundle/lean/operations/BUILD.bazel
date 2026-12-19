@@ -2007,37 +2007,27 @@ _CLI_FIXTURE_DATA = _PARSE_DATA + [
     "//devinfra/js/debundle/lean:operations",
 ]
 
-lean_library(
-    name = "operations_inert_crossing",
-    testonly = True,
-    srcs = ["Operations/InertCrossing.lean"],
-    module_system = True,
-    deps = [
-        ":operations_aligned_scalar_rows",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
-    ],
-)
-
 executable_test(
     name = "inert_crossing_test",
     src = "Operations/InertCrossingTest.lean",
     module_system = True,
     deps = [
-        ":operations_inert_crossing",
+        ":operations_scalar_schedule",
         ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
-lean_proof_test(
-    name = "inert_crossing_axioms_test",
-    modules = ["Operations.InertCrossing"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.InertCrossing.Witness.runs",
-        "EsmSplit.Approaches.Operations.InertCrossing.Witness.exactLayout",
-        "EsmSplit.Approaches.Operations.InertCrossing.Witness.checkpoint",
+executable_test(
+    name = "mixed_crossing_test",
+    src = "Operations/MixedCrossingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
-    deps = [":operations_inert_crossing"],
 )
 
 test_runner(
@@ -2046,7 +2036,6 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_graph_realization",
-        ":operations_inert_crossing",
         ":operations_scalar_schedule",
         ":operations_scalar_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -11799,6 +11788,7 @@ lean_library(
         ":operations_projected_schedule",
         ":operations_scalar_frames",
         ":operations_schedule_index",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
     ],
 )
 
@@ -11809,6 +11799,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.project",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.runs",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
     ],

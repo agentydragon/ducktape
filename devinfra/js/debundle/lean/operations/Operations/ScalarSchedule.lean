@@ -4,6 +4,7 @@ public import Operations.AlignedScalarRows
 public import Operations.ProjectedSchedule
 public import Operations.ScalarFrames
 public import Operations.ScheduleIndex
+public import EsmSplit.CoreJS.OrderedRun
 
 @[expose] public section
 
@@ -44,66 +45,128 @@ theorem legal {xs : List Nat} {D : Nat → Prop}
 
 variable {p q : Program} {pair : CheckedProbePair p q}
 
-def slots (pair : CheckedProbePair p q) :=
-  ScheduleIndex.ofKeys (source pair) (target pair)
+/-- Full mode treats inert rows as barriers. Mixed mode applies the same
+scan to the active IDs and checks the first tick before filtering. -/
+inductive Mode where
+  | full
+  | mixed
 
-def unitAt (pair : CheckedProbePair p q) :=
-  row pair ∘ ScheduleIndex.slot (slots pair).sourceKeys
+def active (r : Nat → LinkedUnit) (xs : List Nat) := xs.filter fun i => !(r i).stmt.inert
 
-def effects (pair : CheckedProbePair p q) := effect ∘ unitAt pair
+private theorem filtered (r : Nat → LinkedUnit) (xs : List Nat) :
+    (xs.map r).filter (fun u => !u.stmt.inert) = (active r xs).map r := by
+  induction xs with
+  | nil => rfl
+  | cons i xs ih => by_cases idle : (r i).stmt.inert = true <;> simp_all [active]
 
-structure Witness (pair : CheckedProbePair p q) : Prop where
+def Mode.keys (mode : Mode) (lookup : Nat → LinkedUnit) (ids : List Nat) :=
+  match mode with
+  | .full => ids
+  | .mixed => active lookup ids
+
+def slots (pair : CheckedProbePair p q) (mode : Mode := .full) :=
+  ScheduleIndex.ofKeys (mode.keys (row pair) (source pair)) (mode.keys (row pair) (target pair))
+
+def Mode.unitAt (mode : Mode) (pair : CheckedProbePair p q) :=
+  row pair ∘ ScheduleIndex.slot (slots pair mode).sourceKeys
+
+/-- Full-schedule callers address slots without choosing a projection. -/
+abbrev unitAt (pair : CheckedProbePair p q) := Mode.full.unitAt pair
+
+structure Witness (pair : CheckedProbePair p q) (mode : Mode := .full) : Prop where
   aligned : Alignment pair
-  ok : (slots pair).validate (effects pair) = true
+  start : mode = .mixed →
+    OrderedMachine.sameStart ((source pair).map (row pair)) ((target pair).map (row pair)) = true
+  ok : (slots pair mode).validate (effect ∘ mode.unitAt pair) = true
 
-theorem Witness.project (h : Witness pair) :
-    (slots pair).source.map (unitAt pair) = (source pair).map (row pair) ∧
-    (slots pair).target.map (unitAt pair) = (target pair).map (row pair) := by
+variable {mode : Mode}
+
+theorem Witness.project (h : Witness pair mode) :
+    (slots pair mode).source.map (mode.unitAt pair) = (mode.keys (row pair) (source pair)).map (row pair) ∧
+    (slots pair mode).target.map (mode.unitAt pair) = (mode.keys (row pair) (target pair)).map (row pair) := by
   have cover := (ScheduleIndex.checked h.ok).1
   constructor
-  · rw [unitAt, ← List.map_map, cover.left]
+  · rw [Mode.unitAt, ← List.map_map, cover.left]
     simp [slots, ScheduleIndex.ofKeys]
-  · rw [unitAt, ← List.map_map, cover.right]
+  · rw [Mode.unitAt, ← List.map_map, cover.right]
     simp [slots, ScheduleIndex.ofKeys]
 
 /-- The only permitted exchanges are independent literal writes, which
 commute at every state. All other rows are barriers in the validator.
 There are no additional edges or state guards to track. -/
-def Witness.plan (h : Witness pair) : ProjectedSchedule.Plan where
-  source := (slots pair).source
-  target := (slots pair).target
-  effect := effects pair
-  rank := (slots pair).rank
+def Witness.plan (h : Witness pair mode) : ProjectedSchedule.Plan where
+  source := (slots pair mode).source
+  target := (slots pair mode).target
+  effect := effect ∘ mode.unitAt pair
+  rank := (slots pair mode).rank
   edge := fun _ _ => False
   accepted := ScheduleIndex.accepted h.ok
   legal := legal List.nodup_range (fun _ _ x => x)
   free := fun _ _ _ _ _ _ h => h
 
-def Witness.cuts (h : Witness pair) {w : World} (s : State w)
+def Witness.cuts (h : Witness pair mode) {w : World} (s : State w)
     (run : List LinkedUnit → M w Unit)
     (swap : ∀ {u v} (x : Write u) (y : Write v), x.cell ≠ y.cell → ∀ t : State w,
       run [u,v] t = run [v,u] t) :
-    ProjectedSchedule.Cuts h.plan (unitAt pair) run s where
+    ProjectedSchedule.Cuts h.plan (mode.unitAt pair) run s where
   I := fun _ _ => True
   initial := trivial
   step := fun _ _ _ _ _ _ _ _ => trivial
   pair := by
     intro i _ j _ _ ind E t _ _ _
-    obtain ⟨x,y,ne⟩ := separate (u := unitAt pair i) (v := unitAt pair j) ind
+    obtain ⟨x,y,ne⟩ := separate (u := mode.unitAt pair i) (v := mode.unitAt pair j) ind
     exact swap x y ne t
 
-def Witness.exactLayout (h : Witness pair) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
-  AlignedScalarRows.exactLayout h.aligned fun w _ d n => by
-    rw [← h.project.1, ← h.project.2]
-    exact ProjectedSchedule.eval n (h.cuts (linkState w d pair.before.ready) (runUnits n)
-      (fun x y ne => x.evaluator y ne n))
+private theorem liftRuns {a b : List LinkedUnit} (perm : a.Perm b)
+    (start : OrderedMachine.sameStart a b = true) (s : State w) (root : s.region = 0)
+    (eval : ∀ n, runUnits n (a.filter (fun u => !u.stmt.inert)) s =
+      runUnits n (b.filter (fun u => !u.stmt.inert)) s)
+    (machine : ∀ n, Machine.runUnits n (a.filter (fun u => !u.stmt.inert)) s =
+      Machine.runUnits n (b.filter (fun u => !u.stmt.inert)) s) (n : Nat) :
+    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+  have len := perm.length_eq
+  constructor
+  · cases n with
+    | zero => cases a <;> cases b <;> first | rfl | simp at len
+    | succ k => rw [HoistedFunctionLink.runUnits_filter_inert k a s root,
+        HoistedFunctionLink.runUnits_filter_inert k b s root, eval]
+  · apply OrderedMachine.runUnits_from_two _ _ n (fun _ => start)
+    · cases a <;> cases b <;> simp_all
+    · intro k
+      rw [OrderedMachine.filter_inert k a s root, OrderedMachine.filter_inert k b s root, machine]
 
-theorem Witness.checkpoint (h : Witness pair) (w : World) (d : Display) (n : Nat) :
+private theorem scannedRuns (h : Witness pair mode) (s : State w) (n : Nat) :
+    let a := (mode.keys (row pair) (source pair)).map (row pair)
+    let b := (mode.keys (row pair) (target pair)).map (row pair)
+    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+  dsimp only
+  rw [← h.project.1, ← h.project.2]
+  exact ⟨ProjectedSchedule.eval n (h.cuts s (runUnits n) (fun x y ne => x.evaluator y ne n)),
+    ProjectedSchedule.machine n (h.cuts s (Machine.runUnits n) (fun x y ne => x.machine y ne n))⟩
+
+theorem Witness.runs (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
+    let a := (source pair).map (row pair)
+    let b := (target pair).map (row pair)
+    let s := linkState w d pair.before.ready
+    runUnits n a s = runUnits n b s ∧ Machine.runUnits n a s = Machine.runUnits n b s := by
+  let s := linkState w d pair.before.ready
+  cases mode with
+  | full => exact scannedRuns h s n
+  | mixed =>
+    apply liftRuns (h.aligned.order.map (row pair)) (h.start rfl) s pair.before.ready_root _ _ n
+    · intro k
+      rw [filtered, filtered]
+      exact (scannedRuns h s k).1
+    · intro k
+      rw [filtered, filtered]
+      exact (scannedRuns h s k).2
+
+def Witness.exactLayout (h : Witness pair mode) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
+  AlignedScalarRows.exactLayout h.aligned fun w _ d n => (h.runs w d n).1
+
+theorem Witness.checkpoint (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d n p = beforeJobs w d n q :=
-  AlignedScalarRows.checkpoint h.aligned w d n (by
-    rw [← h.project.1, ← h.project.2]
-    exact ProjectedSchedule.machine n (h.cuts (linkState w d pair.before.ready) (Machine.runUnits n)
-      (fun x y ne => x.machine y ne n)))
+  AlignedScalarRows.checkpoint h.aligned w d n (h.runs w d n).2
 
 /-- Translate each dense slot to its occurrence ID before consulting the
 same source lookup used by both alignment checks. -/
@@ -111,17 +174,43 @@ same source lookup used by both alignment checks. -/
   ScheduleFrontier.scan (fun i => effect (lookup (ScheduleIndex.slot x.sourceKeys i)))
     x.rank {} x.source
 
-def check (pair : CheckedProbePair p q) : Except String (PLift (Witness pair)) := do
-  let x := slots pair
-  let prepared ← checkWith pair (C := x.check = true) fun _ => do
-    let ⟨ok⟩ ← x.checkKeys
+/-- Share the full index exactly when neither list of keys changed. -/
+def selectIndex (src dst : List Nat) (full : ScheduleIndex)
+    (eq : full = ScheduleIndex.ofKeys src dst) (keys : full.check = true)
+    (a b : List Nat) :
+    Except String {x : ScheduleIndex // x = ScheduleIndex.ofKeys a b ∧ x.check = true} := do
+  if same : a = src ∧ b = dst then
+    return ⟨full, by rw [same.1, same.2]; exact ⟨eq, keys⟩⟩
+  let x := ScheduleIndex.ofKeys a b
+  let ⟨ok⟩ ← x.checkKeys
+  return ⟨x, rfl, ok⟩
+
+def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
+    Except String (PLift (Witness pair mode)) := do
+  let src := source pair
+  let dst := target pair
+  let full := ScheduleIndex.ofKeys src dst
+  let prepared ← checkWith pair (C := full.check = true) fun _ => do
+    let ⟨ok⟩ ← full.checkKeys
     have cov := ScheduleIndex.coverage ok
-    return ⟨⟨ok, by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct,
-      by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
+    return ⟨⟨ok, by simpa [full, src, ScheduleIndex.ofKeys] using cov.distinct,
+      by simpa [full, src, dst, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
+  let ⟨start⟩ ← show Except String (PLift (mode = .mixed →
+      OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) = true)) from do
+    match tag : mode with
+    | .full => return ⟨by simp [tag]⟩
+    | .mixed =>
+      if ok : OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) then
+        return ⟨fun _ => ok⟩
+      throw "different first machine transition"
+  let ⟨x, eq, checked⟩ ← selectIndex src dst full rfl prepared.coverage
+    (mode.keys prepared.lookup src) (mode.keys prepared.lookup dst)
   if ok : scanPrepared x prepared.lookup then
-    have scanned : scanPrepared x (row pair) = true := prepared.agrees ▸ ok
-    return ⟨⟨prepared.aligned, ScheduleIndex.validated prepared.coverage scanned⟩⟩
-  else throw "conflicting schedule"
+    return ⟨by
+      rw [prepared.agrees] at eq start ok
+      rw [eq] at checked ok
+      exact ⟨prepared.aligned, start, ScheduleIndex.validated checked ok⟩⟩
+  else throw (match mode with | .full => "conflicting schedule" | .mixed => "active order conflict")
 
 end EsmSplit.Approaches.Operations.ScalarSchedule
 
