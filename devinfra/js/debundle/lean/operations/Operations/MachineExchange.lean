@@ -792,21 +792,42 @@ def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State
       have impossible : Res.violated promise = Res.ok () mid := reached.symm.trans hit
       cases impossible)
 
-/-- Universal literal exchange script, checked against final captures and
-suffix scopes. Conditional reads use `checkSchedule?` instead. -/
-def checkSteps? (step : ∀ pre a b tail,
-      Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
-    Option (PLift (EqualRuns us vs)) := do
-  let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
-    (Machine.runUnits (n+2) units : M w Unit)
-  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
-    (fun pre a b tail => do
-      let ⟨step⟩ ← step pre a b tail
-      return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
-  return ⟨fun w n => congrFun (congrFun same w) n⟩
+/-- Compare the pair at every state reached by this intermediate prefix, at
+the original fuel. The caller can restrict initial states to checked links. -/
+abbrev PairAt (starts : (w : World) → State w → Prop) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  ∀ w n (initial : State w), starts w initial → ∀ mid,
+    Machine.runUnits (n+2) pre initial = .ok () mid →
+    Machine.runUnits (n+2) [a,b] mid = Machine.runUnits (n+2) [b,a] mid
 
-def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :=
-  checkSteps? literalStep? us vs plan
+/-- Each script position has one local obligation. The terminal check still
+compares the resulting rows with the actual target, including captures. -/
+def checkStepsFor? {starts : (w : World) → State w → Prop}
+    (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
+    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
+    Option (PLift (∀ w n (s : State w), starts w s →
+      Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
+  let observe := fun (units : List LinkedUnit) (w : World) (n : Nat) (s : {s // starts w s}) =>
+    Machine.runUnits (n+2) units s.val
+  let ⟨same⟩ ← replay observe (fun h => by
+      funext w n s
+      exact congrFun (h w n) s.val)
+    (fun pre a b tail => do
+      let ⟨pair⟩ ← step pre a b
+      return ⟨by
+        funext w n s
+        apply afterPrefix
+        intro mid ran
+        change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
+        rw [append, append, M.bind_apply, M.bind_apply, pair w n s.val s.property mid ran]⟩)
+    us vs (← plan)
+  return ⟨fun w n s hs => congrFun (congrFun (congrFun same w) n) ⟨s,hs⟩⟩
+
+/-- The standalone static checker needs no facts about the prefix. -/
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    Option (PLift (EqualRuns us vs)) := do
+  let ⟨same⟩ ← checkStepsFor? (starts := fun _ _ => True) (fun _ a b => do
+    let ⟨swap⟩ ← literalStep? [] a b []
+    return ⟨fun w n _ _ mid _ => congrFun (swap w n) mid⟩) us vs plan
+  return ⟨fun w n => funext fun s => same w n s trivial⟩
 
 end EsmSplit.Approaches.Operations.MachineExchange

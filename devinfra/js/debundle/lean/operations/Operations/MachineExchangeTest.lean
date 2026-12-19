@@ -275,6 +275,16 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 34
     deliveryAlias left moved 34
 
+    -- The first crossing needs the common var write; the next is literal.
+    -- Truncating the script must still fail the final target comparison.
+    let (id,.decl _ name rhs,scope) := seed | throw (IO.userError "missing seed declaration")
+    let mutableSeed : LinkedUnit := (id,.decl .var name rhs,scope)
+    let before := [start,mutableSeed,spare,alias,extra]
+    let after := [start,mutableSeed,alias,extra,spare]
+    let check := MachineExchange.checkStepsFor? (starts := fun _ _ => True)
+      MachineLiveBindings.step? before after
+    unless (check (some [2,3])).isSome && (check (some [2])).isNone do
+      throw (IO.userError "mixed replay missed a crossing or skipped target validation")
     let (_, _, spareEnv) := spare
     let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "mixed literal destination was missing")

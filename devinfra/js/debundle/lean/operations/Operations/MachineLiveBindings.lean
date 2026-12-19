@@ -70,7 +70,7 @@ private def scan (before : List Addr) : (us : List LinkedUnit) → Prefix us bef
       change Machine.runUnits f ([u] ++ us) s = _ at ok
       rw [MachineExchange.append, M.bind_apply] at ok
       cases eq : Machine.runUnits f [u] s with
-      | ok unit mid => cases unit; rw [eq] at ok; exact tail.holds f mid t (step.holds f s mid h eq) ok
+      | ok result mid => cases result; rw [eq] at ok; exact tail.holds f mid t (step.holds f s mid h eq) ok
       | _ => rw [eq] at ok; contradiction⟩
 
 private structure Row (known : List Addr) (u : LinkedUnit) where
@@ -79,17 +79,17 @@ private structure Row (known : List Addr) (u : LinkedUnit) where
   frame : ∀ {w} (s : State w), Live known s →
     ∃ x : Framed u s, x.cell = cell ∧ x.reads = reads
 
-private def row? (known : List Addr) : (u : LinkedUnit) → Option (Row known u)
+private def row? (known : Thunk (List Addr)) : (u : LinkedUnit) → Option (Row known.get u)
   | (id,.decl kind x e,env) => do
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
-    if writable : kind ≠ .var ∨ dst ∈ known then
+    if writable : kind ≠ .var ∨ dst ∈ known.get then
       let destReads := if kind == .var then [dst] else []
-      have live {w} (s : State w) (h : Live known s) (var : kind = .var) :=
+      have live {w} (s : State w) (h : Live known.get s) (var : kind = .var) :=
         h dst (writable.resolve_left (fun ne => ne var))
       match shape : e with
       | .var y =>
         let ⟨src,linked⟩ ← (env.vars.lookup y).attach
-        if mem : src ∈ known then
+        if mem : src ∈ known.get then
           return ⟨dst, destReads ++ [src], by
             intro w s h
             subst e
@@ -115,24 +115,22 @@ private def row? (known : List Addr) : (u : LinkedUnit) → Option (Row known u)
     else none
   | _ => none
 
-private def step? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
-    Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
-  let facts := scan [] pre
-  let x ← row? facts.after a
-  let y ← row? facts.after b
+/-- Literal initializers need no prefix scan. Both rows share the same
+deferred facts if either reads a cell or assigns to a mutable destination. -/
+def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (PairAt starts pre a b)) := do
+  let facts := Thunk.mk fun _ => scan [] pre
+  let known := Thunk.mk fun _ => facts.get.after
+  let x ← row? known a
+  let y ← row? known b
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
-    return ⟨fun w n => funext fun s => afterPrefix (n+2) s pre _ _ (by
-      intro mid ran
-      have h := facts.holds _ s mid (by simp [Live]) ran
+    return ⟨by
+      intro w n initial _ mid ran
+      have h := facts.get.holds _ initial mid (by simp [Live]) ran
       obtain ⟨l,lcell,lreads⟩ := x.frame mid h
       obtain ⟨r,rcell,rreads⟩ := y.frame mid h
-      have same := l.commute r (by simpa only [Framed.Independent,lcell,rcell,lreads,rreads] using safe) (n+2)
-      change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
-      rw [append, append, M.bind_apply, M.bind_apply, same])⟩
+      exact l.commute r (by simpa only [Framed.Independent,lcell,rcell,lreads,rreads] using safe) (n+2)⟩
   else none
-
-def check? (us vs : List LinkedUnit) (plan : Option (List Nat)) :=
-  MachineExchange.checkSteps? step? us vs plan
 
 end EsmSplit.Approaches.Operations.MachineLiveBindings
 end
