@@ -115,6 +115,14 @@ Preserve Dispatcher leases and surge capacity. Keep the standalone listener avai
 for pinned clients and rollback. After switching traffic, verify watch snapshots,
 wake and lifecycle observations. Revert the Service selector to roll back traffic.
 
+Use a dedicated disposable staging Environment. Before enabling the second readiness
+target, verify the Sessions image includes the dual-listener probe. Compare inventory
+through each listener. Check that a reader cannot wake the Environment, an authorized
+wake advances its generation once, and reconnecting to a different replica returns
+the updated snapshot. Verify the standalone controller still holds the Lease and the
+shadow observer proposes no unexpected replacement. After routing, check EndpointSlices
+and repeat the lifecycle checks through the Service.
+
 Transfer reconciliation under a shared election. Drain issued writes and fence the old
 writer before enabling its successor; election alone cannot cancel an issued request.
 Re-read actual resources before acting. Roll back ownership with the same procedure,

@@ -148,6 +148,10 @@ spec:
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
                 - spiffe://agentplane/session-dispatcher
+                - --second-target
+                - 127.0.0.1:8082
+                - --second-server-uri
+                - spiffe://agentplane/sandbox-controller
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10

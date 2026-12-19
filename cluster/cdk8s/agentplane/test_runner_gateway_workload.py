@@ -36,7 +36,7 @@ from cluster.cdk8s.agentplane import (
     staging,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
-from cluster.cdk8s.testing.manifests import find_resource
+from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
 def test_dispatcher_serves_and_dials_with_its_respective_identities(
@@ -138,6 +138,19 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
     )
+
+
+def test_both_management_listeners_have_the_same_authority(staging_manifests: list[dict[str, Any]]) -> None:
+    standalone = mounted_settings.environments(staging_manifests)
+    embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
+    assert embedded == {**standalone, "metrics_bind_address": "0"}
+    port = embedded["environment_service"]["rpc"]["listen_address"].rsplit(":", 1)[1]
+    pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
+    container = one(pod["containers"])
+    probe = container["readinessProbe"]["exec"]["command"]
+    assert probe[probe.index("--second-target") + 1] == f"127.0.0.1:{port}"
+    assert probe[probe.index("--second-server-uri") + 1] == SANDBOX_CONTROLLER_URI
+    assert "--second-target" not in container["livenessProbe"]["exec"]["command"]
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:

@@ -121,7 +121,15 @@ def _add_dispatcher_workload(
         container=endpoint.name,
         image=image,
         env_variables={database_env: database_url, **(container_env or {})},
-        readiness=health.readiness(),
+        readiness=health.readiness(
+            additional=TlsGrpcHealth(
+                port=environment_service.environments_service(env.namespace).pod_port,
+                ca_file=workload_tls.TRUST_BUNDLE_FILE,
+                server_uri=SANDBOX_CONTROLLER_URI,
+            )
+            if env.embed_environment_api
+            else None
+        ),
         liveness=health.liveness(),
         startup=health.startup(),
         resources=ContainerResources(
