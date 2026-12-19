@@ -12197,3 +12197,68 @@ js_test(
         "SOURCE": "$(rootpath fixtures/cli/arithmetic_order/entry.mjs)",
     },
 )
+
+lean_library(
+    name = "operations_earlier_move",
+    testonly = True,
+    srcs = ["Operations/EarlierMove.lean"],
+    module_system = True,
+    deps = [":operations_schedule_index"],
+)
+
+lean_proof_test(
+    name = "earlier_move_axioms_test",
+    modules = ["Operations.EarlierMove"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.EarlierMove.Shape.inversion",
+        "EsmSplit.Approaches.Operations.EarlierMove.Shape.movedKey",
+        "EsmSplit.Approaches.Operations.EarlierMove.Shape.predecessor",
+        "EsmSplit.Approaches.Operations.EarlierMove.check?",
+    ],
+    deps = [":operations_earlier_move"],
+)
+
+executable_test(
+    name = "earlier_move_test",
+    src = "Operations/EarlierMoveTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_earlier_move",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_library(
+    name = "operations_call_interval",
+    testonly = True,
+    srcs = ["Operations/CallInterval.lean"],
+    module_system = True,
+    deps = [
+        ":operations_earlier_move",
+        ":operations_projected_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "call_interval_axioms_test",
+    modules = ["Operations.CallInterval"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallInterval.ofDense",
+        "EsmSplit.Approaches.Operations.CallInterval.ofMove",
+        "EsmSplit.Approaches.Operations.CallInterval.cuts",
+        "EsmSplit.Approaches.Operations.CallInterval.both",
+    ],
+    deps = [":operations_call_interval"],
+)
+
+executable_test(
+    name = "call_interval_test",
+    src = "Operations/CallIntervalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_cuts",
+        ":operations_call_interval",
+        ":operations_reached_call_guard",
+    ],
+)

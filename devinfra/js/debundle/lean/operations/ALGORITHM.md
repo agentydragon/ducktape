@@ -724,6 +724,19 @@ writer cannot cross it: the snapshot reads the very cell the call writes.
 V still needs to maintain the cut invariant over the whole layout using
 one frontier scan. All six [M blockers](PLAN.md#stage-m) remain open.
 
+**One earlier move (test only).** [EarlierMove](Operations/EarlierMove.lean)
+finds the first displaced slot in the accepted index. Its inverse gives the
+source slot that arrived there. Checking the remaining ranks rules out an
+unrelated swap later, without rescanning effects. Moving slot 5 to slot 2
+crosses precisely slots 2, 3 and 4, regardless of their occurrence IDs.
+
+[CallInterval](Operations/CallInterval.lean) uses the same plan for both
+runners. Each supplies its own invariant after successful prefix steps and
+pair equality at the original fuel for enabled crossings. After the moved
+row runs or the last peer passes, no inversion remains. The tail may throw:
+in the [writer test](Operations/CallIntervalTest.lean), moving the writer
+across a snapshot changes its value from 0 to 1 despite the same throw.
+
 **Diagnostic order.** Preserve the first failure the caller reports.
 In the [legacy check](#one-layout-attempt), motion can fail before
 the remaining original modules' exports are checked. An earlier export
