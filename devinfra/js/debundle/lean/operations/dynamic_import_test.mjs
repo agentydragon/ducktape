@@ -83,7 +83,13 @@ test("move the lazy loader and the async function that awaits import() into anot
     operations,
     JSON.stringify([
       ...JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")),
-      { source: "entry.mjs", target: "loaders/load.mjs", units: [4, 5] },
+      {
+        source: "entry.mjs",
+        target: "loaders/load.mjs",
+        units: [4, 5],
+        importOrder: [],
+        imports: { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs", "loaders/load.mjs", "limit.mjs"] },
+      },
     ])
   );
   const out = path.join(tmp, "loaders");
@@ -106,13 +112,25 @@ test("move the lazy loader and the async function that awaits import() into anot
 });
 
 for (const [name, move, refusal] of [
-  ["computed loader", { units: [6] }, /unit 6 uses import\(\) or import\.meta and must stay/],
-  ["import.meta.url reader", { units: [7] }, /unit 7 uses import\(\) or import\.meta and must stay/],
-  ["move into an existing lazy target", { units: [3], target: "lazy.mjs" }, /`lazy.mjs` already exists/],
+  [
+    "computed loader",
+    { units: [6], imports: { "entry.mjs": ["shared.mjs", "moved.mjs"] } },
+    /unit 6 uses import\(\) or import\.meta and must stay/,
+  ],
+  [
+    "import.meta.url reader",
+    { units: [7], imports: { "entry.mjs": ["shared.mjs", "moved.mjs"] } },
+    /unit 7 uses import\(\) or import\.meta and must stay/,
+  ],
+  [
+    "move into an existing lazy target",
+    { units: [3], target: "lazy.mjs", imports: { "entry.mjs": ["shared.mjs", "lazy.mjs"] } },
+    /`lazy.mjs` already exists/,
+  ],
 ]) {
   test(`refuse ${name} before publication`, () => {
     const operations = path.join(tmp, `${name}.json`);
-    writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", ...move }]));
+    writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", importOrder: [], ...move }]));
     const out = path.join(tmp, `refused-${name}`);
     const result = split(operations, out);
     assert.equal(result.status, 1, result.stdout + result.stderr);

@@ -4,22 +4,24 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+export const providerResultMove = {
+  source: "provider.mjs",
+  target: "result.mjs",
+  units: [0],
+  importOrder: [],
+  imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
+};
+
 // Exercise the same public entry in Node before and after a certified move.
 // A refused graph still has an independently observable native outcome.
-export async function checkMovedResult({
-  provider,
-  entry,
-  move = { source: "provider.mjs", units: [0] },
-  observe,
-  failure,
-}) {
+export async function checkMovedResult({ provider, entry, move, observe, failure }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "moved-result-"));
   const input = path.join(root, "entry.mjs");
   const log = path.join(root, "move.json");
   const out = path.join(root, "out");
   writeFileSync(path.join(root, "provider.mjs"), provider);
   writeFileSync(input, entry);
-  writeFileSync(log, JSON.stringify([{ ...move, target: "result.mjs" }]));
+  writeFileSync(log, JSON.stringify([move]));
   const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, log, out], {
     encoding: "utf8",
   });

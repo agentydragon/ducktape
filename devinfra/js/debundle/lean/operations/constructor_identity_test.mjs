@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { certify, refuseFirstOperation, stageMove } from "./check_move.mjs";
+import { movedReadingEntry, certify, refuseFirstOperation, stageMove } from "./check_move.mjs";
 import * as original from "./fixtures/constructor_identity/entry.mjs";
 
 const source = readFileSync(new URL("./fixtures/constructor_identity/entry.mjs", import.meta.url), "utf8");
@@ -24,7 +24,11 @@ function observe(api) {
 
 test("retained factories use the moved constructors and their installed prototype", async () => {
   const target = "constructors.mjs";
-  const { entry, operation, out } = stageMove(source, [0, 1, 2], target);
+  const { entry, operation, out } = stageMove(source, [0, 1, 2], {
+    target: target,
+    importOrder: [],
+    imports: { "entry.mjs": [target] },
+  });
   certify(entry, operation, out);
   const api = await import(path.join(out, "entry.mjs"));
   const { Point, Span } = await import(path.join(out, target));
@@ -40,7 +44,7 @@ test("retained factories use the moved constructors and their installed prototyp
 });
 
 test("the prototype write cannot move before the constructor initializer", async () => {
-  const { entry, operation, out } = stageMove(source, [1]);
+  const { entry, operation, out } = stageMove(source, [1], movedReadingEntry);
   const verdict = refuseFirstOperation([entry, operation, out]);
   assert.match(verdict.reason, /cannot exchange units 0 and 1/);
 

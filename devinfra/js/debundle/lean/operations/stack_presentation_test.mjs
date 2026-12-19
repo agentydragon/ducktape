@@ -44,7 +44,12 @@ assert.equal(observe(work, before.sampled.line).lineBranch, true);
 function split(units) {
   const ops = path.join(work, "moves.json");
   const out = path.join(work, "out-" + units.join("-"));
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [base, ops, out], { encoding: "utf8" }));
   assert.equal(verdict.status, "accepted");
   // Install exactly the published modules at their original deployment root.

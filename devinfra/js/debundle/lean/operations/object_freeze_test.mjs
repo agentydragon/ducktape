@@ -15,7 +15,12 @@ function split(source, units, flags, status) {
   const ops = path.join(dir, "operations.json");
   const out = path.join(dir, "out");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "options.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "options.mjs", units, importOrder: [], imports: { "entry.mjs": ["options.mjs"] } },
+    ])
+  );
   const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stderr + run.stdout);

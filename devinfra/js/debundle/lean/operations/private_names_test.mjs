@@ -55,7 +55,16 @@ test("classes with private names move one at a time in source order", () => {
 
 test("refuse running a class with private names ahead of an earlier effect", () => {
   const [notes] = operations;
-  const { out, status, verdict, log } = move([notes, { source: "entry.mjs", target: "counter.mjs", units: [3] }]);
+  const { out, status, verdict, log } = move([
+    notes,
+    {
+      source: "entry.mjs",
+      target: "counter.mjs",
+      units: [3],
+      importOrder: ["notes.mjs"],
+      imports: { "entry.mjs": ["notes.mjs", "counter.mjs"] },
+    },
+  ]);
   assert.equal(status, 1, log);
   assert.match(verdict.reason, /^operation 2: .*cannot exchange units 2 and 3/);
   assert.equal(existsSync(out), false);

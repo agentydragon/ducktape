@@ -23,7 +23,12 @@ function stage(source, units) {
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "value.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "value.mjs", units, importOrder: [], imports: { "entry.mjs": ["value.mjs"] } },
+    ])
+  );
   return [entry, ops, out];
 }
 

@@ -13,7 +13,12 @@ function check(body, flags, reason) {
   const moves = path.join(dir, "moves.json");
   const out = path.join(dir, "out");
   writeFileSync(input, "const seed = 4;\n" + body + "\nexport { seed };");
-  writeFileSync(moves, JSON.stringify([{ source: "main.mjs", target: "seed.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      { source: "main.mjs", target: "seed.mjs", units: [0], importOrder: [], imports: { "main.mjs": ["seed.mjs"] } },
+    ])
+  );
   const run = spawnSync(process.env.OPERATIONS, [...flags, input, moves, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, reason ? 1 : 0, run.stdout + run.stderr);

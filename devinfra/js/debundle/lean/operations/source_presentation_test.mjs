@@ -20,7 +20,7 @@ function split(suffix = "") {
   writeFileSync(
     ops,
     JSON.stringify([
-      { source: "entry.mjs", target, units: [0, 1] },
+      { source: "entry.mjs", target, units: [0, 1], importOrder: [], imports: { "entry.mjs": [target] } },
       { op: "rename", module: target, binding: "seed", to: "initial" },
       { op: "rename", module: target, binding: "read", to: "fetchValue" },
     ])

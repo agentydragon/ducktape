@@ -2,13 +2,21 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certify, previewAfterRefusal, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
+import {
+  movedLeaf,
+  movedReadingEntry,
+  certify,
+  previewAfterRefusal,
+  refuseMove,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
 
 // Only cases using Array, String or Object additionally assume stable ECMAScript intrinsics.
 const intrinsics = ["--host-promise", "ecmascript"];
 
 function accept(source, units, expected, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
+  const { entry, operation, out } = stageMove(source, units, movedLeaf);
   const verdict = certify(entry, operation, out, flags);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -16,8 +24,8 @@ function accept(source, units, expected, flags = []) {
   }
 }
 
-function refuse(source, units, reason) {
-  assert.match(refuseMove(source, units).reason, reason);
+function refuse(source, units, reason, layout) {
+  assert.match(refuseMove(source, units, layout).reason, reason);
 }
 
 // Keep the reader in the entry in both layouts. The let writer must follow
@@ -65,7 +73,8 @@ test("move an arrow with an opaque body with the constant it reads", () => {
 test("move a generator function expression with the constant it reads", () => {
   const { entry, operation, out } = stageMove(
     "const a = 2; const g = function* () { yield a; }; export const result = [...g()];",
-    [0, 1]
+    [0, 1],
+    movedLeaf
   );
   const verdict = previewAfterRefusal([entry, operation, out], {
     level: "all-outcomes",
@@ -95,7 +104,8 @@ for (const [kind, declaration, first, b] of [
     refuse(
       `${prologue} const a = 1; log.push("effect"); ${declaration} export { log, b };`,
       [0, 1, 2, 3, 5],
-      /cannot exchange units 4 and 5; unit 5 may throw ahead of units it follows/
+      /cannot exchange units 4 and 5; unit 5 may throw ahead of units it follows/,
+      movedLeaf
     );
   });
 }
@@ -109,7 +119,8 @@ test("an exchange refusal names each unit's module and schedule position, and th
         String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
         String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`moved\.mjs\` at 4; ` +
         String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`moved\.mjs\`, \`entry\.mjs\`\]\)`
-    )
+    ),
+    movedLeaf
   );
 });
 
@@ -119,7 +130,7 @@ test("the throwing initializer crosses a different unit from the failed exact ex
     var spare = { flag: false };
     var check = "name" in Error ? Error : null;
     export const result = check ? box.n : 0;`;
-  const { scheduleFailure } = refuseMove(source, [2, 3]).refusal;
+  const { scheduleFailure } = refuseMove(source, [2, 3], movedLeaf).refusal;
   assert.match(scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
   assert.equal(scheduleFailure.pivotUnit, 3);
   assert.match(scheduleFailure.obligation, /unit 3 may throw ahead.*including unit 0/);
@@ -135,7 +146,7 @@ test("refuse an effect moved ahead of a retained declaration's effect", () => {
     export const last = mark.last;
     export { b, c };
   `;
-  const { entry, operation, out } = stageMove(source, [2]);
+  const { entry, operation, out } = stageMove(source, [2], movedReadingEntry);
   assert.match(strictRefusal([entry, operation, out]).reason, /cannot exchange units/);
   assert.deepEqual(observeModule(entry), { output: "", exports: { b: [null], c: 2, last: 2 } });
 });
@@ -144,7 +155,8 @@ test("refuse a reader of one destructured name moved away from its declaration",
   refuse(
     "const { x, y } = { x: 1, y: 2 }; const a = [y]; export { a, x };",
     [1],
-    /import cycle between moved\.mjs and entry\.mjs/
+    /entry exports resolve to different linked cells; extra 1: "y"/,
+    movedReadingEntry
   );
 });
 

@@ -90,7 +90,15 @@ test("move the subclass that requests import() and calls super into another dire
   const operations = path.join(tmp, "widget.json");
   writeFileSync(
     operations,
-    JSON.stringify([{ source: "entry.mjs", target: "widgets/widget.mjs", units: [1], importOrder: ["vendor.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "widgets/widget.mjs",
+        units: [1],
+        importOrder: ["vendor.mjs"],
+        imports: { "entry.mjs": ["vendor.mjs", "widgets/widget.mjs"] },
+      },
+    ])
   );
   const out = path.join(tmp, "widget");
   const result = split("entry.mjs", operations, out);
@@ -102,7 +110,12 @@ test("move the subclass that requests import() and calls super into another dire
 });
 
 for (const [name, entry, move, refusal] of [
-  ["move into the requested module", "vendor.mjs", { units: [3], target: "sibling.mjs" }, /`sibling.mjs`/],
+  [
+    "move into the requested module",
+    "vendor.mjs",
+    { units: [3], target: "sibling.mjs", importOrder: [], imports: { "vendor.mjs": ["sibling.mjs"] } },
+    /`sibling.mjs`/,
+  ],
 ]) {
   test(`refuse ${name} before publication`, () => {
     const operations = path.join(tmp, `${name}.json`);
@@ -129,7 +142,18 @@ var LocationInfo = class Origin {
 export {limit, LocationInfo};
 `
   );
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "limit.mjs", units: [0] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "limit.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["limit.mjs"] },
+      },
+    ])
+  );
   const out = path.join(tmp, "pinned-class-output");
   const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -142,7 +166,18 @@ export {limit, LocationInfo};
     assert.equal(LocationInfo.path(), url);
   }
 
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "location.mjs", units: [1] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "location.mjs",
+        units: [1],
+        importOrder: [],
+        imports: { "entry.mjs": ["location.mjs"] },
+      },
+    ])
+  );
   const refused = path.join(tmp, "pinned-class-refusal");
   const relocation = spawnSync(process.env.OPERATIONS, [entry, operations, refused], { encoding: "utf8" });
   assert.equal(relocation.status, 1, relocation.stdout + relocation.stderr);
@@ -168,7 +203,13 @@ export function load() {
   writeFileSync(
     operations,
     JSON.stringify([
-      { source: "entry.mjs", target: "options.mjs", units: [0] },
+      {
+        source: "entry.mjs",
+        target: "options.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["options.mjs"] },
+      },
       { op: "rename", module: "options.mjs", binding: "format", to: "jsonType" },
     ])
   );

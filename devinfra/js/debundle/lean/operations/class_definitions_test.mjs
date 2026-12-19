@@ -13,7 +13,12 @@ function split(source, units, flags = []) {
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
+    ])
+  );
   const args = [...flags, "--host-promise", "typeof-undefined:Inner", entry, ops, out];
   const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(run.error);

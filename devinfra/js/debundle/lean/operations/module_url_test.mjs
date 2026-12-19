@@ -44,12 +44,23 @@ for (const [unit, reader] of ["path-absolute", "absolute", "scheme-relative", "d
   test(`refuse to relocate the ${reader} URL reader before publication`, () => {
     const operations = path.join(tmp, `${reader}.json`);
     const out = path.join(tmp, `refused-${reader}`);
-    writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "assets/urls.mjs", units: [unit] }]));
+    writeFileSync(
+      operations,
+      JSON.stringify([
+        {
+          source: "entry.mjs",
+          target: "assets/urls.mjs",
+          units: [unit],
+          importOrder: [],
+          imports: { "entry.mjs": ["assets/urls.mjs"] },
+        },
+      ])
+    );
     const result = split(operations, out);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(
       JSON.parse(result.stdout).refusal.reason,
-      `unit ${unit} uses import() or import.meta and must stay in its original module`
+      `move 1: unit ${unit} uses import() or import.meta and must stay in its original module`
     );
     assert.equal(existsSync(out), false);
   });

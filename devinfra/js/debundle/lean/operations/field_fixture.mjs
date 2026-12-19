@@ -48,7 +48,15 @@ export function checkField(mode) {
 export function split(name, units, status) {
   const request = write(
     name + ".json",
-    JSON.stringify([{ source: "entry.mjs", target: "cache.mjs", units, importOrder: ["helper.mjs"] }])
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "cache.mjs",
+        units,
+        importOrder: ["helper.mjs"],
+        imports: { "entry.mjs": ["helper.mjs", "cache.mjs"] },
+      },
+    ])
   );
   const out = path.join(tmp, name);
   const run = spawnSync(

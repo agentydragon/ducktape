@@ -33,7 +33,18 @@ function run(sourceText) {
   const out = path.join(root, "out");
   writeFileSync(entry, sourceText);
   // Statement 10 is `var moved = undefined` in the fixture above.
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [10] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [10],
+        importOrder: [],
+        imports: { "entry.mjs": ["moved.mjs"] },
+      },
+    ])
+  );
   const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
   assert.ifError(result.error);
   const verdict = JSON.parse(result.stdout);

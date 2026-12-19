@@ -5,6 +5,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+const callbackAfterHost = {
+  target: "callback.mjs",
+  importOrder: [],
+  imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+};
+
 function temp() {
   return mkdtempSync(path.join(process.env.TEST_TMPDIR, "question-"));
 }
@@ -41,7 +47,13 @@ function split(allow, denial = 'throw "denied";') {
       return value;
     }`
   );
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const move = {
+    source: "entry.mjs",
+    target: "callback.mjs",
+    units: [2, 3],
+    importOrder: [],
+    imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   const root = temp();
   const log = path.join(root, "ops.json");
@@ -142,7 +154,13 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   const root = temp();
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const move = {
+    source: "entry.mjs",
+    target: "callback.mjs",
+    units: [2, 3],
+    importOrder: [],
+    imports: { "entry.mjs": ["host.mjs", "callback.mjs"] },
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
   const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
@@ -200,11 +218,15 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   assert.equal(await play(out, "no", { mutate: true }), false);
 });
 
-function splitConfirmation(entry, units = [2, 3], importOrder = []) {
+function splitConfirmation(entry, layout, units = [2, 3]) {
   const root = temp();
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units, importOrder };
+  const move = {
+    source: "entry.mjs",
+    units,
+    ...layout,
+  };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
   const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
@@ -254,7 +276,7 @@ test("a first return supplies the second request and both later replies keep the
       return "accepted";
     }`
   );
-  const out = splitConfirmation(entry);
+  const out = splitConfirmation(entry, callbackAfterHost);
 
   async function play(tree, mode, corrupt = false) {
     const dir = temp();
@@ -324,7 +346,7 @@ test("the third request sees both earlier writes and its throw skips the continu
       return "accepted";
     }`
   );
-  const out = splitConfirmation(entry);
+  const out = splitConfirmation(entry, callbackAfterHost);
   const opened = [["open", "ticket", "idle"]];
   const verified = [...opened, ["verify", "token", "token"]];
   const confirmed = [...verified, ["confirm", "permit", "permit"]];
@@ -394,7 +416,7 @@ test("retained reentry keeps the live alias after a callback return or throw", a
       return "accepted";
     }`
   );
-  const out = splitConfirmation(entry);
+  const out = splitConfirmation(entry, callbackAfterHost);
   for (const tree of [input, out]) {
     for (const argument of [false, true]) {
       for (const mode of ["closed", "expired", "accepted"]) {
@@ -472,7 +494,11 @@ test("the host can recover and reenter the same callback before registration end
       return true;
     }`
   );
-  const out = splitConfirmation(entry, [2, 3, 4], ["host.mjs"]);
+  const out = splitConfirmation(
+    entry,
+    { target: "callback.mjs", importOrder: ["host.mjs"], imports: { "entry.mjs": ["host.mjs", "callback.mjs"] } },
+    [2, 3, 4]
+  );
   for (const tree of [input, out]) {
     async function play(first, close = false, drift = false) {
       const dir = temp();
@@ -540,7 +566,7 @@ test("confirmation sees the registered callback after two deliveries", async () 
       return "accepted";
     }`
   );
-  const out = splitConfirmation(entry, [2, 3, 4]);
+  const out = splitConfirmation(entry, callbackAfterHost, [2, 3, 4]);
   for (const tree of [input, out]) {
     for (const first of [false, true]) {
       for (const mode of ["closed", "accepted", "expired"]) {

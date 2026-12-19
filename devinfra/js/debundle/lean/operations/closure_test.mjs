@@ -6,7 +6,9 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certify, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
+import { movedLeaf, movedReadingEntry, certify, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
+
+const pairLeaf = { target: "pair.mjs", importOrder: [], imports: { "entry.mjs": ["pair.mjs"] } };
 
 function namedImports(file) {
   return parseModule(file)
@@ -52,7 +54,7 @@ test("a moved factory keeps distinct source text on closures with equal lowered 
   const { entry, operation, out } = stageMove(
     `export {}; function factory(){return [${sources.join(", ")}]} export const result = factory();`,
     [1],
-    "pair.mjs"
+    pairLeaf
   );
   const verdict = certify(entry, operation, out);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "pair.mjs"]);
@@ -157,7 +159,7 @@ test("advance a var initializer past a deferred reader and independent startup e
 for (const interaction of ["observer(4);", "register(observer);"]) {
   test(`refuse to advance the captured var across ${interaction}`, () => {
     const source = readFileSync(path.join(crossedCapture, "entry.mjs"), "utf8");
-    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/);
+    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/, movedLeaf);
   });
 }
 
@@ -177,7 +179,18 @@ test("advance a var initializer past a deferred reader and its immediate alias",
   const operations = path.join(root, "operation.json");
   const out = path.join(root, "out");
   writeFileSync(source, crossedAliasProgram('console.log("between");'));
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "helper.mjs",
+        units: [4],
+        importOrder: [],
+        imports: { "entry.mjs": ["helper.mjs"] },
+      },
+    ])
+  );
 
   previewAfterRefusal([source, operations, out], { stop: "console", level: "up-to-stop" });
   const original = observeModule(source);
@@ -187,7 +200,7 @@ test("advance a var initializer past a deferred reader and its immediate alias",
 
 for (const interaction of ["alias(4);", "register(alias);"]) {
   test(`refuse to advance the captured var across ${interaction}`, () => {
-    rejectMove(crossedAliasProgram(interaction), [4], /moved region/);
+    rejectMove(crossedAliasProgram(interaction), [4], /moved region/, movedLeaf);
   });
 }
 
@@ -214,15 +227,15 @@ test("retain a function with a deferred body and link its moved capture", () => 
   assert.deepEqual(observeModule(emittedConsumer), original);
 });
 
-function rejectMove(input, units, reason) {
-  const { entry, operation, out } = stageMove(input, units);
+function rejectMove(input, units, reason, layout) {
+  const { entry, operation, out } = stageMove(input, units, layout);
   assert.match(strictRefusal([entry, operation, out]).reason, reason);
 }
 
 test("refuse to split a mutable function binding from a closure that writes it", () => {
   const input = "function next() { return 1; } const reset = () => { next = () => 2; }; export const result = reset;";
   for (const units of [[0], [1]]) {
-    rejectMove(input, units, /assignment to imported binding next/);
+    rejectMove(input, units, /assignment to imported binding next/, movedLeaf);
   }
 });
 
@@ -231,7 +244,7 @@ test("refuse to move a function away from a retained constant it reads", () => {
     "const scale = 3; function total(x) { return x * scale; } export { total };",
     "const scale = 3; const total = (x) => x * scale; export { total };",
   ]) {
-    rejectMove(input, [1], /import cycle between moved\.mjs and entry\.mjs/);
+    rejectMove(input, [1], /entry exports do not resolve to the same live cells/, movedReadingEntry);
   }
 });
 
@@ -239,7 +252,8 @@ test("refuse a closure that can observe its original module URL", () => {
   rejectMove(
     "const url = () => import.meta.url; export const result = url;",
     [0],
-    /unit 0 uses import\(\) or import\.meta and must stay/
+    /unit 0 uses import\(\) or import\.meta and must stay/,
+    movedLeaf
   );
 });
 
@@ -247,7 +261,8 @@ test("keep arrow initialization ordered for an earlier reader even when the sour
   rejectMove(
     "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
-    /changes executable source order/
+    /changes executable source order/,
+    movedLeaf
   );
 });
 
@@ -255,7 +270,8 @@ test("refuse to move an initializer ahead of a crossed callback invocation", () 
   rejectMove(
     "const reader = () => value; const result = reader(); const value = 6; export { reader, result, value };",
     [2],
-    /moved region|may not complete ahead|TDZ/
+    /moved region|may not complete ahead|TDZ/,
+    movedLeaf
   );
 });
 
@@ -263,20 +279,32 @@ test("refuse to move an initializer ahead of handing its deferred closure to a h
   rejectMove(
     "const reader = () => value; opaqueHost(reader); const value = 6; export { reader, value };",
     [2],
-    /moved region|may not complete ahead|TDZ/
+    /moved region|may not complete ahead|TDZ/,
+    movedLeaf
   );
 });
 
 test("refuse to separate a deferred function from a binding it writes", () => {
   const input = readFileSync(path.join(import.meta.dirname, "fixtures", "retained_function", "entry.mjs"), "utf8");
-  rejectMove(input, [0, 1], /assignment to imported binding count/);
+  rejectMove(input, [0, 1], /assignment to imported binding count/, movedLeaf);
 });
 
 test("move a function with a deferred body together with the binding it writes", () => {
   const root = path.join(import.meta.dirname, "fixtures", "retained_function");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-function-")), "out");
   const operations = path.join(path.dirname(out), "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [0, 1, 2] }]));
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "moved.mjs",
+        units: [0, 1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["moved.mjs"] },
+      },
+    ])
+  );
   certify(path.join(root, "entry.mjs"), operations, out);
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./moved.mjs", ["collect", "count"]]]);
   copyFileSync(path.join(root, "consumer.mjs"), path.join(out, "consumer.mjs"));
@@ -287,6 +315,7 @@ test("refuse a retained function that uses direct eval", () => {
   rejectMove(
     "const step = 3; function collect(options) { for (var key in options) eval('step'); } export { collect };",
     [0],
-    /direct `eval`/
+    /direct `eval`/,
+    movedLeaf
   );
 });

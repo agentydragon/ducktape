@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { certifyMove, stageMove } from "./check_move.mjs";
+import { movedLeaf, certifyMove, stageMove } from "./check_move.mjs";
 
 async function split(body) {
-  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0]);
+  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], movedLeaf);
   certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
   return [await import(entry), await import(path.join(out, "entry.mjs"))];
 }

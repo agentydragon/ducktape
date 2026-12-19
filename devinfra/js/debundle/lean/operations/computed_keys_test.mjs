@@ -3,7 +3,17 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certifyMove, previewAfterRefusal, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
+import {
+  movedReadingEntry,
+  movedLeaf,
+  certifyMove,
+  previewAfterRefusal,
+  refuseMove,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
+
+const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_keys");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -34,7 +44,7 @@ test("move computed primitive keys across a disjoint observable write", () => {
     var observed = "sizes";
     var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true };
     export { sizes, observed };`;
-  const { entry, operation, out } = stageMove(source, [0, 1, 3], "early.mjs");
+  const { entry, operation, out } = stageMove(source, [0, 1, 3], earlyLeaf);
   certifyMove(entry, operation, out);
   const sizes = { 6: "six", s: 100, l: 1000, null: true };
   assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { sizes } });
@@ -53,7 +63,7 @@ test("refuse moving computed keys ahead of a write to the key", () => {
   const source = `var small = "s"; const large = "l"; small = "changed";
     var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true };
     export { sizes };`;
-  const { entry, operation, out } = stageMove(source, [0, 1, 3], "early.mjs");
+  const { entry, operation, out } = stageMove(source, [0, 1, 3], earlyLeaf);
   assert.deepEqual(observeModule(entry), {
     output: "",
     exports: { sizes: { 6: "six", changed: 100, l: 1000, null: true } },
@@ -65,14 +75,14 @@ test("refuse a computed key that reads a binding before its initialization", () 
   // The worker runs first and reads `key` before the entry declares it.
   const source =
     '!(function () { globalThis.seen = "prologue"; })(); const key = "k"; const table = { [key]: 1 }; export { table, key };';
-  const verdict = refuseMove(source, [2]);
+  const verdict = refuseMove(source, [2], movedReadingEntry);
   assert.match(verdict.reason, /unit 2 may read a binding before its initialization \(TDZ\)/);
 });
 
 for (const kind of ["const", "var"]) {
   test(`refuse a computed key whose ${kind} binding holds an object with toString`, () => {
     const source = `${kind} key = { toString() { return "k"; } }; report(0); const table = { [key]: 1 }; export { table };`;
-    const verdict = refuseMove(source, [0, 2]);
+    const verdict = refuseMove(source, [0, 2], movedLeaf);
     assert.match(verdict.reason, /unit 2 reads a computed key that may not hold a primitive/);
   });
 }

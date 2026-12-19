@@ -25,7 +25,12 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
   const profile = path.join(root, "profile.json");
   const out = path.join(root, "split");
   writeFileSync(input, body + " export { result };");
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "part.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      { source: "entry.mjs", target: "part.mjs", units: [0], importOrder: [], imports: { "entry.mjs": ["part.mjs"] } },
+    ])
+  );
   writeFileSync(profile, JSON.stringify(deployment));
   const args = [...(measured ? ["--deployment", profile] : []), ...flags, input, moves, out];
   const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
