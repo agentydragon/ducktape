@@ -11,6 +11,7 @@ import "agentplane/history_service/config.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
+import "agentplane/proto/backoff.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -69,11 +70,6 @@ message Settings {
     id: "settings.history_server"
     message: "history_tls.server_uri must be spiffe://agentplane/history-ingress"
     expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.provider_retry_backoff"
-    message: "the provider retry initial backoff must not exceed the maximum backoff"
-    expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration('1s')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration('30s'))"
   };
   option (buf.validate.message).cel = {
     id: "settings.shutdown_cleanup"
@@ -213,12 +209,11 @@ message Settings {
   // Round progress lease expiry up to this interval.
   // Defaults to 30s.
   google.protobuf.Duration provider_progress_lease_coalescing = 63 [(buf.validate.field).duration.gt = {}];
-  // Initial delay for a transient provider failure.
-  // Defaults to 1s.
-  google.protobuf.Duration provider_retry_initial_backoff = 64 [(buf.validate.field).duration.gt = {}];
-  // Maximum provider retry delay, including Retry-After.
-  // Defaults to 30s.
-  google.protobuf.Duration provider_retry_max_backoff = 65 [(buf.validate.field).duration.gt = {}];
+  // Delay before each transient provider retry; max also caps Retry-After. max_attempts, when set, limits the
+  // retries inside the retry window. Defaults to 1s doubling to 30s, without jitter.
+  agentplane.proto.ExponentialBackoff provider_retry = 88;
+  reserved 64, 65;
+  reserved provider_retry_initial_backoff, provider_retry_max_backoff;
   reserved 42;
   reserved provider_capacity_retry_window_seconds;
   // Retry transient provider failures for this long after the first failure; zero disables retries. Defaults to 600s

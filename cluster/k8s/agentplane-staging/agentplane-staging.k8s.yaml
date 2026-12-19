@@ -6245,8 +6245,6 @@ data:
       "provider_attempt_budget": 10,
       "provider_response_header_timeout": "120s",
       "provider_idle_timeout": "600s",
-      "provider_retry_initial_backoff": "1s",
-      "provider_retry_max_backoff": "30s",
       "provider_retry_window": "600s",
       "rpc_timeout": "30s",
       "effect_journal_timeout": "30s",

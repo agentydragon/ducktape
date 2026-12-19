@@ -213,12 +213,10 @@ func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
 	return protosettings.DurationOr(s.GetProviderProgressLeaseCoalescing(), 30*time.Second)
 }
 
-func (s Settings) ProviderRetryInitialBackoff() time.Duration {
-	return protosettings.DurationOr(s.GetProviderRetryInitialBackoff(), time.Second)
-}
-
-func (s Settings) ProviderRetryMaxBackoff() time.Duration {
-	return protosettings.DurationOr(s.GetProviderRetryMaxBackoff(), 30*time.Second)
+func (s Settings) ProviderRetry() protosettings.Backoff {
+	return protosettings.BackoffOr(s.GetProviderRetry(), protosettings.Backoff{
+		Initial: time.Second, Max: 30 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt,
+	})
 }
 
 func (s Settings) ProviderRetryWindow() time.Duration {

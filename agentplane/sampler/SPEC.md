@@ -730,8 +730,9 @@ is retried for now, like the other 429 responses it arrives as. No tool from the
 After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
 and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
-the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff` (default 1s) and doubles, honoring
-`Retry-After` up to `provider_retry_max_backoff` (default 30s). A retry has a fresh intent ID, the same accepted command and step,
+the retry due time and window in PostgreSQL. The delay follows `provider_retry` (an `ExponentialBackoff`, default 1s
+doubling to 30s without jitter), raised to `Retry-After` and capped at its `max`; its `max_attempts`, when set, also ends
+retries. A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
 The sampler retries transient failures until `provider_retry_window` has elapsed since the first transient
 failure (default 600s; zero disables retries). An eligible failure before that deadline schedules the next attempt

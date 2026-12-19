@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -203,8 +204,8 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.HistoryTls = svid(peertls.GatewayURI)
 		}, "", "settings.history_server"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) {
-			c.ProviderRetryInitialBackoff, c.ProviderRetryMaxBackoff = durationpb.New(1500*time.Millisecond), durationpb.New(time.Second)
-		}, "", "settings.provider_retry_backoff"},
+			c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: durationpb.New(1500 * time.Millisecond), Max: durationpb.New(time.Second)}
+		}, "", "exponential_backoff.bounds"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) {
 			c.ShutdownDrain = durationpb.New(40500 * time.Millisecond)
 		}, "", "settings.shutdown_cleanup"},
@@ -355,7 +356,7 @@ func TestDurationDefaultsAndOverrides(t *testing.T) {
 			s.RPCTimeout(), s.Lease(), s.SetupTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
 			s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout(), s.CodeModeObservationTimeout(),
 			s.ExecutorInitializeTimeout(), s.ExecutorReconnectTimeout(), s.ProviderResponseHeaderTimeout(nil), s.ProviderIdleTimeout(),
-			s.ProviderProgressLeaseCoalescing(), s.ProviderRetryInitialBackoff(), s.ProviderRetryMaxBackoff(),
+			s.ProviderProgressLeaseCoalescing(), s.ProviderRetry().Initial, s.ProviderRetry().Max,
 			s.ShutdownDrainTimeout(), s.ShutdownBudgetTimeout(), s.ExportCoalesceWindow(),
 		}
 	}
@@ -376,7 +377,8 @@ func TestDurationDefaultsAndOverrides(t *testing.T) {
 	c.DatabaseOperationTimeout, c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout = seconds(14), seconds(15), seconds(16)
 	c.HistoryExportTimeout, c.CodeModeObservationTimeout, c.ExecutorInitializeTimeout = seconds(17), seconds(18), seconds(19)
 	c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout, c.ProviderIdleTimeout = seconds(20), seconds(21), seconds(22)
-	c.ProviderProgressLeaseCoalescing, c.ProviderRetryInitialBackoff, c.ProviderRetryMaxBackoff = seconds(23), seconds(2), seconds(24)
+	c.ProviderProgressLeaseCoalescing = seconds(23)
+	c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: seconds(2), Max: seconds(24)}
 	c.ShutdownDrain, c.ShutdownBudget, c.HistoryExportCoalesceWindow = seconds(25), seconds(40), durationpb.New(50*time.Millisecond)
 	want := []time.Duration{
 		11 * time.Second, 61 * time.Second, 12 * time.Second, 13 * time.Second, 14 * time.Second,

@@ -87,8 +87,6 @@ class CentralSamplerProps:
     provider_idle_timeout: duration_pb2.Duration | None = None
     provider_batch_events: int | None = None
     provider_read_buffer_bytes: int | None = None
-    provider_retry_initial_backoff: duration_pb2.Duration | None = None
-    provider_retry_max_backoff: duration_pb2.Duration | None = None
     provider_retry_window: duration_pb2.Duration | None = None
     provider_attempt_budget: int | None = None
     turn_timeout: duration_pb2.Duration | None = None

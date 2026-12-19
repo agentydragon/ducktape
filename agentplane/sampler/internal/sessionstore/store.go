@@ -63,8 +63,7 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
 		providerRetry: providerRetryPolicy{
-			initialBackoff: settings.ProviderRetryInitialBackoff(), maxBackoff: settings.ProviderRetryMaxBackoff(),
-			window: settings.ProviderRetryWindow(),
+			backoff: settings.ProviderRetry(), window: settings.ProviderRetryWindow(),
 		},
 		eventBlockV2Writes:  settings.GetEventBlockV2Writes(),
 		eventBlockProfile:   settings.PackingProfile(),
