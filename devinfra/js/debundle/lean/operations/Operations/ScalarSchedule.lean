@@ -19,22 +19,22 @@ private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : 
     actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=
   Res.ok.inj (actual.equation.symm.trans (link_from_probe probe w d))
 
-/-- Supply the exchange on the one row function at the original bound. Transport
-from each true link first, so row scopes need only agree on the relevant cells. -/
-def exactLayout {ps p q} {pair : CheckedProbePair p q} (a : Alignment pair)
-    (exchange : ∀ w, HostPromise.Worlds ps w → ∀ d n,
+/-- Only the graph step still needs recursive equality on actual linked rows. -/
+abbrev GraphRows (p q : Program) : Prop :=
+  ∀ w d n (left : CheckedLink p w d) (right : CheckedLink q w d),
+    runUnits n (unitsOf left.linked) left.ready = runUnits n (unitsOf right.linked) right.ready
+
+theorem graphRows {p q} {pair : CheckedProbePair p q} (a : Alignment pair)
+    (exchange : ∀ w d n,
       let s := linkState w d pair.before.ready
       runUnits n ((source pair).map (row pair)) s = runUnits n ((target pair).map (row pair)) s) :
-    FixedLayout.Exact ps p q where
-  pair := pair
-  exports := a.exports
-  rows := by
-    intro w hw d n l r
-    obtain ⟨ls, lr⟩ := linked pair.before l
-    obtain ⟨rs, rr⟩ := linked pair.after r
-    rw [ls, rs, lr, rr, ← a.ready]
-    exact (congrFun (runUnits_same n a.left.units) _).trans
-      ((exchange w hw d n).trans (congrFun (runUnits_same n a.right.units) _).symm)
+    GraphRows p q := by
+  intro w d n l r
+  obtain ⟨ls, lr⟩ := linked pair.before l
+  obtain ⟨rs, rr⟩ := linked pair.after r
+  rw [ls, rs, lr, rr, ← a.ready]
+  exact (congrFun (runUnits_same n a.left.units) _).trans
+    ((exchange w d n).trans (congrFun (runUnits_same n a.right.units) _).symm)
 
 end EsmSplit.Approaches.Operations.AlignedScalarRows
 
@@ -192,12 +192,12 @@ theorem Witness.runs (h : Witness pair mode) (w : World) (d : Display) (n : Nat)
       rw [filtered, filtered]
       exact (scannedRuns h s k).2
 
-def Witness.exactLayout (h : Witness pair mode) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
-  AlignedScalarRows.exactLayout h.aligned fun w _ d n => (h.runs w d n).1
-
 theorem Witness.checkpoint (h : Witness pair mode) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d n p = beforeJobs w d n q :=
   AlignedScalarRows.checkpoint h.aligned w d n (h.runs w d n).2
+
+def Witness.exactLayout (h : Witness pair mode) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
+  ⟨pair, h.aligned.exports, fun w _ => h.checkpoint w⟩
 
 /-- Translate each dense slot to its occurrence ID before consulting the
 same source lookup used by both alignment checks. -/

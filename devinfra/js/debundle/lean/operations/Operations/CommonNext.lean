@@ -26,13 +26,13 @@ structure Step (s : GraphState) (moves : List MoveOperation) (parts : Array Grap
 /-- The graph's MoveProof still requires evaluator evidence in addition to
 the machine plan. Only this boundary consumes the historical row equality. -/
 private theorem graphEvidence (pair : CheckedProbePair p q) (ready : pair.before.ready = pair.after.ready)
-    (exact : FixedLayout.Exact ps p q) : BehaviorEvidence ps p q .allOutcomes := by
+    (graph : AlignedScalarRows.GraphRows p q) : BehaviorEvidence ps p q .allOutcomes := by
   let rows := LinkedRows.ofLinks pair.before pair.after
   let cert : rows.Certificate ps .allOutcomes := by
     refine ⟨ready, ps, fun _ hw => hw, .exactRuns ?_⟩
-    intro w hw d n
+    intro w _ d n
     rw [← rows.left_eq, ← rows.right_eq]
-    have runs := exact.rows w hw d n (pair.before.forWorld w d) (pair.after.forWorld w d)
+    have runs := graph w d n (pair.before.forWorld w d) (pair.after.forWorld w d)
     change runUnits n (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
       runUnits n (unitsOf pair.after.linked) (linkState w d pair.after.ready) at runs
     rwa [← ready] at runs
@@ -42,7 +42,7 @@ private theorem graphEvidence (pair : CheckedProbePair p q) (ready : pair.before
 was checked. Store its already successful link; the old motion continuation
 is not an argument. -/
 def construct (s : GraphState) (moves : List MoveOperation) (parts : Array GraphPart)
-    {q : Program} (pair : CheckedProbePair s.installed q) (rows : FixedLayout.Exact s.promises s.installed q)
+    {q : Program} (pair : CheckedProbePair s.installed q) (rows : AlignedScalarRows.GraphRows s.installed q)
     (ready : pair.before.ready = pair.after.ready)
     (receipt : InstalledExact [] s.before.modules s.installed q)
     (install : LinkedInput.installTemplates ⟨s.entry, parts.toList.flatMap (·.modules)⟩ s.templates = .ok q)
@@ -62,7 +62,7 @@ def ofInspection {s : GraphState} {existing moves rows order} {a : BatchAttempt 
     (seen : s.inspectBatch existing moves rows order = .ok a)
     (r : CommonValidator.Result s.installed a.candidate) (hit : CommonValidator.check a.pair = .ok r) :
     Step s moves a.parts a.candidate :=
-  construct s moves a.parts a.pair (r.exactLayout s.promises) (CommonValidator.readyOfCheck hit)
+  construct s moves a.parts a.pair r.graphRows (CommonValidator.readyOfCheck hit)
     (a.installedExact fun w _ => r.checkpoint w)
     (by rw [← (s.inspectBatch_parts seen).1]; exact (s.inspectBatch_checked seen).1)
     (by rw [← (s.inspectBatch_parts seen).1]; exact (s.inspectBatch_checked seen).2.1)

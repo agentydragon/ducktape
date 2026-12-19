@@ -44,20 +44,19 @@ theorem Witness.project (h : Witness pair f) :
     h.plan.target.map (unitAt pair) = (target pair).map (row pair) :=
   projectSlots h.ok
 
-def Witness.exactLayout (h : Witness pair f) (ps : List HostPromise)
-    (cuts : ∀ w, HostPromise.Worlds ps w → ∀ d n, Nonempty (ProjectedSchedule.Cuts h.plan
-      (unitAt pair) (runUnits n) (linkState w d pair.before.ready))) : FixedLayout.Exact ps p q :=
-  AlignedScalarRows.exactLayout h.aligned fun w hw d n => by
-    rw [← h.project.1, ← h.project.2]
-    obtain ⟨c⟩ := cuts w hw d n
-    exact ScalarSchedule.auditCuts n c
-
 theorem Witness.checkpoint (h : Witness pair f) (w : World) (d : Display) (n : Nat)
     (cuts : ProjectedSchedule.Cuts h.plan (unitAt pair) (Machine.runUnits n)
       (linkState w d pair.before.ready)) : beforeJobs w d n p = beforeJobs w d n q :=
   AlignedScalarRows.checkpoint h.aligned w d n (by
     rw [← h.project.1, ← h.project.2]
     exact ProjectedSchedule.machine n cuts)
+
+def Witness.exactLayout (h : Witness pair f) (ps : List HostPromise)
+    (cuts : ∀ w, HostPromise.Worlds ps w → ∀ d n, Nonempty (ProjectedSchedule.Cuts h.plan
+      (unitAt pair) (Machine.runUnits n) (linkState w d pair.before.ready))) : FixedLayout.Exact ps p q :=
+  ⟨pair, h.aligned.exports, fun w hw d n => by
+    obtain ⟨c⟩ := cuts w hw d n
+    exact h.checkpoint w d n c⟩
 
 end EsmSplit.Approaches.Operations.GuardedPlan
 

@@ -104,7 +104,7 @@ def check (pair : CheckedProbePair p q) : Except String (PLift (Certificate pair
 def Certificate.exactLayout (c : Certificate pair) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
   c.order.exactLayout ps fun w _ d n => by
     obtain ⟨g⟩ := c.live
-    exact ⟨g.evalCuts w d n⟩
+    exact ⟨g.machineCuts w d n⟩
 
 theorem Certificate.checkpoint (c : Certificate pair) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d n p = beforeJobs w d n q := by
