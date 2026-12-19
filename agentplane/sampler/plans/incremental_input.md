@@ -5,7 +5,8 @@ does, instead of the full context on every call. Route setting; default stays fu
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
-  Remaining: the WebSocket transport.
+  The sampler's WebSocket client is implemented (`RESPONSES_CONTINUATION_WEBSOCKET`); remaining: the relay and
+  LiteLLM hops below, then a canary route.
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
   routes on staging. Remaining: check the unverified points below.
@@ -64,28 +65,16 @@ translator sets `store: false` as a required field
 hardcodes it (`core/src/client.rs`). Neither says whether the backend rejects `true`. The HTTP executor deletes
 `previous_response_id` (`internal/runtime/executor/codex_executor_execute.go`).
 
-### WebSocket setting and rule
-
-`RESPONSES_CONTINUATION_WEBSOCKET` (proposed) for `models.<route>.responses.continuation`: one provider WebSocket
-per resident Session, `store` as configured. It reuses the HTTP continuation rule
-([`Continuation`](../providers/responses/continuation.go)) and attempt record
-(`protocol.ProviderRequestContinuation`). Over WebSocket, `previous_response_not_found` arrives as an error event
-on the socket, not an HTTP status.
-
 ### WebSocket path
 
-**Model:** a provider call stays one request and its response: one `response.create` frame and its events
-through `response.completed`. The socket is transport, like a pooled HTTP connection: the resident Session's
-driver owns it outside any attempt, and one call runs on it at a time. A refused handshake counts as a refusal
-before the stream (one full resend); a socket lost during a call follows the dispatched-request rules for a
-transport loss, and the next call opens a new socket and sends in full. LiteLLM already logs each frame as its own
-call, so the pairing holds in Langfuse too.
+A provider call stays one request and its response: one `response.create` frame and its events through
+`response.completed` ([SPEC](../SPEC.md)). LiteLLM logs each frame as its own call, so the pairing holds in
+Langfuse too.
 
 Every hop needs work:
 
-1. **Sampler:** WebSocket client per Session and connection; reconnect before the 60-minute
-   limit or on loss, then send full; `response.interrupt` for turn interrupts (Codex
-   `responses_websocket.rs`).
+1. **Sampler:** implemented. Remaining: `response.interrupt` (Codex `responses_websocket.rs`), so a
+   turn interrupt keeps the socket; today it closes it and the next call sends in full.
 2. **LLM ingress:** today it deletes `Upgrade` (`internal/server/server.go`). It needs to
    authenticate the handshake (SVID + delegation), stamp the Session attribution headers on the
    upstream handshake, and relay frames. Step and attempt IDs cannot be headers: the sampler

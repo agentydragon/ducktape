@@ -171,7 +171,9 @@ func UsesServiceSVID(connection *samplerconfig.Connection) bool {
 // verifies the selected service; external providers use the standard HTTPS verifier. Requests are
 // traced and carry W3C trace context to the provider or LLM ingress. The TLS
 // config reloads rotated certificates, so the client may be kept for the process lifetime.
-func httpClient(connection *samplerconfig.Connection) (*http.Client, error) {
+// httpClient is a client for connection. A socket client speaks only HTTP/1.1, since a WebSocket handshake cannot
+// upgrade an HTTP/2 stream.
+func httpClient(connection *samplerconfig.Connection, socket bool) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if tls := peertls.ClientTLSFromConfig(connection.GetTls()); tls != nil {
 		config, err := tls.TLSConfig()
@@ -180,38 +182,57 @@ func httpClient(connection *samplerconfig.Connection) (*http.Client, error) {
 		}
 		transport.TLSClientConfig = config
 	}
+	if socket {
+		transport.Protocols = new(http.Protocols)
+		transport.Protocols.SetHTTP1(true)
+	}
 	return &http.Client{Transport: observability.HTTPTransport(transport)}, nil
 }
 
 // ProviderClients holds one HTTP client per configured connection, shared by every Session so
-// provider requests reuse keep-alive (and TLS) connections. A client is built on first use; a
-// failed build (for example, an SVID not yet mounted) is retried on the next request.
+// provider requests reuse keep-alive (and TLS) connections, and one for its WebSocket handshakes. A
+// client is built on first use; a failed build (for example, an SVID not yet mounted) is retried on
+// the next request.
 type ProviderClients struct {
 	connections map[string]*samplerconfig.Connection
 	mu          sync.Mutex
-	clients     map[string]*http.Client
+	clients     map[providerClientKey]*http.Client
+}
+
+type providerClientKey struct {
+	connection string
+	socket     bool
 }
 
 func NewProviderClients(connections map[string]*samplerconfig.Connection) *ProviderClients {
-	return &ProviderClients{connections: connections, clients: map[string]*http.Client{}}
+	return &ProviderClients{connections: connections, clients: map[providerClientKey]*http.Client{}}
 }
 
 // Client returns the shared client for the named connection.
 func (p *ProviderClients) Client(name string) (*http.Client, error) {
+	return p.client(providerClientKey{connection: name})
+}
+
+// SocketClient returns the shared client for WebSocket handshakes on the named connection.
+func (p *ProviderClients) SocketClient(name string) (*http.Client, error) {
+	return p.client(providerClientKey{connection: name, socket: true})
+}
+
+func (p *ProviderClients) client(key providerClientKey) (*http.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if client, ok := p.clients[name]; ok {
+	if client, ok := p.clients[key]; ok {
 		return client, nil
 	}
-	connection, ok := p.connections[name]
+	connection, ok := p.connections[key.connection]
 	if !ok {
-		return nil, fmt.Errorf("unknown connection %s", name)
+		return nil, fmt.Errorf("unknown connection %s", key.connection)
 	}
-	client, err := httpClient(connection)
+	client, err := httpClient(connection, key.socket)
 	if err != nil {
 		return nil, err
 	}
-	p.clients[name] = client
+	p.clients[key] = client
 	return client, nil
 }
 

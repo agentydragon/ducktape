@@ -1,0 +1,224 @@
+package responses
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+)
+
+// SocketLifetime is the age after which a call no longer starts on a socket. OpenAI and LiteLLM close a
+// socket 60 minutes after it opens; the margin leaves room for the last call.
+const SocketLifetime = 50 * time.Minute
+
+// websocketBeta is the beta header Codex sends on its handshake (`core/src/client.rs` `build_websocket_headers`).
+const websocketBeta = "responses_websockets=2026-02-06"
+
+// liteClientMetadataKey carries the Lite dialect flag in a frame: a socket message has no headers, so Codex sends
+// header stand-ins in `client_metadata`.
+const liteClientMetadataKey = "ws_request_header_x_openai_internal_codex_responses_lite"
+
+// Socket is one Responses WebSocket (OpenAI's WebSocket mode). A call is one `response.create` frame and its
+// events through the terminal one, and one call runs on a socket at a time. With `store: false` a response can
+// be continued only on the socket that produced it.
+type Socket struct {
+	conn      *websocket.Conn
+	opened    time.Time
+	requestID string
+	broken    bool
+}
+
+// DialSocket opens a socket on baseURL's `/v1/responses` with the given Authorization value and handshake
+// headers. client must speak HTTP/1.1: a WebSocket handshake cannot upgrade an HTTP/2 stream. A refused
+// handshake is a ProviderFailure carrying its HTTP status.
+func DialSocket(ctx context.Context, client *http.Client, baseURL, authorization string, headers map[string]string) (*Socket, error) {
+	header := http.Header{"OpenAI-Beta": {websocketBeta}}
+	if authorization != "" {
+		header.Set("Authorization", authorization)
+	}
+	for name, value := range headers {
+		header.Set(name, value)
+	}
+	conn, response, err := websocket.Dial(ctx, strings.TrimRight(baseURL, "/")+"/v1/responses", &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
+	if err != nil {
+		if response != nil && response.StatusCode != http.StatusSwitchingProtocols {
+			// Dial keeps the first KiB of the refusal's body.
+			return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleResponses, "x-request-id", protocol.MaxProviderStreamBytes)
+		}
+		return nil, providerio.ProviderTransportError(ctx, err)
+	}
+	// One message holds a whole event, and response.completed repeats the whole output.
+	conn.SetReadLimit(protocol.MaxProviderStreamBytes)
+	return &Socket{conn: conn, opened: time.Now(), requestID: response.Header.Get("x-request-id")}, nil
+}
+
+// Usable reports whether a call may start on the socket: it is open and younger than SocketLifetime.
+func (s *Socket) Usable() bool {
+	return !s.broken && time.Since(s.opened) < SocketLifetime
+}
+
+// Close closes the socket without a closing handshake.
+func (s *Socket) Close() {
+	s.broken = true
+	_ = s.conn.CloseNow()
+}
+
+// ErrSocketLost marks a socket that failed before the call's first event, as when the provider closed an idle
+// socket. The frame can be resent in full on a new socket.
+var ErrSocketLost = errors.New("the Responses WebSocket failed before the response started")
+
+// Sample sends encoded, a Responses request body, as one `response.create` frame and reads its events through
+// the terminal one. An `error` event in place of the response is a refusal before the stream, carrying the
+// event's status, and leaves the socket usable; any other failure closes it, and one before the first event also
+// matches ErrSocketLost. The socket's handshake carried the call's headers.
+func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
+	frame, err := createFrame(encoded, dialect)
+	if err != nil {
+		return nil, err
+	}
+	samplermetrics.RequestStart(ctx)
+	if err := s.conn.Write(ctx, websocket.MessageText, frame); err != nil {
+		s.Close()
+		return nil, s.lost(ctx, err)
+	}
+	head := protocol.HTTPResponseHead{HTTPStatus: http.StatusSwitchingProtocols, ProviderRequestID: s.requestID}
+	if err := protocol.RecordProviderEvidence(ctx, evidence, head, false); err != nil {
+		s.Close()
+		return nil, err
+	}
+	if hooks.ResponseHeadRecorded != nil {
+		hooks.ResponseHeadRecorded()
+	}
+	maxEvents, _ := hooks.BatchLimits()
+	messages := make(chan providerio.Message, maxEvents)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go s.read(ctx, messages, stop, stopped)
+	stream := newResponseStream(evidence)
+	err = providerio.ReadMessages(ctx, messages, evidence, hooks, protocol.APIStyleResponses, stream.dispatch)
+	close(stop)
+	if refusal := socketRefusal(stream.result.Events, err); refusal != nil {
+		<-stopped
+		return nil, refusal
+	}
+	if err != nil {
+		s.Close()
+	}
+	<-stopped
+	if err != nil && len(stream.result.Events) == 0 {
+		return nil, s.lost(ctx, err)
+	}
+	result, err := stream.finish(err)
+	if err != nil {
+		return nil, providerio.ProviderContextError(ctx, err)
+	}
+	return result, nil
+}
+
+// lost is err, a failure before the call's first event. A transport failure while the call's context lives
+// matches ErrSocketLost.
+func (s *Socket) lost(ctx context.Context, err error) error {
+	if err == io.EOF {
+		err = &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "the Responses WebSocket closed before the response started"}
+	}
+	err = providerio.ProviderTransportError(ctx, err)
+	var failure *protocol.ProviderFailure
+	if ctx.Err() == nil && errors.As(err, &failure) &&
+		(failure.Kind == protocol.ProviderFailureTransport || failure.Kind == protocol.ProviderFailureTruncated) {
+		return fmt.Errorf("%w: %w", ErrSocketLost, err)
+	}
+	return err
+}
+
+// read delivers one call's messages and stops after its terminal event or a read error, so it never reads the
+// next call's events.
+func (s *Socket) read(ctx context.Context, messages chan<- providerio.Message, stop <-chan struct{}, stopped chan<- struct{}) {
+	defer close(stopped)
+	defer close(messages)
+	for {
+		_, data, err := s.conn.Read(ctx)
+		select {
+		case messages <- providerio.Message{Data: data, Err: err}:
+		case <-stop:
+			return
+		}
+		if err != nil || terminalEvent(data) {
+			return
+		}
+	}
+}
+
+func terminalEvent(data []byte) bool {
+	var event struct {
+		Type EventType `json:"type"`
+	}
+	if json.Unmarshal(data, &event) != nil {
+		return false
+	}
+	switch event.Type {
+	case EventCompleted, EventFailed, EventIncomplete, EventError:
+		return true
+	}
+	return false
+}
+
+// socketRefusal is the refusal a lone `error` event reports in place of a response, as Codex reads it
+// (`codex-api/src/endpoint/responses_websocket.rs`): the provider, LiteLLM or the proxy rejected the frame
+// before any output, for example `previous_response_not_found`. Nil for any other outcome.
+func socketRefusal(events []Event, err error) *protocol.ProviderFailure {
+	var failure *protocol.ProviderFailure
+	if len(events) != 1 || events[0].Type != EventError || !errors.As(err, &failure) {
+		return nil
+	}
+	var wire struct {
+		Status     int `json:"status"`
+		StatusCode int `json:"status_code"`
+	}
+	if json.Unmarshal(events[0].Raw, &wire) != nil {
+		return nil
+	}
+	status := max(wire.Status, wire.StatusCode)
+	if status < http.StatusBadRequest {
+		return nil
+	}
+	refusal := *failure
+	refusal.HTTPStatus = status
+	return &refusal
+}
+
+// createFrame is encoded as a `response.create` frame. The Lite dialect's header becomes a `client_metadata`
+// member, since a frame has no headers.
+func createFrame(encoded []byte, dialect Dialect) ([]byte, error) {
+	var request map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &request); err != nil {
+		return nil, fmt.Errorf("Responses request is not a JSON object: %w", err)
+	}
+	if _, present := request["type"]; present {
+		return nil, fmt.Errorf("Responses request already has a type: %w", protocol.ErrInvalid)
+	}
+	request["type"] = json.RawMessage(`"response.create"`)
+	if dialect == DialectLite {
+		metadata := map[string]json.RawMessage{}
+		if raw, present := request["client_metadata"]; present {
+			if err := json.Unmarshal(raw, &metadata); err != nil {
+				return nil, fmt.Errorf("Responses client_metadata is not a JSON object: %w", err)
+			}
+		}
+		metadata[liteClientMetadataKey] = json.RawMessage(`"true"`)
+		raw, err := json.Marshal(metadata)
+		if err != nil {
+			return nil, err
+		}
+		request["client_metadata"] = raw
+	}
+	return json.Marshal(request)
+}
