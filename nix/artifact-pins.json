@@ -1,8 +1,8 @@
 {
   "pins": {
     "bbr": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-7a8a8f2fee95/bbr-0.1.0-py3-none-any.whl",
-      "sha256": "eoqPL+6V0p9vaQwEWNUimqkhQvTIruCh2wnCbpqzz3Y="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-32b4c88f25f8/bbr-0.1.0-py3-none-any.whl",
+      "sha256": "MrTIjyX4gO1gtHZlUso3c1zjsNVsbX0hPI6go9KJ/2I="
     },
     "bb": {
       "url": "https://github.com/buildbuddy-io/bazel/releases/download/5.0.512/bazel-5.0.512-linux-x86_64",
@@ -49,8 +49,8 @@
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-55d0c3662743/claude_hook",
-      "sha256": "VdDDZidDz8ASKBIzdmT0J0Nz77pbIjeel8IS04ATKtg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-5a1f9e1d8b41/claude_hook",
+      "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
     "aiquota-extension": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-ecbb888e6980/aiquota.zip",
@@ -221,8 +221,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-507fd6441527/agentplane-cli",
-      "sha256": "UH/WRBUnG3lYCEWHH6xQOQ+RUqBtoEb2gfxbUSEUN4I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-cfe76a04de57/agentplane-cli",
+      "sha256": "z+dqBN5XiOMfOcP6ssbz/Bcyn2CKHZHEQVevplI38g4="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
