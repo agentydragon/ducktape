@@ -6041,6 +6041,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.AlignedScalarRows.rowIndex_find",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.indexedRow_eq",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.shapeIndex_find",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.PreparedScope.all_eq",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.eval",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.machine",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.checkpoint",
