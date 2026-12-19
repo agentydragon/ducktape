@@ -1655,6 +1655,10 @@ every machine budget through the common suffix and FIFO drain. The
 [placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
 normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
 the reached exchange exhausts at 18 ticks and completes at 19.
+A spread checks the current object and its native iterator at the point
+of use. The [redirect fixture](Operations/DenseRedirectTest.lean) accepts
+two equal empty arrays as suppliers for a second spread and rejects an
+empty array paired with a nonempty one in either direction.
 The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.

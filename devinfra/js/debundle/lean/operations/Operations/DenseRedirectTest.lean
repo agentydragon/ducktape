@@ -41,15 +41,13 @@ private def check (a b : Program) (allowed : Bool) (joint := true) : IO Unit := 
 
 public def main : IO Unit := do
   let a := [Expr.str "a"]
-  for (xs, ys, allowed) in [(a, a, true), (a, [.str "b"], false), ([], [], true)] do
+  for (xs, ys, allowed) in [(a, a, true), (a, [.str "b"], false), ([], [], true), ([], a, false), (a, [], false)] do
     for reuse in [false, true] do
       let early := program xs ys true reuse
       let late := program xs ys false reuse
-      -- An empty result can be exported, but cannot supply the next
-      -- spread at the original projection depth.
-      let expected := allowed && !(xs.isEmpty && reuse)
-      check late early expected
-      check early late expected
+      -- The second spread rechecks the reached table, including length zero.
+      check late early allowed
+      check early late allowed
   for sources in [["input", "other"], ["other", "input"]] do
     for (ys, allowed) in [(a, true), ([.str "b"], false)] do
       let early := program a ys true true sources

@@ -6036,10 +6036,7 @@ executable_test(
     name = "dense_decision_test",
     src = "Operations/DenseDecisionTest.lean",
     module_system = True,
-    deps = [
-        ":operations_dense_decision",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
-    ],
+    deps = [":operations_dense_decision"],
 )
 
 executable_test(

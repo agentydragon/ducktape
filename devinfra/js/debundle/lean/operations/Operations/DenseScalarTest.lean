@@ -12,18 +12,16 @@ private def compare (a b : Program) (expected : Bool) (positions : List Nat := [
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  let some ⟨ready⟩ := work.initial | throw (IO.userError "different initial stores")
   let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
   unless plan == some positions do throw (IO.userError "unexpected scalar exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let dense := fun promises => checkDensePlacement? promises pair rows work.initial (Thunk.mk fun _ => plan)
   let joint := DenseDecision.joint? ps work plan ⟨exported, empty⟩
-  let legacy := checkDenseExchange? ps pair.before pair.after ready plan
   let published := checkLinkedMove ps pair true
   -- Machine equality also holds for discarded scalars. It cannot
   -- stand in for the original exchange or the production caller.
   unless (MachineFamily.checkPair work ps).isOk do throw (IO.userError "lost machine comparison")
-  unless legacy.isSome == expected && joint.isSome == expected && (dense ps).isSome == expected do
+  unless joint.isSome == expected && (dense ps).isSome == expected do
     throw (IO.userError "changed scalar admission")
   unless published.isOk == expected &&
       (published.toOption.any fun c => c.proof.strength == .allOutcomes) == expected do

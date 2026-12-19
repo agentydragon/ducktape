@@ -5494,7 +5494,6 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.LinkedRows.Certificate.holds",
         "CoreJS.LinkedBehavior.checkDenseExchangeRows?",
         "CoreJS.LinkedBehavior.checkLinkedRows",
-        "CoreJS.LinkedBehavior.checkDenseExchange?",
         "CoreJS.LinkedBehavior.checkLinkedSchedules",
     ],
     deps = [

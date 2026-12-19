@@ -1196,14 +1196,6 @@ theorem LinkedRows.Certificate.holds {before : CheckedLink source World.probe []
     exact runs w hw display n
   | projected left right middle => exact projectedHolds before after rows initial _ _ _ left right _ middle
 
-def checkDenseExchange? (promises : List HostPromise) {source candidate : Program}
-    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (initial : before.ready = after.ready) (plan : Option (List Nat))
-    (rows : LinkedRows before after := .ofLinks before after) :
-    Option (PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) source candidate)) := do
-  let ⟨proof⟩ ← checkDenseExchangeRows? promises before after plan rows
-  return ⟨(LinkedRows.Certificate.mk (rows := rows) initial ⟨promises, fun _ hw => hw, proof⟩).holds⟩
-
 private def finishProjected {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (rows : LinkedRows before after) (initial : before.ready = after.ready) (exports : SameExports source candidate)
