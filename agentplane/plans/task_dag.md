@@ -1612,14 +1612,14 @@ no implementation or rollout is scheduled by this entry.
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
-The staging sampler ConfigMap (2026-12-19) selects stored HTTP continuation for direct
-OpenAI and WebSocket continuation for every ChatGPT subscription route. Verify the
-[subscription path](../sampler/plans/incremental_input.md#responses-order) through
-CLIProxyAPI and Langfuse. The direct API checks are tracked under `SAMPLER_CHAINING_LIVE_CHECKS`.
+[History and Langfuse](../sampler/plans/incremental_input.md#subscription-continuation-on-staging)
+verified incremental input on subscription Astra 6.3. The operator accepted this check for
+the shared subscription path (2026-12-19). Direct API checks remain under `SAMPLER_CHAINING_LIVE_CHECKS`.
 
-**Exit.** For each route, report the upstream request bytes for a tool round trip or the
-hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
-resume from local context after connection loss without repeating a tool call.
+**Exit.** Report the upstream request bytes for a tool round trip or the hop blocking
+inspection. Verify authorization, header forwarding (including CLIProxyAPI's handling of
+`client_metadata`) and usage per path. Show how to resume from local context after
+connection loss without repeating a tool call.
 
 ### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
 
@@ -1678,8 +1678,7 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 `message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
 effort change. They check that every sampling request after the first continues the response before
 it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
-effort control goes among a continued request's new messages. Subscription WebSocket checks belong to
-`SAMPLER_OPENAI_INCREMENTAL_INPUT`.
+effort control goes among a continued request's new messages.
 
 **Exit.** Both manual targets pass against the real APIs.
 
