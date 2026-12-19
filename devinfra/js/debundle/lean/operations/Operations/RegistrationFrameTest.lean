@@ -4,7 +4,7 @@ import Operations.StartupTransfer
 import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
-import Operations.RegistrationReadback
+import Operations.MachineRegistrationReadback
 import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
