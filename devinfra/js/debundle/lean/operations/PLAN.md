@@ -4,14 +4,13 @@
 
 ## Current priorities
 
-**1. Consolidate correctness on the suspending machine.** First remove
-the recursive evaluator requirement from the ordered proof and its
-publication consumer. Then retire the remaining duplicate proof paths.
+**1. Consolidate correctness on one suspending machine.** Retire duplicate
+proof paths only after preserving each caller's synchronous guarantees
+with a proved bridge or obtaining an [approved contract revision](#stage-d).
 
-**2. Prove what a caller can observe after startup.** On that same
-machine, read a live export after the drain, call a mutator, catch a
-throw after a write and read the export again. Carry the successor
-state through the whole interaction.
+**2. Prove the [held reader's intermediate states](#after-startup-a-stateful-caller).**
+The live counter transfers one complete client across readback. Use the
+same successful source run to connect each write and catch to the next read.
 
 Work on **one fixed layout of whole top-level statements**. The author
 supplies owners, names, exports and every ordered request list, even
@@ -26,16 +25,17 @@ flowchart TD
   R[R: Authored statements and linked exports] --> V
   V --> S[S: Normal source run and drain]
   V --> A[A: Physical readback]
-  S --> O[O: Remove ordered evaluator dependency]
+  S --> O[O: Discharge ordered evaluator obligation]
   A --> O
   O --> E[E: Machine laws for remaining moves]
   E --> D[D: Retire duplicate paths]
   D --> M[M: Switch callers]
-  S --> L[L: Read live exports after drain]
-  A --> L
-  L --> W[W: Call and mutate]
-  W --> T[T: Write then throw]
-  T --> B[B: Read again from caught state]
+  S --> H[Held reader on reinstalled output]
+  A --> H
+  H --> L[L: Witness initial read]
+  L --> W[W: Link normal write to read]
+  W --> T[T: Link both writes to throws]
+  T --> B[B: Read from each caught state]
   B --> P[Publish caller guarantee]
   M --> P
 ```
@@ -65,8 +65,9 @@ another entry.
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
 can prove exhaustion separately for each full schedule. For a leading
-block it checks scope entry in the statement's region at the linked
-probe state, without running the body.
+block, loop initializer or `for…of` binding it checks scope entry in
+the statement's region at the linked probe state. Success exhausts the
+tick before the body, initializer or source expression runs.
 
 <a id="stage-r"></a>
 
@@ -104,45 +105,27 @@ refutes exact machine equality for this order. The four-file spec puts
 <a id="stage-a"></a>
 <a id="stage-o"></a>
 
-**V, S, A → O · First deletion: the ordered contract.**
-[OrderedPlacement](Operations/OrderedPlacement.lean) already carries
-links and optional machine evidence without importing the evaluator.
-**First step done:** the [alias split](Operations/OrderedAliasTest.lean)
-and [FIFO control](Operations/ScalarStartupTest.lean) now use the saved
-machine proof. The [layout proof](Operations/FixedLayoutContract.lean)
-no longer defines `ordered` or `orderedStartup`. Stage O remains open:
-[MoveProof.holds](Operations/LegacyHolds.lean) still interprets ordered
-links for the recursive evaluator. The machine proof does not replace
-the synchronous contract.
+**V, S, A · Strict ordered files · Implemented.** For a final
+[ordered layout](Operations/OrderedPlacement.lean), the CLI combines:
 
-The test-only [InstalledExact](Operations/InstalledExact.lean) receipt
-now transfers startup and live-cell observations using all-bound machine
-evidence and the original modules' public bindings. [Strict readback](Operations/InstalledReadback.lean)
-uses the same receipt with a separate decode and reinstallation.
-The graph still imports legacy schedules, which require recursive results.
+- **V:** Preserve live entry exports and the public cells of all original
+  modules. Require [machine agreement](Operations/MachineBeforeJobs.lean)
+  before jobs in every admitted world at every display and bound, including
+  the first tick of both full schedules. Missing evidence blocks publication
+  even if the reference run finishes.
+- **S:** [Normal source startup](Operations/StartupTransfer.lean) through
+  the FIFO drain and its transfer at the reference bound.
+- **A:** [Physical readback](Operations/GraphTrace.lean) checks the
+  requests, placement and reinstallation. `PublishedStartup` retains the
+  ordered family on that output. The [test-only receipt](Operations/InstalledReadback.lean)
+  also requires an independent decode and reinstallation.
 
-The [strict startup consumer](Operations/StartupTransfer.lean) checks
-the strength tag in `strictSource` and uses that proof in `checkStartupAt`.
-For a final ordered layout, [physical publication](Operations/Main.lean)
-also requires first-tick agreement on both full schedules. The
-[readback receipt](Operations/GraphTrace.lean) retains the resulting
-all-bound proof for the reinstalled output. A missing first-tick proof
-can now block file output even when reference startup succeeds.
-AST-only checks still require just the reference transfer for machine startup.
-
-- **V:** Obtain [ordered machine evidence](Operations/MachineBeforeJobs.lean)
-  from the actual links and ready states. Preserve entry and all original
-  modules' live export cells. Prove pre-drain equality at every admitted
-  world, common display and original bound, including zero and one.
-- **S:** Transfer a witnessed normal source checkpoint and successful FIFO
-  drain at the selected display and bound. Reject a stop or pending throw.
-- **A:** Check physical files, ordered requests, placement and reinstallation
-  against that exact pair. Reject a changed import or redirected alias.
-- **O:** Prove a bridge or obtain approval to revise the synchronous
-  contract before removing the recursive obligation. Require a
-  dependency check, axiom audit and the Acorn positive and negative controls
-  above. Preserve weaker observations or document an approved contract
-  change before removing their producer.
+**O · Synchronous proof · Open.** The [alias](Operations/OrderedAliasTest.lean)
+and [FIFO](Operations/ScalarStartupTest.lean) fixtures use saved machine
+evidence. [MoveProof.holds](Operations/LegacyHolds.lean) still needs
+`OrderedLinks.equalRuns`. Require a bridge or approved contract revision,
+dependency and axiom audits and both Acorn controls before retiring it.
+Preserve weaker observations or obtain approval to revise their contract.
 
 <a id="stage-e"></a>
 
@@ -175,12 +158,15 @@ and [staged layout](Operations/StagedLayout.lean) audits remain separate.
    For each [claim](PROOF_INVENTORY.md), record a proved bridge and
    regression test or an explicit, approved revision of SPEC and its
    callers. Then retire duplicate row proofs, scripts and fallback checks.
-2. Audit executable, proof and build dependencies through startup,
-   diagnostics and publication. Remove recursive execution. Verify that no
-   non-suspending or shared program runner remains. The current [frame loop](../EsmSplit/CoreJS/Machine.lean)
-   already suspends. Keep shared primitives. Require instrumented runs
-   to erase to that loop. Test zero and one tick, empty versus inert rows, await
-   resumption, a throw with pending jobs, FIFO enqueue and callback errors.
+2. The [CLI guard](Operations/RuntimeGuardTest.lean) follows emitted Lean
+   IR calls and closure targets from `main` after proof erasure. It requires
+   `CoreJS.Machine.run` and rejects reachable declarations from
+   `EsmSplit.CoreJS.Eval`. Verify that no second program runner remains
+   outside the guard's scope. Audit imports, proofs and build dependencies
+   separately, including diagnostics. Keep shared primitives
+   and require instrumented runs to erase to the [frame loop](../EsmSplit/CoreJS/Machine.lean).
+   Test zero and one tick, empty versus inert rows, await resumption,
+   a throw with pending jobs, FIFO enqueue and callback errors.
 3. Exercise [machine preview](ALGORITHM.md#publication) on weak-only
    layouts. The [WeakMap regression](Operations/RetainedSelectionTest.lean) proves
    machine `upToStop` under `[.ecmascript]` for the inspected installed pair
@@ -204,44 +190,38 @@ Block unexplained differences. Ship one checker with no retry on failure.
 
 ## After startup: a stateful caller
 
-**Test evidence.** [MachineClient.installed](Operations/MachineClient.lean)
-transfers the same finite modeled client given certified readback and
-reinstallation, a common normal post-drain state (`StartupAt`) at the
-chosen world, display and bound, and unique resolved export names on an
-original module. Equality includes the successor state when present.
-It does not guarantee progress.
-The [reinstalled split](Operations/OrderedPublicationTest.lean) checks
-one live alias (0 → 1 → 2), a snapshot that stays at 0 and a thrown
-object returned by a later call. Engine diagnostics bypass the handler.
+**Held reader · One checked client.** The [live counter](Operations/LiveThrowFixture.lean)
+uses the [published family](ALGORITHM.md#after-drain) on the reinstalled
+program to transfer witnessed normal startup through the drain.
+[MachineClient.installed](Operations/MachineClient.lean) equates
+the whole exercise on both links, including its final state on success.
+It also applies to a chosen prefix, but equality alone permits two stops.
 
-The [two-alias fixture](Operations/LiveThrowFixture.lean) and
-[Node check](corpus_exports_test.mjs) observe both live names after a
-write and two caught throws (0 → 2 → 5 → 9). The snapshot stays at 0.
+The [Lean runner](Operations/GraphRealizationTest.lean) requires both
+executions to succeed. The [Node test](corpus_exports_test.mjs) repeats
+the checks on source and emitted files. The held reader keeps its identity
+and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
+Both throwing calls must throw 7. The [single-alias control](Operations/OrderedPublicationTest.lean)
+separately checks thrown object identity.
 
-**Remaining sequence.** Use **V, S and A** on the same pair.
-Require source progress and matching successors at each step.
-The production claim also waits for **M**.
+**Next proof · Link the intermediate states.** From the same successful
+source exercise, exhibit each successor and transfer the matching steps
+to the reinstalled program:
 
-1. **L · Read.** Resolve two live aliases of a mutable export and retain a
-   callable. Check the shared cell and callable identity. Keep a snapshot
-   with the same initial value as a negative control.
-2. **W · Mutate.** Call with a fixed receiver, arguments and budget.
-   Match the return value, observable effects and new state. Both aliases
-   must see the write; the snapshot must stay stale.
-3. **T · Throw after writing.** From that state call a writer that changes
-   the cell again and throws. Catch the same user value on both sides.
-   Compare effects and keep the exceptional successor, including the write.
-4. **B · Read again.** Read both aliases from the caught state. Reject a
-   rollback, redirected cell, stale read or changed identity. Check the
-   sequence on actual output in Node as an independent example.
+1. **L:** Start the retained reader and alias checks in the drained state.
+2. **W:** Carry the state after `write(2)` returns 2 into the next read.
+3. **T:** For writes of 5 and 9, recover each user throw and its state.
+4. **B:** Read from each caught state, carrying the first read's successor
+   into the second throwing call. Match values, identities and effects.
 
 ### Exit criteria
 
 Require the machine-only path through readback, negative controls,
 proof audits and matching authorized observations at every step above.
-Keep strict rejection without output. A startup receipt alone certifies
-no later call. Defer callbacks retained by the host, queue interleavings,
-reentry and arbitrary clients until this sequence is proved.
+Publishing a caller guarantee also waits for **M**. Keep strict rejection
+without output.
+A startup receipt alone certifies no later call. Defer callbacks retained
+by the host, queue interleavings, reentry and arbitrary clients.
 
 ## Test inputs
 
@@ -249,6 +229,8 @@ Use focused regressions from the repository root:
 
 ```sh
 p=//devinfra/js/debundle/lean/operations
+bbr test "$p":operations_runtime_guard_test "$p":ordered_alias_test \
+  "$p":{live_throw_fixture,machine_client}_axioms_test
 bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
   "$p":{division_pair,certified_startup,materialize_publication}_test
 ```
@@ -258,10 +240,12 @@ bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
 [Certified startup](README.md#certified-startup) requires `all-outcomes` and
 a normal [reference run](Operations/Reference.lean) in an admitted world.
 [Startup transfer](Operations/StartupTransfer.lean) carries that execution
-to the linked candidate. [Main](Operations/Main.lean) checks the staged
-decode and template installation. [Strict readback](Operations/GraphTrace.lean)
+to the linked candidate. For strict files with a final ordered layout,
+[Main](Operations/Main.lean) also requires machine agreement at **every**
+bound. This extra gate does not apply to behavioral layouts, AST-only
+checks or placement previews. [Strict readback](Operations/GraphTrace.lean)
 connects the startup witness to the reinstalled program under the accepted
-display. The parser and the model remain part of the [trust boundary](debug/plain_trust/README.md).
+display. The parser and model remain part of the [trust boundary](debug/plain_trust/README.md).
 
 Keep the [CLI](certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py)
 checks for rejection without output. A stopped run, a partial placement,
