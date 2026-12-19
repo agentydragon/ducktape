@@ -8,6 +8,13 @@ The [public fork](https://github.com/agentydragon-agent/ducktape) holds
 the following work outside that snapshot. Keep these refs until their
 proofs and controls have landed or have documented replacements.
 
+**Start with [#26703](https://github.com/agentydragon/ducktape/pull/26703) for the three exchange proofs.**
+The combined port is on `agent/jsplain-9fd3b9-machine-exchanges` at
+[64b4daffb2](https://github.com/agentydragon-agent/ducktape/commit/64b4daffb2e3cbacd70bde94cf2abbed5b11a33f).
+It supersedes the first three ranges below. Check whether it has landed
+before fetching it. Strict publication and the additional trace test
+remain separate.
+
 ## Recover the changes
 
 | Purpose                            | Branch on `agent-fork`            | Exclusive base | Inclusive tip                                                                                                |
@@ -30,7 +37,7 @@ git log --oneline 7d7e5659d2..6eb5164404
 git diff 7d7e5659d2..6eb5164404 -- devinfra/js/debundle/lean
 ```
 
-## Integrate the proofs
+## How the proofs fit together
 
 Use the single `MachineExchange.checkStepsFor?` traversal in
 [Schedule](../Operations/Schedule.lean). Extend the linked step selected
@@ -39,20 +46,20 @@ for the actual pair at the successful prefix. Keep
 aliases and writable destinations. Choose the orientation by row shape
 before checking. A refused crossing ends the check.
 
-1. **Regions.** Port `MachineRegionExchange`. For independent array
-   literals check distinct IDs and that both regions (`id + 1`) are in
+1. **Regions.** `MachineRegionExchange` checks independent array
+   literals for distinct IDs and that both regions (`id + 1`) are in
    the linked heap. Use `afterPrefix` even if the prefix suspended. For
    an element read `[x]`, orient the reader on the right, require the
    last prefix write to initialize the very same allocated cell, then
    use `afterSeed`. Use symmetry for the reverse order. Keep cases 15,
    16, 18 and 20 and the refusals 17, 19 and 21 in `machine_exchange_test`.
-2. **Registration.** Port `MachinePrivateReset.pair?` for both orders of
+2. **Registration.** Use `MachinePrivateReset.pair?` for both orders of
    a private reset and a call. Retain the empty-prefix, short-budget
    check (case 13). Adapt the pair proof to the current linked start;
    omit the branch's extra `check?` traversal. The range starts **after**
    `c94a3dc4ee` and includes `6301dad0cb` and the `17-reset` tip
    `71a33ff1fe`. Earlier registration work landed in #26631 and #26637.
-3. **Calls.** Port `KeptCrossing.step?` and its frame proofs for a
+3. **Calls.** Use `KeptCrossing.step?` and its frame proofs for a
    constant call and live alias across independent writes after suspension
    (case 10). Protect the closure binding and every read in the summary.
    Reject a rebound or non-callable callee and a conflicting writer.
@@ -77,9 +84,10 @@ second, and a reversed schedule cannot explain the trace.
 
 An [earlier combined run](https://app.buildbuddy.io/invocation/6b948fc9-9f68-4107-a2a6-c68fcd5b1683)
 passed 24 exchange cases, 26 realizability cases and the startup transfer
-axiom audit. The combined worktree was never pushed. No single tip above
-reproduces that run. Check the port on one revision, including refused
-controls, before relying on it:
+axiom audit. That experimental worktree was never pushed. The new port
+passed [exchange and corpus tests](https://app.buildbuddy.io/invocation/3dc4be76-0e2a-4319-848a-fcf157ddad81)
+and [staged registration and proof checks](https://app.buildbuddy.io/invocation/8f6fef9b-ccc4-4be2-9475-d3264748dfdc).
+Rerun these controls when tightening publication:
 
 ```sh
 p=//devinfra/js/debundle/lean/operations
