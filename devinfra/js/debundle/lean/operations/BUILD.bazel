@@ -556,6 +556,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
+        ":operations_machine_private_reset",
         ":operations_registration_controls",
         ":operations_registration_fixture",
         ":operations_registration_readback",
@@ -2967,10 +2968,10 @@ lean_library(
     deps = [
         ":operations_dense_decision",
         ":operations_joint_decision",
+        ":operations_linked_exchange",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
-        ":operations_machine_live_bindings",
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
@@ -5655,6 +5656,19 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_linked_exchange",
+    testonly = False,
+    srcs = ["Operations/LinkedExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_kept_crossing",
+        ":operations_machine_live_bindings",
+        ":operations_machine_private_reset",
+        ":operations_machine_region_exchange",
+    ],
+)
+
+lean_library(
     name = "operations_machine_live_bindings",
     testonly = False,
     srcs = ["Operations/MachineLiveBindings.lean"],
@@ -5664,6 +5678,102 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
+)
+
+lean_library(
+    name = "operations_machine_region_exchange",
+    testonly = False,
+    srcs = ["Operations/MachineRegionExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_region",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_region_exchange_axioms_test",
+    modules = ["Operations.MachineRegionExchange"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterPrefix",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterSeed",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.step?",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
+    ],
+    deps = [":operations_machine_region_exchange"],
+)
+
+lean_library(
+    name = "operations_machine_private_reset",
+    testonly = False,
+    srcs = ["Operations/MachinePrivateReset.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_structure",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_private_reset_axioms_test",
+    modules = ["Operations.MachinePrivateReset"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.nullaryShort",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.reached",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.pair?",
+    ],
+    deps = [":operations_machine_private_reset"],
+)
+
+lean_library(
+    name = "operations_isolated_initializer",
+    testonly = False,
+    srcs = ["Operations/IsolatedInitializer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_sites",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "isolated_initializer_axioms_test",
+    modules = ["Operations.IsolatedInitializer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.IsolatedInitializer.kept",
+        "EsmSplit.Approaches.Operations.IsolatedInitializer.check?",
+    ],
+    deps = [":operations_isolated_initializer"],
+)
+
+lean_library(
+    name = "operations_kept_crossing",
+    testonly = False,
+    srcs = ["Operations/KeptCrossing.lean"],
+    module_system = True,
+    deps = [
+        ":operations_isolated_initializer",
+        ":operations_machine_exchange",
+    ],
+)
+
+lean_proof_test(
+    name = "kept_crossing_axioms_test",
+    modules = ["Operations.KeptCrossing"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.KeptCrossing.local_kept",
+        "EsmSplit.Approaches.Operations.KeptCrossing.prefix?",
+        "EsmSplit.Approaches.Operations.KeptCrossing.step?",
+    ],
+    deps = [":operations_kept_crossing"],
 )
 
 lean_library(
@@ -5715,6 +5825,7 @@ lean_proof_test(
         "Operations.MachineReduction",
         "Operations.MachineSegments",
         "Operations.MachineExchange",
+        "Operations.LinkedExchange",
         "Operations.MachineLiveBindings",
     ],
     required_theorems = [
@@ -5745,10 +5856,12 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkAfterCommonPrefix?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStepsFor?",
+        "EsmSplit.Approaches.Operations.LinkedExchange.step?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.step?",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
     ],
     deps = [
+        ":operations_linked_exchange",
         ":operations_machine_dense_spread",
         ":operations_machine_exchange",
         ":operations_machine_live_bindings",

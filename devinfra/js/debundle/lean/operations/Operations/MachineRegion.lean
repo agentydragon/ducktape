@@ -422,77 +422,81 @@ theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     cases v <;> first | exact local_unknown _ | exact local_pure _
 
 section
-variable (w : World) (r peer : Nat) (env : Env)
+variable (r peer : Nat) (env : Env)
 
 mutual
 /-- Capture saves addresses; only actual GetBindingValue operations
 must exclude the region of the unit we cross. -/
-def check : (e : Expr) → Option (PLift (Operand w r (fun c => c.region ≠ peer+1) env e))
+def check : (e : Expr) → Option (PLift (∀ w, Operand w r (fun c => c.region ≠ peer+1) env e))
   | .var x => do
     if safe : (env.vars.lookup x).any (fun c => c.region != peer+1) then
-      return ⟨Operand.read fun c found => by simpa [found] using safe⟩
+      return ⟨fun _ => Operand.read fun c found => by simpa [found] using safe⟩
     else none
   | .unary op e => do
     if plain : op ≠ .typeof then
       let ⟨operand⟩ ← check e
-      return ⟨Operand.unary plain operand⟩
+      return ⟨fun w => Operand.unary plain (operand w)⟩
     else none
   | .binary op a b => do
     if plain : op ≠ .add then
       let ⟨left⟩ ← check a
       let ⟨right⟩ ← check b
-      return ⟨Operand.binary plain left right⟩
+      return ⟨fun w => Operand.binary plain (left w) (right w)⟩
     else none
-  | .func f => some ⟨Operand.func f⟩
+  | .func f => some ⟨fun _ => Operand.func f⟩
   | .cls name self ctor ms =>
     if safe : literalClassMembers ms = true ∧ ms.all simpleStatic = true then
-      some ⟨Operand.baseClass name self ctor safe.1 safe.2⟩
+      some ⟨fun _ => Operand.baseClass name self ctor safe.1 safe.2⟩
     else none
-  | .regexp data => some ⟨Operand.regexp data⟩
+  | .regexp data => some ⟨fun _ => Operand.regexp data⟩
   | .arr es => do
     let ⟨h⟩ ← elements es
-    return ⟨Operand.array h none⟩
+    return ⟨fun w => Operand.array (h w) none⟩
   | .prim (.sparseArray holes) es => do
     let ⟨h⟩ ← elements es
-    return ⟨Operand.array h (some holes)⟩
+    return ⟨fun w => Operand.array (h w) (some holes)⟩
   | .obj ps => do
     let ⟨h⟩ ← fields ps
-    return ⟨Operand.record h⟩
+    return ⟨fun w => Operand.record (h w)⟩
   | e =>
     match hit : e.literalValue? with
-    | some _ => some ⟨Operand.literal hit⟩
+    | some _ => some ⟨fun _ => Operand.literal hit⟩
     | none => none
 
-def elements : (es : List Expr) → Option (PLift (Elements w r (fun c => c.region ≠ peer+1) env es))
-  | [] => some ⟨Elements.nil⟩
+def elements : (es : List Expr) → Option (PLift (∀ w, Elements w r (fun c => c.region ≠ peer+1) env es))
+  | [] => some ⟨fun _ => Elements.nil⟩
   | e :: es => do
     if plain : e.argument.1 = false then
       let ⟨head⟩ ← check e
       let ⟨tail⟩ ← elements es
-      return ⟨Elements.cons plain head tail⟩
+      return ⟨fun w => Elements.cons plain (head w) (tail w)⟩
     else none
 
-def fields : (ps : List PropDef) → Option (PLift (Fields w r (fun c => c.region ≠ peer+1) env ps))
-  | [] => some ⟨Fields.nil⟩
+def fields : (ps : List PropDef) → Option (PLift (∀ w, Fields w r (fun c => c.region ≠ peer+1) env ps))
+  | [] => some ⟨fun _ => Fields.nil⟩
   | .init k v :: ps => do
     let ⟨key⟩ ← check k
     let ⟨value⟩ ← check v
     let ⟨tail⟩ ← fields ps
-    return ⟨Fields.init key value tail⟩
+    return ⟨fun w => Fields.init (key w) (value w) (tail w)⟩
   | _ => none
 end
 end
 
-def local? (w : World) (n peer : Nat) : (u : LinkedUnit) →
-    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
+/-- Syntax and linked ownership determine locality independently of the
+host world and budget. The same evidence is usable after suspension. -/
+def localFor? (peer : Nat) : (u : LinkedUnit) →
+    Option (PLift (∀ w fuel, Local (u.id+1) (fun c => c.region ≠ peer+1)
+      (Machine.execStmt fuel u.env u.stmt : M w Flow)))
   | (id, .decl kind x e, env) => do
     if own : LinkedBehavior.inRegion (id+1) env x then
-      let ⟨h⟩ ← check w (id+1) peer env e
-      return ⟨declaration h (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+8)⟩
+      let ⟨h⟩ ← check (id+1) peer env e
+      return ⟨fun w fuel => declaration (h w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind fuel⟩
     else none
   | _ => none
 
-end EsmSplit.Approaches.Operations.MachineRegion
+def local? (w : World) (n peer : Nat) (u : LinkedUnit) :=
+  (localFor? peer u).map fun h => PLift.up (h.down w (n+8))
 
+end EsmSplit.Approaches.Operations.MachineRegion
 end
