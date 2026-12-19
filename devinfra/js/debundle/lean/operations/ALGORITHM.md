@@ -691,6 +691,21 @@ Otherwise use the arithmetic prefix. Both checks keep the full aligned
 schedule. An unsupported call after an arithmetic swap can stay fixed;
 changing its row or moving it across the swap still needs validation.
 
+[CommonValidator.checkDetailed](Operations/CommonEntry.lean) retains the
+first failing frontier bound from that scan. The checked inverse table
+maps the bound (a one-based target rank) back to the earlier source slot.
+Both occurrence keys come from the selected view's source array, even
+when the mixed view filters out inert rows. The proof traces the maximum
+to a processed row without searching prior rows at runtime.
+
+A blocker certifies distinct keys in inverted target order. A prior writer
+blocks a read of the same resource; a prior reader or writer blocks a
+write. An opaque summary on either side is a conservative barrier, not
+evidence of a change in behavior. The pair need not be the first inversion
+in an enumeration or the units named in an earlier motion diagnostic.
+Preparation, view selection and proof failures carry only a message.
+Erasing the blocker recovers the string verdict and success evidence.
+
 Within the scalar check, compare initial links and entry exports,
 check source then target uniqueness and key coverage, compare source
 and target rows, then scan conflicts. If another statement also changed

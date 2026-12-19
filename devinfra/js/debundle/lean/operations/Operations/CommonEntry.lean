@@ -29,6 +29,18 @@ def choose {pair : CheckedProbePair p q} (prep : ScalarSchedule.PreparedSlots pa
 def check (pair : CheckedProbePair p q) : Except String (Result p q) :=
   checkView pair choose
 
+def checkDetailed (pair : CheckedProbePair p q) : Except ScheduleFrontier.ScheduleIndex.Failure (Result p q) :=
+  checkViewDetailed pair choose
+
+theorem checkDetailed_sound {pair : CheckedProbePair p q} {msg b}
+    (failed : checkDetailed pair = .error (.conflict msg b)) :
+    ∃ prep v, ScalarSchedule.prepare pair = .ok prep ∧ choose prep = .ok v ∧ v.Valid b :=
+  checkViewDetailed_sound failed
+
+theorem checkDetailed_erase (pair : CheckedProbePair p q) :
+    (checkDetailed pair).mapError ScheduleFrontier.ScheduleIndex.Failure.erase = check pair :=
+  checkViewDetailed_erase pair choose
+
 /-- Only a leading transposition can use the two-capture law. Match dense
 source slots, not occurrence IDs. Inapplicability is decided before scanning. -/
 def chooseFor (ps : List HostPromise) {pair : CheckedProbePair p q}

@@ -204,27 +204,46 @@ def prepare (pair : CheckedProbePair p q) : Except String (PreparedSlots pair) :
       by simpa [full, src, dst, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
   return ⟨full, rfl, prepared⟩
 
-def checkPrepared (pre : PreparedSlots pair) (mode : Mode) :
-    Except String (PLift (Witness pair mode)) := do
+def checkPreparedDetailed (pre : PreparedSlots pair) (mode : Mode) :
+    Except ScheduleIndex.Failure (PLift (Witness pair mode)) := do
   let src := source pair
   let dst := target pair
   let ⟨full, exactIndex, prepared⟩ := pre
-  let ⟨start⟩ ← show Except String (PLift (mode = .mixed →
+  let ⟨start⟩ ← (show Except String (PLift (mode = .mixed →
       OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) = true)) from do
     match tag : mode with
     | .full => return ⟨by simp [tag]⟩
     | .mixed =>
       if ok : OrderedMachine.sameStart (src.map (prepared.lookup)) (dst.map (prepared.lookup)) then
         return ⟨fun _ => ok⟩
-      throw "different first machine transition"
-  let ⟨x, eq, checked⟩ ← selectIndex src dst full exactIndex prepared.coverage
-    (mode.keys prepared.lookup src) (mode.keys prepared.lookup dst)
-  if ok : scanPrepared x prepared.lookup then
-    return ⟨by
-      rw [prepared.agrees] at eq start ok
-      rw [eq] at checked ok
-      exact ⟨prepared.aligned, start, ScheduleIndex.validated checked ok⟩⟩
-  else throw (match mode with | .full => "conflicting schedule" | .mixed => "active order conflict")
+      throw "different first machine transition").mapError .other
+  let ⟨x, eq, checked⟩ ← (selectIndex src dst full exactIndex prepared.coverage
+    (mode.keys prepared.lookup src) (mode.keys prepared.lookup dst)).mapError .other
+  let fx := fun i => effect (prepared.lookup (ScheduleIndex.slot x.sourceKeys i))
+  let ⟨ok⟩ ← x.scanChecked checked fx
+    (match mode with | .full => "conflicting schedule" | .mixed => "active order conflict")
+  return ⟨by
+    change scanPrepared x prepared.lookup = true at ok
+    rw [prepared.agrees] at eq start ok
+    rw [eq] at checked ok
+    exact ⟨prepared.aligned, start, ScheduleIndex.validated checked ok⟩⟩
+
+theorem checkPreparedDetailed_sound {pre : PreparedSlots pair} {mode msg b}
+    (h : checkPreparedDetailed pre mode = .error (.conflict msg b)) :
+    b.Valid (slots pair mode) (effect ∘ mode.unitAt pair) := by
+  obtain ⟨full, exactIndex, prepared⟩ := pre
+  unfold checkPreparedDetailed at h
+  obtain ⟨⟨start⟩, _, h⟩ := ScheduleIndex.Failure.afterOther h
+  obtain ⟨⟨x, eq, checked⟩, _, h⟩ := ScheduleIndex.Failure.afterOther h
+  rcases ScheduleIndex.Failure.atBind h with err | ⟨_, _, falseHit⟩
+  · have valid := ScheduleIndex.scanChecked_sound err
+    rw [prepared.agrees] at eq valid
+    rw [eq] at valid
+    exact valid
+  · cases falseHit
+
+def checkPrepared (pre : PreparedSlots pair) (mode : Mode) : Except String (PLift (Witness pair mode)) :=
+  (checkPreparedDetailed pre mode).mapError ScheduleIndex.Failure.erase
 
 def check (pair : CheckedProbePair p q) (mode : Mode := .full) :
     Except String (PLift (Witness pair mode)) := do

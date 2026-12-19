@@ -12591,6 +12591,12 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CommonValidator.check",
         "EsmSplit.Approaches.Operations.CommonValidator.checkFor",
         "EsmSplit.Approaches.Operations.CommonValidator.readyOfCheckFor",
+        "EsmSplit.Approaches.Operations.CommonValidator.checkDetailed_erase",
+        "EsmSplit.Approaches.Operations.CommonValidator.checkDetailed_sound",
+        "ScheduleFrontier.ScheduleIndex.scanChecked_erase",
+        "ScheduleFrontier.ScheduleIndex.scanChecked_sound",
+        "ScheduleFrontier.scanHit_origin",
+        "ScheduleFrontier.scanHit_erase",
     ],
     deps = [":operations_common_entry"],
 )

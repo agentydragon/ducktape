@@ -35,22 +35,58 @@ inductive View (pair : CheckedProbePair p q) where
   | guarded (summary : Summary pair)
 
 private def finishView (prepared : PreparedSlots pair) (view : View pair) :
-    Except String (Result p q) := do
+    Except ScheduleIndex.Failure (Result p q) := do
   match view with
   | .literal mode =>
-    let ⟨h⟩ ← ScalarSchedule.checkPrepared prepared mode
+    let ⟨h⟩ ← ScalarSchedule.checkPreparedDetailed prepared mode
     return ⟨h.exactLayout, h.checkpoint⟩
   | .guarded s =>
-    let ⟨h⟩ ← GuardedPlan.scan prepared s.effect
-    let ⟨cuts⟩ ← s.finish h
+    let ⟨h⟩ ← GuardedPlan.scanDetailed prepared s.effect
+    let ⟨cuts⟩ ← (s.finish h).mapError .other
     return ⟨fun ps => h.exactLayout ps (fun w _ d n => cuts.eval w d n), fun w d n => by
       obtain ⟨c⟩ := cuts.machine w d n
       exact h.checkpoint w d n c⟩
 
+def checkViewDetailed (pair : CheckedProbePair p q)
+    (choose : PreparedSlots pair → Except String (View pair)) : Except ScheduleIndex.Failure (Result p q) := do
+  let prepared ← (ScalarSchedule.prepare pair).mapError .other
+  finishView prepared (← (choose prepared).mapError .other)
+
+/-- The soundness statement uses the effect table actually selected for this
+pair, with the projected slot index only in a mixed literal view. -/
+def View.Valid (v : View pair) (b : ScheduleIndex.Blocker) : Prop :=
+  match v with
+  | .literal mode => b.Valid (slots pair mode) (effect ∘ mode.unitAt pair)
+  | .guarded summary => b.Valid (slots pair) summary.effect
+
+theorem checkViewDetailed_sound {choose msg b}
+    (h : checkViewDetailed pair choose = .error (.conflict msg b)) :
+    ∃ prep v, ScalarSchedule.prepare pair = .ok prep ∧ choose prep = .ok v ∧ v.Valid b := by
+  unfold checkViewDetailed at h
+  obtain ⟨prep, hp, h⟩ := ScheduleIndex.Failure.afterOther h
+  obtain ⟨v, hv, h⟩ := ScheduleIndex.Failure.afterOther h
+  refine ⟨prep,v,hp,hv,?_⟩
+  unfold finishView at h
+  cases v with
+  | literal mode =>
+    rcases ScheduleIndex.Failure.atBind h with err | ⟨_,_,falseHit⟩
+    · exact ScalarSchedule.checkPreparedDetailed_sound err
+    · cases falseHit
+  | guarded s =>
+    rcases ScheduleIndex.Failure.atBind h with err | ⟨⟨w⟩,_,rest⟩
+    · exact GuardedPlan.scanDetailed_sound err
+    · obtain ⟨_,_,falseHit⟩ := ScheduleIndex.Failure.afterOther rest
+      cases falseHit
+
 def checkView (pair : CheckedProbePair p q)
-    (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) := do
-  let prepared ← ScalarSchedule.prepare pair
-  finishView prepared (← choose prepared)
+    (choose : PreparedSlots pair → Except String (View pair)) : Except String (Result p q) :=
+  (checkViewDetailed pair choose).mapError ScheduleIndex.Failure.erase
+
+theorem checkViewDetailed_erase (pair : CheckedProbePair p q)
+    (choose : PreparedSlots pair → Except String (View pair)) :
+    (checkViewDetailed pair choose).mapError ScheduleIndex.Failure.erase = checkView pair choose := by
+  unfold checkView
+  rfl
 
 /-- The same host assumptions govern both interpreters at every bound. -/
 structure ResultFor (ps : List HostPromise) (p q : Program) where
@@ -77,7 +113,7 @@ def checkViewFor (ps : List HostPromise) (pair : CheckedProbePair p q)
     (choose : PreparedSlots pair → Except String (ViewFor ps pair)) : Except String (ResultFor ps p q) := do
   let prepared ← ScalarSchedule.prepare pair
   match ← choose prepared with
-  | .ordinary v => return (← finishView prepared v).restrict ps
+  | .ordinary v => return (← (finishView prepared v).mapError ScheduleIndex.Failure.erase).restrict ps
   | .guarded effect finish =>
     let ⟨h⟩ ← GuardedPlan.scan prepared effect
     let ⟨cuts⟩ ← finish h
@@ -95,7 +131,7 @@ theorem readyOfViewFor {ps : List HostPromise} {choose r} (hit : checkViewFor ps
 theorem readyOfView {choose r} (hit : checkView pair choose = .ok r) :
     pair.before.ready = pair.after.ready := by
   cases h : ScalarSchedule.prepare pair with
-  | error why => simp [checkView, h, bind, Except.bind] at hit
+  | error why => simp [checkView, checkViewDetailed, h, bind, Except.bind, Except.mapError] at hit
   | ok prepared => exact prepared.rows.aligned.ready
 
 end EsmSplit.Approaches.Operations.CommonValidator
