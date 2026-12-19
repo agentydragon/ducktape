@@ -4608,6 +4608,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_small",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.before",
+        "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.beforeLinked",
+        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lexicalBlock_one",
+        "EsmSplit.Approaches.Operations.OrderedMachine.exhaustsOne?",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.schedule",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
@@ -8509,6 +8512,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
