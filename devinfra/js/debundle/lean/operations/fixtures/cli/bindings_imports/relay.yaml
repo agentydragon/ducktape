@@ -7,3 +7,4 @@ unassigned_mode:
 import_order:
   main: []
   provider: [functions]
+chunk_imports: { main: [{ chunk: provider }], provider: [{ module: functions }] }

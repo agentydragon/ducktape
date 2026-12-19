@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
 test("the moved factory imports the original provider from its new directory", async () => {
-  const { entry, importOutput, ast } = runSpec("loaders_provider", { entry: "main.mjs" });
+  const { entry, importOutput, ast } = runSpec("loaders_provider", {
+    entry: "main.mjs",
+    chunks: ["provider=provider_module.mjs"],
+  });
   const factory = "main/factory.mjs";
   const provider = ast(factory).body.find((item) => item.type === "ImportDeclaration");
   assert.equal(provider.source.value, "../provider_module.mjs");

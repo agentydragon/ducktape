@@ -1,0 +1,5 @@
+members:
+  - selector: { binding: { name: base } }
+  - selector: { binding: { name: first } }
+  - selector: { binding: { name: result } }
+imports: [{ module: right }]

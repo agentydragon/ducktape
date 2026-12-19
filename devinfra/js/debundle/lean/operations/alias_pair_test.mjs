@@ -13,6 +13,6 @@ for (const entry of ["entry.mjs", "reverse.mjs"]) {
 }
 
 test("lifting a read of the other alias would snapshot an uninitialized var", () => {
-  const { verdict } = runSpec("alias_pair", { entry: "dependent.mjs", expected: 1 });
+  const { verdict } = runSpec("alias_pair", { entry: "dependent.mjs", config: "from_entry.yaml", expected: 1 });
   assert.match(verdict.reason, /import cycle|cannot exchange/);
 });

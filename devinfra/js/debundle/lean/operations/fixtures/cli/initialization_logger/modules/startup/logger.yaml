@@ -7,3 +7,4 @@ source_matches:
   - match: setLogger(new Backend());
     exact: true
     claim_statement: true
+imports: [{ module: backend }]

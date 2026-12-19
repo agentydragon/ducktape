@@ -4,7 +4,7 @@ import { runSpec } from "./cli_fixture.mjs";
 
 test("member templates distinguish superclass keys and resolve a read or call to its selected receiver", async () => {
   // TODO: use a namespace import for the bases once Operations supports it.
-  const { entry, importOutput } = runSpec("member_receivers", { flags: ["--renames=on"] });
+  const { entry, importOutput } = runSpec("member_receivers", { flags: ["--renames=on"], chunks: ["bases=bases.mjs"] });
   const api = await importOutput();
   const views = await importOutput("main/views.mjs");
   const readers = await importOutput("main/readers.mjs");

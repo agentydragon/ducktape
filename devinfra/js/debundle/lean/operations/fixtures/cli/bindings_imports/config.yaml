@@ -9,3 +9,9 @@ import_order:
   main: [consumer]
   provider: [functions]
   other: [functions]
+chunk_imports:
+  {
+    main: [{ chunk: provider }, { chunk: other }, { module: consumer }],
+    other: [{ module: functions }],
+    provider: [{ module: functions }],
+  }

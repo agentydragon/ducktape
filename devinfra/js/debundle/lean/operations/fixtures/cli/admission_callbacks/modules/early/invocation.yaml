@@ -2,3 +2,4 @@ members:
   - selector: { binding: { name: item } }
   - selector: { binding: { name: computed } }
   - selector: { binding: { name: result } }
+imports: [{ module: readers }]

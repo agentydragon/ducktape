@@ -38,7 +38,7 @@ for (const placement of ["local", "residual", "sibling"]) {
 }
 
 test("node:path is outside the relative module graph", async () => {
-  const { entry, verdict } = runSpec("emission_node_builtin", { expected: 1 });
+  const { entry, verdict } = runSpec("emission_node_builtin", { chunks: ["node_path=node:path"], expected: 1 });
   const source = await import(entry);
   assert.equal(source.readBase(), "example");
   assert.equal(source.pathBase("/tmp/sample"), "sample");
@@ -78,6 +78,7 @@ test("per_atomic_group remains a strict refusal until its ownership model is sup
   // a TODO until selector resolution can prove the generated atomic groups.
   const { entry, verdict } = runSpec("emission_per_atomic_group", {
     entry: "write.mjs",
+    chunks: ["baseline=baseline.mjs"],
     ecmascript: true,
     expected: 1,
   });

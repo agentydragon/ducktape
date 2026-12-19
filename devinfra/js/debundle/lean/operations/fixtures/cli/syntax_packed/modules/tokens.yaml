@@ -11,3 +11,4 @@ source_matches:
     bindings: [combine]
   - match: 'const ANYTHING = "stable", last = 10;'
     bindings: [last]
+imports: []
