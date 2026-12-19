@@ -213,7 +213,11 @@ theorem walkRuns {ready pre us vs} (walk : MachineCapture.Walk ps us vs ready pr
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
-  cases step with
+  induction step with
+  | @projected us vs _ ih =>
+    intro w hw d n
+    rw [project_runs hw n us, project_runs hw n vs]
+    exact ih w hw d n
   | exactRuns h => exact h
   | batch checked | single checked | constant checked | partner checked => exact fun w _ => checked.runs w
   | aliases pre cert => exact fun w _ => cert.runs pre w
@@ -227,11 +231,6 @@ theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by
   cases checked with
   | raw trace => exact ExactProjectedSwap.TraceFor.runs (trace.map Step.runs)
-  | projected saved =>
-    obtain ⟨_, _, left, right, middle⟩ := saved
-    intro w hw d n
-    rw [rowsRun left hw n, rowsRun right hw n]
-    exact ExactProjectedSwap.TraceFor.runs (middle.map Step.runs) w hw d n
 
 end EsmSplit.Approaches.Operations.StableRead
 

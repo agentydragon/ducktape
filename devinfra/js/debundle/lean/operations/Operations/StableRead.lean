@@ -15,6 +15,7 @@ open CoreJS CoreJS.LinkedBehavior
 
 inductive Step (ps : List HostPromise) (ready : State World.probe) :
     List LinkedUnit → List LinkedUnit → Prop where
+  | projected {us vs} (step : Step ps ready (projected ps us) (projected ps vs)) : Step ps ready us vs
   | exactRuns {us vs} (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs) : Step ps ready us vs
   | batch {us vs} (checked : ExactProjectedSwap.VarCallBatch ready us vs) : Step ps ready us vs
   | single {pre a b} (checked : ExactProjectedSwap.VarCallPair ready pre a b) :
@@ -44,8 +45,6 @@ abbrev Trace (ps : List HostPromise) (ready : State World.probe) :=
 
 inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Type where
   | raw (trace : Trace ps ready a b)
-  | projected (saved : ∃ left right, ProjectionRows ps a left ∧
-      ProjectionRows ps b right ∧ Trace ps ready left right)
 
 /-- Keep the resolved pair and its actual lexical prefix. A live input
 from outside the prefix is insufficient evidence for a reordered read. -/
@@ -71,32 +70,38 @@ def capture? (ps : List HostPromise) (ready : State World.probe) (pre : List Lin
     Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a]))) :=
   (MachineCapture.crossing? ps ready pre a b).map fun h => ⟨.capture h.down⟩
 
-/-- Retry the exact checker on proof-only projections. Preserve the original
-diagnostic on failure; no substituted unit reaches the emitter. -/
+/-- A proof-only replacement may justify one crossing. The trace still
+advances the original rows and compares the submitted target verbatim. -/
+private def projectedPair? (ps : List HostPromise) (ready : State World.probe)
+    (pre : List LinkedUnit) (x y : LinkedUnit) :
+    Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) := do
+  let a := (project ps x).1
+  let b := (project ps y).1
+  let step : Option (PLift (Step ps ready (projected ps pre ++ [a,b]) (projected ps pre ++ [b,a]))) :=
+    ExactProjectedSwap.checkExchangeWithAppend ready (projected ps pre) a b
+      (fun h => ⟨.exactRuns fun w _ => h w⟩) (fun h => some ⟨.append h⟩)
+  let ⟨same⟩ ← step
+  return ⟨.projected (by simpa [projected, a, b] using same)⟩
+
 def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
     (plan : Option ExchangeScript.Plan) :
     Except ExactProjectedSwap.ExchangeRefusal (Replay ps ready a b) := do
+  -- A later pair can depend on a projected read earlier in the prefix.
+  -- Rule out the common no-projection case once for the entire script.
+  let eligible := !ps.isEmpty && a.any fun u => match u.stmt with
+    | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
+    | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
+    | _ => false
   let rule (pre : List LinkedUnit) (x y : LinkedUnit) :
       Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) :=
     lexical? ps ready pre x y <|> capture? ps ready pre x y <|>
-      ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩)
+      ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩) <|>
+      (if eligible then projectedPair? ps ready pre x y else none)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)
     (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.constant Step.aliases Step.partner
     (fun cert => some ⟨Step.append cert⟩) rule
-  match replay a b plan with
-  | .ok (_, ⟨trace⟩) => return .raw trace
-  | .error reason =>
-    -- Invalid positions and final source/capture mismatches are not failed
-    -- crossings. In particular [] must compare the submitted rows as they are.
-    if reason.exchange.isNone then throw reason
-    unless !ps.isEmpty && a.any (fun u => match u.stmt with
-        | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
-        | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
-        | _ => false) do throw reason
-    let .ok (_, ⟨trace⟩) := replay
-        (projected ps a) (projected ps b) plan |
-      throw reason
-    return .projected ⟨_, _, projectedRows ps a, projectedRows ps b, trace⟩
+  let (_, ⟨trace⟩) ← replay a b plan
+  return .raw trace
 
 /-- Explicit scripts replay exactly the positions supplied by the caller. -/
 def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
