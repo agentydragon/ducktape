@@ -104,10 +104,6 @@
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-forensic_surgeon%2Fsha256-b2a447c0540f/forensic_surgeon.skill",
       "sha256": "sqRHwFQP+CXv5XuFP2l2ks2bqkTDMtnAZpotmFFu0M4="
     },
-    "skill-forgejo": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-forgejo%2Fsha256-1f41a81b6680/forgejo.skill",
-      "sha256": "H0GoG2aAaSuDyO5/g8cpiO/6PlB4WBHBSSQPxYdwgic="
-    },
     "skill-freecad": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-freecad%2Fsha256-34b9adbc0e39/freecad.skill",
       "sha256": "NLmtvA45RxTAg9J0p3RGpeWIS8/O1s7FuCHvIAyYJ58="
