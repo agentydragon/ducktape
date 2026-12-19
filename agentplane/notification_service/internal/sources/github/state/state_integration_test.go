@@ -215,6 +215,64 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 	}
 }
 
+// A deferral, from a live lease or a backoff, never queues behind the GitHub lock.
+func TestDeferredRefreshesSkipTheGitHubLock(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	base := g.validate(t, g.access())
+	checks := CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
+	reviews := ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
+	prLease, err := g.state.Acquire(ctx, subject)
+	if err != nil || prLease == nil {
+		t.Fatalf("subject lease = %v, %v", prLease, err)
+	}
+	pr := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
+		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+	}
+	if err := g.state.CompleteSubject(ctx, *prLease, base, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, g.db, `UPDATE github_subject SET last_success_at = now() - $2::interval WHERE repository_id = $1`, g.repository, "11 minutes")
+
+	// Subject, CI and review rows are deferred by live leases; the access row by a backoff.
+	until := map[RefreshKey]time.Time{}
+	for _, key := range []RefreshKey{subject, checks, reviews} {
+		lease, err := g.state.Acquire(ctx, key)
+		if err != nil || lease == nil {
+			t.Fatalf("%T: lease = %v, %v", key, lease, err)
+		}
+		until[key] = lease.held.Until
+	}
+	var backoff time.Time
+	if err := g.db.QueryRowContext(ctx, `UPDATE github_repository_access SET valid_until = now() - interval '1 second',
+		next_attempt = now() + interval '1 minute' WHERE app_id = $1 RETURNING next_attempt`, g.app).Scan(&backoff); err != nil {
+		t.Fatal(err)
+	}
+	until[g.access()] = backoff
+
+	blocker, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock); err != nil {
+		t.Fatal(err)
+	}
+	hitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for key, want := range until {
+		lease, err := g.state.Acquire(hitCtx, key)
+		if lease != nil {
+			t.Fatalf("%T: got lease %+v while the GitHub lock is held, want it deferred", key, lease)
+		}
+		if deferred := requireDeferred(t, err); !deferred.Until.Equal(want.UTC()) {
+			t.Errorf("%T: deferred until %v, want %v", key, deferred.Until, want.UTC())
+		}
+	}
+}
+
 func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
 	g := newFixture(t)
 	ctx := t.Context()
