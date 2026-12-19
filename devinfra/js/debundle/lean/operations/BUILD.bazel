@@ -8560,6 +8560,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.LiveThrowFixture.stage",
         "EsmSplit.Approaches.Operations.LiveThrowFixture.observe",
+        "EsmSplit.Approaches.Operations.LiveThrowFixture.sharedSteps",
     ],
     deps = [":operations_live_throw_fixture"],
 )

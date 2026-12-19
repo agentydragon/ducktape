@@ -71,31 +71,106 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
             client ⟨input, final, tree, q, ⟨published.toReadback, installed⟩, normal,
               pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
 
-/-- Keep the original reader across writes and caught throws, checking its live export at each step. -/
-private def exercise (ns : Name → Option Addr) : M World.probe Unit := do
+private abbrev Lookup := Name → Option Addr
+private abbrev Heap := State World.probe
+
+private def readerAt (ns : Lookup) : M World.probe Val := do
   let some count := ns "count" | unknown "missing count"
   let some snapshot := ns "snapshot" | unknown "missing snapshot"
   unless ns "alias" == some count && count != snapshot do unknown "wrong alias or snapshot address"
-  let reader ← MachineClient.read ns "read"
-  let check (step : String) (n : Float) : M World.probe Unit := do
-    unless ← lift (strictEq (← MachineClient.read ns "read") reader World.probe.hostObject) do
-      unknown s!"{step}: read changed identity"
-    unless (← Machine.call 128 reader .undef []) == .num n do
-      unknown s!"{step}: read() did not return {n}"
-    for name in ["count", "alias", "snapshot"] do
-      let expected := if name == "snapshot" then 0 else n
-      unless (← MachineClient.read ns name) == .num expected do
-        unknown s!"{step}: expected {name} = {expected}"
-  check "initial" 0
-  unless (← MachineClient.invoke ns "write" 128 .undef [.num 2]) == .num 2 do
-    unknown "write(2) did not return 2"
-  check "write(2)" 2
-  for n in ([5, 9] : List Float) do
-    let caught ← MachineClient.catchUser (do
-      let _ ← MachineClient.invoke ns "writeThenThrow" 128 .undef [.num n]
-      unknown s!"writeThenThrow({n}) returned") pure
-    unless caught == .num 7 do unknown s!"writeThenThrow({n}) did not throw 7"
-    check s!"writeThenThrow({n})" n
+  MachineClient.read ns "read"
+
+private def check (ns : Lookup) (reader : Val) (step : String) (n : Float) : M World.probe Unit := do
+  unless ← lift (strictEq (← MachineClient.read ns "read") reader World.probe.hostObject) do
+    unknown s!"{step}: read changed identity"
+  unless (← Machine.call 128 reader .undef []) == .num n do
+    unknown s!"{step}: read() did not return {n}"
+  for name in ["count", "alias", "snapshot"] do
+    let expected := if name == "snapshot" then 0 else n
+    unless (← MachineClient.read ns name) == .num expected do
+      unknown s!"{step}: expected {name} = {expected}"
+
+private def writer (ns : Lookup) (n : Float) : M World.probe Val :=
+  MachineClient.invoke ns "writeThenThrow" 128 .undef [.num n]
+
+private def afterThrow (ns : Lookup) (reader : Val) (n : Float) : M World.probe Unit := do
+  let caught ← MachineClient.catchUser (do
+    let _ ← writer ns n
+    unknown s!"writeThenThrow({n}) returned") pure
+  if caught == .num 7 then check ns reader s!"writeThenThrow({n})" n
+  else unknown s!"writeThenThrow({n}) did not throw 7"
+
+private def exercise (ns : Lookup) : M World.probe Unit := do
+  let reader ← readerAt ns
+  check ns reader "initial" 0
+  let written ← MachineClient.invoke ns "write" 128 .undef [.num 2]
+  if written == .num 2 then
+    check ns reader "write(2)" 2
+    afterThrow ns reader 5
+    afterThrow ns reader 9
+  else unknown "write(2) did not return 2"
+
+/-- The very state returned by the raw throw feeds the retained reader and live-cell checks. -/
+private def ThrowRead (ns : Lookup) (reader : Val) (n : Float) (s finish : Heap) : Prop :=
+  ∃ t, writer ns n s = .throw (.num 7) t ∧
+    check ns reader s!"writeThenThrow({n})" n t = .ok () finish
+
+private theorem throwRead_of_ok {ns reader n s finish} (ok : afterThrow ns reader n s = .ok () finish) :
+    ThrowRead ns reader n s finish := by
+  cases raw : writer ns n s with
+  | throw e t =>
+    by_cases seven : e = .num 7
+    · subst e
+      refine ⟨t, raw, ?_⟩
+      simpa [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, Val.engineError, pure] using ok
+    · cases user : e.engineError <;>
+      simp [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, user, seven, unknown, throwVal, pure] at ok
+  | _ => simp [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, unknown] at ok
+
+private def Steps (ns : Lookup) (s finish : Heap) : Prop :=
+  ∃ reader held initial written checked five,
+    readerAt ns s = .ok reader held ∧ check ns reader "initial" 0 held = .ok () initial ∧
+    MachineClient.invoke ns "write" 128 .undef [.num 2] initial = .ok (.num 2) written ∧
+    check ns reader "write(2)" 2 written = .ok () checked ∧
+    ThrowRead ns reader 5 checked five ∧ ThrowRead ns reader 9 five finish
+
+private theorem steps_of_ok {ns s finish} (ok : exercise ns s = .ok () finish) : Steps ns s finish := by
+  unfold exercise at ok
+  obtain ⟨reader, held, h, ok⟩ := bind_ok ok
+  obtain ⟨_, initial, i, ok⟩ := bind_ok ok
+  obtain ⟨v, written, w, ok⟩ := bind_ok ok
+  split at ok
+  next two =>
+    have : v = .num 2 := by simpa using two
+    subst v
+    obtain ⟨_, checked, c, ok⟩ := bind_ok ok
+    obtain ⟨_, five, f, n⟩ := bind_ok ok
+    exact ⟨reader, held, initial, written, checked, five, h, i, w, c, throwRead_of_ok f, throwRead_of_ok n⟩
+  next => cases ok
+
+/-- Keep the exercise and its step witnesses private while exposing the audited claim.
+The two pure results identify the common namespace and drained state without running
+another client at test time. -/
+public def SharedProgress (disk : Disk) (owner : Name) (rows : EntryExports.Bindings) : Prop :=
+  ∀ finish, MachineClient.run disk.before owner referenceFuel exercise = .ok () finish →
+    MachineClient.run disk.after owner referenceFuel exercise = .ok () finish ∧
+    ∃ s, MachineClient.run disk.before owner referenceFuel pure = .ok (fun name => rows.lookup name) s ∧
+      MachineClient.run disk.after owner referenceFuel pure = .ok (fun name => rows.lookup name) s ∧
+      Steps (fun name => rows.lookup name) s finish
+
+/-- One source success gives the same completed exercise and every checked successor on disk. -/
+public theorem sharedSteps (disk : Disk) {owner : CoreJS.Module} (member : owner ∈ disk.final.before.modules)
+    {rows} (resolved : EntryExports.resolve owner.name disk.before.linked = .ok rows)
+    (unique : (rows.map Prod.fst).Nodup) : SharedProgress disk owner.name rows := by
+  intro finish ok
+  have same := MachineClient.installed disk.files disk.startup disk.before disk.after member resolved unique exercise
+  obtain ⟨s, normal, _⟩ := disk.startup.normal
+  have start : MachineClient.run disk.before owner.name referenceFuel pure = .ok (fun name => rows.lookup name) s := by
+    simp only [MachineClient.run, normal, Res.bindM, resolved]; rfl
+  have entered := MachineClient.installed disk.files disk.startup disk.before disk.after member resolved unique
+    (fun ns => (pure ns : M World.probe Lookup))
+  exact ⟨same.symm.trans ok, s, start, entered.symm.trans start,
+    steps_of_ok (by simpa only [MachineClient.run, normal, Res.bindM, resolved] using ok)⟩
 
 public def observe (disk : Disk) : Except String Unit := do
   match found : disk.final.before.modules.find? (·.name == entry) with
@@ -106,15 +181,16 @@ public def observe (disk : Disk) : Except String Unit := do
     | .ok rows =>
       let .isTrue unique := (inferInstance : Decidable (rows.map Prod.fst).Nodup)
         | throw "duplicate original export name"
-      have _same := MachineClient.installed disk.files disk.startup disk.before disk.after
-        (List.mem_of_find?_eq_some found) resolved unique exercise
-      for (side, result) in [("source", MachineClient.run disk.before owner.name referenceFuel exercise),
-                             ("disk", MachineClient.run disk.after owner.name referenceFuel exercise)] do
-        match result with
+      let requireOk (side : String) : Res World.probe Unit → Except String Unit
         | .ok () _ => pure ()
         | .unknown why _ => throw s!"{side}: {why}"
         | .fuel => throw s!"{side}: exhausted fuel"
         | .violated why => throw s!"{side}: violated promise: {why}"
         | .throw _ _ => throw s!"{side}: uncaught exception"
+      match ok : MachineClient.run disk.before owner.name referenceFuel exercise with
+      | .ok () _ =>
+        have _steps := sharedSteps disk (List.mem_of_find?_eq_some found) resolved unique _ ok
+        requireOk "disk" (MachineClient.run disk.after owner.name referenceFuel exercise)
+      | other => requireOk "source" other
 
 end EsmSplit.Approaches.Operations.LiveThrowFixture

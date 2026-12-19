@@ -8,9 +8,9 @@
 proof paths only after preserving each caller's synchronous guarantees
 with a proved bridge or obtaining an [approved contract revision](#stage-d).
 
-**2. Prove the [held reader's intermediate states](#after-startup-a-stateful-caller).**
-The live counter transfers one complete client across readback. Use the
-same successful source run to connect each write and catch to the next read.
+**2. Prove the [held reader's observations](#after-startup-a-stateful-caller).**
+The live counter links each write and catch to the next check. Derive the
+values and identities that those checks still test at runtime.
 
 Work on **one fixed layout of whole top-level statements**. The author
 supplies owners, names, exports and every ordered request list, even
@@ -204,15 +204,15 @@ and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
 Both throwing calls must throw 7. The [single-alias control](Operations/OrderedPublicationTest.lean)
 separately checks thrown object identity.
 
-**Next proof · Link the intermediate states.** From the same successful
-source exercise, exhibit each successor and transfer the matching steps
-to the reinstalled program:
+**L → W → T → B · Linked states.** Given one successful source exercise,
+`sharedSteps` identifies the same export lookup and drained state on both
+links. It traces one retained reader through the initial check, the check
+after `write(2)` returns 2 and the checks after both throws of 7. The check
+after writing 5 supplies the starting state for the write of 9.
 
-1. **L:** Start the retained reader and alias checks in the drained state.
-2. **W:** Carry the state after `write(2)` returns 2 into the next read.
-3. **T:** For writes of 5 and 9, recover each user throw and its state.
-4. **B:** Read from each caught state, carrying the first read's successor
-   into the second throwing call. Match values, identities and effects.
+**Next proof.** Extract the reader's identity and return values, the alias
+addresses and live values, and the stale snapshot from these successful
+checks. They remain guards inside the exercise.
 
 ### Exit criteria
 
