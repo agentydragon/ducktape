@@ -24,6 +24,16 @@ py_library(
 )
 
 py_library(
+    name = "layout",
+    srcs = ["layout.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@pypi//pillow",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
     name = "session",
     srcs = ["session.py"],
     data = [
@@ -33,6 +43,7 @@ py_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        ":layout",
         "//devinfra/testing:output_writer",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//docker",

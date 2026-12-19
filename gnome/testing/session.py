@@ -2,6 +2,7 @@
 
 import ast
 import json
+import os
 import re
 import shlex
 import tempfile
@@ -22,9 +23,15 @@ from testcontainers.core.container import DockerContainer
 
 from devinfra.testing.output_writer import BoundTestOutputs
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from gnome.testing.layout import ActorNode, draw_layout_overlay
 
 _HIDE_CLOCK = "hide-clock@test.invalid"
 _EXTENSIONS_DIR = Path("/usr/share/gnome-shell/extensions")
+
+
+def layout_debug_enabled() -> bool:
+    """Whether `GNOME_LAYOUT_DEBUG=1` asks captures to publish their actor tree and layout overlay."""
+    return os.environ.get("GNOME_LAYOUT_DEBUG") == "1"
 
 
 def exec_output(result: ExecResult) -> tuple[bytes, bytes]:
@@ -196,6 +203,9 @@ class GnomeSession:
             raise AssertionError(f"{method} returned non-positive dimensions after paint: {geometry}")
         return geometry
 
+    def actor_tree(self) -> ActorNode:
+        return ActorNode.model_validate_json(string_reply(self.call("GetActorTree")))
+
     def close_menu(self) -> None:
         self.call("CloseMenu")
 
@@ -308,19 +318,58 @@ def crop_panel_menu(full: Image.Image, geometry: tuple[int, int, int, int], *, l
 
 @dataclass(frozen=True)
 class GnomeMenuCapture:
-    """Publish crops from a shared GNOME session under one test's output identity."""
+    """Publish crops from a shared GNOME session under one test's output identity.
+
+    With `layout_debug`, each capture also publishes the shell's actor tree as JSON and the
+    screenshot with every actor outlined. The session's extension must export `GetActorTree`.
+    """
 
     session: GnomeSession
     outputs: BoundTestOutputs
     title: str
+    layout_debug: bool = False
 
     def capture(
         self, geometry: tuple[int, int, int, int], *, label: str, checkpoint: str | None = None, left_padding: int = 0
     ) -> Path:
+        tree = self.session.actor_tree() if self.layout_debug else None
         with Image.open(BytesIO(self.session.screenshot())) as full:
+            if tree is not None:
+                self._publish_layout(
+                    tree, full, geometry, label=label, checkpoint=checkpoint, left_padding=left_padding
+                )
             cropped = crop_panel_menu(full, geometry, left_padding=left_padding)
             png = BytesIO()
             cropped.save(png, format="PNG")
         return self.outputs.publish(
             checkpoint=checkpoint, role="screenshot", data=png.getvalue(), suffix="png", label=label, title=self.title
+        )
+
+    def _publish_layout(
+        self,
+        tree: ActorNode,
+        full: Image.Image,
+        geometry: tuple[int, int, int, int],
+        *,
+        label: str,
+        checkpoint: str | None,
+        left_padding: int,
+    ) -> None:
+        self.outputs.publish(
+            checkpoint=checkpoint,
+            role="layout-tree",
+            data=tree.model_dump_json(by_alias=True, indent=2),
+            suffix="json",
+            label=f"{label} actor tree",
+            title=self.title,
+        )
+        png = BytesIO()
+        crop_panel_menu(draw_layout_overlay(full, tree), geometry, left_padding=left_padding).save(png, format="PNG")
+        self.outputs.publish(
+            checkpoint=checkpoint,
+            role="layout-overlay",
+            data=png.getvalue(),
+            suffix="png",
+            label=f"{label} layout overlay",
+            title=self.title,
         )

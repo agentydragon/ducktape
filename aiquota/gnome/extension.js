@@ -645,6 +645,10 @@ const QuotaIndicator = GObject.registerClass(
         });
         for (const row of p.windowRows) p.detailsItem._windows.add_child(row);
         p.detailsItem.insert_child_at_index(p.detailsItem._windows, 2);
+        // The item's spacer expands like the window rows and takes a share of the spare width, so
+        // meters would end at different x per provider.
+        p.detailsItem.get_children().find((child) => child.has_style_class_name("popup-menu-item-expander")).x_expand =
+          false;
         p.header.add_style_class_name("quota-popup-provider-header");
         this.menu.addMenuItem(p.header);
         this.menu.addMenuItem(p.statusRow);
