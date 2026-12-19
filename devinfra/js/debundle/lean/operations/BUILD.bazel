@@ -10866,10 +10866,10 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_caught_allocation",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_machine",
+        ":operations_machine_exchange",
+        ":operations_startup_checkpoint",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
