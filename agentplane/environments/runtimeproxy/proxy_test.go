@@ -64,7 +64,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	authority := &testAuthority{}
 	gateway.Authority = authority
 	service := &gatewayLifecycle{gateway: gateway}
-	req := &environmentruntimepb.GatewayQuiesceRequest{
+	req := &environmentruntimepb.GatewayLifecycleQuiesceRequest{
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
 		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
 	}
@@ -447,20 +447,20 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 }
 
-func (r *quiesceRuntime) PrepareSuspend(_ context.Context, req *environmentruntimepb.PrepareSuspendRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+func (r *quiesceRuntime) PrepareSuspend(_ context.Context, req *environmentruntimepb.PrepareSuspendRequest, _ ...grpc.CallOption) (*environmentruntimepb.PrepareSuspendResponse, error) {
 	r.calls++
 	if req.Generation != 5 || req.GetIfIdleSince().GetNanos() != 12000 {
 		return nil, status.Error(codes.Aborted, "lost checkpoint guard")
 	}
-	return &emptypb.Empty{}, nil
+	return &environmentruntimepb.PrepareSuspendResponse{}, nil
 }
 
-func (r *quiesceRuntime) ResumeAdmission(_ context.Context, req *environmentruntimepb.ResumeAdmissionRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+func (r *quiesceRuntime) ResumeAdmission(_ context.Context, req *environmentruntimepb.ResumeAdmissionRequest, _ ...grpc.CallOption) (*environmentruntimepb.ResumeAdmissionResponse, error) {
 	r.calls++
 	if req.Generation != 5 {
 		return nil, status.Error(codes.Aborted, "lost checkpoint generation")
 	}
-	return &emptypb.Empty{}, nil
+	return &environmentruntimepb.ResumeAdmissionResponse{}, nil
 }
 
 func TestGatewayCheckpointRequiresAuthorizedPhaseAndIdleGuard(t *testing.T) {

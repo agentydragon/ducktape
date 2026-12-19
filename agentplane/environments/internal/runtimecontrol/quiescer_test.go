@@ -212,7 +212,7 @@ type lostReplyGateway struct {
 	calls atomic.Int32
 }
 
-func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	g.calls.Add(1)
 	if req.GetFence().GetHolder() != "leader" || req.EnvironmentUid != "uid" || req.IncarnationUid != "pod" || req.AssignmentGeneration != 7 ||
 		req.AcceptedBootId != "boot" || req.Request.GetIfIdleSince().GetSeconds() != 42 {

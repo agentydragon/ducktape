@@ -28,10 +28,10 @@ service EnvironmentRuntime {
   rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse);
   // Atomically close admission only if the Runtime is still in the observed idle period.
   // This preserves RAM and Sessions for a Firecracker checkpoint; it does not quiesce.
-  rpc PrepareSuspend(PrepareSuspendRequest) returns (google.protobuf.Empty);
+  rpc PrepareSuspend(PrepareSuspendRequest) returns (PrepareSuspendResponse);
   // Release the admission gate after a completed checkpoint and actual guest resume, or
   // invalidate an attempt rejected before checkpoint. A newer generation supersedes old RPCs.
-  rpc ResumeAdmission(ResumeAdmissionRequest) returns (google.protobuf.Empty);
+  rpc ResumeAdmission(ResumeAdmissionRequest) returns (ResumeAdmissionResponse);
 }
 
 // Served only by the Runtime Gateway. The controller names the exact draining
@@ -41,7 +41,7 @@ service GatewayLifecycle {
   rpc Observe(ObserveBoundRuntimeRequest) returns (stream WatchStateResponse);
   rpc PrepareSuspend(LifecycleFence) returns (google.protobuf.Empty);
   rpc ResumeAdmission(LifecycleFence) returns (google.protobuf.Empty);
-  rpc Quiesce(GatewayQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+  rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
 }
 
 message ObserveBoundRuntimeRequest {
@@ -52,7 +52,7 @@ message ObserveBoundRuntimeRequest {
   string host = 5;
 }
 
-message GatewayQuiesceRequest {
+message GatewayLifecycleQuiesceRequest {
   string environment_uid = 1;
   uint64 assignment_generation = 2;
   string incarnation_uid = 3;
@@ -127,6 +127,10 @@ message PrepareSuspendRequest {
   google.protobuf.Timestamp if_idle_since = 2;
 }
 
+message PrepareSuspendResponse {}
+
 message ResumeAdmissionRequest {
   int64 generation = 1;
 }
+
+message ResumeAdmissionResponse {}
