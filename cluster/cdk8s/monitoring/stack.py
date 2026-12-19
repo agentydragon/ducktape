@@ -129,11 +129,7 @@ def _alertmanager_config() -> dict[str, object]:
                         #  3231 -- a quota fully used (info).
                         #   614 -- containers stuck Waiting.
                         #   157 -- major page faults.
-                        # CLEANUP(added 2026-12-18): Remove `KubeVersionMismatch` from this route once the
-                        #   Talos `kubernetes_version` (cluster/terraform/main/variables.tf) and the NixOS
-                        #   kubelets (`apiServerMinor` in nix/nixos/modules/k8s-worker.nix) are coupled and
-                        #   match; it should then stop firing. If it still fires, another component differs.
-                        'alertname =~ "CDIStorageProfilesIncomplete|KubeVersionMismatch|NodeFilesystemAlmostOutOfSpace'
+                        'alertname =~ "CDIStorageProfilesIncomplete|NodeFilesystemAlmostOutOfSpace'
                         "|TanaMcpFacadeProbeStale|CPUThrottlingHigh|KubeQuotaFullyUsed|KubeContainerWaiting"
                         '|NodeMemoryMajorPagesFaults"'
                     ],

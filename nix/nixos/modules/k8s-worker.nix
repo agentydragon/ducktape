@@ -47,7 +47,7 @@ let
 
   # Kubernetes minor of the Talos API servers: must equal `kubernetes_version` in
   # cluster/terraform/main/variables.tf. Bump Talos first, then this.
-  apiServerMinor = "1.36";
+  apiServerMinor = "1.37";
   # Kubernetes skew policy: a kubelet is no newer than the API server and at most three minors older.
   kubeletMinor = lib.toInt (lib.versions.minor pkgs.kubernetes.version);
   kubeletWithinSkew =
@@ -163,14 +163,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # CLEANUP(added 2026-12-18): Make this an `assertions` entry once the Talos `kubernetes_version`
-    #   in cluster/terraform/main/variables.tf is 1.37 and `apiServerMinor` above matches it. Today
-    #   it is 1.36 against 1.37 kubelets, so an assertion would block every rebuild. Same gate: un-mute
-    #   `KubeVersionMismatch` (CLEANUP in cluster/cdk8s/monitoring/stack.py).
-    warnings = lib.optional (!kubeletWithinSkew) (
-      "kubelet ${pkgs.kubernetes.version} is outside the supported skew of the Talos API server"
-      + " (${apiServerMinor}; cluster/terraform/main/variables.tf `kubernetes_version`)"
-    );
+    assertions = [
+      {
+        assertion = kubeletWithinSkew;
+        message =
+          "kubelet ${pkgs.kubernetes.version} is outside the supported skew of the Talos API server"
+          + " (${apiServerMinor}; cluster/terraform/main/variables.tf `kubernetes_version`)";
+      }
+    ];
 
     # Plaintext nebula certs deployed via /etc/nebula/
     environment.etc."nebula/ca.crt".text = builtins.readFile (nebulaDir + "/ca.crt");
