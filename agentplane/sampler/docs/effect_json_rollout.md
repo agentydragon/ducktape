@@ -138,9 +138,9 @@ opaque JSON and retained binary records respectively.
 
 ## Remaining reachability
 
-- [GitHub delivery ingestion](../../notification_service/internal/sources/github/state/ingest.go)
+- [GitHub delivery ingestion](../../github_observer/internal/sources/github/state/ingest.go)
   casts the signed body and derived fact to `jsonb`. The body can carry escaped NUL or a lone
-  surrogate. [Fact projection](../../notification_service/internal/sources/github/facts/project.go)
+  surrogate. [Fact projection](../../github_observer/internal/sources/github/facts/project.go)
   copies externally authored titles, bodies and other text into a separate document, so it can
   carry the same escapes. GitHub's normalized PR, check and status state also uses `jsonb`
   and compares selected fields in SQL. Body retention, fact fanout and normalized state have

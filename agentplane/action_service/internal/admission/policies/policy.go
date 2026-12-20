@@ -33,7 +33,7 @@ type Policy struct {
 // Kind is one policy kind: its parameters and its test of a request for a listed Action.
 type Kind interface {
 	Type() store.PolicyKind
-	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility *Visibility) Outcome
+	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility Visibility) Outcome
 }
 
 // Outcome is a policy's answer to one request: Matched, NotMatched, or Indeterminate.
@@ -118,7 +118,7 @@ func (p Policy) lists(action store.ActionIdentity) bool {
 }
 
 // evaluate tests the Action and profile before evaluating the kind-specific constraints.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility *Visibility) Outcome {
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility Visibility) Outcome {
 	if !p.lists(action) {
 		return NotMatched{Reason: fmt.Sprintf("%s/%s is not listed", action.Group, action.Name)}
 	}
@@ -137,6 +137,6 @@ type ExactActions struct{}
 
 func (ExactActions) Type() store.PolicyKind { return store.PolicyExactActions }
 
-func (ExactActions) evaluate(_ context.Context, action store.ActionIdentity, _ map[string]any, _ *Visibility) Outcome {
+func (ExactActions) evaluate(_ context.Context, action store.ActionIdentity, _ map[string]any, _ Visibility) Outcome {
 	return Matched{Explanation: fmt.Sprintf("exact action %s/%s is listed", action.Group, action.Name)}
 }

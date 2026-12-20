@@ -101,6 +101,10 @@ class Client:
         response = await self._json("GET", "/upstream/app-config/v1/models")
         return ModelCatalog.model_validate(
             {
+                "route_groups": [
+                    {"id": group["id"], "display_name": group["displayName"], "models": group["models"]}
+                    for group in response.get("grouping", {}).get("groups", [])
+                ],
                 "models": [
                     {
                         "model": model["model"],

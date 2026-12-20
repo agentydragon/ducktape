@@ -209,7 +209,7 @@ List each source, target and any event filters. The message could read
 > for changes you missed. Create new subscriptions for anything you still want to follow.
 
 Reopening leaves these subscriptions cancelled. The agent uses the existing
-[GitHub](../notification_service/docs/agents/github.md) or [Action](../notification_service/docs/agents/subscriptions.md)
+[GitHub](../notifications/docs/agents/github.md) or [Action](../notifications/docs/agents/subscriptions.md)
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 

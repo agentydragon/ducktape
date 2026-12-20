@@ -7,7 +7,7 @@ go_library(
     visibility = [
         "//agentplane/action_service:__subpackages__",
         "//agentplane/cli:__subpackages__",
-        "//agentplane/notification_service:__subpackages__",
+        "//agentplane/github_observer:__subpackages__",
         "//agentplane/sampler:__subpackages__",
     ],
     deps = ["//agentplane/action_service/api/contracts:action_service_go_proto"],

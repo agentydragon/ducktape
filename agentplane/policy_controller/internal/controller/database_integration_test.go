@@ -47,7 +47,7 @@ func TestStaleBindingCannotExpireOrPublishStatus(t *testing.T) {
 	r := &Reconciler{Policies: store}
 	now := time.Now()
 	expires := metav1.NewTime(now.Add(-time.Minute))
-	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "renewed"}, Spec: policyapi.PolicyBindingSpec{ExpiresAt: &expires}}
+	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "renewed"}, Spec: policyapi.PolicyBindingSpec{ExpiresAt: &expires, Subject: policyapi.Subject{Namespace: "tools", Name: "bound"}, PolicySetRefs: []policyapi.SetReference{{UID: uuid.NewString()}}}}
 	insertPolicy(t, store, binding)
 	oldGeneration := *binding
 	binding.Spec.ExpiresAt = nil
@@ -87,7 +87,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "read"}}},
 	}
 	insertPolicy(t, store, set)
-	binding.Spec.PolicySetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
+	binding.Spec.PolicySetRefs = []policyapi.SetReference{{UID: string(set.UID)}}
 	insertPolicy(t, store, binding)
 
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "bound", UID: "sa-uid"}}
@@ -161,7 +161,7 @@ func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, OwnerReferences: []metav1.OwnerReference{{
 				APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, UID: sandbox,
 			}}},
-			Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}},
+			Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []policyapi.SetReference{{UID: uuid.NewString()}}},
 		}
 		insertPolicy(t, store, binding)
 		return binding
@@ -233,27 +233,24 @@ func insertPolicy(t *testing.T, store *identitystore.Store, object client.Object
 
 func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
 	t.Helper()
+	var identityUID uuid.NullUUID
+	if binding, ok := object.(*policyapi.PolicyBinding); ok && binding.Spec.Subject.Identity != nil {
+		ref := binding.Spec.Subject.Identity
+		identity, err := store.Create(t.Context(), ref.Name, "test", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref.UID, ref.Name = identity.UID.String(), ""
+		identityUID = uuid.NullUUID{UUID: identity.UID, Valid: true}
+	}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(storedPolicyKind(object), object.GetName())
 		if err != nil {
 			return err
 		}
+		record.IdentityUID = identityUID
 		object.SetGeneration(object.GetGeneration() + 1)
 		return updatePolicyObject(tx, &record, object)
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func updateStoredPolicyJSON(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, object json.RawMessage) {
-	t.Helper()
-	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(kind, name)
-		if err != nil {
-			return err
-		}
-		record.Object = object
-		return tx.Update(&record)
 	}); err != nil {
 		t.Fatal(err)
 	}

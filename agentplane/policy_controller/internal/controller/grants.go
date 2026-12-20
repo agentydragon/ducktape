@@ -25,6 +25,9 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 	}
 	for _, ref := range spec.RoleSetRefs {
 		name := ref.Name
+		if name == "" {
+			name = ref.UID
+		}
 		var set policyapi.KubernetesRoleSet
 		record, err := r.Policies.ReferencedSet(ctx, identitystore.RoleSet, ref.UID)
 		if err == nil {
@@ -37,7 +40,7 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 		if err != nil {
 			return expansion{}, err
 		}
-		if record.Name != ref.Name || !policyapi.MatchesUID(ref.UID, record.UID.String()) {
+		if (ref.Name != "" && record.Name != ref.Name) || !policyapi.MatchesUID(ref.UID, record.UID.String()) {
 			missing.names = append(missing.names, name)
 			continue
 		}

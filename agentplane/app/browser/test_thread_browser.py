@@ -356,7 +356,8 @@ async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
     await install_cache_probe(page)
     threads, _, ingress = navigation
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
-    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+    # The first visit bootstraps the Electric shape before the tail can render.
+    await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
     await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=str(threads[0]))
 
 

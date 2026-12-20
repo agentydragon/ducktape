@@ -5,7 +5,7 @@ syntax = "proto3";
 package agentplane.runner_gateway.dispatcher;
 
 import "agentplane/harness_host/harness_host.proto";
-import "agentplane/notification_service/api/notifications/notifications.proto";
+import "agentplane/notifications/api/notifications.proto";
 import "agentplane/proto/command.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
@@ -790,7 +790,7 @@ message MailboxEntry {
   }
 }
 
-// An immutable provider payload the Notification Service matched to subscriptions.
+// An immutable provider payload a provider matched to subscriptions.
 message MailboxEvent {
   string provider = 1;
   // The provider's own key for the event, unique per Session and provider.
