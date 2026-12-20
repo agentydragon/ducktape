@@ -2,7 +2,7 @@ module
 
 import Operations.InitializerOutput
 import Operations.InitializerGate
-import Operations.InitializerEquivalence
+import Operations.InitializerProbe
 import Operations.InitializerStartup
 import Operations.InitializerWrapperCut
 import Operations.Reference
@@ -35,7 +35,7 @@ private def check (prior : ReadbackContext) (call make : String) (site : FileUni
     (helper := "initialize") : Except String (InitializerOutput.CheckedOutput prior) := do
   let call ← NativeJs.resolveSource call
   let make ← NativeJs.resolveSource make
-  InitializerOutput.checkEquivalence prior "entry.mjs" "factory.mjs" site helper call make
+  InitializerOutput.checkProbe prior "entry.mjs" "factory.mjs" site helper call make
 
 private def refuse (prior : ReadbackContext) (call make message : String) (site : FileUnitOrdinal := 2)
     (helper := "initialize") : IO Unit := do
@@ -174,7 +174,7 @@ private def queuedInitializer (isConst early : Bool) : IO Unit := do
     let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output (referenceFuel - 2))
     pure rebuilt.val
   else do
-    let checked ← IO.ofExcept (InitializerOutput.checkEquivalence prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
+    let checked ← IO.ofExcept (InitializerOutput.checkProbe prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
     pure (run checked.next.installed)
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")

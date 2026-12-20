@@ -35,13 +35,13 @@ public def main : IO Unit := do
     ⟨"entry.mjs", [entry runFirst runSecond [firstImport, secondImport], firstModule, secondModule]⟩
   let firstPair ← IO.ofExcept (checkProbePair original middle)
   let secondPair ← IO.ofExcept (checkProbePair middle final)
+  if (checkLinkedInitializer? firstPair ["entry.mjs"] 3 1 0).isSome then
+    throw (IO.userError "two exhausted executions cannot certify the helper")
   let some ⟨firstChecked⟩ := checkLinkedInitializer? firstPair ["entry.mjs"] 3 1 |
     throw (IO.userError "could not check the first extraction")
   let some ⟨secondChecked⟩ := checkLinkedInitializer? secondPair ["entry.mjs"] 4 5 |
     throw (IO.userError "could not check the second extraction against the first")
-  let _chain :=
-    ((InitializerChain.ofLayout (Strength.Holds.refl .allOutcomes (fun _ => True) original)).add firstChecked).add
-      secondChecked
+  have _chain := firstChecked.add secondChecked
   let _exports : PreservesOriginalExports original final ["entry.mjs"] :=
     PreservesOriginalExports.trans firstChecked.originalExports secondChecked.originalExports firstPair.after
   let .ok () s := Machine.runProgram World.probe [] 64 original | throw (IO.userError "source did not complete")
