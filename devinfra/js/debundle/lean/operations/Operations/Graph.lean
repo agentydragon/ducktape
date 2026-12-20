@@ -1562,16 +1562,43 @@ theorem GraphState.applyAll_rename_frame {state next : GraphState} {op : RenameO
   cases renamed
   exact ⟨rfl, rfl, rfl⟩
 
-private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
+private theorem GraphState.apply_sources {state next : GraphState} {op existing}
+    (accepted : state.apply op existing = .ok next) : sourceRows next.parts = sourceRows state.parts := by
+  cases op with
+  | move => exact apply_move_sources accepted
+  | batch => simp only [GraphState.apply] at accepted; exact batch_sources accepted
+  | rename =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
+    simp at index
+    exact sourceRows_set index rfl
+
+/-- The context shared by every accepted move, batch and rename. -/
+structure GraphState.TransitionInvariant (state next : GraphState) : Prop where
+  installed : next.installed = state.installed
+  baseline : next.before = state.before
+  promises : next.promises = state.promises
+  sources : next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+    state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn))
+
+theorem GraphState.TransitionInvariant.trans {a b c : GraphState}
+    (ab : a.TransitionInvariant b) (bc : b.TransitionInvariant c) : a.TransitionInvariant c :=
+  ⟨bc.installed.trans ab.installed, bc.baseline.trans ab.baseline,
+    bc.promises.trans ab.promises, bc.sources.trans ab.sources⟩
+
+private theorem GraphState.replayInvariant {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
-    next.installed = state.installed ∧ next.before = state.before ∧
-      state.Advances next (ops.flatMap Operation.moveOps) := by
+    state.TransitionInvariant next ∧ state.Advances next (ops.flatMap Operation.moveOps) := by
   unfold applyAll at accepted
   generalize 0 = offset at accepted
   induction ops generalizing state offset with
   | nil =>
     cases accepted
-    exact ⟨rfl, rfl, id, (List.append_nil _).symm, rfl⟩
+    exact ⟨⟨rfl, rfl, rfl, rfl⟩, id, (List.append_nil _).symm, rfl⟩
   | cons op rest ih =>
     rw [List.zipIdx_cons] at accepted
     cases h : state.apply op existing with
@@ -1579,26 +1606,22 @@ private theorem GraphState.applyAll_installed {state next : GraphState} {ops : L
     | ok intermediate =>
       simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
       obtain ⟨base, original, install⟩ := GraphState.apply_installed h
-      obtain ⟨base', original', install'⟩ := ih (offset + 1) accepted
-      refine ⟨base'.trans base, original'.trans original, install'.1 ∘ install.1, ?_,
-        install'.2.2.trans install.2.2⟩
+      have step : state.TransitionInvariant intermediate := ⟨base, original, apply_promises h, apply_sources h⟩
+      obtain ⟨tail, install'⟩ := ih (offset + 1) accepted
+      refine ⟨step.trans tail, install'.1 ∘ install.1, ?_, install'.2.2.trans install.2.2⟩
       rw [install'.2.1, install.2.1, List.flatMap_cons, List.append_assoc]
 
-private theorem GraphState.applyAll_promises {state next : GraphState} {ops : List Operation}
-    {existing : List String}
-    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
-    next.promises = state.promises := by
-  unfold applyAll at accepted
-  generalize 0 = offset at accepted
-  induction ops generalizing state offset with
-  | nil => cases accepted; rfl
-  | cons op rest ih =>
-    rw [List.zipIdx_cons] at accepted
-    cases h : state.apply op existing with
-    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-    | ok intermediate =>
-      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-      exact (ih (offset + 1) accepted).trans (GraphState.apply_promises h)
+theorem GraphState.applyAll_invariant {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    state.TransitionInvariant next :=
+  (replayInvariant accepted).1
+
+private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧
+      state.Advances next (ops.flatMap Operation.moveOps) := by
+  obtain ⟨ctx, advances⟩ := replayInvariant accepted
+  exact ⟨ctx.installed, ctx.baseline, advances⟩
 
 /-- Each check compares with the original installation. Only the last
 layout needs ordered evidence, even if an earlier step used an exchange. -/
@@ -1679,13 +1702,13 @@ theorem GraphState.applyKeepGoing_context {state next : GraphState} {ops : List 
     next.before = state.before ∧ next.promises = state.promises := by
   have accepted := applyKeepGoing_accepted run
   obtain ⟨_, before, _⟩ := applyAll_installed accepted
-  exact ⟨before, applyAll_promises accepted⟩
+  exact ⟨before, (applyAll_invariant accepted).promises⟩
 
 /-- Every accepted selection still compares against the original graph. -/
 theorem GraphState.applyAll_context {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     next.installed = state.installed ∧ next.before = state.before ∧ next.promises = state.promises :=
-  ⟨(applyAll_installed accepted).1, (applyAll_installed accepted).2.1, applyAll_promises accepted⟩
+  ⟨(applyAll_installed accepted).1, (applyAll_installed accepted).2.1, (applyAll_invariant accepted).promises⟩
 
 /-- Accepted operations preserve the public cells of each original module. -/
 theorem GraphState.applyAll_preservesPublicExports {state next : GraphState} {ops : List Operation}
@@ -1727,21 +1750,6 @@ theorem GraphState.applyKeepGoing_placement {ps entry input} {state next : Graph
       ((acceptedOperations ops refused).flatMap Operation.moveOps) next.checked.program :=
   applyAll_placement initialized (applyKeepGoing_accepted run)
 
-private theorem GraphState.apply_sources {state next : GraphState} {op existing}
-    (accepted : state.apply op existing = .ok next) : sourceRows next.parts = sourceRows state.parts := by
-  cases op with
-  | move => exact apply_move_sources accepted
-  | batch => simp only [GraphState.apply] at accepted; exact batch_sources accepted
-  | rename =>
-    unfold GraphState.apply at accepted
-    have result := of_mapError_ok accepted
-    simp only [GraphState.rename, bind, Except.bind] at result
-    repeat' first | contradiction | split at result
-    cases result
-    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
-    simp at index
-    exact sourceRows_set index rfl
-
 /-- The retained log has exactly the initial source names, original modules
 and stand-in markers. This includes checked and preserve batches, regardless of which requests were refused. -/
 theorem GraphState.applyKeepGoing_sources {state next : GraphState} {ops : List Operation}
@@ -1750,19 +1758,7 @@ theorem GraphState.applyKeepGoing_sources {state next : GraphState} {ops : List 
       ((next, levels), refused)) :
     next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
       state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
-  have done := applyKeepGoing_accepted run
-  clear run
-  unfold applyAll at done
-  generalize (acceptedOperations ops refused).zipIdx = steps at done
-  induction steps generalizing state with
-  | nil => cases done; rfl
-  | cons step rest ih =>
-    obtain ⟨op, i⟩ := step
-    cases h : state.apply op existing with
-    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
-    | ok mid =>
-      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
-      exact (ih done).trans (apply_sources h)
+  exact (applyAll_invariant (applyKeepGoing_accepted run)).sources
 
 /-- Locate any batch in the final retained log. The level at that slot
 comes from its own intermediate installation, even after later operations
