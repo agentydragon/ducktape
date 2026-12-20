@@ -19,7 +19,7 @@ public def main : IO Unit := do
   let p := program [scope, plain, comma, decl, suffix]
   let q := program [scope, decl, plain, comma, suffix]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict _ route ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict (some first) route ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "schedule was not admitted")
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
@@ -33,6 +33,10 @@ public def main : IO Unit := do
       throw (IO.userError "accepted a missing or stale script")
   unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
   let .conditional _ w k := route | throw (IO.userError "missing saved literal family")
+  let .machine _ := verdict.result.evidence | throw (IO.userError "lost the machine comparison")
+  let some inventory := first.get.exchangeInventory.get | throw (IO.userError "missing failure inventory")
+  unless inventory.checked == 1 && inventory.refusals == #[(2,3)] && inventory.untested == #[(1,3)] do
+    throw (IO.userError "changed the refused crossing or the untested suffix")
   unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")

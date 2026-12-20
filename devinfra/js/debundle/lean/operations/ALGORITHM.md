@@ -1652,6 +1652,15 @@ The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
 
+For a [literal insertion](Operations/MachineLiteralScript.lean), check
+the script and both linked prefixes before trying the linked pivot rule.
+Lift the comparison across the common suffix and check the initial machine
+transition on the full schedules. Store this family alongside the script
+in either direction. The verdict still gives `upToStop` and the diagnostic
+still describes the original crossings. The [script fixture](Operations/MachineLiteralScriptTest.lean)
+checks a declaration that reads an initialized binding and rejects a
+variant that exposes the temporal dead zone at six ticks.
+
 [Linked pivot evidence](Operations/Schedule.lean) keeps the machine
 family whenever one was checked, including at weaker reported levels.
 A script alone carries no such proof. For an unresolved import, a private
