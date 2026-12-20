@@ -66,6 +66,7 @@ py_test(
         "PACKAGE_LAYER": "$(rlocationpath :package_layer)",
     },
     deps = [
+        "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
