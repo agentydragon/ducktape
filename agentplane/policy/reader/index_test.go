@@ -286,6 +286,35 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	}
 }
 
+func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	agent := Identity{Name: "agent", UID: "original"}
+	index.PutIdentity(auth.Identity(agent))
+	set := testSet("test-own", 1)
+	index.PutPolicySet(set)
+	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "grant"}, Spec: policyapi.PolicyBindingSpec{
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: agent.UID}},
+		PolicySetRefs: []policyapi.SetReference{{UID: string(set.UID)}},
+	}}
+	index.PutBinding(binding)
+	if len(index.Grants(agent)) != 1 {
+		t.Fatal("live UID-only binding did not grant")
+	}
+	replacement := Identity{Name: agent.Name, UID: "replacement"}
+	index.PutIdentity(auth.Identity(replacement))
+	if len(index.Grants(replacement)) != 0 || len(index.Grants(agent)) != 0 {
+		t.Fatal("grant survived subject replacement")
+	}
+	index.PutIdentity(auth.Identity(agent))
+	original := string(set.UID)
+	set.UID = "new-set"
+	index.PutPolicySet(set)
+	found := index.Bindings(agent)
+	if len(index.Grants(agent)) != 0 || len(found) != 1 || len(found[0].Missing) != 1 || found[0].Missing[0] != original {
+		t.Fatalf("replacement resolution: %v", found)
+	}
+}
+
 func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) {
 	original := Identity{Name: "test-agent", UID: "identity-uid"}
 	for _, test := range []struct {

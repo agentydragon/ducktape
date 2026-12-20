@@ -27,6 +27,7 @@ type PolicySet[R any] struct {
 type Catalog[R any] struct {
 	ruleTypes []string
 	parse     func(policyapi.Rule) (R, error)
+	byUID     map[string]policyapi.SetReference
 	byName    map[string]policyapi.SetReference
 	sets      map[policyapi.SetReference]PolicySet[R]
 	refused   map[policyapi.SetReference]Refusal
@@ -35,6 +36,7 @@ type Catalog[R any] struct {
 func New[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Catalog[R] {
 	return &Catalog[R]{
 		ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse,
+		byUID:   map[string]policyapi.SetReference{},
 		byName:  map[string]policyapi.SetReference{},
 		sets:    map[policyapi.SetReference]PolicySet[R]{},
 		refused: map[policyapi.SetReference]Refusal{},
@@ -70,6 +72,9 @@ func (c *Catalog[R]) Replace(parsed ParsedSet[R]) error {
 	c.Delete(set.Name)
 	ref := policyapi.SetReference{Name: set.Name, UID: set.UID}
 	c.byName[set.Name] = ref
+	if set.UID != "" {
+		c.byUID[set.UID] = ref
+	}
 	if parsed.err != nil {
 		c.refused[ref] = Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()}
 		return parsed.err
@@ -80,6 +85,7 @@ func (c *Catalog[R]) Replace(parsed ParsedSet[R]) error {
 
 func (c *Catalog[R]) Delete(name string) {
 	ref := c.byName[name]
+	delete(c.byUID, ref.UID)
 	delete(c.sets, ref)
 	delete(c.refused, ref)
 	delete(c.byName, name)
@@ -135,6 +141,14 @@ func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
 func (c *Catalog[R]) ResolvePinned(refs []policyapi.SetReference) Resolution[R] {
 	var result Resolution[R]
 	for _, ref := range refs {
+		if ref.Name == "" {
+			pin, ok := c.byUID[ref.UID]
+			if !ok || ref.UID == policyapi.UnresolvedCredentialUID {
+				result.Missing = append(result.Missing, ref.UID)
+				continue
+			}
+			ref = pin
+		}
 		if ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
 			result.Missing = append(result.Missing, ref.Name)
 			continue

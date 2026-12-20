@@ -757,6 +757,18 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		return set.GetPolicySet().GetIdentity().GetUid()
 	}
 	first := createSet("base")
+	uidOnly := &policypb.CreatePolicyBindingRequest{Name: "direct", Spec: &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: first}, {Uid: createSet("other")}},
+	}}
+	direct, err := f.provider.CreatePolicyBinding(ctx, uidOnly)
+	if err != nil || !proto.Equal(direct.GetBinding().GetSpec(), uidOnly.Spec) {
+		t.Fatalf("UID-only binding: %v, %v", direct, err)
+	}
+	uidOnly.Name = "unknown"
+	uidOnly.Spec.PolicySetRefs[0].Uid = uuid.NewString()
+	_, err = f.provider.CreatePolicyBinding(ctx, uidOnly)
+	wantCode(t, "unknown PolicySet UID", err, codes.NotFound)
 	request := &policypb.CreatePolicyBindingRequest{Name: "binding", IdempotencyKey: "one", Spec: &resourcepb.PolicyBindingSpec{
 		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}, {Name: "missing"}},
 	}}
