@@ -94,7 +94,8 @@ theorem read_frame {W : World} {G r R cells A addr} (away : Away r R A)
     ReachFrame G r R cells A (SafeVal A) (read view addr : M W Val) := by
   unfold read
   have display : ReachFrame G r R cells A (fun _ => True) (current (W := W)) :=
-    ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨trivial, hs⟩⟩
+    ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨trivial, hs⟩,
+      fun _ _ _ roots => roots⟩
   apply display.bind
   intro d _
   split
