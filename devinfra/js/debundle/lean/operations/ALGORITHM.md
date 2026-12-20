@@ -2430,6 +2430,11 @@ through the other. An accessor or custom prototype still blocks this
 proof. For [duplicate data properties](effect_exchange_test.mjs), the
 last definition wins even when it allocates an array.
 
+The [Set argument test](../model/PrimitiveSetTest.lean) checks the
+machine budget directly. A single string argument exhausts five ticks
+and returns the value list at six. An await in the first argument
+suspends with both the remaining arguments and the pending constructor.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that
