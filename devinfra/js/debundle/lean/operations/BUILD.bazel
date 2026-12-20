@@ -4818,7 +4818,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDerived.parent?",
         "EsmSplit.Approaches.Operations.MachineDerived.buildWorld",
         "EsmSplit.Approaches.Operations.MachineDerived.localBuild",
-        "EsmSplit.Approaches.Operations.MachineDerived.reduce",
+        "EsmSplit.Approaches.Operations.MachineDerived.plan?",
     ],
     deps = [":operations_machine_derived"],
 )

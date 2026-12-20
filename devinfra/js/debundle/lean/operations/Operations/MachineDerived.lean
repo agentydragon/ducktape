@@ -117,4 +117,55 @@ theorem reduce {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor
     | _ => rw [done] at made; cases made
   | _ => rw [start] at made; cases made
 
+def expression {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor)
+    {mid u : State World.probe} {inner : Env} {v : Val}
+    (away : r ≠ 0 ∧ r ≠ peer+1) (reg : s.region = r)
+    (entered : selfScope env self name.spelling s = .ok inner mid)
+    (parent : Parent peer mid inner x)
+    (made : build inner name self ctor parent.base parent.proto mid = .ok v u)
+    (inside : u.region = r) :
+    Replay peer r s (.expr env (.derived name self (.var x) [] ctor)) (.val v) := by
+  have own : self → ∀ c, inner.vars.lookup name.spelling = some c → c.region = r := by
+    intro h c found
+    rw [h] at entered
+    obtain ⟨a,bound,region⟩ := selfScope_lookup entered
+    rw [bound] at found
+    cases found
+    exact region.trans reg
+  have scope (w : World) (d : Display) :
+      selfScope env self name.spelling (linkState w d s) = .ok inner (linkState w d mid) := by
+    rw [wi_selfScope w _ _ _ s,entered,transportResult]
+  have create (w : World) (d : Display) :
+      build inner name self ctor parent.base parent.proto (linkState w d mid) = .ok v (linkState w d u) := by
+    rw [buildWorld w d _ _ _ _ _ _ mid,made,transportResult]
+  refine ⟨5,u,inside,fun w => selfScope env self name.spelling >>= fun _ =>
+    build inner name self ctor parent.base parent.proto >>= fun _ => pure (),
+    fun w => (local_selfScope _ _ _).bind' fun _ =>
+      (localBuild name self ctor _ _ own).bind' fun _ => local_pure _,?_,?_⟩
+  · intro w d
+    simp only [M.bind_apply,scope w d,create w d]
+    rfl
+  intro w d t holds region
+  obtain ⟨t',first,kept,ok,same⟩ := MachinePathRecord.advance d away reg (local_selfScope _ _ _)
+    (scope w d) holds region
+  obtain ⟨z,second,next,home,_⟩ := MachinePathRecord.advance d away same (localBuild name self ctor _ _ own)
+    (create w d) kept ok
+  refine ⟨z,?_,next,home,?_⟩
+  · simp only [M.bind_apply,first,second]; rfl
+  exact reduce name self ctor first (parent.live t' kept).1 (parent.live t' kept).2 second
+
+def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
+  | (id,.decl kind x (.derived name self (.var y) [] ctor),env) => do
+    let .isTrue away := (inferInstance : Decidable (id+1 ≠ 0 ∧ id+1 ≠ peer+1)) | none
+    match entry : selfScope env self name.spelling {s with region := id+1} with
+    | .ok inner t =>
+      let parent ← parent? peer t inner y
+      match made : build inner name self ctor parent.base parent.proto t with
+      | .ok v u =>
+        let .isTrue home := (inferInstance : Decidable (u.region = id+1)) | none
+        publish? kind x (expression name self ctor away rfl entry parent made home)
+      | _ => none
+    | _ => none
+  | _ => none
+
 end EsmSplit.Approaches.Operations.MachineDerived
