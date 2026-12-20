@@ -20,6 +20,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(22, &goose.GoFunc{RunTx: backfillSetReferences}, nil),
 		goose.NewGoMigration(23, &goose.GoFunc{RunTx: retireSetProjections}, nil),
 		goose.NewGoMigration(25, &goose.GoFunc{RunTx: retireGrantNames}, nil),
+		goose.NewGoMigration(26, &goose.GoFunc{RunTx: retireMixedGrantNames}, nil),
 	},
 }
 

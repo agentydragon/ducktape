@@ -27,8 +27,10 @@ func TestRetireGrantNames(t *testing.T) {
 			IdentityUID: uuid.NullUUID{UUID: owner.UID, Valid: true}, Object: json.RawMessage(obj),
 		}
 	}
+	missing := uuid.New()
 	records := []PolicyRecord{
 		set,
+		grant("mixed", "agent", "deleted", missing),
 		grant("valid", "agent", "base", set.UID),
 		grant("wrong-subject", "other", "base", set.UID),
 		grant("wrong-set", "agent", "other", set.UID),
@@ -47,6 +49,11 @@ func TestRetireGrantNames(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	migratetest.UpTo(t, db, schema, 25)
+	before, err := store.Policy(ctx, Binding, "mixed")
+	if err != nil || before.Revision != records[1].Revision {
+		t.Fatalf("migration 25 changed mixed grant: %+v, %v", before, err)
+	}
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +64,16 @@ func TestRetireGrantNames(t *testing.T) {
 		}
 		want := string(original.Object)
 		rev := original.Revision
-		if original.Name == "valid" {
+		switch original.Name {
+		case "mixed":
+			rev += 2 // The fully verified grant advanced the catalog in migration 25.
+			want = fmt.Sprintf(`{"metadata":{"labels":{"agentplane.allegedly.works/identity-uid":%[1]q}},"spec":{"expiresAt":"2030-12-01T00:00:00Z","policySetRefs":[{"uid":%[2]q},{"name":"deleted","uid":%[3]q}],"subject":{"identity":{"uid":%[1]q}}},"status":{"opaque":1.00}}`, owner.UID, set.UID, missing)
+		case "valid":
 			rev++
+			want = fmt.Sprintf(`{"metadata":{"labels":{"agentplane.allegedly.works/identity-uid":%[1]q}},"spec":{"expiresAt":"2030-12-01T00:00:00Z","policySetRefs":[{"uid":%[2]q},{"uid":%[2]q}],"subject":{"identity":{"uid":%[1]q}}},"status":{"opaque":1.00}}`, owner.UID, set.UID)
 		}
 		if got.Revision != rev || got.IdentityUID != original.IdentityUID || got.IdentityOwned != original.IdentityOwned {
 			t.Fatalf("unexpected revision or ownership: %+v", got)
-		}
-		if original.Name == "valid" {
-			want = fmt.Sprintf(`{"metadata":{"labels":{"agentplane.allegedly.works/identity-uid":%[1]q}},"spec":{"expiresAt":"2030-12-01T00:00:00Z","policySetRefs":[{"uid":%[2]q},{"uid":%[2]q}],"subject":{"identity":{"uid":%[1]q}}},"status":{"opaque":1.00}}`, owner.UID, set.UID)
 		}
 		if string(got.Object) != want {
 			t.Fatalf("%s: got %s, want %s", original.Name, got.Object, want)
