@@ -88,6 +88,19 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "thread_metadata",
+    srcs = ["thread_metadata.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":client",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
+        "//agentplane/app:app_service_pb",
+    ],
+)
+
+ts_library(
     name = "live_stream",
     srcs = ["live_stream.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",

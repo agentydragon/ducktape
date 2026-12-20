@@ -1,5 +1,6 @@
 import "./switch_probe";
 import { routes, UNANSWERED } from "./fetch_mock";
+import { connectProtoResponse } from "./connect_proto";
 import { HOUR, NOW, ago } from "./clock";
 import {
   SANDBOXES,
@@ -85,6 +86,7 @@ import {
   electricShape,
   electricSubset,
   eventStream,
+  liveConnectWatch,
   liveNdjsonWatch,
   ndjsonWatch,
   publishStreams,
@@ -161,7 +163,9 @@ import { HashRouter } from "react-router";
 import {
   clone,
   create,
+  fromBinary,
   fromJson,
+  toBinary,
   toJson,
   type JsonObject,
   type JsonValue,
@@ -189,7 +193,12 @@ import {
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
-import { ThreadMetadataSchema } from "../../app_service_pb";
+import {
+  ListThreadMetadataRequestSchema,
+  ListThreadMetadataResponseSchema,
+  ThreadMetadataSchema,
+  WatchThreadMetadataResponseSchema,
+} from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
@@ -2433,18 +2442,24 @@ routes.push(
     },
   ],
   [
-    "GET",
-    /^\/upstream\/app\/v1\/threads$/,
-    (_match, query) => {
-      const all = THREADS_WITH_SANDBOXES.map(mapThread);
-      const listed = all;
-      const offset = Number(query.get("page_token") ?? "0");
-      const limit = Number(query.get("limit") ?? "50");
+    "POST",
+    /^\/upstream\/app\/agentplane\.app\.AppService\/ListThreadMetadata$/,
+    (_match, _query, _signal, _body, binaryBody) => {
+      if (binaryBody === undefined) throw new Error("ListThreadMetadata requires a binary protobuf request");
+      const request = fromBinary(ListThreadMetadataRequestSchema, binaryBody);
+      const listed = THREADS_WITH_SANDBOXES.map(mapThread);
+      const offset = Number(request.pageToken || "0");
+      const limit = request.limit || 50;
       const threads = listed.slice(offset, offset + limit);
-      return {
-        threads: threads.map((thread) => toJson(ThreadMetadataSchema, thread.metadata)),
-        nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
-      };
+      return connectProtoResponse(
+        toBinary(
+          ListThreadMetadataResponseSchema,
+          create(ListThreadMetadataResponseSchema, {
+            threads: threads.map((thread) => thread.metadata),
+            nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
+          })
+        )
+      );
     },
   ],
   [
@@ -3024,16 +3039,24 @@ routes.unshift(
       ),
   ],
   [
-    "GET",
-    /^\/upstream\/app\/v1\/threads:watch$/,
-    (_match, _query, signal) =>
-      liveNdjsonWatch(
-        "/upstream/app/v1/threads:watch",
-        [{ changed: {}, updatesConnected: !flags.has("threadDatabaseDisconnected") }],
-        () => [{ changed: {}, updatesConnected: !flags.has("threadDatabaseDisconnected") }],
+    "POST",
+    /^\/upstream\/app\/agentplane\.app\.AppService\/WatchThreadMetadata$/,
+    (_match, _query, signal) => {
+      const update = () =>
+        toBinary(
+          WatchThreadMetadataResponseSchema,
+          create(WatchThreadMetadataResponseSchema, {
+            changed: {},
+            updatesConnected: !flags.has("threadDatabaseDisconnected"),
+          })
+        );
+      return liveConnectWatch(
+        "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
+        update,
         signal,
         flags.has("threadStreamDropped")
-      ),
+      );
+    },
   ],
   [
     "GET",
@@ -3138,7 +3161,7 @@ function projectQueuedSession(): void {
   );
   THREADS.push(projected);
   THREADS_WITH_SANDBOXES.push(projected);
-  publishStreams("/upstream/app/v1/threads:watch");
+  publishStreams("/upstream/app/agentplane.app.AppService/WatchThreadMetadata");
   unrecordedSessions.delete(sessionId);
   publishStreams("/upstream/dispatcher/v1/sessions:watch");
   publishStreams("/upstream/history/v1/session-summaries:watch");
@@ -3278,7 +3301,7 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.name = name;
-    publishStreams("/upstream/app/v1/threads:watch");
+    publishStreams("/upstream/app/agentplane.app.AppService/WatchThreadMetadata");
   },
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);

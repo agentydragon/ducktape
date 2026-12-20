@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
@@ -37,7 +37,11 @@ import {
   SessionSummarySchema,
 } from "../../../history_service/api/history/history_service_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
-import { ThreadMetadataSchema } from "../../app_service_pb";
+import {
+  ListThreadMetadataRequestSchema,
+  ListThreadMetadataResponseSchema,
+  ThreadMetadataSchema,
+} from "../../app_service_pb";
 
 function watchedSession(id = "thread-id", name = "sandbox", uid = "sandbox-uid") {
   return create(SessionSchema, {
@@ -117,12 +121,19 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
-it("reads every App metadata page without a Sandbox filter", async () => {
-  const requests: URL[] = [];
-  vi.stubGlobal("fetch", (input: URL) => {
-    requests.push(input);
+function metadataPage(page: MessageInitShape<typeof ListThreadMetadataResponseSchema>): Response {
+  return new Response(
+    new Uint8Array(toBinary(ListThreadMetadataResponseSchema, create(ListThreadMetadataResponseSchema, page))),
+    { headers: { "Content-Type": "application/proto" } }
+  );
+}
+
+it("reads every App metadata page over binary Connect", async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(input, init));
     return Promise.resolve(
-      Response.json(
+      metadataPage(
         requests.length === 1
           ? { threads: [{ threadId: "first", name: "Generated name" }], nextPageToken: "next+/=" }
           : { threads: [{ threadId: "second" }] }
@@ -133,18 +144,23 @@ it("reads every App metadata page without a Sandbox filter", async () => {
   expect([...metadata.keys()]).toEqual(["first", "second"]);
   expect(metadata.get("first")?.name).toBe("Generated name");
   expect(requests).toHaveLength(2);
-  expect(requests[0]!.pathname).toBe("/upstream/app/v1/threads");
-  expect(requests[0]!.searchParams.get("sandbox_uid")).toBeNull();
-  expect(requests[0]!.searchParams.get("limit")).toBe("200");
-  expect(requests[1]!.searchParams.get("page_token")).toBe("next+/=");
+  for (const [index, request] of requests.entries()) {
+    expect(new URL(request.url).pathname).toBe("/upstream/app/agentplane.app.AppService/ListThreadMetadata");
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("Content-Type")).toBe("application/proto");
+    expect(fromBinary(ListThreadMetadataRequestSchema, new Uint8Array(await request.arrayBuffer()))).toMatchObject({
+      limit: 200,
+      pageToken: index === 0 ? "" : "next+/=",
+    });
+  }
 });
 
 it("rejects incomplete App metadata when page tokens cycle", async () => {
   const fetch = vi
     .fn()
-    .mockResolvedValueOnce(Response.json({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
-    .mockResolvedValueOnce(Response.json({ nextPageToken: "b" }))
-    .mockResolvedValueOnce(Response.json({ nextPageToken: "a" }));
+    .mockResolvedValueOnce(metadataPage({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
+    .mockResolvedValueOnce(metadataPage({ nextPageToken: "b" }))
+    .mockResolvedValueOnce(metadataPage({ nextPageToken: "a" }));
   vi.stubGlobal("fetch", fetch);
   await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
   expect(fetch).toHaveBeenCalledTimes(3);

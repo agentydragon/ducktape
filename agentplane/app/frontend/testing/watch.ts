@@ -1,30 +1,40 @@
 import { type Mock, vi } from "vitest";
+import { connectProtoFrame } from "./connect_proto";
+
+interface ServedWatchOptions {
+  contentType?: string;
+  encodeMessage?: (message: unknown) => Uint8Array;
+}
 
 /** One streamed response, which a test writes into and ends. */
 export class ServedWatch {
   signal: AbortSignal | undefined;
   readonly url: URL;
+  private readonly encodeMessage: ((message: unknown) => Uint8Array) | undefined;
   /** Whether the test dropped it. */
   dropped = false;
   private controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  readonly response: Response = new Response(
-    new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.controller = controller;
-      },
-      // The reader has taken everything written so far.
-      pull: () => {
-        if (this.dropped) this.fail();
-      },
-      cancel: () => {
-        this.controller = undefined;
-      },
-    })
-  );
+  readonly response: Response;
 
-  constructor(url: string, signal: AbortSignal | undefined) {
+  constructor(url: string, signal: AbortSignal | undefined, options: ServedWatchOptions = {}) {
     this.url = new URL(url, "http://test");
     this.signal = signal;
+    this.encodeMessage = options.encodeMessage;
+    this.response = new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          this.controller = controller;
+        },
+        // The reader has taken everything written so far.
+        pull: () => {
+          if (this.dropped) this.fail();
+        },
+        cancel: () => {
+          this.controller = undefined;
+        },
+      }),
+      { headers: options.contentType ? { "content-type": options.contentType } : undefined }
+    );
     // As the browser's: an aborted request fails its body.
     signal?.addEventListener(
       "abort",
@@ -40,9 +50,10 @@ export class ServedWatch {
     this.controller?.enqueue(new TextEncoder().encode(text));
   }
 
-  /** One message as the facade writes it: `{"result": ...}` and a newline. */
+  /** Send a Connect envelope or a gateway JSON line. */
   send(result: unknown): void {
-    this.write(`${JSON.stringify({ result })}\n`);
+    if (this.encodeMessage) this.controller?.enqueue(connectProtoFrame(this.encodeMessage(result)));
+    else this.write(`${JSON.stringify({ result })}\n`);
   }
 
   /** One server-sent event, its `data` as given. */

@@ -752,8 +752,12 @@ access through its valid sets; verify actual access through the proxy in use.
 - **Model credentials:** staging uses a dedicated key for OpenAI/Claude subscription and local
   Ollama chat routes; testing uses the `cheap-experiments` LiteLLM key. The Pod holds no key: see
   [LLM ingress](../llm_ingress/README.md) and the [egress design](../docs/adr_sandbox_proxy_gateway.md).
-- **No gRPC-Web or Connect surface for browsers:** the app stays the one HTTP surface; the schema is
-  shared through proto-JSON and generated types instead.
+- The browser uses binary Connect for `AppService.ListThreadMetadata` and
+  `AppService.WatchThreadMetadata` under `/upstream/app`. The watch sends an initial invalidation
+  on every connection so the sidebar refreshes after a disconnect. The existing JSON list and
+  NDJSON watch remain available to older clients. Before deploying this spike, roll out the
+  handlers to all replicas ahead of the browser bundle. Keep them available until tabs using
+  that bundle have retired, including during rollback.
 - **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and

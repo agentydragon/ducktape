@@ -42,6 +42,7 @@ import {
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
+import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
   dispatchFromJson,
@@ -52,7 +53,6 @@ import {
   getDispatch,
   listSessionDispatches,
   getThread,
-  listThreadMetadata,
 } from "./client";
 import { resumeSandbox } from "../sandboxes/client";
 import { historyRows, rowKey } from "./history_rows";
@@ -96,7 +96,6 @@ vi.mock("./client", async (importOriginal) => ({
   getDispatch: vi.fn(),
   listSessionDispatches: vi.fn(),
   getThread: vi.fn(),
-  listThreadMetadata: vi.fn(),
 }));
 vi.mock("../sandboxes/client", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxClientModule>()),
@@ -247,6 +246,15 @@ beforeEach(() => {
   const sandboxFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), window.location.href);
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+      const candidates = threadRows ?? [sharedThreadView()];
+      return Promise.resolve(threadMetadataListResponse(candidates.map((row) => row.metadata)));
+    }
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+      const stream = threadMetadataWatch(String(input), init.signal ?? undefined);
+      stream.send({ changed: {}, updatesConnected: true });
+      return Promise.resolve(stream.response);
+    }
     if (/^\/upstream\/app\/v1\/threads\/[^/]+\/drafts$/.test(url.pathname)) {
       return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
     }
@@ -278,7 +286,6 @@ beforeEach(() => {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
         url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-        url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
         const stream = new ServedWatch(String(input), init?.signal ?? undefined);
@@ -299,8 +306,6 @@ beforeEach(() => {
             }
           }
           stream.send({ caughtUp: {}, resumeToken: "test-historical-caught-up" });
-        } else if (url.pathname === "/upstream/app/v1/threads:watch") {
-          stream.send({ changed: {}, updatesConnected: true });
         } else {
           const ids = url.searchParams.getAll("selected.session_ids");
           stream.send({
@@ -330,9 +335,6 @@ beforeEach(() => {
     }
     return sandboxFetch(input, init);
   });
-  vi.mocked(listThreadMetadata).mockImplementation(
-    async () => new Map((threadRows ?? [sharedThreadView()]).map((row) => [row.metadata.threadId, row.metadata]))
-  );
 });
 
 afterEach(async () => {

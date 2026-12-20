@@ -57,7 +57,28 @@ ts_library(
     name = "watch",
     srcs = ["watch.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/vitest"],
+    deps = [
+        ":connect_proto",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "connect_proto",
+    srcs = ["connect_proto.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "thread_metadata",
+    srcs = ["thread_metadata.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":connect_proto",
+        ":watch",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app:app_service_pb",
+    ],
 )
 
 ts_library(
@@ -126,6 +147,7 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":connect_proto",
         ":egress",
         ":fetch_mock",
         ":identities",
@@ -213,7 +235,10 @@ ts_library(
     name = "network",
     srcs = ["network.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//agentplane/app/frontend/sessions/testing:electric_entity"],
+    deps = [
+        ":connect_proto",
+        "//agentplane/app/frontend/sessions/testing:electric_entity",
+    ],
 )
 
 agentplane_vitest_test(

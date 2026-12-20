@@ -1092,7 +1092,10 @@ async def test_history_updates_do_not_reload_thread_metadata(thread_browser: Thr
 
     def observe(request: Request) -> None:
         path = urlsplit(request.url).path
-        if path in ("/upstream/app/v1/threads", "/upstream/history/v1/sessions:batchGetSummaries"):
+        if path in (
+            "/upstream/app/agentplane.app.AppService/ListThreadMetadata",
+            "/upstream/history/v1/sessions:batchGetSummaries",
+        ):
             reads.append(path)
 
     page.on("request", observe)
@@ -1110,6 +1113,18 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await thread_browser.start_replay()
     sidebar = page.locator("nav.agentplane-sidebar")
     await expect(sidebar.get_by_text("Browser thread", exact=True)).to_be_visible()
+    requests = await page.requests()
+    for method, media_type in (
+        ("ListThreadMetadata", "application/proto"),
+        ("WatchThreadMetadata", "application/connect+proto"),
+    ):
+        path = f"/upstream/app/agentplane.app.AppService/{method}"
+        assert any(
+            urlsplit(request.url).path == path
+            and request.method == "POST"
+            and request.headers.get("content-type") == media_type
+            for request in requests
+        ), f"missing binary Connect request for {method}"
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     await thread_browser.store.rename(thread.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()

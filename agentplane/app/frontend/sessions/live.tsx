@@ -24,7 +24,7 @@ import { type Live, type WatchHealth } from "../transport/live";
 import { backoff, type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 import { followWatch } from "../transport/watch_stream";
-import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
+import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
@@ -389,10 +389,8 @@ export function useThreadsLive(
         publishActivity();
       },
     });
-    const stopMetadata = followWatch("/upstream/app/v1/threads:watch", {
-      onOpen: () => {},
-      onFrame: (value) => {
-        const frame = fromJson(WatchThreadMetadataResponseSchema, value);
+    const stopMetadata = followThreadMetadata({
+      onFrame: (frame) => {
         if (frame.changed === undefined) throw new Error("App returned an empty Thread metadata watch frame.");
         updatesConnected = frame.updatesConnected;
         reloadMetadata();
