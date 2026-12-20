@@ -9,15 +9,15 @@ import NativeJs.Input
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 /-- Use the same module and extraction as stable_member_read_test, including
-the stop at report. The reached declaration proof has a narrower scope. -/
+the stop at report. Require saved machine evidence for both moves. -/
 private def moved (source : String) : IO (Program × Program) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop _ (.script ..) := next.layout.proof
-    | throw (IO.userError "host-call extraction changed its stop guarantee")
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "expected a machine stop observation and saved exchange script")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows

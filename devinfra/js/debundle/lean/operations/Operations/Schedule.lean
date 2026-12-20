@@ -14,6 +14,7 @@ public import Operations.SeedReadPivot
 public import Operations.OrderedPlacement
 public import Operations.PrivateThrowAudit
 public import Operations.ProjectedStop
+public import Operations.RotationObservation
 public import Operations.WeakMapMachine
 public import Operations.ScheduleEvidence
 public import EsmSplit.CoreJS.LinkedScheduleDifference
@@ -87,6 +88,8 @@ def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise)
   | (_, .throw _, _) :: _ =>
     let ⟨checked⟩ ← PrivateThrow.entry? pair steps.get
     return ⟨checked.equivalent ps⟩
+  | (_, .expr (.call ..), _) :: _ =>
+    HostRotation.observation? (MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)) ps
   | _ => ProjectedStop.check? pair ps
 
 def scriptObservation? {ps : List HostPromise} {p q : Program}
@@ -540,6 +543,11 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)
+      if let some ⟨same⟩ := HostRotation.observation? work.get promises then
+        if let .ok ⟨empty, _, exported⟩ := checkLinkBoundary pair rows then
+          let route := savedScript work.get plan (some ⟨exported,empty⟩)
+          return .exchanged allowed (.ordinary ⟨.upToStop, exported, .observation same⟩)
+            (some firstFailure) route
     match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, certificate⟩ =>
