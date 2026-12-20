@@ -37,8 +37,8 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 			t.Fatal(err)
 		}
 	}
-	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.NotificationsURI, peertls.ActionsURI)}
-	rule, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI})
+	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.NotificationsURI, peertls.ActionsURI)}
+	rule, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.NotificationsURI, peertls.ActionsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, i
 }
 
 func TestProviderDiscoveryAndDecisions(t *testing.T) {
-	queue, client := providerFixture(t)
+	queue, client := providerFixtureFor(t, peertls.GitHubObserverURI)
 	ctx := t.Context()
 	accepted := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
 	pending := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)

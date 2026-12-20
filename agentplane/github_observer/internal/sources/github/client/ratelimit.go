@@ -48,3 +48,11 @@ func decimal(value string) (int64, bool) {
 	parsed, _ := strconv.ParseInt(value, 10, 64)
 	return parsed, true
 }
+
+// BackoffUntil includes the response that consumes the last primary credit.
+func BackoffUntil(response *http.Response, now time.Time) time.Time {
+	if !rateLimited(response) && response.Header.Get("X-RateLimit-Remaining") != "0" {
+		return time.Time{}
+	}
+	return now.Add(time.Duration(retrySeconds(response.Header, now)) * time.Second)
+}

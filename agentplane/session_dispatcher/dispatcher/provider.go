@@ -37,6 +37,11 @@ func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, erro
 		return store.ServiceCaller{}, err
 	}
 	service, ok := caller.(store.ServiceCaller)
+	// Keep existing assignments readable during rollout and rollback. Normalize
+	// only after transport authentication, before every assignment comparison.
+	if ok && service.SPIFFEID == peertls.GitHubObserverURI {
+		service.SPIFFEID = peertls.NotificationsURI
+	}
 	if !ok || (service.SPIFFEID != peertls.NotificationsURI && service.SPIFFEID != peertls.ActionsURI) {
 		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
 	}

@@ -17,6 +17,7 @@ go_library(
         "//agentplane/github_observer/internal/durations",
         "//agentplane/github_observer/internal/mailbox",
         "//agentplane/github_observer/internal/rpc",
+        "//agentplane/github_observer/internal/snapshot",
         "//agentplane/github_observer/internal/sources",
         "//agentplane/github_observer/internal/sources/github",
         "//agentplane/github_observer/internal/sources/github/client",

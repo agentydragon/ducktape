@@ -148,7 +148,7 @@ per-sender unacknowledged-message quota. Both paths use the mailbox admission ch
 the same cursor sequence.
 
 Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
-the Notification Service's sources retry their appends. Reads stay available.
+providers retry their appends. Reads stay available.
 
 - Dispatcher retains `SessionSpec.placement` as the initial target and backend for idempotent
   creation. The `session_placement` row records the current Environment name, UID and generation.

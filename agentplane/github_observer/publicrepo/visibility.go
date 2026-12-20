@@ -35,10 +35,17 @@ var ErrVisibilityUnavailable = errors.New("GitHub repository visibility unavaila
 // Concurrent admissions can share an in-flight request. Never reuse a completed
 // positive answer: the repository may have turned private since then.
 type Visibility struct {
+	Budget  RequestBudget
 	client  *http.Client
 	baseURL string
 
 	lookups singleflight.Group
+}
+
+// RequestBudget coordinates anonymous requests across Observer replicas.
+type RequestBudget interface {
+	Take(context.Context) error
+	Observe(context.Context, *http.Response) error
 }
 
 // NewVisibility looks repositories up at apiBaseURL.
@@ -64,7 +71,9 @@ func (v *Visibility) IsPublic(ctx context.Context, owner, repository string) (bo
 	// Each name is one path segment, so a `/` or `..` in it cannot reach another repository's path.
 	path := "/repos/" + url.PathEscape(cases.Fold().String(owner)) + "/" + url.PathEscape(cases.Fold().String(repository))
 	lookup := v.lookups.DoChan(path, func() (any, error) {
-		return v.fetch(context.WithoutCancel(ctx), path)
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), visibilityRequestTimeout)
+		defer cancel()
+		return v.fetch(lookupCtx, path)
 	})
 	select {
 	case <-ctx.Done():
@@ -83,11 +92,21 @@ func (v *Visibility) fetch(ctx context.Context, path string) (bool, error) {
 		return false, fmt.Errorf("%w: %w", ErrVisibilityUnavailable, err)
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
+	if v.Budget != nil {
+		if err := v.Budget.Take(ctx); err != nil {
+			return false, fmt.Errorf("%w: %w", ErrVisibilityUnavailable, err)
+		}
+	}
 	response, err := v.client.Do(request)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrVisibilityUnavailable, err)
 	}
 	defer response.Body.Close()
+	if v.Budget != nil {
+		if err := v.Budget.Observe(ctx, response); err != nil {
+			return false, fmt.Errorf("%w: %w", ErrVisibilityUnavailable, err)
+		}
+	}
 	switch response.StatusCode {
 	case http.StatusNotFound:
 		// Unauthenticated, GitHub 404s a private repository exactly as a nonexistent one: neither is public.

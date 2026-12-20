@@ -15,10 +15,10 @@ flowchart LR
     App --> Policy[Policy Controller]
     App --> Dispatcher[Session Dispatcher]
     App --> History[History Service]
-    App --> Notifications[Notification service]
+    Actions -->|GitHub reads| Observer[GitHub Observer]
     App --> Actions
-    Notifications -->|append to Session mailbox| Dispatcher
-    Notifications -->|watch Actions| Actions
+    Observer -->|GitHub events| Dispatcher
+    Actions -->|request events| Dispatcher
     Dispatcher -->|inventory, wake and native delivery| Environments
     Dispatcher -->|central delivery| Sampler
     Environments -->|Runtime proxy| Runtime
@@ -89,8 +89,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   PostgreSQL database and its authored history.
 - **Runner:** native harness scheduling and execution, durable command journal, canonical execution
   Events and causal receipts.
-- **Notification service:** providers, subscriptions and delivery checkpoints. The Dispatcher owns the
-  [Session mailbox](../github_observer/README.md) where the service delivers notices.
+- **[GitHub Observer](../github_observer/README.md):** GitHub watches and reconciliation. Dispatcher owns subscriptions and the Session mailbox.
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
@@ -125,7 +124,7 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 ## Session access without the app
 
 Dispatcher can accept a command and deliver it without a browser session or app process.
-Notifications can append to its mailbox while the Session is offline. An append, a wake request,
+Providers can append to its mailbox while the Session is offline. An append, a wake request,
 command admission and harness execution are separate outcomes. Keep one owner for each.
 Runtime journals reach History independently of the app; the archive outlives the Runtime volume.
 

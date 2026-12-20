@@ -34,25 +34,20 @@ set of repositories, so it cannot stand in for the operator.
       the repository, affected ref or PR and returned SHA when available. Coalesce duplicates,
       verify against GitHub, and keep webhook and periodic repair paths for lost or reordered hints.
       Hint delivery failures must never retry a mutation or change the Action result.
-- [ ] Expose watched PRs, branch heads and commit checks through scoped reads with observation
-      time, revision and freshness. Keep mutation preconditions at execution time.
 - [ ] Define account-scoped delegation before serving private previews remotely. Cover account
       changes and revocation, and isolate caches and request budgets by credential scope.
-- [ ] Measure anonymous rate limits and share retry budgets across replicas without extending
-      the lifetime of public evidence. Evaluate shared GitHub App authentication and execution
-      separately from approval policy.
 
-## TODO: Retire the old service name
+### Watch snapshots and anonymous quota
 
-- [ ] Update the [GitHub client](internal/sources/github/client/client.go), [process fixture](testing/notification_process.py)
-      and service identity comments in the Actions and Dispatcher protobufs to say GitHub Observer.
-- [ ] Correct the [service boundaries](../docs/service_boundaries.md), [gRPC inventory](../docs/grpc_services.md)
-      and [system diagrams](../docs/system_overview.md). Trace each old “Notification Service” responsibility:
-      GitHub Observer watches GitHub, Actions publishes request events, and Dispatcher owns subscriptions and mailboxes.
-- [ ] Update the [App drawer docs](../app/README.md), [Dispatcher spec](../session_dispatcher/dispatcher/SPEC.md)
-      and messaging test descriptions to name the current mailbox owner. Keep “notifications” for the user-facing feature.
-- [ ] Plan a coordinated migration for the deployment identifiers below, including CI image publishing,
-      workload trust policies and monitoring. Preserve historical evidence, published protobuf names and migration history.
+Actions can call GitHubObservations with a live watch ID. Observer validates the installation
+generation and access deadline and returns the last branch or PR observation. Check runs,
+commit statuses and reviews have independent freshness timestamps. Recheck preconditions
+at execution time; never authorize a mutation from a watch snapshot.
+
+Anonymous requests share a PostgreSQL budget across replicas (60/hour, burst five).
+GitHub reset and retry deadlines override pacing. Track admissions, pacing, backoff and
+exhaustion by event in `agentplane_github_observer_anonymous_budget_events`.
+Completed visibility answers are never cached.
 
 ## Running and deployment
 
