@@ -317,7 +317,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 	case ServiceAccount:
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
-		if !i.knowsIdentity(subject) || !bound.Identity.Matches(subject.Name, subject.UID) {
+		if !i.knowsIdentity(subject) || bound.Identity == nil || bound.Identity.Name != "" || !policyapi.MatchesUID(bound.Identity.UID, subject.UID) {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale

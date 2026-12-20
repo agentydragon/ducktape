@@ -8,7 +8,7 @@
           {
             "generation": 1,
             "labels": {},
-            "missingPolicySets": ["test-gone", "test-other-reader", "test-refused"],
+            "missingPolicySets": ["uid-test-gone", "stale-other-reader", "stale-refused"],
             "name": "test-nothing",
             "policySets": [
               {
@@ -22,7 +22,7 @@
               }
             ],
             "ready": {
-              "message": "missing PolicySets: test-gone, test-other-reader, test-refused; PolicySet test-refused refused: <refused>",
+              "message": "missing PolicySets: uid-test-gone, stale-other-reader, stale-refused; PolicySet test-refused refused: <refused>",
               "observedGeneration": 1,
               "reason": "PolicySetUnavailable",
               "status": "CONDITION_STATUS_FALSE"
@@ -46,11 +46,21 @@
           },
           "spec": {
             "policySetRefs": [
-              { "name": "test-other-reader", "uid": "uid-test-other-reader" },
-              { "name": "test-refused", "uid": "uid-test-refused" },
-              { "name": "test-gone", "uid": "00000000-0000-0000-0000-000000000000" },
-              { "name": "test-other-reader", "uid": "stale-other-reader" },
-              { "name": "test-refused", "uid": "stale-refused" }
+              {
+                "uid": "uid-test-other-reader"
+              },
+              {
+                "uid": "uid-test-refused"
+              },
+              {
+                "uid": "uid-test-gone"
+              },
+              {
+                "uid": "stale-other-reader"
+              },
+              {
+                "uid": "stale-refused"
+              }
             ],
             "subject": {
               "name": "test-workload",
@@ -165,7 +175,7 @@
             "labels": {
               "test.example/managed-by": "test-writer"
             },
-            "missingPolicySets": ["test-missing"],
+            "missingPolicySets": ["uid-test-missing"],
             "name": "test-mixed",
             "policySets": [
               {
@@ -183,7 +193,7 @@
               }
             ],
             "ready": {
-              "message": "missing PolicySets: test-missing; PolicySet test-refused refused: <refused>",
+              "message": "missing PolicySets: uid-test-missing; PolicySet test-refused refused: <refused>",
               "observedGeneration": 3,
               "reason": "PolicySetUnavailable",
               "status": "CONDITION_STATUS_FALSE"
@@ -210,10 +220,18 @@
           },
           "spec": {
             "policySetRefs": [
-              { "name": "test-refused", "uid": "uid-test-refused" },
-              { "name": "test-reads", "uid": "uid-test-reads" },
-              { "name": "test-missing", "uid": "00000000-0000-0000-0000-000000000000" },
-              { "name": "test-other-reader", "uid": "uid-test-other-reader" }
+              {
+                "uid": "uid-test-refused"
+              },
+              {
+                "uid": "uid-test-reads"
+              },
+              {
+                "uid": "uid-test-missing"
+              },
+              {
+                "uid": "uid-test-other-reader"
+              }
             ],
             "subject": {
               "name": "test-workload",
@@ -451,8 +469,12 @@
           },
           "spec": {
             "policySetRefs": [
-              { "name": "test-reads", "uid": "uid-test-reads" },
-              { "name": "test-reads", "uid": "uid-test-reads" }
+              {
+                "uid": "uid-test-reads"
+              },
+              {
+                "uid": "uid-test-reads"
+              }
             ],
             "subject": {
               "name": "test-workload",
@@ -589,7 +611,11 @@
             "uid": "uid-test-c"
           },
           "spec": {
-            "policySetRefs": [{ "name": "test-reads", "uid": "uid-test-reads" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-reads"
+              }
+            ],
             "subject": {
               "name": "test-other-workload",
               "namespace": "test-callers"
@@ -658,7 +684,11 @@
             "uid": "uid-test-a"
           },
           "spec": {
-            "policySetRefs": [{ "name": "test-reads", "uid": "uid-test-reads" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-reads"
+              }
+            ],
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
@@ -937,7 +967,11 @@
             "uid": "uid-test-b"
           },
           "spec": {
-            "policySetRefs": [{ "name": "test-every-kind", "uid": "uid-test-every-kind" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-every-kind"
+              }
+            ],
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
@@ -966,7 +1000,11 @@
           },
           "spec": {
             "expiresAt": "2999-10-01T13:00:00Z",
-            "policySetRefs": [{ "name": "test-reads", "uid": "uid-test-reads" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-reads"
+              }
+            ],
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
@@ -982,7 +1020,11 @@
             "uid": "uid-test-c"
           },
           "spec": {
-            "policySetRefs": [{ "name": "test-reads", "uid": "uid-test-reads" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-reads"
+              }
+            ],
             "subject": {
               "name": "test-other-workload",
               "namespace": "test-callers"
@@ -1473,7 +1515,11 @@
             "uid": "uid-test-grant"
           },
           "spec": {
-            "policySetRefs": [{ "name": "test-every-kind", "uid": "uid-test-every-kind" }],
+            "policySetRefs": [
+              {
+                "uid": "uid-test-every-kind"
+              }
+            ],
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"

@@ -112,6 +112,36 @@ and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [mo
 checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
 `new Map()` before and after mutation in the machine trace.
 
+The [initializer wrapper test](../InitializerCallBodyTest.lean) checks
+isolation of the private row and [the actual closure](../EsmSplit/CoreJS/InitializerClosure.lean)
+before running both declarations. Compare the machine result and state
+after installing only the private row in the source result. This includes
+the receiver, thrown object and arguments handed to an unsupported call.
+A different captured cell fails even if the cells hold the same value.
+
+[Linked initializer fixtures](../EsmSplit/CoreJS/LinkedInitializer.lean)
+compare the actual probe runs after clearing the generated row. Their
+[readback adapter](Operations/InitializerProbe.lean) is test-only. The
+retired evaluator's all-world execution theorem does not apply to saved
+machine frames. The replacement proves export address agreement in every
+linked world, and equality of projected machine results for the probe and
+empty display. Both runs must finish or stop at the given bound.
+`CheckedInitializer.above` extends that comparison to larger budgets;
+[the chain test](../InitializerChainTest.lean) projects two rows in reverse
+order and rejects two exhausted runs. Publication still requires
+[completed machine startup](Operations/InitializerOutput.lean).
+
+The [private suffix test](../PrivateFrameTest.lean) checks the captured
+bindings of each linked statement via `unitEnvOk`. The
+[private prefix test](../PrivatePrefixTest.lean) compares the reached
+callee, argument, state and suffix at dispatch. For a numeric argument,
+[compare the reached results](Operations/MachinePrivateNumeric.lean)
+at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
+but a different sum and a nested call fail this check. The machine
+[writer proof](Operations/HostExchangeWriter.lean) and its
+[controls](Operations/HostExchangeTest.lean) exercise the exchange
+independently of recursive call and suffix proofs.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
@@ -219,6 +249,13 @@ specialized startup world both return normally at 2542. Neither control repairs 
 failed equation or shows a discrepancy in native JavaScript.
 
 ## Representation
+
+[Graph identities](Operations/Graph/Identity.lean) distinguish local ordinals
+from flattened IDs. [Module intake](Operations/Graph/Module.lean) reserves
+dynamic targets before planning. [Replay](Operations/Graph/Replay.lean)
+proves that skipping refusals produces the same result as applying the
+accepted subsequence. The graph-specific preservation proofs instantiate
+this result with `GraphState.apply`.
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
 checked facts for the next. Suggested records are logical proof inputs,

@@ -1,12 +1,12 @@
 """One agent messages another, which reads and acknowledges it, each from its own Sandbox.
 
 The sender runs `agentplane notifications send` through the local gRPC route. The sidecar presents the
-Sandbox SVID, and the Notification Service verifies it to identify the caller. The fixture's `send_grant`
+Sandbox SVID, and the Session Dispatcher verifies it to identify the caller. The fixture's `send_grant`
 is a `session_inbox_access` rule to an inbox tag the recipient carries, as staging's inbox groups are.
 The recipient learns of the message only from the notice the platform delivers, and reads and
 acknowledges its inbox through the CLI, as the inbox-handling guide tells an agent to.
 
-What is checked is what the Notification Service recorded, never what either agent said: the entry names
+What is checked is what the Session Dispatcher recorded, never what either agent said: the entry names
 the Sandbox and Identity that authenticated the sender, and the sender's view of its message is covered but
 unacknowledged while the recipient holds the notice, and acknowledged once the recipient acknowledged its inbox.
 """

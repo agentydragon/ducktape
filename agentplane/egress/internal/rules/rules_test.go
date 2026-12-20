@@ -52,7 +52,7 @@ func binding(namespace string, identity auth.Identity, name string, sets ...stri
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: identity.UID}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}

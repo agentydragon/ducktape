@@ -103,7 +103,8 @@ def test_controller_uses_its_mounted_service_certificate(
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     assert controller_settings.HasField("runner_gateway_tls")
     client = controller_settings.runner_gateway_tls
-    assert client.server_uri == client.client_uri == SANDBOX_CONTROLLER_URI
+    assert client.server_uri == SESSION_DISPATCHER_URI
+    assert client.client_uri == SANDBOX_CONTROLLER_URI
     assert certificate["spec"]["uris"] == [client.client_uri]
     assert set(certificate["spec"]["usages"]) == {"digital signature", "client auth", "server auth"}
     volume = one(
@@ -469,10 +470,7 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
         assert client["endpointSelector"]["matchLabels"] == caller.selector
         assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
-    assert (
-        controller_settings.runner_gateway_target
-        == environment_service.environments_service(staging.ENV.namespace).authority
-    )
+    assert controller_settings.runner_gateway_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
 
 
 if __name__ == "__main__":

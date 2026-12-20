@@ -1,4 +1,4 @@
-// Package client is the Notification service's GitHub App client: App and installation authentication over
+// Package client is GitHub Observer's GitHub App client: App and installation authentication over
 // google/go-github and bradleyfalzon/ghinstallation, and the REST reads the service needs, each failing with a
 // typed error the worker classifies.
 //

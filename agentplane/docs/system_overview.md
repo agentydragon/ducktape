@@ -8,7 +8,7 @@ runner-initiated platform routes. Per-path diagrams (session delivery, runner co
 history and browser sync, notifications, actions and egress) and direct API definition links:
 [focused diagrams below](#focused-diagrams).
 
-Sessions serves Dispatcher and gRPC health at `sessions:8080`. The App, Actions and Notifications
+Sessions serves Dispatcher and gRPC health at `sessions:8080`. The App, Actions and GitHub Observer
 use service SVIDs. The App reads Session activity through `WatchSessions`; Dispatcher atomically
 closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
@@ -859,12 +859,12 @@ is separate from the edge's Connection delegation. The App uses that TLS listene
 
 ## Action Service certificate callers
 
-The Actions receiver accepts exact App and Notifications service SVID grants and live workload
+The Actions receiver accepts exact App service SVID grants and live workload
 Identity SVIDs. In staging, Actions presents its service SVID to PolicyService to resolve live
 workload credentials in `agentplane-staging` and `haku-sandbox`. Actions retains Kubernetes access
 for box Pods, and ensures and revokes their registrations through PolicyService.
 Kubernetes TokenReview bearers grant no admission. App operator calls also require
-independently verified operator OIDC; Notifications receives read-only request access. MCP edge
+independently verified operator OIDC. MCP edge
 presents its exact service SVID with typed Connection delegation, and Session delegation likewise
 requires its configured service actor. Delegation keeps the service actor separate from the effective
 Identity, whose grants and live UID govern the call. Public OAuth and client metadata endpoints retain
@@ -873,7 +873,7 @@ their method-specific authentication exceptions.
 ```mermaid
 flowchart LR
     app[App service SVID] -->|mTLS plus operator OIDC| actions[Action Service]
-    notifications[Notifications service SVID] -->|mTLS: read methods only| actions
+    actions -->|mTLS: GitHub reads| observer[GitHub Observer]
     mcp[MCP edge service SVID] -->|mTLS + typed Connection delegation| actions
     session[Configured Session service actor] -->|mTLS + typed Session delegation| actions
     workload[Live workload Identity SVID] -->|mTLS: Identity grants| actions
@@ -882,7 +882,7 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [Notification Service](../notifications/api/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
+- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [shared notifications](../notifications/api/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 
@@ -903,7 +903,7 @@ flowchart LR
 
 ## Dispatcher and EnvironmentService service grants
 
-The Sessions listener admits the exact App and Notifications service SVIDs to the
+The Sessions listener admits the exact App and GitHub Observer service SVIDs to the
 Dispatcher, and Actions when `orchestration_v1` grants it the component role. Its live workload
 Identity SVID path and typed service delegation remain; Kubernetes
 bearers grant no admission. The App SVID separately has EnvironmentService
@@ -915,7 +915,7 @@ Resume require their own reviewed configuration.
 ```mermaid
 flowchart LR
     app[App SVID] -->|service SVID only: component grant| dispatcher[Dispatcher]
-    notifications[Notifications SVID] -->|service SVID only: component grant| dispatcher
+    notifications[GitHub Observer SVID] -->|service SVID only: component grant| dispatcher
     app -->|separate inventory, management, resume grants| environments[EnvironmentService]
 ```
 

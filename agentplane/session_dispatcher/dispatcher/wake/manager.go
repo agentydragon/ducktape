@@ -1,9 +1,9 @@
-// Package wake executes Dispatcher automatic wake: it reserves the requester's shared wake budget, then asks
-// EnvironmentService to wake the Sandbox at the generation that reservation is for.
+// Package wake executes Dispatcher automatic wake against a caller budget.
 package wake
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -21,6 +21,12 @@ import (
 type Executor interface {
 	WakeEnvironment(context.Context, *environmentpb.WakeEnvironmentRequest, ...grpc.CallOption) (*environmentpb.WakeEnvironmentResponse, error)
 }
+type atomicExecutor interface {
+	WakeWithDebit(context.Context, *environmentpb.WakeEnvironmentRequest, func(context.Context, *sql.Tx) error) (*environmentpb.WakeEnvironmentResponse, error)
+}
+type sharedBudget interface {
+	Debit(context.Context, *sql.Tx, WakeBudgetKey, string, int64) (time.Duration, error)
+}
 type Manager struct {
 	environments Executor
 	// namespace is the Sandbox namespace, which also scopes Identity budgets.
@@ -35,8 +41,8 @@ func NewManager(environments Executor, namespace string, budget WakeBudget) (*Ma
 	return &Manager{environments: environments, namespace: namespace, budget: budget}, nil
 }
 
-// RequestWake reserves the requester's attempt to advance the request's expected generation, then asks Environments
-// to wake only while the Sandbox is still at that generation. A failed call is a FAILED assessment the caller retries:
+// RequestWake charges the guarded generation write on shared stores. Standalone
+// clients first reserve the attempt for that generation. A failed call is a FAILED assessment the caller retries:
 // a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Sandbox
 // alone. Only the end of ctx leaves the outcome unknown.
 func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
@@ -48,7 +54,25 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	if generation < 0 || generation == math.MaxInt64 {
 		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
-	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), generation+1)
+	var response *environmentpb.WakeEnvironmentResponse
+	var wakeErr error
+	var delay time.Duration
+	budget, shared := s.budget.(sharedBudget)
+	if shared {
+		executor, ok := s.environments.(atomicExecutor)
+		if !ok {
+			return nil, errors.New("shared wake budget requires a local executor")
+		}
+		response, wakeErr = executor.WakeWithDebit(ctx, request, func(ctx context.Context, tx *sql.Tx) error {
+			delay, err = budget.Debit(ctx, tx, key, request.GetEnvironmentUid(), generation+1)
+			if delay > 0 {
+				return errors.New("wake budget exhausted")
+			}
+			return err
+		})
+	} else {
+		delay, err = s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), generation+1)
+	}
 	if errors.Is(err, ErrTargetGone) {
 		result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
 		result.Error = status.New(codes.NotFound, "Sandbox is deleting or absent").Proto()
@@ -62,12 +86,14 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 		result.RetryAt = timestamppb.New(result.GetObservedAt().AsTime().Add(delay))
 		return result, nil
 	}
-	response, err := s.environments.WakeEnvironment(ctx, request)
-	if err != nil {
+	if !shared {
+		response, wakeErr = s.environments.WakeEnvironment(ctx, request)
+	}
+	if wakeErr != nil {
 		if ctx.Err() != nil {
-			return nil, err
+			return nil, wakeErr
 		}
-		return failed(generation, status.Convert(err)), nil
+		return failed(generation, status.Convert(wakeErr)), nil
 	}
 	return response.GetWake(), nil
 }

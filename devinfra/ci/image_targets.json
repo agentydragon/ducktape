@@ -269,6 +269,11 @@
       "test": "//agentplane/env/e2e/... //agentplane/env/images:test_disk",
       "registries": ["gitlab"]
     },
+    "agentplane-github-observer": {
+      "target": "//agentplane/github_observer:service_image",
+      "test": "//agentplane/github_observer/...",
+      "registries": ["gitlab"]
+    },
     "agentplane-notification-service": {
       "target": "//agentplane/github_observer:service_image",
       "test": "//agentplane/github_observer/...",

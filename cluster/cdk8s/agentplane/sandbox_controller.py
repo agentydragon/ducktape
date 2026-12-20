@@ -516,7 +516,9 @@ def mount_settings(
             target=policy_controller.tls_service(namespace).authority,
             tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
         ),
-        runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+        runner_gateway_tls=client.client_tls(
+            environment_service.server_uri(embedded=embedded), client_uri=SANDBOX_CONTROLLER_URI
+        ),
         runner_security=client.mtls(),
         # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
         identity_claims=config_pb2.IdentityClaims(
@@ -527,7 +529,7 @@ def mount_settings(
         namespace=namespace,
         metrics_bind_address=f":{_EMBEDDED_METRICS.number}" if embedded else f":{_METRICS_PORT.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
-        runner_gateway_target=environments.authority,
+        runner_gateway_target=environment_service.peer(namespace, embedded=embedded).authority,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

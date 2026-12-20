@@ -1,6 +1,9 @@
 module
 
-import EsmSplit.CoreJS.InitializerCallBody
+import EsmSplit.CoreJS.InitializerClosure
+import EsmSplit.CoreJS.LinkedPivotStructure
+import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.InitializerCallBody
 
@@ -44,11 +47,34 @@ private def log (text : JSString) : Expr := .prim .log [.str text]
 private def methodInit : Expr :=
   .callMethod (.var "owner") (.str "make") [.seq (log "argument") (.obj [])]
 
+/-- Check the actual private rows, destination and captured bindings before
+comparing the two machine executions. -/
+private def wrapper? (s : ProbeState) (q : Nat) (heap : Array Obj) (cells : Array Binding)
+    (original wrapped : LinkedUnit) : Option Unit := do
+  let _ ← LinkedBehavior.checkIsolated? s q [LinkedBehavior.PreparedUnit.ofUnit original]
+  let .decl kind name body := original.stmt | none
+  let .decl nextKind dest call := wrapped.stmt | none
+  guard (original.id == wrapped.id && kind == nextKind && name == dest)
+  guard (original.env.vars.lookup name == wrapped.env.vars.lookup dest)
+  let start := { s.put q heap cells with region := original.id + 1 }
+  let _ ← ClosureAt.check start original.env body wrapped.env call
+  return ()
+
 private def check (s : ProbeState) (body : Expr) : IO (ProbeState × Res World.probe Flow) := do
   let wrapped ← installWrapper s inScope body
-  require (checkPrivateUnitAt? s 2 wrapped.heap[2]! wrapped.cells[2]! (source body) candidate).isSome
+  require (wrapper? s 2 wrapped.heap[2]! wrapped.cells[2]! (source body) candidate).isSome
     "rejected the linked wrapper"
-  return (wrapped, inRegion candidate.id (Machine.execStmt 68 candidate.env candidate.stmt) wrapped)
+  let original := source body
+  let direct := inRegion original.id (Machine.execStmt 68 original.env original.stmt) s
+  let result := inRegion candidate.id (Machine.execStmt 68 candidate.env candidate.stmt) wrapped
+  let same := fun (a b : ProbeState) => (StateMatch.probe (a.put 2 wrapped.heap[2]! wrapped.cells[2]!) b).isSome
+  let equal := match direct, result with
+    | .ok .normal a, .ok .normal b => same a b
+    | .throw v a, .throw u b => v == u && same a b
+    | .unknown why a, .unknown other b => why == other && same a b
+    | _, _ => false
+  require equal "wrapper changed the outcome or state outside its private row"
+  return (wrapped, result)
 
 private def getData (s : ProbeState) (addr : Addr) (key : String) : Option Val := do
   let obj ← s.objAt addr
@@ -71,7 +97,7 @@ private def normal : IO Unit := do
   let some wrapper := H[0]? | throw (IO.userError "missing wrapper")
   let some (.closure f closed fields) := wrapper.code | throw (IO.userError "expected a closure")
   let rejected (other : Obj) :=
-    (checkPrivateUnitAt? initial 2 (H.set! 0 other) wrapped.cells[2]! (source methodInit) candidate).isNone
+    (wrapper? initial 2 (H.set! 0 other) wrapped.cells[2]! (source methodInit) candidate).isNone
   require (rejected { wrapper with kind := .proxy ⟨⟨1, 0⟩, ⟨1, 0⟩, false⟩ })
     "accepted a proxy carrying the expected closure code"
   let ctor := Func.mk f.display .classCtor false [] [.ret methodInit]
@@ -85,16 +111,16 @@ private def normal : IO Unit := do
   let some owner := initial.cellAt ⟨1, 0⟩ | throw (IO.userError "missing owner binding")
   let rebound : ProbeState := { initial with cells := initial.cells.set! 4 #[owner] }
   let wrong ← installWrapper rebound wrongScope methodInit
-  require (checkPrivateUnitAt? rebound 2 wrong.heap[2]! wrong.cells[2]! (source methodInit) candidate).isNone
+  require (wrapper? rebound 2 wrong.heap[2]! wrong.cells[2]! (source methodInit) candidate).isNone
     "a same-valued capture from a different live binding was accepted"
   let changedBody ← installWrapper initial inScope (.call (.get (.var "owner") (.str "make"))
     [.seq (log "argument") (.obj [])])
-  require (checkPrivateUnitAt? initial 2 changedBody.heap[2]! changedBody.cells[2]!
+  require (wrapper? initial 2 changedBody.heap[2]! changedBody.cells[2]!
     (source methodInit) candidate).isNone "a wrapper that lost the method receiver was accepted"
-  require (checkPrivateUnitAt? initial 2 #[] initial.cells[2]! (source methodInit) candidate).isNone
+  require (wrapper? initial 2 #[] initial.cells[2]! (source methodInit) candidate).isNone
     "an uninitialized wrapper was accepted"
   let .ok _ exposed := toW (.obj ⟨2, 0⟩) wrapped | throw (IO.userError "expected a wrapper handle")
-  require (checkPrivateUnitAt? exposed 2 wrapped.heap[2]! wrapped.cells[2]!
+  require (wrapper? exposed 2 wrapped.heap[2]! wrapped.cells[2]!
     (source methodInit) candidate).isNone "a wrapper region visible to the host was accepted"
 
 private def abrupt : IO Unit := do

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/snapshot"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
 
@@ -137,6 +139,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: s.GetGithub()}
 	providers := map[string]sources.Provider{}
 	var webhookHandler http.Handler
+	sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
+		durations.AppMergeabilityRecheck(app),
+		publisher)
 	hints := &hintServer{}
 	if c.githubEnabled() {
 		if publisher.Mode == "app" {
@@ -148,9 +153,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
-			durations.AppMergeabilityRecheck(app),
-			publisher)
+
 		hints.state, hints.appID = sharedState, int64(app.GetAppId())
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app, durations.SourceFailureRetry(s))
 		if err != nil {
@@ -175,13 +178,19 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	methods[readspb.GitHubReads_GetRepositoryVisibility_FullMethodName] = reads
+	methods[readspb.GitHubObservations_GetBranch_FullMethodName] = reads
+	methods[readspb.GitHubObservations_GetPullRequest_FullMethodName] = reads
 	methods[readspb.GitHubHints_Nudge_FullMethodName] = reads
 	visibility, err := publicrepo.NewVisibility(publicrepo.GitHubAPIBaseURL)
 	if err != nil {
 		return err
 	}
+	visibility.Budget, err = github.NewAnonymousBudget(sharedState, otel.Meter("agentplane/github_observer/github"))
+	if err != nil {
+		return err
+	}
 	serverOptions := append(methods.ServerOptions(options.RequestTimeout), observability.GRPCServerOption())
-	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), peertls.NotificationsURI)
+	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), sessionDispatcher.GetTls().GetClientUri())
 	if err != nil {
 		return err
 	}
@@ -195,6 +204,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	healthpb.RegisterHealthServer(grpcServer, health)
 	readspb.RegisterGitHubHintsServer(grpcServer, hints)
 	readspb.RegisterGitHubReadsServer(grpcServer, &publicrepo.Server{Visibility: visibility})
+	if c.githubEnabled() {
+		readspb.RegisterGitHubObservationsServer(grpcServer, &snapshot.Server{DB: db, AppID: int64(app.GetAppId()), MaxAge: durations.AppFreshness(app)})
+	}
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
@@ -249,7 +261,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 func main() {
 	servicecmd.Command[config]{
 		Name: "GitHub Observer", TelemetryName: "github-observer",
-		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,
+		DatabaseURLEnv: databaseEnv(), Up: migrations.Up,
 		Load: loadConfig, Run: run,
 	}.Main()
 }

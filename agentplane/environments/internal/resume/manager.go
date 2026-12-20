@@ -19,6 +19,11 @@ import (
 // WakeEnvironment owns the automatic-wake budget.
 type Manager struct{ policy *lifecycle.Policy }
 
+func (s Manager) WithWakeRecords(records lifecycle.Records) *Manager {
+	s.policy = s.policy.WithWakeRecords(records)
+	return &s
+}
+
 func NewManager(options lifecycle.Options) (*Manager, error) {
 	policy, err := lifecycle.NewPolicy(options)
 	if err != nil {

@@ -48,7 +48,7 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	set := f.policy.DatabasePolicySet(t, "test-egress")
 	f.policy.SeedDatabasePolicyBinding(t, "test-grant", policyapi.PolicyBindingSpec{
 		Subject:       policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name},
-		PolicySetRefs: []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}},
+		PolicySetRefs: []policyapi.SetReference{{UID: string(set.UID)}},
 	})
 	f.start()
 
@@ -117,7 +117,7 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []policyapi.SetReference{{Name: "test-egress", UID: string(set.UID)}},
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []policyapi.SetReference{{UID: string(set.UID)}},
 		},
 	})
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))
