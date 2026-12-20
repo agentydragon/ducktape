@@ -101,6 +101,7 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   if let some hit := HostRotation.captured? work ps then return hit
   if let some hit := HostRotation.method? work ps then return hit
+  if let some hit := HostRotation.argumentWindow? work ps then return hit
   if let some hit := HostRotation.enumWindow? work ps then return hit
   if let some hit := HostRotation.window? work ps then return hit
   if let some hit := HostRotation.group? work ps then return hit

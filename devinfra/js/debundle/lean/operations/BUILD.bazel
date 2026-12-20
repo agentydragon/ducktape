@@ -94,10 +94,10 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_discover",
+        ":operations_machine_argument_frame",
         ":operations_machine_read_argument",
-        "//devinfra/js/debundle/lean:corejs_class_alias_window",
+        ":operations_rotation_observation",
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_read_argument_frame",
         "//devinfra/js/debundle/lean:corejs_undefined_call",
         "//devinfra/js/debundle/lean:module_files",
     ],
@@ -6085,6 +6085,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_host_rotation",
+        ":operations_machine_argument_frame",
         ":operations_machine_array_argument",
         ":operations_machine_base_class",
         ":operations_machine_collection",
@@ -6109,6 +6110,8 @@ lean_proof_test(
     name = "rotation_observation_axioms_test",
     modules = ["Operations.RotationObservation"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.HostRotation.firstArgument",
+        "EsmSplit.Approaches.Operations.HostRotation.argumentWindow?",
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
         "EsmSplit.Approaches.Operations.HostRotation.group?",
@@ -13733,10 +13736,20 @@ lean_library(
     ],
 )
 
+assert_no_deps(
+    name = "machine_argument_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_argument_frame"],
+)
+
 lean_proof_test(
     name = "machine_argument_frame_axioms_test",
     modules = ["Operations.MachineArgumentFrame"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.rest_frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.effect_frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.statement_effect",
     ],

@@ -53,7 +53,7 @@ theorem enter {f v : Val} (callee : readVar env fn s = .ok f s)
       Machine.run n (.args closed tail, .argTail [v] :: .callArgs f .undef :: k) s :=
   enterFuel callee first args agree k (n+6)
 
-/-- The same reached-state gate as ReadArgumentFrame, with a machine
+/-- Check both live reads at the reached state and obtain a machine
 scope witness for the remaining operands. Await may expose saved frames. -/
 structure Checked (s : State w) (r : Nat) (source : Addr) (env : Env)
     (fn x : Name) (tail : List Expr) where
