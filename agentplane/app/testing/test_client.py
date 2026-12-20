@@ -324,6 +324,7 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
             "200 OK",
             json.dumps(
                 {
+                    "grouping": {"groups": [{"id": "local", "displayName": "Local", "models": ["model-a"]}]},
                     "models": [{"model": "model-a", "displayName": "Model A", "reasoningEfforts": ["low"]}],
                     "harnesses": [{"harness": "HARNESS_CODEX", "models": ["model-a"]}],
                 }
@@ -368,6 +369,8 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
         catalog = await client.models()
         presets_response = await client.presets()
 
+    (group,) = catalog.route_groups
+    assert (group.id, group.display_name, group.models) == ("local", "Local", ["model-a"])
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
     (preset,) = presets_response.presets
