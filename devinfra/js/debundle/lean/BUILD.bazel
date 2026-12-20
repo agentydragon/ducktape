@@ -5226,6 +5226,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_host_write_filter",
+    srcs = ["EsmSplit/CoreJS/HostWriteFilter.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_program_link",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     module_system = True,
@@ -5234,6 +5244,7 @@ lean_library(
         ":corejs_class_alias_window",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
+        ":corejs_host_write_filter",
         ":corejs_kept_pivot",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",

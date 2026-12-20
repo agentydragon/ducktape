@@ -1723,6 +1723,17 @@ throw or stop ends the comparison at its own visible snapshot. The
 [certificate test](Operations/ReachedFieldsTest.lean) covers both
 `const` and `var`, with and without the intervening declaration.
 
+For `var MIN = Math.min` crossing the prologue, first
+[scan writes](../EsmSplit/CoreJS/HostWriteFilter.lean) to the promised
+bindings and properties, including aliases identified by their linked
+cells. With the remaining promises, check the same direct descriptor
+both at the start and after any normal return from the prologue.
+The [method move](Operations/RotationObservation.lean) saves an
+up-to-stop observation, including when the prologue stops at the
+first log call. [The controls](math_member_test.mjs) require the
+matching method promise and reject a shadowed receiver and a write
+through an alias. No call of the saved method is assumed safe.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful

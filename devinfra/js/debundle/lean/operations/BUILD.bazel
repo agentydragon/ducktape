@@ -5778,6 +5778,7 @@ lean_library(
         ":operations_host_rotation",
         ":operations_machine_base_class",
         ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )
@@ -5788,6 +5789,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
+        "EsmSplit.Approaches.Operations.HostRotation.method?",
         "EsmSplit.Approaches.Operations.HostRotation.captured?",
         "EsmSplit.Approaches.Operations.HostRotation.series?",
         "EsmSplit.Approaches.Operations.HostRotation.writeRows",

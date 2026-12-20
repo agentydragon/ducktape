@@ -274,6 +274,20 @@ def text? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) (env 
     | _, _ => none
   | _ => none
 
+private def methodRead? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) (env : Env) :
+    (e : Expr) → Option (DependentRead ps s u env e)
+  | .get (.prim (.globalRef name) []) (.str key) => do
+    let ⟨entry, member, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps)
+      (.get (.prim (.globalRef name) []) (.str key))
+    return ⟨entry.property.value.val,7,by
+      intro w hw d id
+      rw [same]
+      exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct,by
+      intro w hw d n f t ran id
+      rw [same]
+      exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct⟩
+  | _ => none
+
 def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
     (e : Expr) → Option (DependentRead ps s u env e)
   | .hasProp (.str (.text key)) (.var root) => do
@@ -345,7 +359,8 @@ structure DependentWrite (ps : List HostPromise) (s : State World.probe) (u read
       CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) t =
         .ok .normal (t.assign dest value)
 
-def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) :
+private def writeUsing? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit)
+    (method : Bool) :
     (read : LinkedUnit) → Option (DependentWrite ps s u read)
   | (id, .decl kind name e, env) => do
     let ⟨dest,bound,live⟩ ← destination? s env name kind
@@ -353,7 +368,7 @@ def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option 
         MachinePrivateReset.safe dest.region u then
       let rhs ← match kind with
         | .const => text? ps s u env e
-        | .var => dependentRead? ps s a u env e
+        | .var => if method then methodRead? ps s u env e else dependentRead? ps s a u env e
         | _ => none
       return ⟨dest,rhs.value,ok.1,ok.2.1,ok.2.2,rhs.cost+3,by
         intro w hw d n enough
@@ -364,6 +379,12 @@ def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option 
             ok.2.2 bound live (rhs.before w hw d id) ran (rhs.after w hw d n flow t ran id) enough⟩
     else none
   | _ => none
+
+def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u read : LinkedUnit) :
+    Option (DependentWrite ps s u read) := writeUsing? ps s a u false read
+
+def methodWrite? (ps : List HostPromise) (s : State World.probe) (u read : LinkedUnit) :
+    Option (DependentWrite ps s u read) := writeUsing? ps s none u true read
 
 inductive Rows (ps : List HostPromise) (a : Option Addr) :
     State World.probe → List LinkedUnit → State World.probe → Prop where
