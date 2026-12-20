@@ -3258,6 +3258,8 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_enum_first_write",
+        ":corejs_fresh_cell",
+        ":corejs_machine_call",
         ":corejs_machine_expression",
     ],
 )
@@ -3265,7 +3267,11 @@ lean_library(
 lean_proof_test(
     name = "machine_enum_body_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineEnumBody"],
-    required_theorems = ["CoreJS.OrdinaryEnum.Body.evaluates"],
+    required_theorems = [
+        "CoreJS.OrdinaryEnum.Body.evaluates",
+        "CoreJS.OrdinaryEnum.Factory.evaluates",
+        "CoreJS.OrdinaryEnum.Factory.invoke",
+    ],
     deps = [":corejs_machine_enum_body"],
 )
 

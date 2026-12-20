@@ -1,6 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.EnumFirstWrite
+public import EsmSplit.CoreJS.FreshCell
+public import EsmSplit.CoreJS.MachineCall
 public import EsmSplit.CoreJS.MachineExpression
 
 public section
@@ -80,6 +82,103 @@ theorem Body.evaluates (b : Body) (bound : env.vars.lookup param = some c)
       (.expr env (left.expr param),.seqLeft env (right.expr param) :: k) s = _
     rw [l]
     exact r k n
+
+namespace Factory
+
+def closure (env : Env) (f : Func) : Obj :=
+  { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
+    props := [("length", .data (.num (Float.ofNat f.length)) false false true),
+      ("name", f.display.property)] }
+
+def empty : Obj := { proto := some objectProto, props := [] }
+
+def Absent (b : Body) (s : State w) : Prop :=
+  ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
+    ∀ k ∈ b.keys, p.props.lookup (.str k) = none
+
+private theorem enterFactory (closed : Env) (display : DisplayName) (param : Name) (b : Body) (a : Addr) :
+    enterFunction (W := w) (factory display param b) closed .undef [.obj a] =
+      (newCell ⟨some (.obj a), true⟩ >>= fun c => pure { closed with vars := (param, c) :: closed.vars }) := by
+  simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
+    parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames, lexDecls,
+    funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+
+theorem invoke {t u : State w} {label : DisplayName} {b : Body} {fn : Addr}
+    (found : t.objAt fn = some (closure env (factory label param b)))
+    (cell : newCell ⟨some (.obj a), true⟩ t = .ok c u)
+    (keys : OpenKeys u a c (b.keys ++ [])) (distinct : b.keys.Nodup) (n : Nat) :
+    Machine.call (n+b.cost+6) (.obj fn) .undef [.obj a] t =
+      .ok (b.result a) (b.update a u) := by
+  let f := factory label param b
+  let closed := env.capture f.closes
+  rw [Machine.call_local found rfl rfl rfl rfl]
+  change (enterFunction f closed .undef [.obj a] >>= fun e =>
+    (Machine.run (n+b.cost+5) (.stmts e [.ret (b.expr param)],[]) >>= Ret.flow?) >>=
+      Flow.functionResult) t = _
+  rw [enterFactory]
+  simp only [M.bind_apply,cell]
+  let inner := {closed with vars := (param,c) :: closed.vars}
+  have run := (b.evaluates (env := inner) (param := param) (by simp [inner]) u [] keys (by simpa using distinct)).1
+  have done : Machine.run (n+b.cost+5) (.stmts inner [.ret (b.expr param)],[]) u =
+      .ok (.flow (.ret (b.result a))) (b.update a u) := by
+    rw [show n+b.cost+5 = n+3+b.cost+2 by omega]
+    change Machine.run (n+3+b.cost) (.expr inner (b.expr param),[.retStmt,.stmtsRest inner []]) u = _
+    rw [run]
+    rfl
+  change ((Machine.run (n+b.cost+5) (.stmts inner [.ret (b.expr param)],[]) >>=
+    Ret.flow?) >>= Flow.functionResult) u = _
+  rw [M.bind_apply,M.bind_apply,done]
+  rfl
+
+private theorem argument {t : State w} {x : Name}
+    (bound : env.vars.lookup x = some c) (undef : s.cellAt c = some ⟨some .undef,true⟩)
+    (made : alloc empty s = .ok a t) :
+    Evaluates s env (.logical .or (.var x) (.obj [])) 6 (.obj a) t := by
+  have read : readVar env x s = .ok .undef s := by
+    simp [readVar,bound,M.bind_apply,getState,undef]; rfl
+  intro k n
+  change Machine.run (n+4+1) (.expr env (.var x),.logicalLeft env .or (.obj []) :: k) s = _
+  rw [Evaluates.named read]
+  let start : M w Next := do
+    let addr ← alloc empty
+    pure (.props env addr [], [.objectDone addr])
+  change ((Next.over k <$> guarded start) >>= Machine.run (n+2)) s = _
+  simp only [start,map_eq_pure_bind,guarded,attempt,M.bind_apply,made]
+  rfl
+
+theorem evaluates {t u mid : State w} {label : DisplayName} {b : Body} {fn dest : Addr} {x : Name}
+    (linked : env.vars.lookup x = some dest)
+    (undef : s.cellAt dest = some ⟨some .undef,true⟩)
+    (away : s.region ≠ 0) (root : Absent b s) (distinct : b.keys.Nodup)
+    (made : alloc (closure env (factory label param b)) s = .ok fn mid)
+    (object : alloc empty mid = .ok a t)
+    (cell : newCell ⟨some (.obj a),true⟩ t = .ok c u) (k : List Frame) (n : Nat) :
+    Machine.run (n+b.cost+6+14)
+      (.expr env (.call (.func (factory label param b)) [.logical .or (.var x) (.obj [])]),k) s =
+      Machine.run (n+b.cost+6) (.ret (.val (b.result a)),k) (b.update a u) := by
+  let f := factory label param b
+  let arg := Expr.logical .or (.var x) (.obj [])
+  have found := (alloc_ok object).2.objs _ _ (alloc_objAt made)
+  have callee : Evaluates s env (.func f) 1 (.obj fn) mid :=
+    fun k n => resumeValue (m := makeFunc env f) (by
+      change (alloc (closure env f) >>= fun a => pure (Val.obj a)) s = _
+      rw [M.bind_apply,made]
+      rfl) k n
+  have input := argument linked ((alloc_ok made).2.cells _ _ undef) object
+  obtain ⟨p,hp,noParent,noView,ordinary,absent⟩ := root
+  have extendsAll := ((alloc_ok made).2.trans (alloc_ok object).2).trans (newCell_ok cell).2
+  have keys : OpenKeys u a c (b.keys ++ []) :=
+    ⟨newCell_value cell,by rw [alloc_region object,(alloc_ok made).2.region]; exact away,
+      ⟨empty,(newCell_ok cell).2.objs _ _ (alloc_objAt object),rfl,rfl,rfl,rfl,rfl,by simp [empty]⟩,
+      ⟨p,extendsAll.objs _ _ hp,noParent,noView,ordinary,by simpa using absent⟩⟩
+  rw [(callee.beforeArguments [arg] k (n+b.cost+6+4+6+1)).1]
+  change Machine.run (n+b.cost+6+4+6)
+    (.expr env arg,.argHead env false [] :: .callArgs (.obj fn) .undef :: k) mid = _
+  unfold arg
+  rw [input]
+  exact resumeValue (invoke found cell keys distinct n) k (n+b.cost+6)
+
+end Factory
 
 end CoreJS.OrdinaryEnum
 
