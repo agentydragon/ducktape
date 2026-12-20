@@ -20,8 +20,12 @@ func valid(name string) bool {
 	return component.MatchString(name) && name != "." && name != ".."
 }
 
+func ValidRepository(repo *readspb.Repository) bool {
+	return len(repo.GetOwner()) <= 100 && len(repo.GetName()) <= 100 && valid(repo.GetOwner()) && valid(repo.GetName())
+}
+
 func (s *Server) GetRepositoryVisibility(ctx context.Context, repo *readspb.Repository) (*readspb.RepositoryVisibility, error) {
-	if !valid(repo.GetOwner()) || !valid(repo.GetName()) || len(repo.GetOwner()) > 100 || len(repo.GetName()) > 100 {
+	if !ValidRepository(repo) {
 		return nil, status.Error(codes.InvalidArgument, "invalid GitHub repository")
 	}
 	public, err := s.Visibility.IsPublic(ctx, repo.Owner, repo.Name)
