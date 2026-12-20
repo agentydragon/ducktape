@@ -125,7 +125,7 @@ def baseClass? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u
       let .isTrue own := (inferInstance : Decidable (c.region ≠ 0)) | none
       let members ← MachineClassMembers.check? inner proto c t ms
       let ⟨u, done⟩ ← MachineClassStatic.check? members.next inner name self ctor ms c closed members.keys own
-      let ⟨_,written⟩ ← MachineObject.publish? u kind env x dest.val c dest.property
+      let ⟨_,written⟩ ← MachineObject.publish? u kind env x dest.val (.obj c) dest.property
       return ⟨ms.length * 4 + 6, {u.assign dest.val (.obj c) with region := 0}, by
         intro fuel w _ d
         match fuel with

@@ -102,6 +102,8 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
   if let some hit := HostRotation.captured? work ps then return hit
   if let some hit := HostRotation.method? work ps then return hit
   if let some hit := HostRotation.window? work ps then return hit
+  if let some hit := HostRotation.group? work ps then return hit
+  if let some hit := HostRotation.computed? work ps then return hit
   match work.left with
   | (_, .expr (.call ..), _) :: _ :: _ :: _ => HostRotation.observation? work ps
   | [(_, .decl .var _ (.get ..), _),(_, .decl .const _ (.obj _), _)] =>

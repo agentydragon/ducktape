@@ -4625,6 +4625,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_symbol",
+    testonly = False,
+    srcs = ["Operations/MachineSymbol.lean"],
+    module_system = True,
+    deps = [":operations_machine_collection"],
+)
+
+lean_proof_test(
+    name = "machine_symbol_axioms_test",
+    modules = ["Operations.MachineSymbol"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSymbol.evaluates",
+        "EsmSplit.Approaches.Operations.MachineSymbol.operand",
+        "EsmSplit.Approaches.Operations.MachineSymbol.registry",
+        "EsmSplit.Approaches.Operations.MachineSymbol.check?",
+    ],
+    deps = [":operations_machine_symbol"],
+)
+
+lean_library(
     name = "operations_machine_region",
     testonly = False,
     srcs = ["Operations/MachineRegion.lean"],
@@ -5824,6 +5844,7 @@ lean_library(
         ":operations_machine_collection",
         ":operations_machine_freeze",
         ":operations_machine_schedule",
+        ":operations_machine_symbol",
         "//devinfra/js/debundle/lean:corejs_host_write_filter",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
@@ -5835,6 +5856,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
+        "EsmSplit.Approaches.Operations.HostRotation.group?",
+        "EsmSplit.Approaches.Operations.HostRotation.computed?",
         "EsmSplit.Approaches.Operations.HostRotation.method?",
         "EsmSplit.Approaches.Operations.HostRotation.captured?",
         "EsmSplit.Approaches.Operations.HostRotation.series?",

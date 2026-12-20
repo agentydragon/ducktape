@@ -56,13 +56,13 @@ theorem withinAway {u : LinkedUnit} {r : Nat} (nz : r ≠ 0) (other : u.id+1 ≠
   simp only [Within, reachable, Bool.or_eq_true, beq_iff_eq] at allowed
   rcases allowed with h | h <;> omega
 
-theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
-    (nz : r ≠ 0) (other : u.id+1 ≠ r)
+theorem privateFrameWith {R : Addr → Prop} {w : World} {r : Nat} {u : LinkedUnit}
+    (away : Away r R (Within u))
     (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
     (supported : MachineScope.supported u.stmt) (n : Nat) :
-    ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u))
+    ReachFrame (Region u) r R [] (Within u) (FlowSafe (Within u))
       (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  have frames := machineFrames (W := w) (G := Region u) (n+2) (withinAway nz other)
+  have frames := machineFrames (W := w) (G := Region u) (n+2) away
     (by intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2)
     (by intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2)
     (by intro i; simp [Within,reachable,HeapNode.addr])
@@ -74,6 +74,14 @@ theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
   unfold e at frame
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
   exact frame
+
+theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
+    (nz : r ≠ 0) (other : u.id+1 ≠ r)
+    (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
+    (supported : MachineScope.supported u.stmt) (n : Nat) :
+    ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u))
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) :=
+  privateFrameWith (withinAway nz other) roots supported n
 
 theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
     (nz : r ≠ 0) (other : u.id+1 ≠ r)
@@ -170,9 +178,9 @@ open CoreJS.LinkedBehavior.JobObservation
 /-- Compare abrupt exits of a linked statement and its replay after a
 private allocation. The frame propagates the initial checkpoint roots
 through the call, including all newly queued work. -/
-theorem observeAway {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
-    (away : Away r (fun _ => False) A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
-    (frame : ReachFrame G r (fun _ => False) [] A (FlowSafe A)
+theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
+    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
+    (frame : ReachFrame G r R [] A (FlowSafe A)
       (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
     (heap : Array Obj) (cells : Array Binding)
     (initial : CheckpointRoots A s) (exit : Exit) (obs : Snapshot w) :
@@ -188,11 +196,11 @@ theorem observeAway {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : 
   cases h : Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1} with
   | throw v t =>
     rw [h] at graph roots
-    have same := (visibleAway away graph.2 roots heap cells).snapshot_eq graph.1
+    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ graph.2 roots heap cells).snapshot_eq graph.1
     simp only [Res.put, Res.abruptAs, Observes, same]
   | unknown why t =>
     rw [h] at graph roots
-    have same := (visibleAway away graph roots heap cells).snapshot_eq
+    have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ graph roots heap cells).snapshot_eq
       (show SafeVal A .undef by simp [SafeVal, Val.nodes])
     simp only [Res.put, Res.abruptAs, Observes, same]
   | _ => rfl

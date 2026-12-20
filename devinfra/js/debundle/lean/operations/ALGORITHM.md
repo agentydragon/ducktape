@@ -1747,6 +1747,30 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
+For [computed keys](computed_keys_test.mjs) such as `[small]` and
+`[large]`, first run the shared prefix that initializes the two bindings.
+Check key evaluation, conversion and the property writes on the reached
+store. The table can read private cells that the intervening call cannot
+reach. Check the call's captures and close its reachable heap under
+references, including the roots. An overlap with either key supplier
+prevents this crossing. The same frame protects the new table and the
+checkpoint roots on a throw or stop.
+
+The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
+with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
+allocates a distinct identity in its declaration's region. A
+[Symbol.for](symbol_registry_test.mjs) call returns the registered identity
+for that string, without a fresh allocation. Both checks require the
+corresponding host promise after filtering writes.
+
+For a block of declarations moving to the front, split the source before
+the first moved declaration. Check both lists of linked units against the
+rotation. Prove the crossing of the first declaration over all the preceding
+statements, then repeat from the state left by that declaration. Check
+reachability again at every step: an earlier initializer may have stored a
+reference to the next declaration. The required budget is the maximum of
+the individual declaration budgets.
+
 For [Object.freeze](Operations/MachineFreeze.lean), resolve the promised
 method before evaluating the argument. Retain the receiver on the call
 stack and the address from the record allocation through the last field

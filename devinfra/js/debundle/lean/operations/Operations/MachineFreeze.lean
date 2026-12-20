@@ -108,7 +108,7 @@ private theorem wi_freeze (w : World) (d : Display) (own : a.region ≠ 0) :
 
 private def literal? (ps : List HostPromise) (s : State World.probe) (env : Env)
     (fields : List PropDef) (mem : .intrinsic .objectFreeze ∈ HostPromise.closure ps) :
-    Option (MachineCollection.Allocation ps s env (FreezeInitializer.expression fields)) := do
+    Option (MachineCollection.Initializer ps s env (FreezeInitializer.expression fields)) := do
   match made : alloc { proto := some objectProto, props := [] } s with
   | .ok a t =>
     let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
@@ -118,7 +118,7 @@ private def literal? (ps : List HostPromise) (s : State World.probe) (env : Env)
       let .isTrue same := (inferInstance : Decidable (b = a)) | none
       have stable : ∀ w, HostPromise.Worlds ps w → StableIntrinsic.objectFreeze.Satisfied w :=
         fun w hw => HostPromise.closure_worlds hw _ mem
-      return ⟨record.cost+1+12,a,u,fun w hw r => operand (stable w hw) (record.operand w r),by
+      return ⟨record.cost+1+12,.obj a,u,fun w hw r => operand (stable w hw) (record.operand w r),by
         intro w hw d
         have frozen := wi_freeze w d own record.next
         rw [ran,same,transportResult] at frozen
@@ -136,7 +136,7 @@ private def literal? (ps : List HostPromise) (s : State World.probe) (env : Env)
   | _ => none
 
 def check? (ps : List HostPromise) (s : State World.probe) (env : Env) :
-    (e : Expr) → Option (MachineCollection.Allocation ps s env e)
+    (e : Expr) → Option (MachineCollection.Initializer ps s env e)
   | .callMethod (.prim (.globalRef global) []) (.str key) [.obj props] =>
     if h : global = "Object" ∧ key = "freeze" ∧ .intrinsic .objectFreeze ∈ HostPromise.closure ps then
       by obtain ⟨rfl,rfl,mem⟩ := h; exact literal? ps s env props mem

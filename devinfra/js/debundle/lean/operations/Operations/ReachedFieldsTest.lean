@@ -181,6 +181,14 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
+    "var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes };") [0,1,3]
+  let symbols := "const state = {}; state.ready = true; " ++
+    "var first = Symbol('brand'); const second = Symbol('brand'); export { first, second };"
+  insertion symbols [2,3] [.ecmascript]
+  insertion symbols [3] [.ecmascript]
+  insertion ("!(function () { console.log('prologue'); })(); var tag = Symbol.for('brand'); " ++
+    "const key = Symbol.for('brand'); export { tag, key };") [2] [.ecmascript]
   insertion ("console.log('before'); const options = Object.freeze({ enabled: true, mode: 'basic' }); " ++
     "export { options };") [1] [.intrinsic .objectFreeze]
   let collections := "!(function () { console.log('prologue'); })(); " ++

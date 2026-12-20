@@ -422,25 +422,25 @@ theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     cases v <;> first | exact local_unknown _ | exact local_pure _
 
 section
-variable (r peer : Nat) (env : Env)
+variable (r : Nat) (reads : Addr → Prop) [DecidablePred reads] (env : Env)
 
 mutual
 /-- Capture saves addresses; only actual GetBindingValue operations
 must exclude the region of the unit we cross. -/
-def check : (e : Expr) → Option (PLift (∀ w, Operand w r (fun c => c.region ≠ peer+1) env e))
+def checkWith : (e : Expr) → Option (PLift (∀ w, Operand w r reads env e))
   | .var x => do
-    if safe : (env.vars.lookup x).any (fun c => c.region != peer+1) then
+    if safe : (env.vars.lookup x).any (fun c => decide (reads c)) then
       return ⟨fun _ => Operand.read fun c found => by simpa [found] using safe⟩
     else none
   | .unary op e => do
     if plain : op ≠ .typeof then
-      let ⟨operand⟩ ← check e
+      let ⟨operand⟩ ← checkWith e
       return ⟨fun w => Operand.unary plain (operand w)⟩
     else none
   | .binary op a b => do
     if plain : op ≠ .add then
-      let ⟨left⟩ ← check a
-      let ⟨right⟩ ← check b
+      let ⟨left⟩ ← checkWith a
+      let ⟨right⟩ ← checkWith b
       return ⟨fun w => Operand.binary plain (left w) (right w)⟩
     else none
   | .func f => some ⟨fun _ => Operand.func f⟩
@@ -463,25 +463,28 @@ def check : (e : Expr) → Option (PLift (∀ w, Operand w r (fun c => c.region 
     | some _ => some ⟨fun _ => Operand.literal hit⟩
     | none => none
 
-def elements : (es : List Expr) → Option (PLift (∀ w, Elements w r (fun c => c.region ≠ peer+1) env es))
+def elements : (es : List Expr) → Option (PLift (∀ w, Elements w r reads env es))
   | [] => some ⟨fun _ => Elements.nil⟩
   | e :: es => do
     if plain : e.argument.1 = false then
-      let ⟨head⟩ ← check e
+      let ⟨head⟩ ← checkWith e
       let ⟨tail⟩ ← elements es
       return ⟨fun w => Elements.cons plain (head w) (tail w)⟩
     else none
 
-def fields : (ps : List PropDef) → Option (PLift (∀ w, Fields w r (fun c => c.region ≠ peer+1) env ps))
+def fields : (ps : List PropDef) → Option (PLift (∀ w, Fields w r reads env ps))
   | [] => some ⟨fun _ => Fields.nil⟩
   | .init k v :: ps => do
-    let ⟨key⟩ ← check k
-    let ⟨value⟩ ← check v
+    let ⟨key⟩ ← checkWith k
+    let ⟨value⟩ ← checkWith v
     let ⟨tail⟩ ← fields ps
     return ⟨fun w => Fields.init (key w) (value w) (tail w)⟩
   | _ => none
 end
 end
+
+def check (r peer : Nat) (env : Env) :=
+  checkWith r (fun c => c.region ≠ peer+1) env
 
 /-- Syntax and linked ownership determine locality independently of the
 host world and budget. The same evidence is usable after suspension. -/
