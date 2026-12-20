@@ -390,3 +390,7 @@ bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}
   "$p":{selector_realization,graph_realization,legacy_holds,operations_startup_transfer}_axioms_test \
   "$p"/debug/plain_trust:{live_alias,alias_resolution_axioms}_test
 ```
+
+Run `writable_intrinsic_snapshot_test` for both visible writes and replacement
+inside a call. The latter reads through a copied receiver. Require refusal
+or the original export in a fresh Node process.

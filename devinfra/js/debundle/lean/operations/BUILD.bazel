@@ -321,13 +321,15 @@ js_test(
     data = [
         "fixtures/writable_intrinsic/alias/entry.mjs",
         "fixtures/writable_intrinsic/alias/operations.json",
+        "fixtures/writable_intrinsic/opaque/entry.mjs",
+        "fixtures/writable_intrinsic/opaque/operations.json",
         "fixtures/writable_intrinsic/snapshot/entry.mjs",
         "fixtures/writable_intrinsic/snapshot/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "writable_intrinsic_test.mjs",
     env = {
-        "FIXTURES": "snapshot,alias",
+        "FIXTURES": "snapshot,alias,opaque",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )
@@ -2768,6 +2770,7 @@ lean_library(
         ":operations_private_throw_audit",
         ":operations_projected_stop",
         ":operations_rotation_observation",
+        ":operations_schedule_capture",
         ":operations_schedule_evidence",
         ":operations_schedule_prepare",
         ":operations_seed_read_pivot",
@@ -2926,6 +2929,18 @@ lean_library(
     deps = [
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+lean_library(
+    name = "operations_schedule_capture",
+    testonly = False,
+    srcs = ["Operations/Schedule/Capture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_fragment",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
     ],
 )
 

@@ -19,6 +19,7 @@ public import Operations.RotationObservation
 public import Operations.WeakMapMachine
 public import Operations.Schedule.Evidence
 import Operations.Schedule.Prepare
+import Operations.Schedule.Capture
 public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.Modules.LinkWorld
@@ -398,42 +399,6 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
       done := done + 1
   return none
 
-/-- A declaration that captures the writable method via the stable-read rule.
-Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
-private def capturesDefiner : CoreJS.Stmt → Bool
-  | .decl _ _ (.get (.prim (.globalRef name) []) (.str key)) =>
-    let method := StableIntrinsic.objectDefineProperty
-    name == method.binding.name && key == (method.property.key : JSString)
-  | _ => false
-
-/-- An inert unit, literal initializer or closure creation cannot replace a
-realm method or invoke a setter. Do not extend this to arbitrary computed
-keys or property reads: their coercions and getters can run supplied code. -/
-private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
-  stmt.inert || match stmt with
-    | .decl _ _ e => e.isLiteral || (e matches .func _)
-    | _ => false
-
-/-- Record the preceding capture for each potentially effectful unit, including
-captures themselves. An exchange inside one interval is left to the normal
-checker. Crossing a capture in either direction changes at least one pair. -/
-private def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
-  let mut previous := none
-  let mut result := []
-  for u in units do
-    unless transparentToCapture u.stmt do
-      result := (u.id, previous) :: result
-      if capturesDefiner u.stmt then previous := some u.id
-  return result
-
-private def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
-  unless source.any (fun u => capturesDefiner u.stmt) do return none
-  let intervals := Std.HashMap.ofList (captureIntervals source)
-  for (id, previous) in captureIntervals candidate do
-    unless intervals[id]? == some previous do
-      return some id
-  return none
-
 /-- Explain the first displaced declaration on the authored rows. A
 diagnostic never provides evidence for accepting an exchange. -/
 private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
@@ -637,7 +602,7 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
     (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let some id := captureConflict? rows.before.full rows.after.full |
+  let some id := Schedule.captureConflict? rows.before.full rows.after.full |
     return ← checkUnder promises pair rows allowInitializerSwap incoming
   let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
   let checked ← (checkUnder (promises.filter keep) pair rows allowInitializerSwap incoming).mapError fun refusal =>
