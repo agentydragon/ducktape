@@ -20,6 +20,7 @@ const (
 	ActionSubmitInput       = "submit_input"
 	ActionDispatcherSession = "get_session"
 	ActionListSessions      = "list_sessions"
+	ActionGitHubWatch       = "get_github_watch"
 	ActionGetDispatch       = "get_dispatch"
 	ActionCancelInput       = "cancel_input"
 	ActionInterruptTurn     = "interrupt_turn"
@@ -91,6 +92,11 @@ type DispatcherSessionArgs struct {
 	SessionID string `json:"session_id" jsonschema:"minLength=1"`
 }
 
+type GitHubWatchArgs struct {
+	SessionID      string    `json:"session_id" jsonschema:"minLength=1,maxLength=200"`
+	SubscriptionID uuid.UUID `json:"subscription_id"`
+}
+
 type GetDispatchArgs struct {
 	CommandID string `json:"command_id" jsonschema:"minLength=1"`
 }
@@ -126,6 +132,7 @@ type Inputs struct {
 	SubmitInput       catalog.Input[SubmitInputArgs]
 	DispatcherSession catalog.Input[DispatcherSessionArgs]
 	ListSessions      catalog.Input[ListSessionsArgs]
+	GitHubWatch       catalog.Input[GitHubWatchArgs]
 	GetDispatch       catalog.Input[GetDispatchArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
@@ -156,6 +163,11 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.DispatcherSession, err = catalog.NewServiceInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
 		"Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
 		"Get Dispatcher Session", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.GitHubWatch, err = catalog.NewServiceInput[GitHubWatchArgs](patternBudget, ActionGitHubWatch,
+		"Read the last observed branch head or PR state, mergeability, checks and reviews from an active GitHub subscription owned by your Identity. Use the Session ID and subscription ID from notifications. Check each freshness timestamp; missing or stale data is advisory. Does not refresh GitHub.",
+		"Read GitHub watch", readOnly); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.GetDispatch, err = catalog.NewServiceInput[GetDispatchArgs](patternBudget, ActionGetDispatch,
@@ -198,6 +210,7 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
 		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
 		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
+		inputs.GitHubWatch.Name():       inputs.GitHubWatch.Definition(),
 		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
 		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
 		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),

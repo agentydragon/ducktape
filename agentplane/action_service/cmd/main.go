@@ -545,6 +545,20 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		defer conn.Close()
 		callerPeers.History = historypb.NewHistoryServiceClient(conn)
 	}
+	var visibility policies.ObserverVisibility
+	var hintClient readspb.GitHubHintsClient
+	var hints githubHints
+	if peer := c.settings.GetGithubObserver(); peer != nil {
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("GitHub Observer: %w", err)
+		}
+		defer conn.Close()
+		visibility.Client = readspb.NewGitHubReadsClient(conn)
+		hintClient = readspb.NewGitHubHintsClient(conn)
+		hints = make(githubHints, 1)
+		callerPeers.Observations = readspb.NewGitHubObservationsClient(conn)
+	}
 	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {
 		return err
@@ -579,18 +593,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer unsubscribe()
 	}
-	var visibility policies.ObserverVisibility
-	var hintClient readspb.GitHubHintsClient
-	var hints githubHints
-	if peer := c.settings.GetGithubObserver(); peer != nil {
-		conn, err := dial(peer)
-		if err != nil {
-			return fmt.Errorf("GitHub Observer: %w", err)
-		}
-		defer conn.Close()
-		visibility.Client = readspb.NewGitHubReadsClient(conn)
-		hintClient = readspb.NewGitHubHintsClient(conn)
-		hints = make(githubHints, 1)
+	if hints != nil {
 		for key, group := range c.actionGroups.Groups() {
 			if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
 				byGroup[key] = hintingExecutor{Executor: supervisors[key], contracts: binding.PresentationContracts, hints: hints}
