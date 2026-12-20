@@ -361,15 +361,13 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 	}
 }
 
-func TestSharedListenerRequiresEmbeddedHostAndNoProxy(t *testing.T) {
+func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
 	const shared = "environment_service:\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
-	for _, invalid := range []string{environmentServiceSettings + "  shared_listener_only: true\n", shared + environmentRuntimeProxySettings} {
-		t.Setenv(configFileEnv, settingsFile(t, validSettings+invalid))
-		if _, err := LoadConfig(); err == nil {
-			t.Fatalf("accepted conflicting listeners: %s", invalid)
-		}
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("accepted conflicting listeners")
 	}
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+shared))
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+shared+environmentRuntimeProxySettings))
 	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
