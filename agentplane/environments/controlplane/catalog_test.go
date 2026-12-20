@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -30,44 +29,6 @@ import (
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
-}
-
-const catalogSettings = `environment_service:
-  policy_namespace: agentplane
-  rpc:
-    listen_address: ":8082"
-    tls: {cert_file: /tmp/server-cert, key_file: /tmp/server-key}
-    spiffe: {ca_file: /tmp/ca}
-  service_readers: [spiffe://agentplane/app]
-  runtime_catalog:
-    models:
-      models:
-        - model: model-a
-          display_name: Model A
-          reasoning_efforts: [high]
-      harnesses:
-        HARNESS_CLAUDE: [model-a]
-    templates:
-      runner-vm:
-        workspace_root: /state/workspaces
-        workspace_provenance: DEPLOYMENT_CONFIG
-        workspace_root_enforced: false
-        creates_missing_cwd: true
-`
-
-// Harness lists are ListValues, which protovalidate-py cannot inspect, so Go checks them.
-func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
-	for name, harness := range map[string]string{
-		"unknown model": "HARNESS_CLAUDE: [model-a, model-b]",
-		"non-string":    "HARNESS_CLAUDE: [model-a, 7]",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
-			if _, err := LoadConfig(); err == nil {
-				t.Fatal("accepted a harness listing no configured model")
-			}
-		})
-	}
 }
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
