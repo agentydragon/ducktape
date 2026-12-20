@@ -1,13 +1,13 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
-    name = "controlplane",
+    name = "component",
     srcs = [
         "config.go",
         "server.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/controlplane",
-    visibility = ["//agentplane/controlplane/cmd:__pkg__"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/component",
+    visibility = ["//agentplane/controlplane:__pkg__"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/controlplane",
@@ -27,17 +27,14 @@ go_library(
         "//agentplane/policy/sessionaccess",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",
-        "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
         "//agentplane/protosettings",
-        "//agentplane/servicecmd",
         "//agentplane/session_dispatcher:config_go_proto",
         "//agentplane/session_dispatcher/dispatcher",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/session_dispatcher/dispatcher/wake",
         "//agentplane/session_dispatcher/internal/sandboxinventory",
         "//agentplane/session_dispatcher/internal/store",
-        "//agentplane/session_dispatcher/migrations",
         "//agentplane/watchhealth",
         "@io_k8s_apimachinery//pkg/util/sets",
         "@org_golang_google_grpc//:grpc",
@@ -46,7 +43,6 @@ go_library(
         "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//keepalive",
         "@org_golang_google_grpc//status",
-        "@org_golang_x_sync//errgroup",
     ],
 )
 
@@ -57,7 +53,7 @@ go_test(
         "duration_test.go",
         "startup_test.go",
     ],
-    embed = [":controlplane"],
+    embed = [":component"],
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",

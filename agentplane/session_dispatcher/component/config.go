@@ -1,4 +1,4 @@
-package controlplane
+package component
 
 import (
 	"errors"
@@ -18,40 +18,43 @@ import (
 )
 
 const (
-	settingPrefix            = "AGENTPLANE_SESSIONS_"
-	dispatcherDatabaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL"
-	identityClaimsEnabled    = "enabled"
+	settingPrefix         = "AGENTPLANE_SESSIONS_"
+	DatabaseURLEnv        = settingPrefix + "DISPATCHER_DATABASE_URL"
+	identityClaimsEnabled = "enabled"
 )
 
-// config is the settings file (config.proto) plus the database URL, which a Secret supplies through
+// Config is the settings file (config.proto) plus the database URL, which a Secret supplies through
 // AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
-type config struct {
+type Config struct {
 	settings       *dispatcherconfig.Settings
 	databaseURL    string
 	environments   *controlplane.Config
 	environmentAPI <-chan controlplane.EnvironmentAPI
 }
 
-func loadConfig() (config, error) {
+func (c Config) DatabaseURL() string                { return c.databaseURL }
+func (c Config) Environments() *controlplane.Config { return c.environments }
+
+func LoadConfig() (Config, error) {
 	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
 	if path == "" {
-		return config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
+		return Config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
 	}
 	settings := &dispatcherconfig.Settings{}
 	if err := protosettings.Load(path, settings); err != nil {
-		return config{}, protosettings.Redact("Control Plane", err)
+		return Config{}, protosettings.Redact("Control Plane", err)
 	}
-	c := config{settings: settings, databaseURL: os.Getenv(dispatcherDatabaseURLEnv)}
+	c := Config{settings: settings, databaseURL: os.Getenv(DatabaseURLEnv)}
 	if err := c.validate(); err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 	if settings.GetEmbedEnvironments() {
 		env, err := controlplane.LoadConfig()
 		if err != nil {
-			return config{}, fmt.Errorf("embedded Environments: %w", err)
+			return Config{}, fmt.Errorf("embedded Environments: %w", err)
 		}
 		if err := env.ValidateEmbedded(settings.GetSandboxNamespace()); err != nil {
-			return config{}, err
+			return Config{}, err
 		}
 		c.environments = &env
 		c.environmentAPI = env.ShareAPI()
@@ -61,7 +64,7 @@ func loadConfig() (config, error) {
 
 // validate checks what config.proto cannot express: SPIFFE caller grammar, the delegation method table, the
 // PolicyService peer and the database URL. Its errors never echo the database URL.
-func (c config) validate() error {
+func (c Config) validate() error {
 	s := c.settings
 	if err := auth.ValidateServiceCallers(s.GetDispatcherServiceCallers()); err != nil {
 		return fmt.Errorf("dispatcher_service_callers: %w", err)
@@ -87,15 +90,15 @@ func (c config) validate() error {
 	return c.policyService().Validate(peertls.SessionsURI)
 }
 
-func (c config) policyService() identitycache.Peer {
+func (c Config) policyService() identitycache.Peer {
 	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
 }
 
-func (c config) gatewayTLS() *peertls.ClientTLS {
+func (c Config) gatewayTLS() *peertls.ClientTLS {
 	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
 }
 
-func (c config) environmentServiceTarget() string {
+func (c Config) environmentServiceTarget() string {
 	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
 }
 
@@ -105,7 +108,7 @@ type durations struct {
 	mailboxNoticeQuiet, mailboxNoticeMaxWait, runnerRequestTimeout        time.Duration
 }
 
-func (c config) durations() durations {
+func (c Config) durations() durations {
 	s := c.settings
 	return durations{
 		identityClaimSyncInterval: protosettings.DurationOr(s.GetIdentityClaimSyncInterval(), 0),

@@ -1,8 +1,6 @@
-package controlplane
+package component
 
 import (
-	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -34,7 +32,7 @@ policy_service:
 
 const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions"
 
-var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
+var loadTestConfig = configtest.FileLoader(settingPrefix, LoadConfig, databaseURLEnv)
 
 func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
@@ -137,10 +135,10 @@ func TestDatabaseURLIsARequiredPostgreSQLURL(t *testing.T) {
 }
 
 func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, []string{databaseURLEnv}); err == nil {
+	if _, err := configtest.Load(t, settingPrefix, LoadConfig, []string{databaseURLEnv}); err == nil {
 		t.Fatal("started without a settings file path")
 	}
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, []string{
+	if _, err := configtest.Load(t, settingPrefix, LoadConfig, []string{
 		settingPrefix + "CONFIG_FILE=/settings/file/does/not/exist", databaseURLEnv,
 	}); err == nil {
 		t.Fatal("started without the required settings file")
@@ -270,31 +268,5 @@ func TestEmbeddedRequiresSeparateSettings(t *testing.T) {
 	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
 	if _, err := loadTestConfig(t, requiredFile+"embed_environments: true\n"); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
 		t.Fatalf("expected missing Environments settings, got %v", err)
-	}
-}
-
-func TestCombinedFailureDrainsSibling(t *testing.T) {
-	failure := errors.New("listener failed")
-	drained := make(chan struct{})
-	err := runTogether(t.Context(), func(ctx context.Context) error {
-		<-ctx.Done()
-		close(drained)
-		return ctx.Err()
-	}, func(context.Context) error { return failure })
-	if !errors.Is(err, failure) {
-		t.Fatalf("lost startup error: %v", err)
-	}
-	select {
-	case <-drained:
-	default:
-		t.Fatal("returned before Dispatcher drained")
-	}
-}
-
-func TestEmbeddedControllerRequiresSettings(t *testing.T) {
-	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
-	const api = "embed_environments: true\n"
-	if _, err := loadTestConfig(t, requiredFile+api); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
-		t.Fatalf("Embedded mode must load the Environment listener settings: %v", err)
 	}
 }

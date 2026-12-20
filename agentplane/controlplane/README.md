@@ -3,8 +3,8 @@
 Build `//agentplane/controlplane/cmd:control-plane`. The deployment still consumes
 `//agentplane/session_dispatcher:image`. Its entrypoint is `/usr/local/bin/control-plane`.
 
-- [Process wiring](../session_dispatcher/controlplane/) owns startup, migrations and admission.
-  It lives under Session Dispatcher for access to its Go internal packages.
+- [Process wiring](process.go) owns startup, migrations and coordinated shutdown.
+  The [Dispatcher component](../session_dispatcher/component/) configures the listener and admission.
 - [Session Dispatcher](../session_dispatcher/) owns durable admission and delivery.
 - [Environments](../environments/controlplane/) owns inventory, reconciliation and lifecycle.
   Runtime Gateway remains a separate process.
