@@ -150,12 +150,12 @@ def Checked.checkShared (v : Checked state config) : Except String (PLift v.Shar
 
 open SelectorReadback SelectorRealization
 
-variable {input : GraphInput} {initial : GraphState} {existing : List String} {mode enabled : Bool}
-  {scan : Facts} {run : Selection initial existing mode} {plan : Plan run scan enabled}
+variable {input : GraphInput} {initial : GraphState} {existing : List String} {enabled : Bool}
+  {scan : Facts} {run : Selection initial existing} {plan : Plan run scan enabled}
 
 /-- The original owner positions survive fallback. Every attempted rename
 reserves a position after all owners, including refused ones. -/
-def acceptedIds (index : Receipt.Index) (run : Selection initial existing mode)
+def acceptedIds (index : Receipt.Index) (run : Selection initial existing)
     (plan : Plan run scan enabled) : List Nat :=
   run.steps.toList.flatMap index.ids ++
     (plan.rows.zipIdx (index.size + 1)).filterMap fun ((_, why), n) =>

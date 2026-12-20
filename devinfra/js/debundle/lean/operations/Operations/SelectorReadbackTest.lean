@@ -100,7 +100,7 @@ private def omissions : IO Unit := do
   for subset in [#[direct], #[structural]] do
     let (_, other, _) ← IO.ofExcept (resolve source subset)
     let steps ← IO.ofExcept (Resolved.steps input [other] [])
-    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     if (SelectorCoverage.check [checked] run).isOk then
       throw (IO.userError "accepted a partial selector layout")
   let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
@@ -114,8 +114,8 @@ private def controls : IO Unit := do
     #[member "left" "a" "a", member "right" "b" "b"])
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let (batch, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
-  let ops := operations false steps
+  let (batch, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let ops := operations steps
   let _ ← IO.ofExcept (check [chunk] batch.moves ops batch.state)
   unless batch.moves.map (·.operation.units) == [[0], [1]] do
     throw (IO.userError "expected two singleton owners")
@@ -126,7 +126,7 @@ private def controls : IO Unit := do
   let swapped := { chunk with placement := { chunk.placement with ownership := stale } }
   if (check [swapped] batch.moves ops batch.state).isOk then
     throw (IO.userError "swapped resolver ordinals passed with an unchanged graph")
-  if (check [chunk] batch.moves (operations false (steps.map fun step => { step with moves := step.moves.reverse })) batch.state).isOk then
+  if (check [chunk] batch.moves (operations (steps.map fun step => { step with moves := step.moves.reverse })) batch.state).isOk then
     throw (IO.userError "batch assembly reordered the accepted owners")
 
 open CoreJS CoreJS.LinkedBehavior
@@ -138,7 +138,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chosen] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+  let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   let edits := renames run.moves
   let facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
   let names ← IO.ofExcept ((edits.foldlM Names.push (unchanged run.state facts (renameClaims edits))).mapError
@@ -164,7 +164,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
       let target ← IO.ofExcept state.layout.link
       let ⟨matched⟩ ← IO.ofExcept (checkStartup completed ⟨⟨link, target⟩, state.layout.proof⟩ exactRun)
       have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
-      let ops := operations false steps
+      let ops := operations steps
       let _ ← IO.ofExcept (check [chosen] run.moves ops state)
       return (check [expected] run.moves ops state).map fun _ => ()
     else

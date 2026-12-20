@@ -25,14 +25,14 @@ private def stage (root : System.FilePath) (label : String) (author : GraphState
 
 /-- Invoke the production callback with a successful logical-program
 comparison. The physical checker must still validate the staged files. -/
-private def gate {ps input initial existing mode}
+private def gate {ps input initial existing}
     (initialized : GraphState.init ps entry input = .ok initial)
     (chosen : SelectorResolution.Checked input)
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
   let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
   let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
-    (operations mode run.steps.toList) plan.names.state
+    (operations run.steps.toList) plan.names.state
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
       (fun _ => GraphRealization.check input initial plan.names.state tree)
@@ -69,7 +69,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
@@ -94,7 +94,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     let edits ← IO.ofExcept ((edit run).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
     let staged := gate initialized chosen run plan

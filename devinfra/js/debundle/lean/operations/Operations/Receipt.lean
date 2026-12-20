@@ -52,9 +52,8 @@ def index (steps : List Resolved.Step) : Index :=
 def Index.ids (index : Index) (step : Resolved.Step) : List Nat :=
   (keys step).map fun key => index[key]!
 
-def checks (index : Index) (sequential : Bool) (steps : List Resolved.Step) : List Check :=
-  if sequential then steps.map fun s => ⟨index.ids s, s.operation⟩
-  else if steps.isEmpty then []
+def checks (index : Index) (steps : List Resolved.Step) : List Check :=
+  if steps.isEmpty then []
   else [⟨steps.flatMap index.ids, Resolved.Step.batch steps⟩]
 
 def finalMoves (steps : List Resolved.Step) : List Resolved.Move :=
@@ -66,7 +65,7 @@ structure BatchAttempt where
   moves : List Resolved.Move
 
 def attempt (index : Index) (steps : List Resolved.Step) : Option BatchAttempt := do
-  return ⟨← (checks index false steps).head?, finalMoves steps⟩
+  return ⟨← (checks index steps).head?, finalMoves steps⟩
 
 /-- State captured before startup. Replayed transitions and their layout
 levels are per check; decisions are per original request. -/

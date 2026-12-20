@@ -108,8 +108,8 @@ def historiesEq : SyntaxMatch.MatchEq Histories
     let ⟨second⟩ ← DecisionPrefix.historyEq b e
     return ⟨first ▸ second ▸ rfl⟩
 
-def check {initial existing mode input sources}
-    {run : Selection initial existing mode} {scan enabled} {plan : Plan run scan enabled}
+def check {initial existing input sources}
+    {run : Selection initial existing} {scan enabled} {plan : Plan run scan enabled}
     {tree actual output}
     (files : Installed (input := input) sources run plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed) :

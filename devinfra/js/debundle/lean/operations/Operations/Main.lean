@@ -604,13 +604,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match chunkFacts[file.name]? with
     | some facts => facts
     | none => RenameFacts.ofNodes file.nodes
-  let publish {mode : Bool}
-      (run : SelectorReadback.Selection init existing mode)
+  let publish
+      (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
-      (SelectorReadback.operations mode run.steps.toList) names.state)
+      (SelectorReadback.operations run.steps.toList) names.state)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
       throw (IO.userError "accepted move differs from the authored binding or alias")
     let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
@@ -653,12 +653,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
       return .error { r with refusal := why }
-  let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps))
+  let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     report.set { index, moves := resolved
                  batchAttempt := Receipt.attempt index steps }
   let (run, found) ← ofLog refusal result
-  let checks := Receipt.checks index false run.steps.toList
+  let checks := Receipt.checks index run.steps.toList
   let history : Receipt.History := { index, checks, moves := Receipt.finalMoves run.steps.toList }
   report.set history
   -- Renames are numbered after all owners and import-only requests.

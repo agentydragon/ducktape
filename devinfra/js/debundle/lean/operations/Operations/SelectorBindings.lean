@@ -14,9 +14,9 @@ open CoreJS CoreJS.LinkedBehavior ModuleFiles Resolved SelectorReadback Selector
 open DisplayMove (inspectValue verify)
 open PublicIdentity (Cells)
 
-variable {initial : GraphState} {existing : List String} {mode : Bool} {input : GraphInput}
+variable {initial : GraphState} {existing : List String} {input : GraphInput}
     {sources : List (SelectorResolution.Checked input)}
-    {run : Selection initial existing mode}
+    {run : Selection initial existing}
     {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
     {tree : Readback} {actual : Except String Program} {output : Program}
     {w : World} {d : Display} {fuel : Nat}

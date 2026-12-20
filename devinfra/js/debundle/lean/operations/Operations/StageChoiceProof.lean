@@ -13,8 +13,8 @@ including both normal startup cuts at its own display. -/
 public theorem Bound.selected {s steps ms rows order a ps input tree w fuel}
     {run : InstalledStartup.Receipt ps input s (PreparedReadback.view s a.parts) tree w fuel}
     (h : Bound steps ms rows order a run) :
-    ∃ sel : Selection s [] false,
-      execute s [] false steps = .ok (sel, #[some (.allOutcomes, ms)]) ∧
+    ∃ sel : Selection s [],
+      execute s [] steps = .ok (sel, #[some (.allOutcomes, ms)]) ∧
       sel.steps = steps.toArray ∧ BatchSelection.Picked s [] ms rows order (.ok (false,sel.state)) ∧
       sel.state.layout.installed = run.program ∧
       sel.state.startupDisplay = (PreparedReadback.view s a.parts).startupDisplay ∧

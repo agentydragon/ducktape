@@ -10,7 +10,7 @@ namespace EsmSplit.Approaches.Operations.SelectorRealization
 
 open CoreJS ModuleFiles Resolved SelectorReadback SelectorCoverage
 
-variable {initial : GraphState} {existing : List String} {mode : Bool} {input : GraphInput}
+variable {initial : GraphState} {existing : List String} {input : GraphInput}
 
 /-- Read each static request from the staged syntax, resolving it relative
 to its physical importer. Do not use the graph planner's import table. -/
@@ -51,10 +51,10 @@ def checkRequests (layout : CompleteLayout) (tree : Readback) :
 A keep-going move subset can have fewer aliases than the original attempt. -/
 def facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
 
-abbrev Edits (run : Selection initial existing mode) :=
+abbrev Edits (run : Selection initial existing) :=
   Names run.state facts (renameClaims (renames run.moves))
 
-def edit (run : Selection initial existing mode) : Except RenameRefusal (Edits run) :=
+def edit (run : Selection initial existing) : Except RenameRefusal (Edits run) :=
   (renames run.moves).foldlM Names.push (unchanged run.state facts _)
 
 /-- Remove the duplicate-claim guard only *after* it succeeded. -/
@@ -166,15 +166,15 @@ private def checkFresh (state : GraphState) : Except String (PLift (Fresh state)
 abbrev Routed := RoutedAs facts (fun _ alias => alias.2)
 
 variable {sources : List (SelectorResolution.Checked input)}
-  {run : Selection initial existing mode}
+  {run : Selection initial existing}
   {edits : Edits run} {tree : Readback}
 
 structure Evidence (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     {scan : Facts} {claims : RenameClaims} (edits : Names run.state scan claims) (tree : Readback) : Prop where
   covered : Covers sources run
   intent : SelectorResolution.Published sources run edits (GraphRealization.decode input edits.state tree)
-  physical : GraphRealization.Realized input initial edits.state (operations mode run.steps.toList) tree
+  physical : GraphRealization.Realized input initial edits.state (operations run.steps.toList) tree
   safe : ∀ part ∈ edits.state.checked.parts,
     (∀ x, (scan part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
     ∀ x, (scan part.file).namedInBody.contains x → part.renames.display x = x
@@ -184,7 +184,7 @@ structure Evidence (sources : List (SelectorResolution.Checked input))
 private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
     {edits : Names run.state scan claims} (initialized : GraphState.init ps entry input = .ok initial)
     (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
     (fresh : Fresh run.state) :
@@ -212,7 +212,7 @@ owner's label is not the same accepted edit. -/
 def label (r : Rename) := (r.chunk, r.owner, r.operation)
 
 structure Sound (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     (edits : Edits run) (tree : Readback) : Prop
     extends Evidence sources run edits tree where
   editsMatch : edits.kept.toList.map label = (renames run.moves).map label
@@ -220,7 +220,7 @@ structure Sound (sources : List (SelectorResolution.Checked input))
 
 theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
     (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
     (fresh : Fresh run.state)
@@ -233,12 +233,12 @@ theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok ini
 table is trusted, and neither a trace nor successful startup is required. -/
 def check {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
     (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     (edits : Edits run) (tree : Readback) :
     Except String (PLift (Sound sources run edits tree)) := do
   let ⟨covered⟩ ← SelectorCoverage.check sources run
   let ⟨agree⟩ ← SelectorReadback.check (sources.map (·.chunk)) run.moves
-    (operations mode run.steps.toList) edits.state
+    (operations run.steps.toList) edits.state
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained sources run.moves = true)) |
     throw "stale selector intent"
   let .isTrue matched := (inferInstance : Decidable
@@ -254,10 +254,10 @@ collision, and only from the moves retained after owner retries. -/
 def requests (enabled : Bool) (moves : List Move) : List Rename :=
   if enabled then renames moves else []
 
-abbrev Plan (run : Selection initial existing mode) (scan : Facts) (enabled : Bool) :=
+abbrev Plan (run : Selection initial existing) (scan : Facts) (enabled : Bool) :=
   Decisions (unchanged run.state scan (renameClaims (requests enabled run.moves))) (requests enabled run.moves)
 
-def planEdits (run : Selection initial existing mode) (scan : Facts) (enabled keepGoing : Bool) :
+def planEdits (run : Selection initial existing) (scan : Facts) (enabled keepGoing : Bool) :
     Except (Nat × RenameRefusal) (Plan run scan enabled) :=
   decideEdits keepGoing (unchanged run.state scan (renameClaims (requests enabled run.moves)))
     (requests enabled run.moves)
@@ -271,7 +271,7 @@ def spelling (kept : List Rename) : Move → String × String → String :=
 /-- Evidence attached to the very same staged tree and decoder result
 used by the startup gate. An opaque preview earns only selector readback. -/
 structure Staged (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (tree : Readback) (actual : Except String Program) : Prop where
   covered : Covers sources run
@@ -287,7 +287,7 @@ structure Staged (sources : List (SelectorResolution.Checked input))
 def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) plan.names.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) plan.names.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program)
     (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
@@ -322,7 +322,7 @@ theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan e
 a strict graph readback this certifies the files only: startup needs
 separate execution evidence. A preview cannot supply the full input. -/
 structure Installed (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode)
+    (run : Selection initial existing)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (tree : Readback) (actual : Except String Program) (output : Program) : Prop where
   staged : Staged sources run plan tree actual

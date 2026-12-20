@@ -8,7 +8,7 @@ namespace EsmSplit.Approaches.Operations.SelectorCoverage
 
 open SelectorReadback Resolved
 
-variable {initial : GraphState} {existing : List String} {mode : Bool} {input : GraphInput}
+variable {initial : GraphState} {existing : List String} {input : GraphInput}
 
 abbrev Owner := String × String
 
@@ -34,14 +34,14 @@ def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
 /-- The published moves contain exactly the requested owners, once each.
 The same move list must carry their resolved ordinals and readable names. -/
 structure Covers (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing mode) : Prop where
+    (run : Selection initial existing) : Prop where
   owners : (requestedOwners sources).eraseDups.Perm (run.moves.map key)
   unique : (run.moves.map key).Nodup
   rows : requested (sources.map (·.chunk)) run.moves =
     .ok ((run.moves.map (·.operation)).map PlacementIntent.selection)
   members : run.moves.all (membersAgree (sources.map (·.chunk))) = true
 
-def check (sources : List (SelectorResolution.Checked input)) (run : Selection initial existing mode) :
+def check (sources : List (SelectorResolution.Checked input)) (run : Selection initial existing) :
     Except String (PLift (Covers sources run)) := do
   let .isTrue owners := (inferInstance : Decidable
     ((requestedOwners sources).eraseDups.Perm (run.moves.map key))) |
@@ -58,7 +58,7 @@ def check (sources : List (SelectorResolution.Checked input)) (run : Selection i
       throw "selector member names differ from resolved ownership"
     throw "published selection differs from resolved ownership"
 
-variable {sources : List (SelectorResolution.Checked input)} {run : Selection initial existing mode}
+variable {sources : List (SelectorResolution.Checked input)} {run : Selection initial existing}
 
 theorem Covers.required (proof : Covers sources run) {k : Owner} (wanted : k ∈ requestedOwners sources) :
     ∃ m ∈ run.moves, key m = k :=

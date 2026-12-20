@@ -13,16 +13,16 @@ open Resolved SelectorReadback
 variable {s next : GraphState} {existing : List String} {steps : List Step}
   {ms : List MoveOperation} {rows : List (String × List String)} {order : BatchOrder}
 
-/-- A tagged inner winner determines the entire non-sequential execute result,
+/-- A tagged inner winner determines the entire atomic execute result,
 including the original resolved steps and the level attached to the batch. -/
 theorem execute_picked {flag : Bool} (ne : steps ≠ [])
     (op : Step.batch steps = .batch ms rows order)
     (picked : BatchSelection.Picked s existing ms rows order (.ok (flag,next))) :
-    ∃ run : Selection s existing false,
-      execute s existing false steps = .ok (run, #[some (next.layout.strength, ms)]) ∧
+    ∃ run : Selection s existing,
+      execute s existing steps = .ok (run, #[some (next.layout.strength, ms)]) ∧
       run.state = next ∧ run.steps = steps.toArray := by
   have applied : s.apply (.batch ms rows order) existing = .ok next := (BatchSelection.erase picked).symm
-  have ops : operations false steps = [.batch ms rows order] := by
+  have ops : operations steps = [.batch ms rows order] := by
     cases steps <;> simp_all [operations]
   unfold execute
   split
@@ -44,8 +44,8 @@ theorem plain_execution {ps entry input attempt}
     (ne : steps ≠ []) (op : Step.batch steps = .batch ms rows order)
     (seen : s.inspectBatch existing ms rows order = .ok attempt)
     (full : attempt.resume.get = .ok .allOutcomes) :
-    ∃ run : Selection s existing false,
-      execute s existing false steps = .ok (run, #[some (.allOutcomes, ms)]) ∧
+    ∃ run : Selection s existing,
+      execute s existing steps = .ok (run, #[some (.allOutcomes, ms)]) ∧
       BatchSelection.Picked s existing ms rows order (.ok (false,run.state)) ∧
       run.steps = steps.toArray ∧ run.state.parts = attempt.parts ∧
       run.state.startupUnits = attempt.program.loaded.flatMap (fun m => m.body.map Prod.fst) := by
