@@ -9,25 +9,24 @@ namespace EsmSplit.Approaches.Operations.SelectorReadback
 
 open Resolved
 
-/-- Preserve the frozen chunk rows under either grouping. -/
-def operations (sequential : Bool) (steps : List Step) : List Operation :=
-  if sequential then steps.map Step.operation
-  else if steps.isEmpty then [] else [Step.batch steps]
+/-- Preserve the frozen chunk rows in one atomic batch. -/
+def operations (steps : List Step) : List Operation :=
+  if steps.isEmpty then [] else [Step.batch steps]
 
-structure Selection (initial : GraphState) (existing : List String) (sequential : Bool) where
+structure Selection (initial : GraphState) (existing : List String) where
   steps : Array Step
   state : GraphState
-  ran : applyAll (·.apply · existing) initial (operations sequential steps.toList) = .ok state
+  ran : applyAll (·.apply · existing) initial (operations steps.toList) = .ok state
 
-variable {initial : GraphState} {existing : List String} {sequential : Bool}
+variable {initial : GraphState} {existing : List String}
 
-def Selection.moves (run : Selection initial existing sequential) : List Move :=
+def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
-def execute (initial : GraphState) (existing : List String) (sequential : Bool) (steps : List Step) :
-    Except LogRefusal (Selection initial existing sequential × Array (Option Level)) :=
+def execute (initial : GraphState) (existing : List String) (steps : List Step) :
+    Except LogRefusal (Selection initial existing × Array (Option Level)) :=
   match ran : applyAll (leveled (·.layout.strength) (·.apply · existing))
-      (initial, #[]) (operations sequential steps) with
+      (initial, #[]) (operations steps) with
   | .error why => .error why
   | .ok (state, levels) =>
     .ok (⟨steps.toArray, state, by
@@ -160,15 +159,15 @@ def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operati
 /-- The same decoded program witnesses both the accepted graph execution
 and placement for the original, pre-batch selections after display renames. -/
 structure Published (input : GraphInput) (chunks : List ChunkPlacement)
-    (run : Selection initial existing sequential) (names : Names run.state facts claims)
+    (run : Selection initial existing) (names : Names run.state facts claims)
     (actual : Except String CoreJS.Program) : Prop where
-  exactSelections : Agrees chunks run.moves (operations sequential run.steps.toList) names.state
+  exactSelections : Agrees chunks run.moves (operations run.steps.toList) names.state
   decoded : actual = .ok names.state.checked.program
   selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
 
 theorem published {ps entry input chunks actual} (initialized : GraphState.init ps entry input = .ok initial)
-    (run : Selection initial existing sequential) (names : Names run.state facts claims)
-    (agree : Agrees chunks run.moves (operations sequential run.steps.toList) names.state)
+    (run : Selection initial existing) (names : Names run.state facts claims)
+    (agree : Agrees chunks run.moves (operations run.steps.toList) names.state)
     (read : actual = .ok names.state.checked.program) :
     Published input chunks run names actual := by
   have placed := GraphState.applyAll_placement initialized run.ran

@@ -23,9 +23,9 @@ deriving instance DecidableEq for Step
 /-- Read the batch out of the selection the production selector actually
 returned. The independent inspection supplies the request-order fixture and
 its receipt; it also checks the installed request lists. -/
-private def inspectSelected (current : GraphState) (run : Selection current [] false)
+private def inspectSelected (current : GraphState) (run : Selection current [])
     (expected : List String) : IO Unit := do
-  match batch : operations false run.steps.toList with
+  match batch : operations run.steps.toList with
   | [.batch moves rows order] =>
     match seen : current.inspectBatch [] moves rows order with
     | .error why => throw (IO.userError why.reason)
@@ -64,7 +64,7 @@ public def main : IO Unit := do
     let steps ← IO.ofExcept (Resolved.steps input [main, importer] [⟨"side",side⟩, ⟨"dep",dep⟩])
     unless (steps.flatMap (·.moves)).all (fun m => m.operation.importOrder.order.isEmpty) do
       throw (IO.userError "missing explicit empty owner row")
-    match execute current [] false steps with
+    match execute current [] steps with
     | .error rejected =>
       unless reversed && rejected.refusal.scheduleFailure.isSome do throw (IO.userError rejected.refusal.reason)
     | .ok (run, _) =>

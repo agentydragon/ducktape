@@ -36,7 +36,7 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
     (c : Case) (stale : Option String) (reject : Bool) : IO Unit := do
   let (input,s,_,steps) ← CorpusBatchFixture.loadWithInput fixture c.entry c.config ps profile
   if reject then
-    let .error why := SelectorReadback.execute s [] false steps |
+    let .error why := SelectorReadback.execute s [] steps |
       throw (IO.userError "unexpected selector acceptance")
     unless why.refusal.scheduleFailure.isSome do throw (IO.userError why.refusal.reason)
     IO.println s!"{c.entry}/{c.config}: selector refused: {why.refusal.reason}"
@@ -112,7 +112,7 @@ private def disjointEarly (fixture : System.FilePath) (file : String) : IO Unit 
   unless target a.pair == [0,1,4,2,3] do throw (IO.userError "unexpected early request")
   let cert ← IO.ofExcept (CommonValidator.check a.pair)
   have _full := (cert.exactLayout [.ecmascript]).allOutcomes
-  match file, SelectorReadback.execute s [] false steps with
+  match file, SelectorReadback.execute s [] steps with
   | "constant.mjs", .ok (sel,_) =>
     unless sel.state.startupUnits == [0,1,4,2,3] &&
         (SyntaxMatch.programEq a.candidate sel.state.layout.installed).isSome do

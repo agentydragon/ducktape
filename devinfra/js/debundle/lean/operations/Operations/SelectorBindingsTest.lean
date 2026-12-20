@@ -32,8 +32,8 @@ private abbrev host (answer : Request) : World where
       | _, _ => .unknown "unexpected interaction"
     (request, msg :: log)
 
-private def exercise {initial existing mode input sources}
-    {run : Selection initial existing mode} {scan enabled} {plan : Plan run scan enabled}
+private def exercise {initial existing input sources}
+    {run : Selection initial existing} {scan enabled} {plan : Plan run scan enabled}
     {tree actual output}
     (files : Installed (input := input) sources run plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed)
@@ -120,7 +120,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))
-  let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+  let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   unless run.moves.map (·.operation.units) == [[0, 2], [1, 3]] do throw (IO.userError "wrong owner groups")
   if (planEdits run facts true false).isOk then throw (IO.userError "strict collision accepted")
   let plan ← IO.ofExcept ((planEdits run facts true true).mapError (·.2.reason))
@@ -135,7 +135,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
             renames := part.renames } : OutputPart)
   IO.ofExcept (← certifyOutput parts (out / "emitted") (out / "work") fun tree => pure do
     let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
-    let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves (operations false run.steps.toList) final
+    let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves (operations run.steps.toList) final
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained [chosen] run.moves = true))
       | throw "stale selector"
     let ⟨physical⟩ ← GraphRealization.check input initial final tree

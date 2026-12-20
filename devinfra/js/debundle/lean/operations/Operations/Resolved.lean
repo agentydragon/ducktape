@@ -13,7 +13,7 @@ public section
 
 Freeze one step per chunk. The author supplies the final entry row, so
 moving only a prefix of its owners would require inventing intermediate
-rows. Even sequential execution checks the whole chunk together.
+rows. Check all chunks together in one batch.
 -/
 
 open Lean (Json)
@@ -41,9 +41,6 @@ def Move.toJson (move : Move) : Json :=
 structure Step where
   moves : List Move
   imports : List (String × List String)
-
-def Step.operation (step : Step) : Operation :=
-  .batch (step.moves.map (·.operation)) step.imports
 
 def Step.toJson (step : Step) : Json :=
   match step.moves with

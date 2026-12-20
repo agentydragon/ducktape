@@ -522,18 +522,18 @@ def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
 def retained (sources : List (Checked input)) (moves : List Move) : Bool :=
   sources.all fun source => (pins source.modules).all fun pin => moves.all (carries source pin)
 
-variable {initial : GraphState} {existing : List String} {sequential : Bool}
+variable {initial : GraphState} {existing : List String}
   {facts : Facts} {claims : RenameClaims}
 
-structure Published (sources : List (Checked input)) (run : Selection initial existing sequential)
+structure Published (sources : List (Checked input)) (run : Selection initial existing)
     (edits : Names run.state facts claims) (actual : Except String CoreJS.Program) : Prop where
   graph : SelectorReadback.Published input (sources.map (·.chunk)) run edits actual
   accepted : retained sources run.moves = true
 
 theorem published {ps entry actual} {sources : List (Checked input)}
     (initialized : GraphState.init ps entry input = .ok initial)
-    (run : Selection initial existing sequential) (edits : Names run.state facts claims)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (operations sequential run.steps.toList) edits.state)
+    (run : Selection initial existing) (edits : Names run.state facts claims)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) edits.state)
     (kept : retained (input := input) sources run.moves = true)
     (read : actual = .ok edits.state.checked.program) :
     Published sources run edits actual :=
@@ -541,7 +541,7 @@ theorem published {ps entry actual} {sources : List (Checked input)}
 
 /-- Join a direct authored name to the requested and published selection
 at one original ordinal, even if another declaration has the same value. -/
-theorem Published.selected {sources : List (Checked input)} {run : Selection initial existing sequential}
+theorem Published.selected {sources : List (Checked input)} {run : Selection initial existing}
     {edits : Names run.state facts claims} {actual}
     (proof : Published sources run edits actual)
     {source : Checked input} (present : source ∈ sources)
