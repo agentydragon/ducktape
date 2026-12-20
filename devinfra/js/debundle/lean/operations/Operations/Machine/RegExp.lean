@@ -148,7 +148,7 @@ def factoryReader? (ps : List HostPromise) (s : State World.probe)
     Option (PLift (FactoryReader ps s us vs)) :=
   readerSwap? ps (FactoryWrite ps) (resolveFactoryWith? ps s) s us vs plan
 
-private def row? (ps : List HostPromise) (s : State World.probe) :
+def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
   | (id, .funDecl fn, env) =>
     some ⟨2, {s with region := 0}, by

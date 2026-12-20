@@ -17,10 +17,12 @@ public def main : IO Unit := do
   let p := program [init, read, alloc]
   let q := program [init, alloc, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  let .seed _ := verdict | throw (IO.userError "linked pivot fell back to legacy comparison")
-  unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
+  unless verdict.strength == .allOutcomes do throw (IO.userError "lost exact RegExp allocation")
+  let reverse ← IO.ofExcept (checkProbePair q p)
+  let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] reverse true)
+    | throw (IO.userError "lost inverse RegExp allocation")
   let .machine machine := plan | throw (IO.userError "missing the saved seed/read family")
   have _runs := machine.run
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
@@ -28,9 +30,9 @@ public def main : IO Unit := do
     | throw (IO.userError "expected one exchange position")
   let .error raw := MachineExchange.checkStepsFor
       (LinkedExchange.step? pair.before.ready) work.left work.right (some [i])
-    | throw (IO.userError "fixture no longer needs the weaker pivot route")
-  unless raw.units == [1,2] && first.get.reason == raw.reason do
-    throw (IO.userError "pivot lost the first exact refusal for the crossed read and allocation")
+    | throw (IO.userError "raw adjacent replay unexpectedly certified the allocation")
+  unless raw.units == [1,2] do
+    throw (IO.userError "raw replay lost the crossed read and allocation")
   let oldPrefix := SuspendExchange.checkPrefix work.pair.before.ready 0 work.left work.right (some [i])
   if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
   unless i == 1 do throw (IO.userError "wrong script position")

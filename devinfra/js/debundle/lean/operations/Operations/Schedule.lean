@@ -289,15 +289,12 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return ⟨exported, empty⟩
   if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
-  if !promises.isEmpty && work.left.any (fun u =>
-      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) _)) then
+  if !promises.isEmpty && work.left.any Compose.usesHost then
     if let some placed := Compose.checkFor? (worlds := HostPromise.Worlds promises)
         promises (fun _ hw => hw) work savedBoundary then
       return .ofAdmittedPlacement swap placed (.generated plan)
   else if let some placed := Compose.check? work savedBoundary then
     return .ofMachinePlacement swap placed
-  if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
-    return .ofAdmittedPlacement swap placed (.generated plan)
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then

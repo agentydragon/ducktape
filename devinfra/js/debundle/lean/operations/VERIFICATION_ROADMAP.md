@@ -412,3 +412,6 @@ the complete store and exhaustion below the threshold.
 `constant_call_placement_test` exercises a copied callee in both directions,
 a redirected result cell and a live alias. `reached_call_cut_test` checks
 the same composition under the linked prefix.
+
+`machine_regexp_dispatch_test` checks the shared comparison in both
+directions on the construction audit corpus and with the promise removed.

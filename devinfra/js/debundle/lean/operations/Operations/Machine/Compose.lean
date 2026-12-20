@@ -5,6 +5,7 @@ public import Operations.Machine.CallRow
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.RecordRotation
+public import Operations.Machine.RegExp
 public import Operations.Machine.StringAppendPlacement
 public import Operations.Machine.Prefix
 
@@ -21,6 +22,7 @@ def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.B
     MachineDeclaration.function? s u <|> MachineStringAppendPlacement.retained? s u <|>
     ArithmeticPlacement.row? s u <|>
     DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u <|>
+    MachineObject.check? s u <|> MachineDeclaration.literalObject? s u <|>
     MachinePrefix.computed? s u <|> MachinePrefix.constantCall? s u <|> CallRow.check? s u
 
 def step? {worlds : World → Prop} (ps : List HostPromise)
@@ -28,6 +30,8 @@ def step? {worlds : World → Prop} (ps : List HostPromise)
     (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.BudgetFor worlds s u) := do
   if let some b := row? s u then
     return ⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩
+  if let some b := MachineRegExp.row? ps s u then
+    return ⟨b.threshold, b.next, fun fuel w hw => b.run fuel w (admit w hw)⟩
   RecordRotation.readBudget? ps admit s u
 
 /-- Compare the submitted orders, including all intermediate reads, rather
@@ -57,6 +61,14 @@ def checkFor? {worlds : World → Prop} (ps : List HostPromise)
   JointPlacement.finishMachineFor _ work boundary (fun w hw d n => runs w hw d (n+2))
 
 def check? {p q : Program} := checkFor? (p := p) (q := q) [] noPromises
+
+/-- Only rows whose semantics can consult the host need a conditional family.
+The step proof still checks the actual promise and receiver. -/
+def usesHost (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.get (.prim (.globalRef _) []) _) | .decl _ _ (.new ..)
+  | .decl .var _ (.call (.var _) [.str _]) => true
+  | _ => false
 
 end EsmSplit.Approaches.Operations.Compose
 

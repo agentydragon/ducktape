@@ -1,6 +1,8 @@
 module
 
-import Operations.Machine.RegExpDispatch
+import Operations.Machine.Compose
+
+open EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations.MachineRegExp
 
@@ -17,14 +19,14 @@ private def check (ps : List HostPromise) (s : State World.probe) (us vs : List 
     else if (directReader? ps s us vs plan).isSome then .directReader
     else if (factoryReader? ps s us vs plan).isSome then .factoryReader
     else .miss
-  let actual : Route := match dispatch? ps s us vs plan with
-    | some (.direct _) => .direct
-    | some (.factory _) => .factory
-    | some (.directReader _) => .directReader
-    | some (.factoryReader _) => .factoryReader
-    | none => .miss
-  unless actual == previous && previous == expected do
-    throw (IO.userError s!"dispatch {repr actual}, previous {repr previous}, expected {repr expected}")
+  unless previous == expected do throw (IO.userError s!"unexpected audit {repr previous}")
+  -- The common comparison can prove both directions, even where the
+  -- individual construction lemma was oriented or required a reader.
+  if expected != .miss then
+    for (a,b) in [(us,vs),(vs,us)] do
+      unless (Compose.compareFor? ps (fun _ hw => hw) s a b).isSome do
+        throw (IO.userError s!"missing composed {repr expected} for {a.map (·.id)}")
+      if (Compose.compare? s a b).isSome then throw (IO.userError "missing constructor promise")
 
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "item")])

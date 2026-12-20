@@ -2487,7 +2487,6 @@ lean_library(
         ":operations_constant_call_placement",
         ":operations_machine_capture",
         ":operations_machine_compose",
-        ":operations_machine_regexp_dispatch",
         ":operations_property_read",
         ":operations_static_segment",
     ],
@@ -2500,7 +2499,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Compose.checkFor?",
         "EsmSplit.Approaches.Operations.JointDecision.capture?",
         "EsmSplit.Approaches.Operations.Compose.compare?",
-        "EsmSplit.Approaches.Operations.JointDecision.regexp?",
+        "EsmSplit.Approaches.Operations.Compose.step?",
     ],
     deps = [":operations_joint_decision"],
 )
@@ -2702,19 +2701,11 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "operations_machine_regexp_dispatch",
-    testonly = False,
-    srcs = ["Operations/Machine/RegExpDispatch.lean"],
-    module_system = True,
-    deps = [":operations_machine_regexp"],
-)
-
 executable_test(
     name = "machine_regexp_dispatch_test",
     src = "Operations/Machine/Test/RegExpDispatchTest.lean",
     module_system = True,
-    deps = [":operations_machine_regexp_dispatch"],
+    deps = [":operations_machine_compose"],
 )
 
 lean_library(
@@ -2958,6 +2949,7 @@ lean_library(
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
         ":operations_machine_prefix",
+        ":operations_machine_regexp",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],

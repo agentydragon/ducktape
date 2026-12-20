@@ -68,9 +68,8 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
   if directExchange then
     let rows := OrderedMachine.scheduleRows layout.pair
     let work := MachineFamily.prepare layout.pair rows
-    let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary layout.pair rows).mapError (·.reason))
-    unless (JointDecision.regexp? moved.promises work plan (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome do
+    unless (Compose.checkFor? moved.promises (fun _ hw => hw) work (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome do
       throw (IO.userError "installed native constructor and literal missed the joint placement")
   let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost native RegExp placement")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
