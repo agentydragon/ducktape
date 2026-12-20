@@ -264,6 +264,10 @@ failed equation or shows a discrepancy in native JavaScript.
 
 ## Representation
 
+`Resolved.planSteps` rejects missing or extra member rows before using
+ownership ordinals to select bindings. The readback controls exercise
+both mismatches alongside a complete placement.
+
 [Graph identities](Operations/Graph/Identity.lean) distinguish local ordinals
 from flattened IDs. [Module intake](Operations/Graph/Module.lean) reserves
 dynamic targets before planning. [Replay](Operations/Graph/Replay.lean)
