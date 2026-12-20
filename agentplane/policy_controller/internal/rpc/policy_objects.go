@@ -26,8 +26,96 @@ func recordObject[O policyObject](object O, kind identitystore.PolicyKind) (iden
 	if err != nil {
 		return identitystore.PolicyRecord{}, fmt.Errorf("invalid %s %q UID: %w", kind, object.GetName(), err)
 	}
-	doc, err := json.Marshal(object)
+	doc, err := marshalPolicy(object)
 	return identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: doc}, err
+}
+
+// Admission accepts names, but the JSON types used for new grant specs
+// cannot carry them. Keep resource metadata and status in their API types.
+type storedPin struct {
+	UID uuid.UUID `json:"uid"`
+}
+
+type storedSubject struct {
+	Namespace string     `json:"namespace,omitempty"`
+	Name      string     `json:"name,omitempty"`
+	Identity  *storedPin `json:"identity,omitempty"`
+}
+
+type storedBindingSpec struct {
+	Subject       storedSubject `json:"subject"`
+	ExpiresAt     *metav1.Time  `json:"expiresAt,omitempty"`
+	PolicySetRefs []storedPin   `json:"policySetRefs"`
+}
+
+type storedGrantSpec struct {
+	ServiceAccount policyapi.ServiceAccountTarget `json:"serviceAccount"`
+	ExpiresAt      *metav1.Time                   `json:"expiresAt,omitempty"`
+	RoleSetRefs    []storedPin                    `json:"roleSetRefs"`
+}
+
+type storedGrant[S storedBindingSpec | storedGrantSpec, T policyapi.Status | policyapi.ServiceAccountGrantStatus] struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              S `json:"spec"`
+	Status            T `json:"status,omitempty"`
+}
+
+func checkedPin(name, raw string) (storedPin, error) {
+	uid, err := parseRecordUID(raw)
+	if err != nil || name != "" || raw != uid.String() {
+		return storedPin{}, fmt.Errorf("expected a canonical UID-only grant reference")
+	}
+	return storedPin{UID: uid}, nil
+}
+
+func storedPins(refs []policyapi.SetReference) ([]storedPin, error) {
+	if len(refs) == 0 {
+		return nil, fmt.Errorf("grant requires at least one pinned set")
+	}
+	pins := make([]storedPin, len(refs))
+	for i, ref := range refs {
+		pin, err := checkedPin(ref.Name, ref.UID)
+		if err != nil {
+			return nil, fmt.Errorf("set reference %d: %w", i, err)
+		}
+		pins[i] = pin
+	}
+	return pins, nil
+}
+
+func marshalPolicy(object policyObject) ([]byte, error) {
+	switch obj := object.(type) {
+	case *policyapi.PolicyBinding:
+		pins, err := storedPins(obj.Spec.PolicySetRefs)
+		if err != nil {
+			return nil, err
+		}
+		subject := obj.Spec.Subject
+		dst := storedSubject{Namespace: subject.Namespace, Name: subject.Name}
+		if id := subject.Identity; id != nil {
+			pin, err := checkedPin(id.Name, id.UID)
+			if err != nil {
+				return nil, err
+			}
+			dst.Identity = &pin
+		}
+		return json.Marshal(storedGrant[storedBindingSpec, policyapi.Status]{
+			TypeMeta: obj.TypeMeta, ObjectMeta: obj.ObjectMeta, Status: obj.Status,
+			Spec: storedBindingSpec{Subject: dst, ExpiresAt: obj.Spec.ExpiresAt, PolicySetRefs: pins},
+		})
+	case *policyapi.ServiceAccountGrant:
+		pins, err := storedPins(obj.Spec.RoleSetRefs)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(storedGrant[storedGrantSpec, policyapi.ServiceAccountGrantStatus]{
+			TypeMeta: obj.TypeMeta, ObjectMeta: obj.ObjectMeta, Status: obj.Status,
+			Spec: storedGrantSpec{ServiceAccount: obj.Spec.ServiceAccount, ExpiresAt: obj.Spec.ExpiresAt, RoleSetRefs: pins},
+		})
+	default:
+		return json.Marshal(object)
+	}
 }
 
 func decodeRecords[T any, O interface {
