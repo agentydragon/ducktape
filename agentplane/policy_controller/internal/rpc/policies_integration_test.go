@@ -443,11 +443,20 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
 	wantCode(t, "empty role sets", err, codes.InvalidArgument)
 
+	_, err = f.provider.CreateServiceAccountGrant(ctx, request)
+	wantCode(t, "missing role set", err, codes.NotFound)
+	role, err := f.provider.CreateKubernetesRoleSet(ctx, &policypb.CreateKubernetesRoleSetRequest{
+		Name: "read", IdempotencyKey: "role-set",
+		Spec: &resourcepb.KubernetesRoleSetSpec{Rules: []*resourcepb.KubernetesRule{{Type: "cluster_role_binding", ClusterRole: "read"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, err := f.provider.CreateServiceAccountGrant(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "read" || refs[0].Uid != uuid.Nil.String() {
+	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "" || refs[0].Uid != role.GetRecord().GetIdentity().GetUid() {
 		t.Fatalf("direct role refs: %v", refs)
 	}
 	uid := created.GetRecord().GetIdentity().GetUid()
