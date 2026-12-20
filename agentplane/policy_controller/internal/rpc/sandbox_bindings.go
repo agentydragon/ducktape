@@ -60,7 +60,7 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 	if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 		return err
 	}
-	if err := omitGeneratedNames(&binding.Spec); err != nil {
+	if err := omitBindingNames(&binding.Spec); err != nil {
 		return err
 	}
 	record, err := recordObject(binding, identitystore.Binding)
@@ -234,9 +234,9 @@ func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) er
 	return status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
 }
 
-// Generated grants can omit names only after admission has verified the pins.
+// Bindings can omit names only after admission has verified the pins.
 // A set deleted between request validation and insertion cannot be granted.
-func omitGeneratedNames(spec *policyapi.PolicyBindingSpec) error {
+func omitBindingNames(spec *policyapi.PolicyBindingSpec) error {
 	if subject := spec.Subject.Identity; subject != nil {
 		if _, err := parseRecordUID(subject.UID); err != nil {
 			return err

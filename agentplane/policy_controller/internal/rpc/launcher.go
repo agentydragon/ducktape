@@ -216,5 +216,5 @@ func sameLauncherBinding(stored, requested policyapi.PolicyBindingSpec) bool {
 		return true
 	}
 	pinned := requested.DeepCopy()
-	return omitGeneratedNames(pinned) == nil && reflect.DeepEqual(stored, *pinned)
+	return omitBindingNames(pinned) == nil && reflect.DeepEqual(stored, *pinned)
 }

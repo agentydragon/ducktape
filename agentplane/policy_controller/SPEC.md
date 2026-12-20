@@ -53,11 +53,13 @@ Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) be
 rolling out readers that require pins. A matching ownership label cannot substitute
 for an Identity subject UID.
 
-PolicyBindings can identify both `subject.identity` and each ordered `policySetRefs`
-entry by UID alone. When a name is also present, both fields must match.
-ServiceAccountGrants still use ordered `roleSetRefs` with names and UIDs. Supply a
-name alone on creation to resolve it under the writer lock. On edit, an
-omitted UID preserves the previous pin for that name. Conflicting pins for the same
+PolicyService stores only the UID of a PolicyBinding's subject Identity and
+each ordered PolicySet reference. Creation can resolve names under the writer
+lock. Missing targets fail admission. On update, supply the UIDs returned by
+PolicyService. Any supplied names must match those UIDs.
+
+ServiceAccountGrants still use ordered `roleSetRefs` with names and UIDs.
+On edit, an omitted UID preserves the previous role set pin. Conflicting pins for the same
 name are invalid. A stored binding or grant without direct references grants
 nothing. Repair requires explicit UIDs.
 
