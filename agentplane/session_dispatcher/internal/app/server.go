@@ -70,7 +70,7 @@ func run(ctx context.Context, c config) error {
 	if c.environments == nil {
 		return listenAndServe(ctx, c)
 	}
-	serve := c.environments.RunEmbedded
+	serve := func(ctx context.Context) error { return c.environments.RunEmbedded(ctx, c.databaseURL) }
 	if c.settings.GetEmbedEnvironmentApiOnly() {
 		serve = c.environments.RunAPI
 	}

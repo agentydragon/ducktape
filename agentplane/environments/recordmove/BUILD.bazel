@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "recordmove_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/recordmove",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/postgres",
+    ],
+)
+
+go_binary(
+    name = "recordmove",
+    embed = [":recordmove_lib"],
+)

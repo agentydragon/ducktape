@@ -4,6 +4,7 @@ go_library(
     name = "recordstore",
     srcs = [
         "copy.go",
+        "handoff.go",
         "inventory.go",
         "migrations.go",
         "prepare.go",
@@ -42,6 +43,7 @@ go_test(
     size = "medium",
     srcs = [
         "copy_integration_test.go",
+        "handoff_integration_test.go",
         "integration_testmain_test.go",
         "inventory_integration_test.go",
         "prepare_integration_test.go",
