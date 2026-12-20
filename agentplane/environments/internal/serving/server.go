@@ -119,10 +119,6 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.SandboxControllerURI)
-	if err != nil {
-		return nil, fmt.Errorf("EnvironmentService listener TLS: %w", err)
-	}
 	objects, err := client.NewWithWatch(apiConfig, client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, err
@@ -204,6 +200,19 @@ func New(
 	}
 	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
 	api := API{methods: methods, management: service, authority: &lifecycleAuthority{objects: objects, namespace: namespace, records: records}, drain: newWatchDrain()}
+	rpcHealth := health.NewServer()
+	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	result := &Server{
+		settings: settings, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
+		api: api, rows: records,
+	}
+	if settings.GetSharedListenerOnly() {
+		return result, nil
+	}
+	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.SandboxControllerURI)
+	if err != nil {
+		return nil, fmt.Errorf("EnvironmentService listener TLS: %w", err)
+	}
 	allMethods := auth.HealthMethods()
 	if err := api.AddMethods(allMethods); err != nil {
 		return nil, err
@@ -223,16 +232,11 @@ func New(
 	if proxy != nil {
 		proxy.server.RegisterProxy(server)
 	}
-	rpcHealth := health.NewServer()
-	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
-	return &Server{
-		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
-		api: api, rows: records,
-	}, nil
+	result.server = server
+	return result, nil
 }
 
-// NeedLeaderElection keeps RPCs and their independent policy watches running on standbys.
 func (*Server) NeedLeaderElection() bool { return false }
 
 func (s *Server) Address() string {
@@ -254,17 +258,25 @@ func (s *Server) Check(*http.Request) error {
 }
 
 func (s *Server) Start(ctx context.Context) error {
-	listener, err := netlistener.Open(s.settings.GetRpc().GetListenAddress())
-	if err != nil {
-		return fmt.Errorf("EnvironmentService listen: %w", err)
-	}
-	defer listener.Close()
 	// Row changes and LISTEN connection changes re-evaluate gRPC health.
 	rowsChanged, stop, err := s.rows.Subscribe()
 	if err != nil {
 		return err
 	}
 	defer stop()
+	var served chan error
+	var address string
+	if s.server != nil {
+		listener, err := netlistener.Open(s.settings.GetRpc().GetListenAddress())
+		if err != nil {
+			return fmt.Errorf("EnvironmentService listen: %w", err)
+		}
+		defer listener.Close()
+		address = listener.Addr().String()
+		served = make(chan error, 1)
+		go func() { served <- s.server.Serve(listener) }()
+		defer s.server.Stop()
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchesDone := make(chan struct{})
@@ -280,12 +292,9 @@ func (s *Server) Start(ctx context.Context) error {
 		}()
 		defer func() { <-proxyDone }()
 	}
-	served := make(chan error, 1)
-	go func() { served <- s.server.Serve(listener) }()
 	s.mu.Lock()
-	s.address, s.serving = listener.Addr().String(), true
+	s.address, s.serving = address, true
 	s.mu.Unlock()
-	defer s.server.Stop()
 	for {
 		changed := s.policyHealth.Changed()
 		var proxyChanged <-chan struct{}
@@ -326,9 +335,11 @@ func (s *Server) Start(ctx context.Context) error {
 	s.rpcHealth.Shutdown()
 	cancel()
 	s.api.drain.drain()
-	closing, release := graceful.DrainContext(context.Background())
-	defer release()
-	graceful.Stop(closing, s.server)
+	if s.server != nil {
+		closing, release := graceful.DrainContext(context.Background())
+		defer release()
+		graceful.Stop(closing, s.server)
+	}
 	return err
 }
 

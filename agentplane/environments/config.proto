@@ -107,7 +107,15 @@ message EnvironmentService {
     expression: "this.service_delegation.methods.all(method, method in ['/agentplane.environments.v1.EnvironmentService/ListEnvironments', '/agentplane.environments.v1.EnvironmentService/WatchEnvironments', '/agentplane.environments.v1.EnvironmentService/GetEnvironment', '/agentplane.environments.v1.EnvironmentService/WatchEnvironment', '/agentplane.environments.v1.EnvironmentService/ResumeEnvironment'])"
   };
 
-  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  option (buf.validate.message).cel = {
+    id: "environment_service.listener"
+    message: "configure rpc or shared_listener_only; runtime_proxy requires rpc"
+    expression: "this.shared_listener_only ? !has(this.rpc) && !has(this.runtime_proxy) : has(this.rpc)"
+  };
+
+  agentplane.identity.auth.listener.Listener rpc = 1;
+  // Embedded Control Plane only. No separate TLS listener or certificate.
+  bool shared_listener_only = 16;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1

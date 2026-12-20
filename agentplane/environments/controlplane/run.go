@@ -75,6 +75,9 @@ func (c Config) RunAPI(ctx context.Context) error {
 }
 
 func (c Config) run(ctx context.Context, fleet string) error {
+	if c.settings.GetEnvironmentService().GetSharedListenerOnly() && c.api == nil {
+		return fmt.Errorf("shared_listener_only requires the Control Plane listener")
+	}
 	reconcile := fleet != ""
 	s := c.settings
 	scheme := runtime.NewScheme()
