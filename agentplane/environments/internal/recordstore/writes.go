@@ -90,23 +90,27 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 
 // WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
 func (s *Store) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	return s.writeSpec(ctx, sandbox, nil)
+}
+
+func (s *Store) writeSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, debit func(context.Context, *sql.Tx) error) error {
 	if err := validateIdentityPin(sandbox); err != nil {
 		return err
 	}
 	spec := sandbox.Spec.DeepCopy()
-	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
+	return s.write(ctx, sandbox, true, debit, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
 }
 
 // WriteStatus writes sandbox's status over its record.
 func (s *Store) WriteStatus(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	status := sandbox.Status.DeepCopy()
-	return s.write(ctx, sandbox, false, func(next *sandboxapi.Sandbox, _ time.Time) { next.Status = *status })
+	return s.write(ctx, sandbox, false, nil, func(next *sandboxapi.Sandbox, _ time.Time) { next.Status = *status })
 }
 
 // RequestDeletion marks the Sandbox deleted at the database's time, with the next generation. Its record stays until
 // Remove. A Sandbox already marked stays as it is.
 func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, now time.Time) {
+	return s.write(ctx, sandbox, true, nil, func(next *sandboxapi.Sandbox, now time.Time) {
 		if next.DeletionTimestamp == nil {
 			deleted := metav1.NewTime(now).Rfc3339Copy()
 			next.DeletionTimestamp = &deleted
@@ -135,9 +139,16 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 // It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
 // generation, as a spec change or deletion does.
 func (s *Store) write(
-	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, change func(next *sandboxapi.Sandbox, now time.Time),
+	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *sandboxapi.Sandbox, now time.Time),
 ) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		// Lock the caller before the Sandbox, matching rolling-upgrade writers.
+		// A failed version check rolls the debit back before policy is retried.
+		if debit != nil {
+			if err := debit(ctx, tx); err != nil {
+				return err
+			}
+		}
 		current, now, err := s.lockRead(ctx, tx, sandbox)
 		if err != nil {
 			return err

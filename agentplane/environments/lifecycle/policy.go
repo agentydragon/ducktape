@@ -78,6 +78,9 @@ type Policy struct {
 	records          Records
 }
 
+// WithWakeRecords binds a request-local writer to the same Sandbox store.
+func (s Policy) WithWakeRecords(records Records) *Policy { s.records = records; return &s }
+
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
 func NewPolicy(options Options) (*Policy, error) {
 	if options.Namespace == "" || options.Objects == nil || options.Records == nil || options.Identities == nil {

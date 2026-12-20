@@ -21,11 +21,11 @@ agentplane_dispatcher_provider. Notifications are hints, not change capture.
 ## After publication
 
 Staging completed the handoff and retired the standalone database login.
-Sessions opens the published schema at startup. Automatic wake reservations
-lock the target row until the budget debit commits. A deleting or missing
-target costs no budget. The subsequent wake still rechecks policy and the
-generation; if it advances the generation, a concurrent delete must wait for
-a fresh suspension.
+Sessions opens the published schema at startup. Embedded automatic wake checks policy before
+opening a transaction. The caller debit and guarded generation update commit
+together. A missing or deleting target costs no budget. Version conflicts roll
+back the debit before rechecking policy. Separate databases retain the
+generation-keyed reservation protocol.
 
 ## Historical handoff gates
 

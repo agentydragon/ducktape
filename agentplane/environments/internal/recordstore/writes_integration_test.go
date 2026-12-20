@@ -500,3 +500,47 @@ func TestRuntimeAssignmentWriteRollsBackJSONWhenTypedWriteFails(t *testing.T) {
 		t.Fatalf("failed transaction left %d typed assignment rows", count)
 	}
 }
+
+func TestWakeDebitCommitsOnlyWithGeneration(t *testing.T) {
+	ctx := t.Context()
+	store := openMigrated(t)
+	box := create(t, store, "test-wake")
+	if _, err := store.db.ExecContext(ctx, "CREATE TABLE debit (generation bigint PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	next := box.Spec.WakeGeneration + 1
+	debit := func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO debit VALUES ($1)", next)
+		return err
+	}
+	change := func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration = next; spec.Running = true }
+	interrupted := errors.New("interrupted after debit")
+	writer := Records{Store: store, WakeDebit: func(ctx context.Context, tx *sql.Tx) error {
+		if err := debit(ctx, tx); err != nil {
+			return err
+		}
+		return interrupted
+	}}
+	if err := writer.WriteSpec(ctx, box.DeepCopy(), change); !errors.Is(err, interrupted) {
+		t.Fatalf("interruption: %v", err)
+	}
+	writer.WakeDebit = debit
+	stale := box.DeepCopy()
+	box.Status.OperatingMode = sandboxapi.OperatingModeSuspended
+	if err := store.WriteStatus(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteSpec(ctx, stale, change); !apierrors.IsConflict(err) {
+		t.Fatalf("stale version: %v", err)
+	}
+	if got := get(t, store, box); got.Spec.WakeGeneration != next-1 {
+		t.Fatal("failed wake advanced generation")
+	}
+	if err := writer.WriteSpec(ctx, box, change); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	var generation int64
+	if err := store.db.QueryRowContext(ctx, "SELECT generation FROM debit").Scan(&generation); err != nil || generation != get(t, store, box).Spec.WakeGeneration {
+		t.Fatalf("committed debit %d: %v", generation, err)
+	}
+}
