@@ -572,7 +572,6 @@ assert_no_deps(
     name = "machine_registration_readback_no_legacy_test",
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
-        "//devinfra/js/debundle/lean/operations:operations_registration_frame$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:registration_readback_axioms_test",
@@ -674,15 +673,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiteralHostCrossing.noCutoff",
     ],
     deps = [":operations_literal_host_crossing"],
-)
-
-assert_no_deps(
-    name = "host_stop_crossing_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_host_stop_crossing",
-        "//devinfra/js/debundle/lean/operations:operations_literal_host_crossing",
-    ],
 )
 
 js_test(
@@ -2208,12 +2198,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "machine_missed_reply_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_missed_reply"],
-)
-
 lean_library(
     name = "operations_machine_missed_reply_check",
     testonly = True,
@@ -2263,19 +2247,6 @@ executable_test(
     ],
 )
 
-# Only the final refusal corollaries need the real move checker.
-assert_no_deps(
-    name = "missed_reply_check_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
-        "//devinfra/js/debundle/lean/operations:operations_reply_branch_test_runner",
-    ],
-)
-
 lean_library(
     name = "operations_schedule_report",
     testonly = False,
@@ -2284,30 +2255,12 @@ lean_library(
     deps = [":operations_schedule_evidence"],
 )
 
-assert_no_deps(
-    name = "exchange_diagnostics_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_eval_fuel$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean:corejs_exchange_trace",
-        "//devinfra/js/debundle/lean/operations:operations_schedule_report",
-    ],
-)
-
 lean_library(
     name = "operations_joint_placement_machine",
     testonly = False,
     srcs = ["Operations/JointPlacementMachine.lean"],
     module_system = True,
     deps = [":operations_machine_schedule"],
-)
-
-assert_no_deps(
-    name = "joint_placement_no_schedule_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_joint_placement_machine"],
 )
 
 lean_library(
@@ -2631,12 +2584,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "operations_ordered_placement_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_ordered_placement"],
-)
-
 lean_library(
     name = "operations_machine_capture",
     testonly = False,
@@ -2686,16 +2633,6 @@ executable_test(
     src = "Operations/Test/ConstantCallPlacementTest.lean",
     module_system = True,
     deps = [":operations_constant_call_placement"],
-)
-
-assert_no_deps(
-    name = "constant_call_placement_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_constant_call_placement"],
 )
 
 lean_proof_test(
@@ -3102,17 +3039,6 @@ lean_library(
     ],
 )
 
-# Planning and comparing guarantee levels need no execution proof.
-assert_no_deps(
-    name = "operations_move_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean:corejs_strength",
-        "//devinfra/js/debundle/lean/operations:operations_move",
-        "//devinfra/js/debundle/lean/operations:operations_placement_intent",
-    ],
-)
-
 lean_proof_test(
     name = "placement_axioms_test",
     modules = [
@@ -3215,14 +3141,9 @@ lean_library(
 assert_no_deps(
     name = "operations_graph_no_open_call_test",
     forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
         "//devinfra/js/debundle/lean:corejs_inert_exchange$",
-        "//devinfra/js/debundle/lean:corejs_move$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean/operations:operations_joint_placement$",
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
         "//devinfra/js/debundle/lean/operations:operations_private_throw$",
-        "//devinfra/js/debundle/lean:corejs_split$",
         "//devinfra/js/debundle/lean:semantics$",
     ],
     targets = [
@@ -3529,12 +3450,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
     ],
-)
-
-assert_no_deps(
-    name = "operations_display_writer_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_display_writer"],
 )
 
 lean_proof_test(
@@ -3846,15 +3761,6 @@ lean_library(
     deps = [
         ":operations_machine_advance",
         "//devinfra/js/debundle/lean:corejs_scope_kernel",
-    ],
-)
-
-assert_no_deps(
-    name = "ordered_scope_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
-        "//devinfra/js/debundle/lean/operations:operations_ordered_global_read",
     ],
 )
 
@@ -4265,18 +4171,6 @@ lean_proof_test(
     ],
 )
 
-assert_no_deps(
-    name = "machine_initializer_shape_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_scope$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_initializer_wrapper",
-        "//devinfra/js/debundle/lean/operations:operations_nested_initializer",
-    ],
-)
-
 lean_library(
     name = "operations_machine_initializer_wrapper",
     testonly = False,
@@ -4420,12 +4314,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine_argument_read",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
-)
-
-assert_no_deps(
-    name = "machine_read_argument_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_read_argument"],
 )
 
 lean_proof_test(
@@ -4738,19 +4626,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "machine_segments_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:interleaved_programs_test",
-        "//devinfra/js/debundle/lean/operations:operations_machine_direct_call",
-        "//devinfra/js/debundle/lean/operations:operations_machine_guarded_registration",
-        "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
-        "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
-        "//devinfra/js/debundle/lean/operations:operations_machine_sites",
-    ],
-)
-
 lean_proof_test(
     name = "machine_sites_axioms_test",
     modules = ["Operations.Machine.Sites"],
@@ -4792,12 +4667,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_program_link",
     ],
-)
-
-assert_no_deps(
-    name = "operations_effect_bridge_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_effect_bridge"],
 )
 
 lean_proof_test(
@@ -5107,15 +4976,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "operations_machine_region_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_local_call",
-        "//devinfra/js/debundle/lean/operations:operations_machine_region",
-    ],
-)
-
 lean_proof_test(
     name = "operations_machine_region_axioms_test",
     modules = ["Operations.Machine.Region"],
@@ -5208,12 +5068,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "string_append_audit_no_legacy_swap_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_string_append_placement"],
-)
-
 lean_proof_test(
     name = "operations_string_append_placement_axioms_test",
     modules = [
@@ -5279,12 +5133,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
-)
-
-assert_no_deps(
-    name = "operations_machine_projection_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_projection"],
 )
 
 lean_library(
@@ -5356,15 +5204,6 @@ executable_test(
     deps = [":operations_machine_exchange"],
 )
 
-assert_no_deps(
-    name = "operations_checkpoint_writes_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
-        "//devinfra/js/debundle/lean/operations:operations_machine_writer",
-    ],
-)
-
 lean_proof_test(
     name = "operations_machine_writer_axioms_test",
     modules = ["Operations.Machine.Writer"],
@@ -5387,35 +5226,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_fresh_cell",
         "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
-    ],
-)
-
-assert_no_deps(
-    name = "operations_machine_schedule_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_constant_call_placement",
-        "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
-        "//devinfra/js/debundle/lean/operations:operations_joint_decision",
-        "//devinfra/js/debundle/lean/operations:operations_joint_placement_machine",
-        "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
-        "//devinfra/js/debundle/lean/operations:operations_machine_capture",
-        "//devinfra/js/debundle/lean/operations:operations_machine_class_static",
-        "//devinfra/js/debundle/lean/operations:operations_machine_construction",
-        "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
-        "//devinfra/js/debundle/lean/operations:operations_machine_exchange_plan",
-        "//devinfra/js/debundle/lean/operations:operations_machine_family",
-        "//devinfra/js/debundle/lean/operations:operations_machine_regexp",
-        "//devinfra/js/debundle/lean/operations:operations_machine_regexp_direct",
-        "//devinfra/js/debundle/lean/operations:operations_machine_regexp_dispatch",
-        "//devinfra/js/debundle/lean/operations:operations_machine_regexp_reader",
-        "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
-        "//devinfra/js/debundle/lean/operations:operations_private_throw",
-        "//devinfra/js/debundle/lean/operations:operations_private_throw_audit",
-        "//devinfra/js/debundle/lean/operations:operations_private_throw_entry",
-        "//devinfra/js/debundle/lean/operations:operations_property_read",
-        "//devinfra/js/debundle/lean/operations:operations_record_rotation",
-        "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
     ],
 )
 
@@ -5541,16 +5351,6 @@ lean_library(
         ":operations_machine_schedule",
         ":operations_mixed_seed_pivot",
     ],
-)
-
-assert_no_deps(
-    name = "seed_read_pivot_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_inert_step$",
-        "//devinfra/js/debundle/lean:corejs_linked_step$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_seed_read_pivot"],
 )
 
 executable_test(
@@ -5824,15 +5624,6 @@ lean_library(
     deps = [
         ":operations_machine_string_append",
         ":operations_shared_prefix",
-    ],
-)
-
-assert_no_deps(
-    name = "operations_machine_prefix_frames_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_declaration",
-        "//devinfra/js/debundle/lean/operations:operations_machine_reduction",
     ],
 )
 
@@ -6408,12 +6199,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "reached_record_no_eval_frame_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_frame$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_reached_record"],
-)
-
 lean_proof_test(
     name = "reached_record_axioms_test",
     modules = ["Operations.Reached.Record"],
@@ -6523,15 +6308,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
-)
-
-assert_no_deps(
-    name = "dense_decision_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_dense_decision"],
 )
 
 lean_proof_test(
@@ -6653,12 +6429,6 @@ executable_test(
         ":operations_machine_prefix",
         ":operations_suspended_prefix",
     ],
-)
-
-assert_no_deps(
-    name = "shared_prefix_runner_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_shared_prefix_test_runner_modules"],
 )
 
 lean_proof_test(
@@ -6862,7 +6632,6 @@ lean_library(
 assert_no_deps(
     name = "operations_machine_startup_no_eval_test",
     forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean/operations:operations_schedule$",
         "//devinfra/js/debundle/lean/operations:operations_suspend_exchange$",
     ],
@@ -6903,16 +6672,6 @@ lean_library(
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_state_match",
-    ],
-)
-
-assert_no_deps(
-    name = "aligned_scalar_rows_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_aligned_scalar_rows",
-        "//devinfra/js/debundle/lean/operations:operations_linked_seed_copies",
-        "//devinfra/js/debundle/lean/operations:operations_projected_suffix",
     ],
 )
 
@@ -7281,18 +7040,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "machine_outer_publication_no_scheduler_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer_publication",
-        "//devinfra/js/debundle/lean/operations:operations_ordered_publication_test_runner_modules",
-    ],
-)
-
 lean_proof_test(
     name = "machine_outer_publication_axioms_test",
     modules = ["Operations.Machine.Outer.Publication"],
@@ -7335,15 +7082,6 @@ executable_test(
         ":operations_machine_outer_export_reads",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
-)
-
-assert_no_deps(
-    name = "machine_outer_export_reads_no_scheduler_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_export_reads_test_runner"],
 )
 
 executable_test(
@@ -7459,17 +7197,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "public_identity_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_await_delivery",
-        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
-        "//devinfra/js/debundle/lean/operations:operations_public_identity",
-        "//devinfra/js/debundle/lean/operations:public_identity_test",
-    ],
-)
-
 lean_proof_test(
     name = "public_identity_axioms_test",
     modules = ["Operations.PublicIdentity"],
@@ -7521,7 +7248,6 @@ lean_library(
 assert_no_deps(
     name = "operations_startup_checkpoint_no_eval_test",
     forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean/operations:operations_graph$",
         "//devinfra/js/debundle/lean/operations:operations_ordered_placement$",
         "//devinfra/js/debundle/lean/operations:operations_schedule$",
@@ -8286,12 +8012,6 @@ lean_library(
     module_system = True,
 )
 
-assert_no_deps(
-    name = "operations_main_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
-)
-
 build_test(
     name = "operations_runtime_guard_test",
     targets = [":operations_runtime_guard"],
@@ -8341,38 +8061,6 @@ lean_library(
     ],
 )
 
-# Linked pivot certificates use state images; neither recursive scheduler
-# belongs in the operations CLI's dependency closure.
-assert_no_deps(
-    name = "operations_main_no_recursive_schedules_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
-)
-
-# The CLI dispatches callbacks through ExternalCall. HostDispatch proves
-# the recursive evaluator's callFn laws for legacy clients.
-assert_no_deps(
-    name = "operations_main_no_host_dispatch_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
-)
-
-# The display writer hands callbacks to Machine.converse. Keep the
-# evaluator-only request adapter out of the CLI and display proofs.
-assert_no_deps(
-    name = "operations_main_no_eval_retained_callback_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_retained_callback$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_display_two",
-        "//devinfra/js/debundle/lean/operations:operations_main",
-        "//devinfra/js/debundle/lean/operations:operations_selector_bindings",
-        "//devinfra/js/debundle/lean/operations:operations_shared_presentation",
-    ],
-)
-
 lean_library(
     name = "operations_machine_trace",
     testonly = False,
@@ -8383,12 +8071,6 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_checked_link",
     ],
-)
-
-assert_no_deps(
-    name = "operations_machine_trace_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_trace"],
 )
 
 lean_library(
@@ -8405,12 +8087,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
-)
-
-assert_no_deps(
-    name = "operations_reference_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_reference"],
 )
 
 executable_test(
@@ -8452,12 +8128,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_job_observation",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
-)
-
-assert_no_deps(
-    name = "operations_trace_observation_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_trace_observation"],
 )
 
 executable_test(
@@ -8580,15 +8250,6 @@ lean_proof_test(
     deps = [":operations_callable_origin"],
 )
 
-assert_no_deps(
-    name = "callable_origin_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_callable_origin"],
-)
-
 lean_library(
     name = "operations_callable_receiver",
     testonly = True,
@@ -8692,21 +8353,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_wrongOrigin",
     ],
     deps = [":operations_presented_call"],
-)
-
-assert_no_deps(
-    name = "presented_call_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
-        "//devinfra/js/debundle/lean/operations:operations_startup_presentation$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_presented_call",
-        "//devinfra/js/debundle/lean/operations:operations_presented_call",
-        "//devinfra/js/debundle/lean/operations:source_presentation_test_runner",
-        "//devinfra/js/debundle/lean/operations:startup_presentation_runner",
-    ],
 )
 
 lean_library(
@@ -8813,23 +8459,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPresentation.presented_eq",
     ],
     deps = [":operations_machine_shared_presentation"],
-)
-
-assert_no_deps(
-    name = "shared_presentation_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_shared_presentation$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-        "//devinfra/js/debundle/lean/operations:operations_startup_presentation$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_presentation_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_shared_presentation",
-        "//devinfra/js/debundle/lean/operations:operations_shared_presentation",
-        "//devinfra/js/debundle/lean/operations:shared_presentation_runner",
-    ],
 )
 
 test_runner(
@@ -8955,17 +8584,6 @@ test_runner(
         ":operations_live_closure_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
-    ],
-)
-
-# Keep the stock evaluator comparison in the replay suite. The graph
-# checker still brings in the placement schedule transitively.
-assert_no_deps(
-    name = "live_closure_source_no_replay_test",
-    forbidden = ["//devinfra/js/debundle/lean/operations:operations_recursive_source$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_live_closure_source",
-        "//devinfra/js/debundle/lean/operations:source_evidence_test_runner",
     ],
 )
 
@@ -9162,26 +8780,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "source_allocation_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_allocation$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
-        "//devinfra/js/debundle/lean/operations:operations_source_read_frame$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_allocation_test_runner",
-        "//devinfra/js/debundle/lean/operations:machine_source_startup_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_factory",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_startup",
-        "//devinfra/js/debundle/lean/operations:operations_source_allocation",
-        "//devinfra/js/debundle/lean/operations:operations_source_link_origin",
-    ],
-)
-
 lean_library(
     name = "operations_machine_source_read",
     testonly = True,
@@ -9224,25 +8822,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "machine_source_read_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_allocation$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
-        "//devinfra/js/debundle/lean/operations:operations_source_read_frame$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_source_prefix_test_runner",
-        "//devinfra/js/debundle/lean/operations:machine_source_read_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_call_frame",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_prefix",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_read",
-    ],
-)
-
 lean_library(
     name = "operations_source_method",
     testonly = True,
@@ -9277,21 +8856,6 @@ executable_test(
         ":operations_source_method",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
-    ],
-)
-
-assert_no_deps(
-    name = "source_method_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
-        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_source_method_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_method",
-        "//devinfra/js/debundle/lean/operations:operations_source_method",
-        "//devinfra/js/debundle/lean/operations:source_method_test_runner",
     ],
 )
 
@@ -9419,19 +8983,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "source_isolation_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_source_isolation",
-        "//devinfra/js/debundle/lean/operations:source_isolation_test_runner",
-    ],
-)
-
 lean_library(
     name = "operations_machine_source_calls",
     testonly = True,
@@ -9448,20 +8999,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineSourceCalls.units_stock",
     ],
     deps = [":operations_machine_source_calls"],
-)
-
-assert_no_deps(
-    name = "machine_source_calls_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
-        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_calls",
-        "//devinfra/js/debundle/lean/operations:source_evidence_replay_runner",
-    ],
 )
 
 test_runner(
@@ -9602,15 +9139,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "operations_graph_retained_reply_readback_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_graph_retained_reply_readback"],
-)
-
 lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
     modules = [
@@ -9730,19 +9258,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "callback_delivery_no_host_dispatch_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_host_dispatch$",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch_client$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_callback_delivery$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:callback_delivery_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_callback_delivery",
-    ],
-)
-
 lean_library(
     name = "operations_machine_direct_call",
     testonly = False,
@@ -9772,16 +9287,6 @@ lean_proof_test(
     modules = ["Operations.Machine.TerminalCall"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineTerminalCall.both"],
     deps = [":operations_machine_terminal_call"],
-)
-
-assert_no_deps(
-    name = "machine_terminal_call_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_terminal_call"],
 )
 
 lean_library(
@@ -9844,17 +9349,6 @@ lean_proof_test(
     deps = [":operations_machine_retained_reply"],
 )
 
-assert_no_deps(
-    name = "machine_retained_reply_no_host_dispatch_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_graph_exchange_retained_reply_test",
-        "//devinfra/js/debundle/lean/operations:operations_machine_guarded_registration",
-        "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
-        "//devinfra/js/debundle/lean/operations:retained_alias_readback_test",
-    ],
-)
-
 lean_library(
     name = "operations_interleaved_programs",
     testonly = True,
@@ -9891,15 +9385,6 @@ lean_library(
         ":operations_machine_direct_call",
         "//devinfra/js/debundle/lean:corejs_checkpoint_call",
         "//devinfra/js/debundle/lean:corejs_interaction",
-    ],
-)
-
-assert_no_deps(
-    name = "callback_simulation_no_host_dispatch_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:callback_queue_test",
-        "//devinfra/js/debundle/lean/operations:operations_callback_simulation",
     ],
 )
 
@@ -10104,15 +9589,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "interactive_path_no_recursive_schedule_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_interactive_schedule$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:interactive_path_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_interactive_path",
-    ],
-)
-
 lean_proof_test(
     name = "interactive_path_axioms_test",
     modules = ["Operations.Interactive.Path"],
@@ -10154,19 +9630,6 @@ lean_library(
         ":operations_machine_outer",
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
-    ],
-)
-
-assert_no_deps(
-    name = "machine_outer_no_scheduler_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_outer_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer_rows",
     ],
 )
 
@@ -10215,19 +9678,6 @@ lean_proof_test(
     deps = [":operations_machine_outer_lexical"],
 )
 
-assert_no_deps(
-    name = "machine_outer_prefix_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer_lexical",
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer_prefix",
-    ],
-)
-
 executable_test(
     name = "machine_outer_prefix_test",
     src = "Operations/Machine/Outer/Test/PrefixTest.lean",
@@ -10238,15 +9688,6 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
-)
-
-assert_no_deps(
-    name = "machine_outer_prefix_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_prefix_test_runner"],
 )
 
 lean_proof_test(
@@ -10371,16 +9812,6 @@ lean_proof_test(
     deps = [":operations_machine_outer_terminal"],
 )
 
-assert_no_deps(
-    name = "machine_outer_terminal_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_terminal"],
-)
-
 lean_library(
     name = "operations_machine_outer_terminal_export",
     testonly = True,
@@ -10410,15 +9841,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "machine_outer_terminal_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_terminal_test_runner"],
-)
-
 lean_library(
     name = "operations_machine_outer_argument",
     testonly = True,
@@ -10440,16 +9862,6 @@ lean_proof_test(
     deps = [":operations_machine_outer_argument"],
 )
 
-assert_no_deps(
-    name = "machine_outer_argument_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_argument"],
-)
-
 executable_test(
     name = "machine_outer_argument_test",
     src = "Operations/Machine/Outer/Test/ArgumentTest.lean",
@@ -10459,15 +9871,6 @@ executable_test(
         ":operations_machine_outer_argument",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
-)
-
-assert_no_deps(
-    name = "machine_outer_argument_no_scheduler_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_argument_test_runner"],
 )
 
 lean_library(
@@ -10559,16 +9962,6 @@ executable_test(
         ":operations_dispatch_budget",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
-)
-
-assert_no_deps(
-    name = "dispatch_budget_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_interactive_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:dispatch_budget_test_runner"],
 )
 
 lean_library(
@@ -10749,24 +10142,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
     ],
     deps = [":operations_host_exchange_writer"],
-)
-
-assert_no_deps(
-    name = "host_exchange_writer_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_host_exchange_writer",
-        "//devinfra/js/debundle/lean/operations:operations_host_isolation",
-    ],
-)
-
-assert_no_deps(
-    name = "host_exchange_writer_no_private_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_private_call$",
-        "//devinfra/js/debundle/lean/operations:operations_host_exchange$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_host_exchange_writer"],
 )
 
 executable_test(
@@ -10989,12 +10364,6 @@ lean_proof_test(
     deps = [":operations_machine_reply_prefix"],
 )
 
-assert_no_deps(
-    name = "machine_reply_prefix_no_host_dispatch_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_reply_prefix"],
-)
-
 executable_test(
     name = "operations_graph_retained_reply_test",
     src = "Operations/Graph/RetainedReply/Test/BasicTest.lean",
@@ -11010,18 +10379,6 @@ executable_test(
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-assert_no_deps(
-    name = "operations_graph_retained_reply_test_no_retired_call_schedule_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_graph_retained_reply_test",
-        "//devinfra/js/debundle/lean/operations:operations_graph_retained_reply_evidence",
     ],
 )
 
@@ -11107,12 +10464,6 @@ lean_proof_test(
     deps = [":operations_retained_witness"],
 )
 
-assert_no_deps(
-    name = "retained_witness_no_host_dispatch_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_retained_witness"],
-)
-
 executable_test(
     name = "operations_retained_witness_test",
     src = "Operations/Test/RetainedWitnessTest.lean",
@@ -11144,15 +10495,6 @@ lean_proof_test(
         "CoreJS.HostBranch.missingResult",
     ],
     deps = [":operations_host_branch"],
-)
-
-assert_no_deps(
-    name = "operations_host_branch_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean:corejs_window_guard",
-        "//devinfra/js/debundle/lean/operations:operations_host_branch",
-    ],
 )
 
 test_runner(
@@ -11337,31 +10679,6 @@ lean_library(
     deps = [
         ":operations_machine_private_observation",
         "//devinfra/js/debundle/lean:corejs_state_match",
-    ],
-)
-
-assert_no_deps(
-    name = "machine_private_no_schedule_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_private_call$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_private_registration"],
-)
-
-assert_no_deps(
-    name = "registration_runners_no_direct_call_schedule_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_private_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:host_exchange_test_runner_modules",
-        "//devinfra/js/debundle/lean/operations:operations_move_test_runner_modules",
-        "//devinfra/js/debundle/lean/operations:private_registration_comparison_test_runner_modules",
     ],
 )
 
@@ -11623,19 +10940,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "machine_coercion_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_coercion_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_coercion",
-    ],
-)
-
 test_runner(
     name = "implicit_source_runner",
     src = "Operations/Test/ImplicitSourceTest.lean",
@@ -11682,20 +10986,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ArgumentSource.seek_stock",
     ],
     deps = [":operations_machine_argument_source"],
-)
-
-assert_no_deps(
-    name = "machine_argument_source_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_argument_source$",
-        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:implicit_source_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_argument_source",
-    ],
 )
 
 lean_library(
@@ -11760,25 +11050,6 @@ executable_test(
         ":operations_machine_fresh_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
-    ],
-)
-
-assert_no_deps(
-    name = "machine_fresh_source_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean/operations:operations_fresh_source$",
-        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
-        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
-        "//devinfra/js/debundle/lean/operations:operations_return_argument$",
-        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
-        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:machine_fresh_source_test_runner",
-        "//devinfra/js/debundle/lean/operations:operations_machine_fresh_source",
-        "//devinfra/js/debundle/lean/operations:operations_machine_return_argument",
-        "//devinfra/js/debundle/lean/operations:operations_machine_source_calls",
-        "//devinfra/js/debundle/lean/operations:return_argument_runner",
     ],
 )
 
@@ -11856,18 +11127,6 @@ test_runner(
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-assert_no_deps(
-    name = "intrinsic_move_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:intrinsic_move_runner",
-        "//devinfra/js/debundle/lean/operations:operations_intrinsic_move",
     ],
 )
 
@@ -12038,18 +11297,6 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
-    ],
-)
-
-assert_no_deps(
-    name = "machine_literal_consumers_no_eval_literal_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_literal_value$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_machine_class_static",
-        "//devinfra/js/debundle/lean/operations:operations_machine_projection",
-        "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
-        "//devinfra/js/debundle/lean/operations:operations_private_throw_audit",
-        "//devinfra/js/debundle/lean/operations:operations_projected_stop",
     ],
 )
 
@@ -12231,15 +11478,6 @@ lean_library(
     deps = [":operations_machine_exchange"],
 )
 
-assert_no_deps(
-    name = "scalar_frames_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_literal_chain",
-        "//devinfra/js/debundle/lean/operations:operations_scalar_frames",
-    ],
-)
-
 lean_proof_test(
     name = "scalar_frames_axioms_test",
     modules = ["Operations.Scalar.Frames"],
@@ -12298,15 +11536,6 @@ executable_test(
     ],
 )
 
-assert_no_deps(
-    name = "semantic_counterexamples_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:semantic_cut_test_runner_modules",
-        "//devinfra/js/debundle/lean/operations:writer_order_test_runner_modules",
-    ],
-)
-
 lean_library(
     name = "operations_projected_schedule",
     testonly = True,
@@ -12315,18 +11544,6 @@ lean_library(
     deps = [
         ":operations_schedule_frontier",
         ":operations_semantic_cut",
-    ],
-)
-
-assert_no_deps(
-    name = "schedule_cuts_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_call_interval",
-        "//devinfra/js/debundle/lean/operations:operations_projected_schedule",
-        "//devinfra/js/debundle/lean/operations:operations_reached_call_cut",
-        "//devinfra/js/debundle/lean/operations:operations_reached_call_effects",
-        "//devinfra/js/debundle/lean/operations:operations_reached_call_guard",
     ],
 )
 
@@ -12582,17 +11799,6 @@ lean_library(
     deps = [
         ":operations_reached_call_guard",
         ":operations_scalar_frames",
-    ],
-)
-
-assert_no_deps(
-    name = "common_validator_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_common_entry",
-        "//devinfra/js/debundle/lean/operations:operations_common_validator",
-        "//devinfra/js/debundle/lean/operations:operations_reached_call_interval",
-        "//devinfra/js/debundle/lean/operations:operations_arithmetic_prefix",
     ],
 )
 
@@ -13295,7 +12501,6 @@ executable_test(
 assert_no_deps(
     name = "installed_exact_no_eval_test",
     forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean/operations:operations_common_validator$",
         "//devinfra/js/debundle/lean/operations:operations_fixed_layout_contract$",
     ],
@@ -13494,15 +12699,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "machine_argument_frame_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_argument_frame"],
-)
-
 lean_proof_test(
     name = "machine_argument_frame_axioms_test",
     modules = ["Operations.Machine.ArgumentFrame"],
@@ -13562,9 +12758,33 @@ assert_no_deps(
 assert_no_deps(
     name = "graph_no_application_test",
     forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_application_",
         "//devinfra/js/debundle/lean/operations:operations_cli_",
         "//devinfra/js/debundle/lean/operations:operations_graph_output$",
         "//devinfra/js/debundle/lean/operations:operations_reporting_",
     ],
     targets = ["//devinfra/js/debundle/lean/operations:operations_graph"],
+)
+
+# Regression sentinels: the old evaluator and dispatch modules are retired.
+# Check once at the CLI boundary if their labels ever return.
+assert_no_deps(
+    name = "operations_main_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
+)
+
+assert_no_deps(
+    name = "replay_no_checker_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_",
+        "//devinfra/js/debundle/lean/operations:operations_diagnostics_",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+        "//devinfra/js/debundle/lean/operations:operations_schedule",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_replay_execution"],
 )

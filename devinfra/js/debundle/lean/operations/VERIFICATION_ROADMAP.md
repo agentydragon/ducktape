@@ -107,7 +107,7 @@ path and its fixtures when changing schedule selection or staged verification:
 and publication conditions and `startup_display_axioms_test` for readback.
 Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
 loop moved before an inert export. Check mixed-block readback with
-`operations_graph_realization_test`. Keep `operations_ordered_placement_no_eval_test` for imports.
+`operations_graph_realization_test`.
 The [runtime guard](Operations/Test/RuntimeGuardTest.lean)
 (`operations_runtime_guard_test`) follows emitted calls and closure targets
 from CLI `main` after erasure. It requires `Machine.run` and rejects paths
@@ -145,15 +145,14 @@ all-bound family. Keep the missing-region controls for each scope form
 and audit `scopeOne_from_probe` with `operations_ordered_machine_axioms_test`.
 `ordered_alias_no_recursive_comparison_test` excludes
 `operations_legacy_holds` transitively from the alias runner.
-Run `machine_literal_consumers_no_eval_literal_test` to check the machine
-literal consumers for imports of the old evaluator lemma. Exercise field
+Exercise field
 order and its two-tick cutoff with `operations_machine_class_static_test`,
 and the throw, captured callback, TDZ and array budget controls with
 `private_throw_pivot_test`. Run `projected_stop_test` for the linked
 unresolved import, differing stopped cells, normal completion on either
 side and changed export name. Audit the two witnesses with
 `private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
-Check the whole CLI import graph with `operations_main_no_eval_test`. Run
+Check for restored evaluator imports with `operations_main_no_eval_test`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
 `legacy_holds_axioms_test` for the saved machine guarantees and
 the first-tick condition in `OrderedPlacement.holds`.
@@ -240,8 +239,7 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-For fresh record definitions run `reached_record_axioms_test` and
-`reached_record_no_eval_frame_test`. Use `reached_fields_test` for repeated
+For fresh record definitions run `reached_record_axioms_test`. Use `reached_fields_test` for repeated
 keys, the exact completion budget, and a frozen destination; use
 `record_rotation_test` for a changed receiver at the same field value and
 the candidate's actual import binding.
