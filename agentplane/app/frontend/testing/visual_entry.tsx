@@ -2770,6 +2770,11 @@ routes.unshift(
   ],
   [
     "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)$/,
+    (match) => ({ session: { sessionId: match[1], status: { activity: { observed: { sessionId: match[1] } } } } }),
+  ],
+  [
+    "GET",
     /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/subscriptions$/,
     () => ({
       subscriptions: flags.has("authoredThreads")
