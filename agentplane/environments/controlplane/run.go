@@ -75,11 +75,11 @@ func (c Config) RunAPI(ctx context.Context) error {
 }
 
 func (c Config) run(ctx context.Context, fleet string) error {
-	if c.settings.GetEnvironmentService().GetSharedListenerOnly() && c.api == nil {
-		return fmt.Errorf("shared_listener_only requires the Control Plane listener")
-	}
 	reconcile := fleet != ""
 	s := c.settings
+	if s.GetEnvironmentService().GetSharedListenerOnly() && c.api == nil {
+		return fmt.Errorf("shared_listener_only requires the Control Plane listener")
+	}
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
