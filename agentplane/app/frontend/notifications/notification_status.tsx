@@ -11,7 +11,7 @@ import {
   type GitHubSubjectStatus,
   type Source,
   type Subscription,
-} from "../../../notification_service/api/notifications/notifications_pb";
+} from "../../../notifications/api/notifications_pb";
 import {
   DeliveryState,
   MailboxNoticeWait,

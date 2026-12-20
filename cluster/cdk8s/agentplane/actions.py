@@ -42,7 +42,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, notifications, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import central_sampler, database, github_observer, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -622,7 +622,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.service.pods.selector,
             ingress=[
-                notifications.service(namespace).pods.admit(self.service.pod_port),
+                github_observer.service(namespace).pods.admit(self.service.pod_port),
                 # egress.py and app.py import this module, so their Pods are named here.
                 Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
                 Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),

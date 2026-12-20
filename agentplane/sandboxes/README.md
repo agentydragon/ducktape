@@ -24,7 +24,7 @@ readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers
 nullable Session IDs.
 
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
-one covers every Sandbox holding it ([messages](../notification_service/docs/agents/messages.md)).
+one covers every Sandbox holding it ([messages](../notifications/docs/agents/messages.md)).
 
 Kubebuilder markers on [`SandboxTemplateSpec`](../environments/templatespec/types.go) shape
 `spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The

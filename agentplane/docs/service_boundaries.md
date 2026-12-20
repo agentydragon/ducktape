@@ -90,7 +90,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Runner:** native harness scheduling and execution, durable command journal, canonical execution
   Events and causal receipts.
 - **Notification service:** providers, subscriptions and delivery checkpoints. The Dispatcher owns the
-  [Session mailbox](../notification_service/README.md) where the service delivers notices.
+  [Session mailbox](../github_observer/README.md) where the service delivers notices.
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 

@@ -140,7 +140,7 @@ Use the [notification provider protocol](../notificationprovider/client.go), as 
 GitHub do. The Thread service runs the provider. Dispatcher owns the mailbox, delivery destinations,
 batching and wake. The GitHub Notifications deployment needn't participate.
 
-1. Extend [Source](../notification_service/api/notifications/notifications.proto) with
+1. Extend [Source](../notifications/api/notifications.proto) with
    `ThreadSource { thread_id, after_change }`. The cursor is exclusive and belongs to the
    Thread. Register `threads` in source validation, provider assignment and storage constraints.
    Bind only the Threads SVID to this provider and preserve isolation of Actions and GitHub.
@@ -181,18 +181,18 @@ termination. No special Code Mode tools or turn controls are required.
 
 Proposed paths relative to `agentplane/`:
 
-| Path                                                                           | Change                                                                                |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `thread_service/api/threads/threads.proto`                                     | Native API and browser gateway bindings.                                              |
-| `thread_service/cmd/`, `thread_service/config.proto`                           | Service wiring, credentials and settings.                                             |
-| `thread_service/migrations/`, `thread_service/internal/store/`                 | Participants, messages, revisions, receipts, watches and provider progress.           |
-| `thread_service/internal/rpc/`, `thread_service/internal/delivery/`            | Membership checks, subscription authorization and change delivery.                    |
-| `action_service/`                                                              | Thread group and executor using shared service execution and typed caller delegation. |
-| `notification_service/api/notifications/`, `notification_service/sourcecodec/` | Thread source schema and canonicalization.                                            |
-| `session_dispatcher/dispatcher/`                                               | Provider assignment, SVID checks and scoped operator subscription setup.              |
-| `app/internal/httpapi/`, `app/public_config.proto`                             | Authenticated facade and opt-in visibility.                                           |
-| `app/frontend/sessions/new_thread_form.tsx`, `app/frontend/shell/app.tsx`      | Checkbox, setup recovery and navigation.                                              |
-| `app/frontend/threads/`                                                        | Browser client, watch, list, messenger, composer and revision history.                |
+| Path                                                                      | Change                                                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `thread_service/api/threads/threads.proto`                                | Native API and browser gateway bindings.                                              |
+| `thread_service/cmd/`, `thread_service/config.proto`                      | Service wiring, credentials and settings.                                             |
+| `thread_service/migrations/`, `thread_service/internal/store/`            | Participants, messages, revisions, receipts, watches and provider progress.           |
+| `thread_service/internal/rpc/`, `thread_service/internal/delivery/`       | Membership checks, subscription authorization and change delivery.                    |
+| `action_service/`                                                         | Thread group and executor using shared service execution and typed caller delegation. |
+| `notifications/api/`, `notifications/sourcecodec/`                        | Thread source schema and canonicalization.                                            |
+| `session_dispatcher/dispatcher/`                                          | Provider assignment, SVID checks and scoped operator subscription setup.              |
+| `app/internal/httpapi/`, `app/public_config.proto`                        | Authenticated facade and opt-in visibility.                                           |
+| `app/frontend/sessions/new_thread_form.tsx`, `app/frontend/shell/app.tsx` | Checkbox, setup recovery and navigation.                                              |
+| `app/frontend/threads/`                                                   | Browser client, watch, list, messenger, composer and revision history.                |
 
 ## Rollout
 

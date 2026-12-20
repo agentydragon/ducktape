@@ -22,7 +22,7 @@ and native-identity alternatives below remain proposals.
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
   [Reattachment](../session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
   message confirmation. See [History](../history_service/README.md) and
-  [Notifications](../notification_service/README.md).
+  [Notifications](../github_observer/README.md).
 
 Dispatcher Session records own membership and placement, including after Environment deletion.
 App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and

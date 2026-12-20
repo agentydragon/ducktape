@@ -55,7 +55,7 @@ const EgressProxyURI = "spiffe://agentplane/egress-proxy"
 // HistoryIngressURI is the History Service workload listener.
 const HistoryIngressURI = "spiffe://agentplane/history-ingress"
 
-// NotificationsURI is the Notification Service workload listener.
+// NotificationsURI is the GitHub Observer workload listener.
 const NotificationsURI = "spiffe://agentplane/notifications"
 
 // LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.

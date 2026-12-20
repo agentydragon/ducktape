@@ -213,7 +213,7 @@ above. All authenticated agents may subscribe to repositories accessible through
 new App, including private repositories; install it with that sharing policy in mind.
 
 Registration, event permissions, and access-loss semantics are recorded in the
-[GitHub App setup](../../../agentplane/notification_service/README.md#github-app-setup).
+[GitHub App setup](../../../agentplane/github_observer/README.md#github-app-setup).
 The public App ID is configured in the notification service YAML settings, not a Secret.
 The operator-supplied `github-app.sops.yaml` contains the `agentplane-github-app` Secret
 with only `private-key` and `webhook-secret`. The staging Kustomization includes it for
@@ -225,7 +225,7 @@ Testing has no GitHub configuration or Secret references.
 
 App **5188971** is enabled and the operator confirmed installation on all their repositories.
 Real CI events and a PR comment from `agentydragon/ducktape` reached an agent inbox and harness on
-2026-10-04; see the [acceptance record](../../../agentplane/notification_service/docs/staging_github_acceptance.md)
+2026-10-04; see the [acceptance record](../../../agentplane/github_observer/docs/staging_github_acceptance.md)
 for evidence and remaining checks. The webhook is active at the URL below; keep signing and TLS
 verification enabled. This proof does not audit all installed repositories or event permissions.
 
