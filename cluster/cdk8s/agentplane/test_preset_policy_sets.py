@@ -72,7 +72,7 @@ def test_public_coder_presets_can_read_gaffer_archives() -> None:
     holders = {
         preset.name for preset in env.app.config.sandbox_preset_list if gaffer_archive.NAME in preset.policy_sets
     }
-    assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"}
+    assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"}
 
 
 def test_gaffer_write_policies_are_finance_agent_only() -> None:

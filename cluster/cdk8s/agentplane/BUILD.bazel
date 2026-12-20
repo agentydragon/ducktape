@@ -922,6 +922,7 @@ py_library(
         "finance_agent_instructions.md",
         "finance_agent_thread_setup.sh",
         "haku_thread_setup.sh",
+        "threads_instructions.md",
     ],
     visibility = ["//visibility:private"],
     deps = [
