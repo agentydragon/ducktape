@@ -38,58 +38,48 @@ def Check.toJson (c : Check) : Json :=
   Json.mkObj [("operation", Lean.toJson c.ids.head!), ("ids", Lean.toJson c.ids),
     ("request", requestJson c.request)]
 
-/-- Reserve one ID for each owner or import-only step before execution.
-The latter has a single chunk declaration and no target module. -/
-private def keys (step : Resolved.Step) : List (String × Option String) :=
-  if step.moves.isEmpty then step.imports.map fun (source, _) => (source, none)
-  else step.moves.map fun move => (move.chunk, some move.owner)
+/-- One position per owner, or per import row when a chunk has no moves.
+Keep the positions with the moves so an import-only row leaves a gap. -/
+structure Batch where
+  count : Nat
+  moves : List (Nat × Resolved.Move)
+  check : Option Check
 
-abbrev Index := Std.HashMap (String × Option String) Nat
+def batch (steps : List Resolved.Step) : Batch := Id.run do
+  let mut count := 0
+  let mut moves := #[]
+  for step in steps do
+    if step.moves.isEmpty then count := count + step.imports.length
+    for move in step.moves do
+      count := count + 1
+      moves := moves.push (count, move)
+  let check := if steps.isEmpty then none else
+    some (⟨List.range' 1 count, Resolved.Step.batch steps⟩ : Check)
+  return ⟨count, moves.toList, check⟩
 
-def index (steps : List Resolved.Step) : Index :=
-  Std.HashMap.ofList ((steps.flatMap keys).zipIdx 1)
-
-def Index.ids (index : Index) (step : Resolved.Step) : List Nat :=
-  (keys step).map fun key => index[key]!
-
-def checks (index : Index) (steps : List Resolved.Step) : List Check :=
-  if steps.isEmpty then []
-  else [⟨steps.flatMap index.ids, Resolved.Step.batch steps⟩]
-
-def finalMoves (steps : List Resolved.Step) : List Resolved.Move :=
-  steps.flatMap (·.moves)
-
-/-- The rejected batch retains the original targets and request IDs. -/
-structure BatchAttempt where
-  check : Check
-  moves : List Resolved.Move
-
-def attempt (index : Index) (steps : List Resolved.Step) : Option BatchAttempt := do
-  return ⟨← (checks index steps).head?, finalMoves steps⟩
-
-/-- State captured before startup. Replayed transitions and their layout
-levels are per check; decisions are per original request. -/
 structure History where
   checks : List Check := []
   refused : List Json := []
-  levels : List (Nat × Level) := []
-  index : Index := {}
-  moves : List Resolved.Move := []
+  moves : List (Nat × Resolved.Move) := []
   renames : List Resolved.Rename := []
-  batchAttempt : Option BatchAttempt := none
-  batchRefusal : Option LogRefusal := none
+  rejected : Option Check := none
+
+def Batch.history (b : Batch) (renames : List Resolved.Rename := []) : History :=
+  let edits := (renames.zipIdx (b.count + 1)).map fun (r, n) =>
+    ({ ids := [n], request := .rename r.operation } : Check)
+  { moves := b.moves, checks := b.check.toList ++ edits, renames }
 
 def History.accepted (h : History) : List Nat := h.checks.flatMap (·.ids)
 
 def History.fields (h : History) (keepGoing : Bool) : List (String × Json) := Id.run do
   let mut fields := []
-  let inventory (moves : List Resolved.Move) := Lean.toJson <| moves.map fun m =>
-    m.toJson.setObjVal! "id" (Lean.toJson h.index[(m.chunk, some m.owner)]!)
-  if !h.moves.isEmpty then fields := fields ++ [("moves", inventory h.moves)]
+  let inventory := Lean.toJson <| h.moves.map fun (id, move) =>
+    move.toJson.setObjVal! "id" (Lean.toJson id)
+  if !h.moves.isEmpty then fields := fields ++ [("moves", inventory)]
   if !h.renames.isEmpty then fields := fields ++ [("renames", Lean.toJson (h.renames.map (·.toJson)))]
   if !h.checks.isEmpty then fields := fields ++ [("checks", Lean.toJson (h.checks.map Check.toJson))]
-  if let some batch := h.batchAttempt then
-    fields := fields ++ [("batchCheck", batch.check.toJson), ("batchMoves", inventory batch.moves)]
+  if let some check := h.rejected then
+    fields := fields ++ [("batchCheck", check.toJson), ("batchMoves", inventory)]
   if keepGoing then
     fields := fields ++ [("accepted", Lean.toJson h.accepted), ("refused", Lean.toJson h.refused)]
   return fields
