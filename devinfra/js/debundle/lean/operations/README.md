@@ -2533,3 +2533,13 @@ function with no nested callable it also translates the matching declaration
 name. Other labels and unrecognized frames pass through. This opt-in check
 does not establish that a constructor is the built-in Error, that a site is
 reached, or that arbitrary stack observations are equivalent.
+
+### Timing graph checks
+
+Set `DEBUNDLE_PROFILE=1` to record elapsed nanoseconds on stderr, one
+`debundle-profile STAGE N ns` line per completed or failed stage. Compare
+runs with the same input, options and `proofRoute`. Raw `log` includes
+`link` and `startup`; authored runs time `select` per chunk, then `plan`,
+`link`, `execute` and `startup` separately. Both time entry parsing,
+discovery and `publish` (including staged readback). Durations include
+waiting for I/O and can overlap; don't sum nested measurements.

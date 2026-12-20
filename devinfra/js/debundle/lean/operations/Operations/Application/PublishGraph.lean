@@ -1,5 +1,6 @@
 module
 
+import Operations.Application.Profile
 public import Operations.Application.Startup
 public import Operations.Application.Publish
 public import Operations.PreviewReceipt
@@ -96,7 +97,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
       IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
         (sink.placementOnly = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink.toCheckContext true layout.program level }) := do
-    let ⟨both⟩ ← layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
+    let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => ((state.Readback sink.placementOnly actual ∧ post actual) ∧ previewPost actual) ∧ selection tree actual)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by

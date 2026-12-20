@@ -1,5 +1,6 @@
 module
 
+import Operations.Application.Profile
 public import Operations.Application.PublishGraph
 public import Operations.Discover
 import Operations.Graph.SourceIndex
@@ -184,12 +185,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
-  let steps ← IO.ofExcept (Resolved.planSteps files layout)
+  let steps ← timedStage "plan" fun _ => IO.ofExcept (Resolved.planSteps files layout)
   let batch := Receipt.batch steps
   let resolved := batch.moves.map Prod.snd
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let initResult ← IO.ofExcept (show Except String { s // GraphState.init promises name files = .ok s } from
+  let initResult ← timedStage "link" fun _ => IO.ofExcept (show Except String { s // GraphState.init promises name files = .ok s } from
     match GraphState.init promises name files with
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
@@ -208,7 +209,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
-    let ⟨evidence, source⟩ ← names.state.report guarantees levels
+    let ⟨evidence, source⟩ ← timedStage "startup" fun _ => names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       init (SelectorReadback.operations run.steps.toList)
@@ -223,7 +224,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
       return .error { r with refusal := why }
-  let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
+  let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
   let (run, found) ← ofLog refusal result
@@ -242,7 +243,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO (Completion guarantees.toCheckContext true) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
+  let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
     (identifierSpans := renameMembers)
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
@@ -272,7 +273,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
-  let files ← discover entry deps root standIns boundSources
+  let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
   let files := { files with repeatSelections := true }
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
@@ -304,7 +305,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
-    let origin ← fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
+    let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   applyResolved promises name root out work files tree certified.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
