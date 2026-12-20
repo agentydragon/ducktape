@@ -26,9 +26,10 @@ const (
 // config is the settings file (config.proto) plus the database URL, which a Secret supplies through
 // AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
 type config struct {
-	settings     *dispatcherconfig.Settings
-	databaseURL  string
-	environments *controlplane.Config
+	settings       *dispatcherconfig.Settings
+	databaseURL    string
+	environments   *controlplane.Config
+	environmentAPI <-chan controlplane.EnvironmentAPI
 }
 
 func loadConfig() (config, error) {
@@ -53,6 +54,7 @@ func loadConfig() (config, error) {
 			return config{}, err
 		}
 		c.environments = &env
+		c.environmentAPI = env.ShareAPI()
 	}
 	return c, nil
 }

@@ -286,7 +286,28 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 			return fmt.Errorf("configure service delegation: %w", err)
 		}
 	}
+	// The embedded manager owns Environment handlers, policy watches and
+	// lifecycle fencing. Reuse them without changing either service's delegation.
+	var registerEnvironment func(*grpc.Server)
+	var watchOption grpc.ServerOption
+	if c.environmentAPI != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-failed:
+			return err
+		case api := <-c.environmentAPI:
+			if err := api.AddMethods(methods); err != nil {
+				return err
+			}
+			registerEnvironment = api.Register
+			watchOption = api.WatchOption()
+		}
+	}
 	serverOptions := methods.ServerOptions(0)
+	if watchOption != nil {
+		serverOptions = append(serverOptions, watchOption)
+	}
 	if rpcCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(rpcCredentials))
 	}
@@ -299,6 +320,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	if registerEnvironment != nil {
+		registerEnvironment(server)
+	}
 	defer server.Stop()
 	healthServer := health.NewServer()
 	// Serving once the gRPC listener accepts calls and the Identity view can answer: a caller authenticated earlier
