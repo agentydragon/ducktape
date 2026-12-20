@@ -3,17 +3,13 @@ and the Policy Controller may bind every role a role set names."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
-import pytest
 import pytest_bazel
-from cdk8s import App
 from more_itertools import one
 
-from cluster.cdk8s.agentplane import binding_delegation, kubernetes_account_ref, mounted_settings, staging
+from cluster.cdk8s.agentplane import kubernetes_account_ref, mounted_settings, staging
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
-from cluster.cdk8s.api_objects import api_objects_in
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -139,21 +135,6 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
     presets = mounted_settings.app(docs)["sandbox_preset_list"]
     # Every preset grants the shared diagnostics account's use set.
     assert all(account_sets & set(spec["policy_sets"]) for spec in presets), presets
-
-
-@pytest.fixture(scope="module")
-def external_delegation(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
-    app = scratch_app_factory()
-    charts = binding_delegation.external_charts(staging.ENV, staging.ASSIGNABLE_GRANTS)
-    return [obj.to_json() for build in charts.values() for obj in api_objects_in(build(app))]
-
-
-def test_external_delegation_is_separate_from_the_app(
-    staging_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
-) -> None:
-    # An absent external namespace must not fail the app Kustomization's apply.
-    for kind in ("Role", "RoleBinding"):
-        assert _names(staging_manifests, kind).isdisjoint(_names(external_delegation, kind))
 
 
 if __name__ == "__main__":

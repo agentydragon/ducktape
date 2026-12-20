@@ -724,22 +724,6 @@ py_library(
 )
 
 py_library(
-    name = "binding_delegation",
-    srcs = ["binding_delegation.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        ":environment",
-        ":kubernetes_grants",
-        ":policy_controller",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
-        "//cluster/cdk8s:manifest_roots",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-    ],
-)
-
-py_library(
     name = "actions",
     srcs = ["actions.py"],
     visibility = [
@@ -2109,7 +2093,6 @@ py_test(
     deps = [
         ":actions",
         ":actions_staging_policies",
-        ":binding_delegation",
         ":conftest",
         ":egress",
         ":kubernetes_account_ref",

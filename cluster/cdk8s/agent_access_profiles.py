@@ -304,13 +304,6 @@ def role_ref(grant: str) -> k8s.RoleRef:
     return k8s.RoleRef(api_group=RBAC_GROUP, kind=ref.kind, name=ref.name)
 
 
-def cleanup_namespaces() -> list[str]:
-    # Retained cleanup scopes are intentionally independent of current selections.
-    return sorted(
-        {"haku-sandbox", "haku-console", "ducktape-flux", *(NAMESPACE_DIAGNOSTICS.keys() - {"agentplane-staging"})}
-    )
-
-
 def bind_accounts(scope: Construct, namespace: str, accounts: dict[str, Sequence[KubernetesGrant]]) -> None:
     """Own a single binding per role and scope, independent of any agent's lifetime."""
     holders: defaultdict[KubernetesGrant, list[k8s.Subject]] = defaultdict(list)
