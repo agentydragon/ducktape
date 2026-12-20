@@ -82,8 +82,8 @@ test those assumptions.
 
 ## What to investigate first
 
-**[Deletion gates](PLAN.md#stage-d).** Verify these on the production
-path and its fixtures before removing the superseded controls:
+**[Regression gates](PLAN.md#stage-d).** Recheck these on the production
+path and its fixtures when changing schedule selection or staged verification:
 
 - Require exact requests for every owner. Pair `[]` with omission in
   selector YAML and raw logs. Hold placement fixed and change a side-effect
