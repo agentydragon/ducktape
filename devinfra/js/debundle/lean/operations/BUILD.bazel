@@ -4664,6 +4664,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_array_argument",
+    testonly = False,
+    srcs = ["Operations/MachineArrayArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_path_array",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_array_argument_axioms_test",
+    modules = ["Operations.MachineArrayArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineArrayArgument.reduce",
+        "EsmSplit.Approaches.Operations.MachineArrayArgument.frame",
+    ],
+    deps = [":operations_machine_array_argument"],
+)
+
+lean_library(
     name = "operations_machine_path_array",
     testonly = False,
     srcs = ["Operations/MachinePathArray.lean"],
