@@ -38,7 +38,7 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 		}
 	}
 	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.NotificationsURI, peertls.ActionsURI)}
-	rule, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI})
+	rule, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI, peertls.ThreadsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +66,25 @@ func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, i
 		t.Fatalf("accept %s: %v %v", id, receipt, err)
 	}
 	return receipt.Cursor
+}
+
+func TestThreadProviderIsolation(t *testing.T) {
+	queue, client := providerFixtureFor(t, peertls.ThreadsURI)
+	id := providerWatch(t, queue, "a", "threads", peertls.ThreadsURI)
+	providerAccept(t, client, id)
+	for _, other := range []string{"github", "actions"} {
+		if _, err := client.ListProviderSubscriptions(t.Context(), &dispatcherpb.ListProviderSubscriptionsRequest{Provider: other}); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("cross-provider list %s: %v", other, err)
+		}
+	}
+	req := &dispatcherpb.DeliverProviderObservationRequest{Provider: "threads", SourceEventKey: "thread:example:1", Payload: []byte("change"), SubscriptionIds: []string{id}}
+	first, err := client.DeliverProviderObservation(t.Context(), req)
+	if err != nil || first.Deliveries[0].Cursor <= 0 {
+		t.Fatalf("first: %v %v", first, err)
+	}
+	if retry, err := client.DeliverProviderObservation(t.Context(), req); err != nil || !proto.Equal(first, retry) {
+		t.Fatalf("delivery retry: %v %v", retry, err)
+	}
 }
 
 func TestProviderDiscoveryAndDecisions(t *testing.T) {

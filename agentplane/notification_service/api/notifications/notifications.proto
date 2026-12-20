@@ -26,7 +26,15 @@ message Source {
   oneof provider {
     ActionsSource actions = 1;
     GitHubSource github = 2;
+    ThreadSource threads = 3;
   }
+}
+
+// Follow posts and edits by other participants, in revision log order.
+message ThreadSource {
+  string thread_id = 1;
+  // Exclusive Thread change number. Zero replays from the beginning.
+  int64 after_change = 2;
 }
 
 // The events of an Action request: its state changes, from the Action Service.

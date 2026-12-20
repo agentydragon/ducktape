@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -19,6 +20,38 @@ import (
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
+
+func TestThreadSubscriptionSetup(t *testing.T) {
+	db, url := testStoreWithURL(t, 5)
+	peers := authorityClients(t, db, &authorityInventory{}, testwakeups.NewHub(t, url, store.MailboxNotifyChannel))
+	ctx := authoritySVIDContext(t)
+	if _, err := createSessionForCaller(db, ctx, "trial", "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	r := &dispatcherpb.SetupThreadSubscriptionRequest{SessionId: "trial", ThreadId: uuid.NewString(), ExpectedIdentityUid: "different"}
+	if _, err := peers.component.SetupThreadSubscription(ctx, r); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong owner: %v", err)
+	}
+	r.ExpectedIdentityUid = peers.owner.Uid
+	if _, err := peers.sameNamedIdentity.SetupThreadSubscription(ctx, r); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("non-operator: %v", err)
+	}
+	setup, err := peers.component.SetupThreadSubscription(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := setup.Subscription
+	if sub.Source.GetThreads().GetThreadId() != r.ThreadId || time.Until(sub.ExpiresAt.AsTime()) < 29*24*time.Hour {
+		t.Fatalf("watch: %v", sub)
+	}
+	if again, err := peers.component.SetupThreadSubscription(ctx, r); err != nil || !proto.Equal(again, setup) {
+		t.Fatalf("retry: %v %v", again, err)
+	}
+	list, err := db.ListProviderSubscriptions(ctx, "threads", uuid.NullUUID{}, 10, store.ServiceCaller{SPIFFEID: peertls.ThreadsURI})
+	if err != nil || len(list) != 1 || !proto.Equal(list[0].Identity, peers.owner) {
+		t.Fatalf("assignment: %v %v", list, err)
+	}
+}
 
 func TestSubscriptionLifecycle(t *testing.T) {
 	db, url := testStoreWithURL(t, 5)

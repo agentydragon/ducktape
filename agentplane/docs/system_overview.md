@@ -55,6 +55,7 @@ flowchart LR
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         threads[Authored Threads · not yet deployed]
         threads -->|Identity and workload checks| policy
+        threads -->|Optional notification provider gRPC| gw
         threads --> threaddb[(Threads PostgreSQL)]
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
@@ -688,6 +689,7 @@ flowchart LR
     agent[Workload SVID] -->|gRPC| threads
     delegated[Actions SVID] -->|gRPC with effective Identity| threads
     threads -->|gRPC| policy[PolicyService]
+    threads -->|Provider watch and deliveries| sessions[Dispatcher]
     threads --> db[(Threads PostgreSQL)]
 ```
 
@@ -759,6 +761,7 @@ flowchart LR
     notifications[Notification service]
     actions[Action Service]
     dispatcher[Sessions Dispatcher API]
+    threads[Threads · optional] -->|Watch assignments, decide and deliver over mTLS| dispatcher
     history[History Service]
 
     sidecar[Egress sidecar or launcher relay]

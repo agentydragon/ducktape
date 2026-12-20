@@ -16,4 +16,12 @@ message Settings {
   google.protobuf.Duration request_timeout = 5 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
   google.protobuf.Duration watch_poll_interval = 6 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
   google.protobuf.Duration watch_lease = 7 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
+  // Omit for standalone authoring without mailbox delivery.
+  Dispatcher dispatcher = 8;
+}
+
+message Dispatcher {
+  string target = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+  google.protobuf.Duration reconcile_timeout = 3 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
 }

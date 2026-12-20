@@ -21,3 +21,20 @@ and retain the highest revision. For incremental reads with `after_change`, adva
 returned change, not the head of a partially read log. Pages default to 20 and cap at 100.
 Watchers poll the durable log at the configured interval when caught up, rechecking admission
 and membership each page. The lease bounds idle streams across releases.
+
+## Session delivery
+
+The optional `dispatcher` settings enable the `threads` notification provider. Configure a
+target, mTLS from the Threads SVID to the Session Dispatcher SVID and a reconciliation timeout.
+Deploy Dispatcher support before enabling the provider or issuing Thread subscriptions.
+
+The [shared provider client](../notificationprovider/client.go) reconciles subscriptions on
+assignment, reconnect and its ten-second refresh. Allow for mailbox batching and wake after
+that. Each subscription starts after its requested change and advances through revisions in
+order, skipping the subscriber's own posts and edits. Each delivery carries the Thread and
+message IDs, revision, change number and event kind. Markdown stays in Threads. A lost receipt
+replays the same event key and payload until Dispatcher confirms a settled outcome.
+
+Threads can still serve the messenger while Dispatcher is down. Closing the Session cancels
+the subscription; expiry and cancellation leave Thread membership intact. TODO after the trial:
+revisit operator setup, renewal and delivery after reopening.

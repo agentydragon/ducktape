@@ -24,6 +24,8 @@ service SessionDispatcher {
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
+  // Operator-only launch helper for the authored Thread trial.
+  rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {}
   // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions"};
@@ -433,6 +435,16 @@ message CancelDispatchResponse {
   Dispatch dispatch = 1;
 }
 
+message SetupThreadSubscriptionRequest {
+  string session_id = 1;
+  string expected_identity_uid = 2;
+  string thread_id = 3;
+}
+
+message SetupThreadSubscriptionResponse {
+  MailboxSubscription subscription = 1;
+}
+
 message CreateSessionRequest {
   // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
   string session_id = 1;
@@ -695,7 +707,7 @@ message WatchProviderSubscriptionsResponse {
 }
 
 message ListProviderSubscriptionsRequest {
-  string provider = 1; // github or actions
+  string provider = 1; // github, actions or threads
   // Exclusive UUID. Each page reads current state. Restart scans from the beginning
   // to find new subscriptions whose random UUID sorts before the continuation.
   string after_id = 2;
@@ -720,7 +732,7 @@ message DecideProviderSubscriptionResponse {
 }
 
 message DeliverProviderObservationRequest {
-  string provider = 1; // github or actions
+  string provider = 1; // github, actions or threads
   string source_event_key = 2; // Stable within provider. The subscription-decision: prefix is reserved.
   bytes payload = 3;
   repeated string subscription_ids = 4; // 1-100 distinct UUIDs. Dispatcher resolves the destinations.

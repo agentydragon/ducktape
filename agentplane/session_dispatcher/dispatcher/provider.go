@@ -32,6 +32,12 @@ func ProviderMethods(providerServices auth.Rule) auth.Methods {
 }
 
 func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, error) {
+	// Threads is admitted only by the provider policy, without general Dispatcher access.
+	if admitted, err := auth.Admitted(ctx); err == nil {
+		if actor, ok := admitted.(auth.ServiceAdmission); ok && actor.Caller.SPIFFEID == peertls.ThreadsURI {
+			return store.ServiceCaller{SPIFFEID: peertls.ThreadsURI}, nil
+		}
+	}
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return store.ServiceCaller{}, err
@@ -49,6 +55,14 @@ func authorizeProvider(caller store.ServiceCaller, provider string) error {
 	switch provider {
 	case "actions":
 		// Notifications may still serve watches assigned to it before handoff.
+		if caller.SPIFFEID != peertls.ActionsURI && caller.SPIFFEID != peertls.NotificationsURI {
+			return status.Error(codes.PermissionDenied, "wrong provider service")
+		}
+		return nil
+	case "threads":
+		if caller.SPIFFEID != peertls.ThreadsURI {
+			return status.Error(codes.PermissionDenied, "wrong provider service")
+		}
 		return nil
 	case "github":
 		if caller.SPIFFEID != peertls.NotificationsURI {
@@ -56,7 +70,7 @@ func authorizeProvider(caller store.ServiceCaller, provider string) error {
 		}
 		return nil
 	default:
-		return status.Error(codes.InvalidArgument, "provider must be github or actions")
+		return status.Error(codes.InvalidArgument, "unknown provider")
 	}
 }
 
