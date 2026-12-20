@@ -164,6 +164,11 @@ test("a module with no claims cannot import a moved owner", async () => {
   assert.match(refused.verdict.reason, /main::empty: cannot apply imports to a module with no claimed units/);
   assert.equal(existsSync(refused.out), false);
 
+  const orphan = await attempt("orphan-comment", "imports: []\ncomment: No destination\n");
+  assert.equal(orphan.status, 1);
+  assert.match(orphan.verdict.reason, /module comment has no emitted owner/);
+  assert.equal(existsSync(orphan.out), false);
+
   const accepted = await attempt("empty-owner", "members: []\nimports: []\n");
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
   assert.deepEqual(

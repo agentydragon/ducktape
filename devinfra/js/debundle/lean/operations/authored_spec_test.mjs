@@ -228,6 +228,12 @@ annotations:
   assert.match(stale.verdict.reason, /annotation stale names 0 members/);
   assert.equal(existsSync(stale.out), false);
 
+  writeFileSync(helperSpec, annotated.replace("helper: {comment:", "stale: {note:"));
+  const staleNote = split("stale-note");
+  assert.equal(staleNote.status, 1);
+  assert.match(staleNote.verdict.reason, /annotation stale names 0 members/);
+  assert.equal(existsSync(staleNote.out), false);
+
   writeFileSync(helperSpec, annotated);
   // A second explicit claim cannot take the helper away from its owner.
   writeFileSync(

@@ -43,6 +43,7 @@ assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
 if (publication) {
+  assert.ok(verdict.reference, verdict.reason);
   assert.equal(verdict.reference.world, "deployment");
   assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
   writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "publication-verdict.json"), result.stdout);
