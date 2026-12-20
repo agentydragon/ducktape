@@ -1606,6 +1606,13 @@ For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
 call and frozen destinations.
 
+[Host rotation](Operations/HostRotation.lean) starts at the linked state.
+At budgets covering both declarations, a returning call gives equal
+results for every common suffix in the two orders. For an abrupt call
+both schedules skip the suffix. The proof of equal observations still
+requires that queued jobs and microtask errors cannot reach either
+private region at the corresponding exit.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
