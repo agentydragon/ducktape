@@ -50,15 +50,6 @@ func TestLegacyJSONProjectionsDoNotSupplyStoredReferences(t *testing.T) {
 	if resolved := binding.GetEgressDiagnostics().GetResolvedSets(); len(resolved) != 0 {
 		t.Fatalf("legacy JSON binding resolved: %v", resolved)
 	}
-	grant, err := grantRecordMessage(identitystore.PolicyRecord{
-		Kind: identitystore.Grant, Object: json.RawMessage(`{"spec":{"roleSets":["read"],"roleSetUids":{"read":"set-uid"}}}`),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refs := grant.GetSpec().GetRoleSetRefs(); len(refs) != 0 {
-		t.Fatalf("grant read reconstructed references from a map: %v", refs)
-	}
 }
 
 func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.T) {

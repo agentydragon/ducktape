@@ -1,9 +1,6 @@
 # Policy Controller
 
-Grants ServiceAccounts access by named, reusable sets, so a person chooses "basic cluster
-diagnostics" rather than hundreds of per-namespace RoleBindings. It owns `PolicyBinding` expiry for
-every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` records,
-`ServiceAccountGrant` and `KubernetesRoleSet`.
+PolicyService stores Identity permissions and expires PolicyBindings. Kubernetes RBAC is managed by GitOps.
 
 ## Settings
 
@@ -25,20 +22,12 @@ mode these checks return `UNAVAILABLE`.
 PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
 expired bindings and reconciles their native effects.
 
-For ServiceAccountGrant the service records expiry in PostgreSQL in a
-loop that does not wait for Kubernetes requests. In Kubernetes mode, the leader runs that loop. A successful Delete RPC also records intent to remove the exact UID.
-Pending removal reserves the name, excludes the record from new realization, and remains visible
-on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
-Updates cannot resurrect expired or pending records. Get returns NotFound after the worker has
-confirmed removal. A successful Kubernetes delete request can leave a finalizing object; cleanup
-requires observed absence. A target outage can therefore leave working RBAC after the expiry or
-revocation commits. Work resumes from PostgreSQL on retry, including after leader replacement.
 GitOps standing declarations should omit expiry; to recreate a removed record, create a new
 Crossplane declaration with a new UID.
 
 ## Reference resolution
 
-PolicyService resolves Identity subjects, PolicySets and KubernetesRoleSets in the same
+PolicyService resolves Identity subjects and PolicySets in the same
 transaction that writes the referring record. A supplied UID must match the live target.
 Retrying a keyed create returns the original record. Missing Identities and unknown
 UID-only targets reject the write. A missing or empty stored UID grants nothing.
@@ -51,13 +40,6 @@ PolicyService stores only the UID of a PolicyBinding's subject Identity and
 each ordered PolicySet reference. Creation can resolve names under the writer
 lock. Missing targets fail admission. On update, supply the UIDs returned by
 PolicyService. Any supplied names must match those UIDs.
-
-ServiceAccountGrants follow the same rules for ordered `roleSetRefs`. Migration
-30 removes a name only when it matches the live KubernetesRoleSet UID. Roll
-out the UID-aware RBAC reader and Crossplane provider before migration 30.
-Migration 31 requires UID-only references on insert and spec changes, while
-allowing status updates and revocation of stale grants.
-A missing or conflicting pin grants nothing. Repair requires an explicit UID.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
 and 4. Crossplane declarations can still specify names and lookup policy. Follow
@@ -72,14 +54,14 @@ wire types still carry names so admission can validate them and readers can reje
 unexpected named pins. A well-formed UID can become stale after a deletion.
 Readers skip that reference; a replacement needs a new pin.
 
-| Reference                                                        | Effect of reusing a name                                                                                                                                     |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PolicySet, KubernetesRoleSet, Identity subject or session target | No access transfers. A stored name invalidates the pin.                                                                                                      |
-| Sandbox in an inbox or Environment rule                          | The Sandbox UID must match. A supplied name is an additional constraint.                                                                                     |
-| Environment bound Identity                                       | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
-| Inbox tag or `allSandboxes`                                      | Membership is dynamic. A new Sandbox matching the selector is in scope.                                                                                      |
-| EgressCredential                                                 | Lookup uses the name and checks the UID. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.          |
-| Native ServiceAccount, Role, ClusterRole and namespace           | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding, even when the KubernetesRoleSet pin is unchanged.  |
+| Reference                                              | Effect of reusing a name                                                                                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                      |
+| Sandbox in an inbox or Environment rule                | The Sandbox UID must match. A supplied name is an additional constraint.                                                                                     |
+| Environment bound Identity                             | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
+| Inbox tag or `allSandboxes`                            | Membership is dynamic. A new Sandbox matching the selector is in scope.                                                                                      |
+| EgressCredential                                       | Lookup uses the name and checks the UID. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.          |
+| Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
 For the matching rules see [Environment access](../environments/access/policy.go),
 [inbox access](../policy/inboxaccess/policy.go), [session access](../policy/sessionaccess/policy.go)
@@ -90,33 +72,7 @@ and [credential resolution](../egress/internal/policy/index.go).
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
   deleting one takes that back. PolicyService requires one Identity subject on creates,
   updates and launcher grants. It pins that Identity and the selected PolicySets in the
-  policy namespace by UID. Existing ServiceAccount bindings remain readable and continue
-  to reconcile until deleted or expired.
-  An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
-  with zero native bindings. Selecting Kubernetes rules for an Identity reports
-  `SubjectNotServiceAccount`: an identity reaches Kubernetes only by acting as an account a
-  `ServiceAccountGrant` provisions.
-- A `kubernetes_role_binding` rule binds an existing Role or ClusterRole in each namespace it names;
-  `kubernetes_cluster_role_binding` binds an existing ClusterRole cluster-wide. Namespaces are named,
-  never selected. Rules never define permissions of their own.
-- The API server enforces native RoleBindings and ClusterRoleBindings, which the controller keeps:
-  one per binding, role and namespace, with the ServiceAccount as its only subject. Grants are
-  additive and independent: revoking one binding never removes what another grants, and a binding
-  whose other sets are missing or invalid still grants the rest.
-- Every change to a set, a binding or a subject account converges the native bindings: missing ones
-  are created, and those no existing binding grants are deleted, including after a rule, namespace or set is removed. So does a change to the native
-  bindings themselves: one deleted or edited by hand is restored.
-- A recreated ServiceAccount with a previous one's name gets new native bindings; those of the old
-  account are deleted, since RBAC matches subjects by name alone.
-- The controller claims a missing native binding name with create, then applies its managed labels,
-  annotations, subjects and roleRef with server-side apply. Existing bindings are checked uncached;
-  their UID and resourceVersion guard the apply against concurrent replacement or edits. It deletes
-  stale grants explicitly, including old ServiceAccount UIDs, and replaces a managed binding if its
-  immutable roleRef differs. An object at a desired name that does not carry this controller's
-  ownership labels and binding identity is a collision; it is never adopted.
-- The controller never creates a binding to a role that does not exist; it binds the role once it
-  appears. It touches only native bindings carrying its label and its own policy namespace, so
-  several Agentplane instances' controllers share a cluster.
+  policy namespace by UID.
 
 New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxPolicyBinding`
 method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
@@ -216,27 +172,15 @@ references in order. The first nonempty group returns `FAILED_PRECONDITION` with
 On success a real delete removes the Identity's own grants and tombstones the Identity together.
 A registration pinned to another UID does not block deletion.
 
-## Kubernetes account intent
+## Kubernetes access
 
-PolicyService's Get/Create/Update/Delete methods for ServiceAccountGrant and
-KubernetesRoleSet use PostgreSQL only. `reader_services` admits read callers and
-`policy_manager_services` admits mutations. Staging only authorizes the Crossplane provider SVID
-to manage this catalog. Creates can use a caller-scoped idempotency key; updates and deletion
-require the exact record UID. Kubernetes admission and RBAC still authorize each target effect.
-
-A ServiceAccountGrant attaches role sets to a named ServiceAccount in the accounts namespace or a
-configured subject namespace. Multiple grants add independently; each names explicit namespaces
-and existing roles, and never defines permissions itself. The controller resolves the current
-ServiceAccount UID and labels grants by PostgreSQL record UID, subject UID and source.
-`KubernetesReady` reports apply errors and missing roles, sets or subjects. Missing roles or sets
-do not block the remaining valid ones. A role set pending removal stops contributing to all
-grants; its record is retained until the worker completes a grant sweep without outstanding cleanup.
-
-The controller reads existing ServiceAccounts. The [standing account chart](../../cluster/cdk8s/agentplane/kubernetes_accounts.py)
-declares the ServiceAccount, EgressCredential, PolicySet and grant independently. Grant expiry
-removes the grant's native bindings and leaves the account intact. RBAC matches by name, so a
-live grant can bind a replacement ServiceAccount. Deleting an account alone does not revoke
-impersonation. Remove its grants and access to its credential when retiring the account.
+The [account chart](../../cluster/cdk8s/agentplane/kubernetes_accounts.py) defines static
+ServiceAccounts and the credentials used to impersonate them. GitOps binds roles directly
+to those accounts. To give an Identity temporary access, bind the account's use PolicySet
+with an expiry. This grants the entire account profile; choose an account with the
+required scope. Revoking the binding leaves other holders and native bindings intact.
+Reusing an account name restores its native permissions. Retire the account's use
+policy, credential and bindings together.
 
 ## Egress credential definitions
 
@@ -279,20 +223,9 @@ installs: each writer registers its workloads again, under new credential IDs.
 
 ## Revocation timing
 
-Expiry takes effect when the controller deletes the `PolicyBinding` or grant, and deletion when it
-deletes the native bindings. While it is not running, the shared reader already treats an expired
-binding as absent, but its native bindings keep granting: nothing in the API server expires them.
-
-## Status
-
-Each `PolicyBinding` carries a `KubernetesReady` condition, written by the controller while preserving
-other readers' conditions. It is `Applied`, or `False` with reason
-`SubjectNotWatched`, `SubjectNotServiceAccount` (Kubernetes rules selected for an identity subject), `SubjectMissing`, `RoleMissing`, `PolicySetUnavailable`, `ConflictingExpiry` or `ApplyFailed` and a
-message naming what is wrong. Reasons are informational. With it the controller applies
-`status.missingRoles`: each Role (with its namespace) or ClusterRole the binding's rules name that does
-not exist. It is checked once the subject resolves and holds even when applying the rest fails
-(`ApplyFailed`). PolicyService validates sets and bindings on writes; Crossplane declarations also
-have CRD admission schemas.
+The shared reader enforces expiry independently of database cleanup. The proxy
+[rechecks active requests](../egress/SPEC.md#live-revocation) on expiry or a policy
+change. An independent grant can still authorize the same request.
 
 ## Policy resource watches
 

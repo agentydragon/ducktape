@@ -429,66 +429,6 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
 }
 
-func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T) {
-	f := openPolicyFixture(t)
-	ctx := testContext(t)
-	spec := &resourcepb.ServiceAccountGrantSpec{
-		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "test", Name: "reader"},
-		RoleSetRefs:    []*resourcepb.SetReference{{Name: "read"}},
-	}
-	request := &policypb.CreateServiceAccountGrantRequest{Name: "grant", Spec: spec, IdempotencyKey: "declaration"}
-	_, err := f.operator.CreateServiceAccountGrant(ctx, request)
-	wantCode(t, "a regular writer cannot create native RBAC intent", err, codes.PermissionDenied)
-	invalid := proto.CloneOf(request)
-	invalid.Spec.RoleSetRefs = nil
-	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
-	wantCode(t, "empty role sets", err, codes.InvalidArgument)
-
-	_, err = f.provider.CreateServiceAccountGrant(ctx, request)
-	wantCode(t, "missing role set", err, codes.NotFound)
-	role, err := f.provider.CreateKubernetesRoleSet(ctx, &policypb.CreateKubernetesRoleSetRequest{
-		Name: "read", IdempotencyKey: "role-set",
-		Spec: &resourcepb.KubernetesRoleSetSpec{Rules: []*resourcepb.KubernetesRule{{Type: "cluster_role_binding", ClusterRole: "read"}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := f.provider.CreateServiceAccountGrant(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "" || refs[0].Uid != role.GetRecord().GetIdentity().GetUid() {
-		t.Fatalf("direct role refs: %v", refs)
-	}
-	uid := created.GetRecord().GetIdentity().GetUid()
-	if _, err := uuid.Parse(uid); err != nil {
-		t.Fatalf("record UID %q: %v", uid, err)
-	}
-	retry, err := f.provider.CreateServiceAccountGrant(ctx, request)
-	if err != nil || retry.GetRecord().GetIdentity().GetUid() != uid {
-		t.Fatalf("retry did not recover the existing record: %v %v", retry, err)
-	}
-	remove := &policypb.DeleteServiceAccountGrantRequest{Name: request.Name, RecordUid: uuid.NewString()}
-	_, err = f.provider.DeleteServiceAccountGrant(ctx, remove)
-	wantCode(t, "stale deletion is fenced", err, codes.Aborted)
-	remove.RecordUid = uid
-	_, err = f.operator.DeleteServiceAccountGrant(ctx, remove)
-	wantCode(t, "a regular writer cannot revoke arbitrary grants", err, codes.PermissionDenied)
-	if _, err := f.provider.DeleteServiceAccountGrant(ctx, remove); err != nil {
-		t.Fatal(err)
-	}
-	got, err := f.provider.GetServiceAccountGrant(ctx, &policypb.GetServiceAccountGrantRequest{
-		Name: request.Name, CreateIdempotencyKey: request.IdempotencyKey,
-	})
-	if err != nil || got.GetRecord().GetRemovalRequestedAt() == nil || got.GetRecord().GetIdentity().GetUid() != uid {
-		t.Fatalf("delete did not retain a pending record: %v %v", got, err)
-	}
-	_, err = f.provider.UpdateServiceAccountGrant(ctx, &policypb.UpdateServiceAccountGrantRequest{
-		Name: request.Name, RecordUid: uid, Spec: spec,
-	})
-	wantCode(t, "cannot resurrect a pending grant", err, codes.FailedPrecondition)
-}
-
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -625,7 +565,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		return got.GetPolicySet()
 	}
 	good := createSet("good", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-		{Type: "kubernetes_cluster_role_binding", ClusterRole: "view"},
+		{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{AllSandboxes: true}},
 		{Type: "egress", Hosts: []string{"allowed.example.org"}},
 	}})
 	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
@@ -766,11 +706,6 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		desired := policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
 		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("unresolved stored reference was repaired by name: %v", err)
-		}
-		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
-		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
-		if err := pinReferences(tx, desiredGrant, grant); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("unresolved stored role reference was repaired by name: %v", err)
 		}
 		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
 		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
