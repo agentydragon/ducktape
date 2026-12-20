@@ -1,6 +1,6 @@
 module
 
-import SparseMetadataTest
+import EsmSplitTest.SparseMetadataTest
 
 open CoreJS SparseMetadataExamples
 
