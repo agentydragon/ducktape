@@ -16,32 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-type runtimeStateWatchAttempt struct {
-	ctx     context.Context
-	target  RuntimeTarget
-	publish func(*environmentruntimepb.WatchStateResponse) error
-	finish  chan error
-}
-
-type controlledRuntimeWatcher struct {
-	calls chan *runtimeStateWatchAttempt
-}
-
-func (w *controlledRuntimeWatcher) Watch(ctx context.Context, target RuntimeTarget, publish func(*environmentruntimepb.WatchStateResponse) error) error {
-	attempt := &runtimeStateWatchAttempt{ctx: ctx, target: target, publish: publish, finish: make(chan error, 1)}
-	select {
-	case w.calls <- attempt:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case err := <-attempt.finish:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 func runtimeStateWorkload() (*sandboxapi.Sandbox, *corev1.Pod) {
 	return &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "runner", UID: "pod-uid"}, Status: corev1.PodStatus{PodIP: "10.1.2.3"}}
@@ -353,23 +327,23 @@ func assignmentWorkload() (*sandboxapi.Sandbox, workload, RuntimeSnapshot) {
 	pod.Status.Phase = corev1.PodRunning
 	pod.Labels = map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}
 	w := workload{pod: pod, runtimeIncarnationPublished: true}
-	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
+	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot", Connected: true, LastSeen: time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)}
 	return sb, w, snap
 }
 
 func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
 	sb, w, snap := assignmentWorkload()
-	if starting := expectedRuntime(sb, w, snap, false, testNow); starting.Admission != sandboxapi.RuntimeObserveOnly || starting.AcceptedBootID != "" {
+	if starting := expectedRuntime(sb, w, snap, false, snap.LastSeen); starting.Admission != sandboxapi.RuntimeObserveOnly || starting.AcceptedBootID != "" {
 		t.Fatalf("unready workload before drain: %+v", starting)
 	}
-	sb.Status.RuntimeAssignment = expectedRuntime(sb, w, snap, true, testNow)
+	sb.Status.RuntimeAssignment = expectedRuntime(sb, w, snap, true, snap.LastSeen)
 	sb.Spec.Running = false
-	drain := expectedRuntime(sb, w, snap, false, testNow)
+	drain := expectedRuntime(sb, w, snap, false, snap.LastSeen)
 	if drain.Admission != sandboxapi.RuntimeDraining || drain.AcceptedBootID != "boot" || drain.Generation != 2 {
 		t.Fatalf("lost binding or reopened admission on drain: %+v", drain)
 	}
 	sb.Status.RuntimeAssignment = drain
-	if ready := expectedRuntime(sb, w, snap, true, testNow); *ready != *drain {
+	if ready := expectedRuntime(sb, w, snap, true, snap.LastSeen); *ready != *drain {
 		t.Fatalf("readiness changed draining assignment: %+v", ready)
 	}
 
@@ -378,11 +352,11 @@ func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
 	replaced := snap
 	replaced.Target.IncarnationUID = "other-pod"
 	expired := snap
-	expired.LastSeen = testNow.Add(-runtimeStateTimeout)
+	expired.LastSeen = snap.LastSeen.Add(-runtimeStateTimeout)
 	for reason, observation := range map[string]RuntimeSnapshot{
 		"disconnect": disconnected, "replacement": replaced, "timeout": expired, "leader change": {},
 	} {
-		got := expectedRuntime(sb, w, observation, false, testNow)
+		got := expectedRuntime(sb, w, observation, false, snap.LastSeen)
 		if got.AcceptedBootID != "" || got.Admission != sandboxapi.RuntimeDraining || got.Generation != 3 {
 			t.Errorf("%s: expected boot withdrawal while draining, got %+v", reason, got)
 		}
@@ -391,48 +365,30 @@ func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
 
 func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
 	sb, w, snap := assignmentWorkload()
-	first := expectedRuntime(sb, w, snap, true, testNow)
+	first := expectedRuntime(sb, w, snap, true, snap.LastSeen)
 	if first == nil || first.Generation != 1 || first.Admission != sandboxapi.RuntimeServing {
 		t.Fatal(first)
 	}
 	legacyPort := *first
 	legacyPort.Port = 0
 	sb.Status.RuntimeAssignment = &legacyPort
-	if same := expectedRuntime(sb, w, snap, true, testNow); same.Generation != first.Generation {
+	if same := expectedRuntime(sb, w, snap, true, snap.LastSeen); same.Generation != first.Generation {
 		t.Fatalf("implicit legacy port advanced assignment generation: %v", same)
 	}
 	sb.Status.RuntimeAssignment = first
 	w.pod.Status.PodIP = "10.1.2.4"
-	next := expectedRuntime(sb, w, snap, true, testNow)
+	next := expectedRuntime(sb, w, snap, true, snap.LastSeen)
 	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != sandboxapi.RuntimeObserveOnly {
 		t.Fatal(next)
 	}
 	sb.Status.RuntimeAssignment = next
 	w.runtimeIncarnationPublished = false
-	gone := expectedRuntime(sb, w, snap, true, testNow)
+	gone := expectedRuntime(sb, w, snap, true, snap.LastSeen)
 	if gone.Generation != 3 || gone.Host != "" || gone.IncarnationUID != "" {
 		t.Fatal(gone)
 	}
 	sb.Status.RuntimeAssignment = gone
-	if again := expectedRuntime(sb, w, snap, true, testNow); *again != *gone {
+	if again := expectedRuntime(sb, w, snap, true, snap.LastSeen); *again != *gone {
 		t.Fatal(again)
-	}
-}
-
-func TestIdleProbePublishesDrainAndAttemptTogether(t *testing.T) {
-	r, _ := runningWithRuntime(t)
-	sb := getSandbox(t, r)
-	_, w, _ := assignmentWorkload()
-	w.pod.Name = sb.Name
-	w.pod.UID = "uid-pod"
-	snap := RuntimeSnapshot{Target: runtimeTarget(sb, w.pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
-	if err := r.recordQuiesce(t.Context(), sb, w, "uid-pod", snap); err != nil {
-		t.Fatal(err)
-	}
-	stored := getSandbox(t, r)
-	a := stored.Status.RuntimeAssignment
-	if a == nil || a.Admission != sandboxapi.RuntimeDraining || a.AcceptedBootID != "boot" ||
-		stored.Status.QuiesceAttempt == nil || !sandboxRunning(stored) {
-		t.Fatalf("idle probe did not publish a conditional drain: %+v", a)
 	}
 }

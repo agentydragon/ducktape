@@ -197,7 +197,7 @@ func TestOperatorFacadesMayOmitTheAppSVID(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
+func TestEnvironmentServiceRequiresExpectedPeerAndAppIdentity(t *testing.T) {
 	for name, test := range map[string]struct {
 		change func(map[string]any)
 		want   string
@@ -206,7 +206,7 @@ func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
 		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
-				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
+				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.NotificationsURI)
 			},
 			"environment_service.server_uri",
 		},
@@ -237,6 +237,23 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 		"no offered model": {
 			func(s map[string]any) { section(section(s, "models"), "harnesses")["HARNESS_CLAUDE"] = []string{} },
 			"offer at least one model",
+		},
+		"unknown grouped model": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-z"}},
+				}
+			},
+			"model_catalog.route_groups",
+		},
+		"model in two groups": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-a"}},
+					map[string]any{"id": "local", "display_name": "Local", "models": []string{"model-a"}},
+				}
+			},
+			"model_catalog.route_groups",
 		},
 		"unknown model": {
 			func(s map[string]any) {

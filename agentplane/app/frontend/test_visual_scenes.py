@@ -424,6 +424,28 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
         await view.capture(target=page.locator("#app"), name=f"{checkpoint}_expanded")
 
 
+@pytest.mark.parametrize("existing", [False, True], ids=["new", "existing"])
+async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: bool) -> None:
+    await app.set_flag(Flag.ROUTE_GROUPS)
+    page = view.page
+    if existing:
+        await app.mount_thread(IDLE_THREAD)
+    else:
+        await app.mount_app("/sandboxes/ready-sandbox")
+        await page.get_by_role("button", name="New thread", exact=True).click()
+        await page.get_by_role("combobox", name="Harness", exact=True).click()
+        await page.get_by_role("option", name="Claude", exact=True).click()
+    picker = page.get_by_role("combobox", name="Model", exact=True)
+    await expect(picker).to_have_value("Harness Claude Model — Subscription")
+    await picker.click()
+    await expect(page.get_by_text("Subscription", exact=True)).to_be_visible()
+    await expect(page.get_by_text("API", exact=True)).to_be_visible()
+    await expect(page.get_by_role("option")).to_have_count(2)
+    await view.capture()
+    await page.keyboard.press("Escape")
+    await expect(picker).to_have_value("Harness Claude Model — Subscription")
+
+
 @DESKTOP_AND_MOBILE
 async def test_central_sampler_launch(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)

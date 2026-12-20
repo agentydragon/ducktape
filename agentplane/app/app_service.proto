@@ -112,11 +112,20 @@ service AppService {
 
 }
 
-message ListModelsRequest {}
+message ListModelsRequest {
+  // Older open tabs require the original flat ProtoJSON shape and qualified labels.
+  bool include_route_groups = 1;
+}
+
+message RouteGrouping {
+  repeated agentplane.sandboxes.runtimeconfig.RouteGroup groups = 1;
+}
 
 message ListModelsResponse {
   repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
+  // Explicit presence keeps the field off the wire for strict pre-grouping clients.
+  optional RouteGrouping grouping = 3;
 }
 
 // The settings hold these as map<string, google.protobuf.ListValue>, which would reach the browser untyped.

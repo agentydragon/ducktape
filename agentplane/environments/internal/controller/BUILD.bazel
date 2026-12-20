@@ -91,6 +91,7 @@ go_test(
     name = "controller_test",
     size = "medium",
     srcs = [
+        "controlled_watcher_test.go",
         "controller_test.go",
         "environment_runtime_credential_test.go",
         "firecracker_status_reader_timeout_test.go",
@@ -102,8 +103,6 @@ go_test(
         "identity_view_test.go",
         "idle_test.go",
         "launch_test.go",
-        "runtime_facts_test.go",
-        "runtime_states_test.go",
         "state_volume_test.go",
         "templates_fake_test.go",
         "vm_test.go",
@@ -217,5 +216,28 @@ go_test(
         "@io_k8s_sigs_controller_runtime//pkg/envtest",
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",
         "@io_kubevirt_api//core/v1:core",
+    ],
+)
+
+# Keep pure decisions and controlled runtime streams out of the Postgres TestMain.
+go_test(
+    name = "runtime_state_test",
+    size = "small",
+    srcs = [
+        "controlled_watcher_test.go",
+        "runtime_facts_test.go",
+        "runtime_states_test.go",
+    ],
+    embed = [":controller"],
+    deps = [
+        "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/proto:environment_runtime_state_go_proto",
+        "//agentplane/proto:session_go_proto",
+        "//agentplane/sandboxes/api",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )

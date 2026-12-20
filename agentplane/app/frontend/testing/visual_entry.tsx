@@ -1469,6 +1469,7 @@ const MCP_UNKNOWN_GROUPS: ActionGroup[] = [
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
 type Flag =
+  | "routeGroups"
   | "centralSamplerEnabled"
   | "claudePaused"
   | "watchStale"
@@ -1617,6 +1618,14 @@ routes.push(
     "GET",
     /^\/upstream\/app-config\/v1\/models$/,
     () => ({
+      grouping: flags.has("routeGroups")
+        ? {
+            groups: [
+              { id: "sub", displayName: "Subscription", models: ["harness-claude-model", "harness-codex-model"] },
+              { id: "api", displayName: "API", models: ["next-model"] },
+            ],
+          }
+        : undefined,
       models: [
         {
           model: "harness-claude-model",

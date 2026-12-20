@@ -14,11 +14,15 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test").pathname;
-      paths.push(path);
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test");
+      const path = url.pathname;
+      paths.push(path + url.search);
       if (path.endsWith("/models")) {
         return Response.json({
-          models: [{ model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }],
+          futureCatalogField: true,
+          models: [
+            { futureModelField: 42, model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] },
+          ],
           harnesses: [
             { harness: "HARNESS_CODEX", models: ["model-a"] },
             { harness: "HARNESS_CLAUDE", models: [] },
@@ -99,7 +103,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   expect(form.policySets).toEqual(["alpha", "zeta"]);
   expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
   expect(paths).toEqual([
-    "/upstream/app-config/v1/models",
+    "/upstream/app-config/v1/models?include_route_groups=true",
     "/upstream/app-config/v1/frontend-config",
     "/upstream/app-config/v1/presets",
     "/upstream/app-config/v1/sandbox-form",

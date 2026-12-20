@@ -93,6 +93,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
+		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
 		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
@@ -135,7 +136,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		},
 		{
 			"environment_service at another service",
-			svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI), "settings.environment_service",
+			svidPeer("environment_service", peertls.NotificationsURI, peertls.ActionsURI), "settings.environment_service",
 		},
 		{
 			"session_service_dispatcher at another service",
