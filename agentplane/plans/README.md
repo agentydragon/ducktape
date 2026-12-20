@@ -49,8 +49,8 @@ The operator listed the directions without ranking them.
 - [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
   Qwen through LiteLLM, a shared thread operated through tools, and bounded comparative win
   conditions; the eventual history architecture remains open
-- [Thread spike](thread_spike.md) — an off-by-default Thread in Notifications that the operator and a
-  hosted Session act on through the CLI and an app pane; scoped, not released
+- [Thread spike](thread_spike.md) — proposed standalone messenger with Identity participants,
+  an Actions facade and optional Session delivery; scoped, not released
 - [Thread prior art](thread_prior_art.md) — how other agent systems, and this project's coordinator
   chat, route an agent's speech through explicit message tools; for the Thread spike
 - [Sampling outside Sandboxes](sampling_outside_sandboxes.md) — research on running Codex's agent loop in the
