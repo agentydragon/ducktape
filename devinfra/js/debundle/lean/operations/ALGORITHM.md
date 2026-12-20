@@ -1144,6 +1144,11 @@ the intervening units, or permission to publish the staged layout.
 
 ## Publication
 
+The CLI reports the saved schedule route independently of the layout level.
+Only a physical strict completion reports all-budget checkpoint agreement;
+an AST completion reports the reference checkpoint. The common display
+can change names relative to the original spelling.
+
 Strict physical outputs carry `CertifiedPublication` for the same staged tree and decoder result.
 Raw logs retain the initialized graph and replay the accepted subsequence before checking physical
 sites. The selector path adds roster, request and spelling proofs. An opaque preview cannot

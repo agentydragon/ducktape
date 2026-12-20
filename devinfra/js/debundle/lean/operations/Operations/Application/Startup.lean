@@ -111,6 +111,16 @@ private def CheckContext.worldName (context : CheckContext) : String :=
 def CheckContext.normalStartup (context : CheckContext) : Json :=
   Json.mkObj [("world", .str context.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
+/-- Classify the saved route before admission. A placement level alone
+does not establish either a normal startup or an all-budget checkpoint. -/
+private def proofRoute {ps p q} : MoveProof ps p q → String
+  | .ordered _ => "ordered"
+  | .certified _ => "machine"
+  | .behavioral _ _ (.machine _) => "exchange-machine"
+  | .behavioral _ _ (.conditional ..) => "conditional-exchange"
+  | .behavioral _ _ (.script ..) => "exchange-script"
+  | .behavioral _ _ (.initial _) => "initial"
+
 /-- AST-only clients need just the reference result. Retain the original
 probe links for the one remaining check at physical publication. -/
 structure StartupReport (context : CheckContext) {ps before after}
@@ -151,7 +161,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
-  let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName
+  let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof)
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then

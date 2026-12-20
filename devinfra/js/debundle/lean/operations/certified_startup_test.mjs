@@ -27,6 +27,8 @@ test("physical preview reports machine coverage without a startup certificate", 
   const preview = run(exact, { flags: ["--placement-only"], status: 0 });
   assert.equal(preview.previewMachineGuarantee, "all-outcomes");
   assert.equal(preview.guarantee, preview.previewMachineGuarantee);
+  assert.equal(preview.scope, "files");
+  assert.equal(preview.agreement, "preview-observation");
   assert.equal(preview.certificateStartup, undefined);
 });
 
@@ -34,6 +36,8 @@ test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
   assert.equal(verdict.previewMachineGuarantee, undefined);
   assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.scope, "files");
+  assert.equal(verdict.agreement, "all-budget-checkpoints");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.equal(verdict.allOutcomesFailure, undefined);

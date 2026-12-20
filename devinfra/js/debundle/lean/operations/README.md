@@ -63,6 +63,16 @@ behavior.
 
 ## Certified startup
 
+For a successful verdict read `scope` (`ast` or `files`) and `agreement` together.
+Strict files require `all-budget-checkpoints`; strict AST checks establish a
+`reference-checkpoint` only. A preview reports `preview-observation` with
+`previewMachineGuarantee`, or `placement` without it. `guarantee` remains
+the layout classification. `proofRoute` identifies the saved schedule route,
+not a startup claim. `entry` names the rooted program and `referenceFuel`
+is the machine budget, distinct from the wall-clock timeout.
+`presentation: "common-display"` means both sides use the requested spellings;
+a rename may change a function's observable name relative to the original text.
+
 By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
 For every strict file output, including a changed evaluation order, the
