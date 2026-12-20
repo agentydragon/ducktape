@@ -91,9 +91,11 @@ async def workload_actions(
                 group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} caller delegation.",
-                    executor=config_pb2.Executor(executor_kind=kind, description="Execute as the caller's Identity."),
+                    executor=config_pb2.Executor(
+                        executor_kind=EXECUTOR_KIND_BY_GROUP[group], description="Execute as the caller's Identity."
+                    ),
                 )
-                for group, kind in EXECUTOR_KIND_BY_GROUP.items()
+                for group in ("environments", "sessions", "history")
             },
             session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
             session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),

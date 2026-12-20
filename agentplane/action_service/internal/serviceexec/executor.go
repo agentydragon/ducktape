@@ -17,6 +17,7 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
@@ -29,6 +30,7 @@ type IdentityReader interface {
 type Peers struct {
 	Environment environmentpb.EnvironmentServiceClient
 	Dispatcher  dispatcherpb.SessionDispatcherClient
+	Threads     threadspb.ThreadServiceClient
 	History     historypb.HistoryServiceClient
 	Identities  IdentityReader
 }
@@ -37,6 +39,7 @@ type Peers struct {
 type ServicePeerRequirements struct {
 	Environment bool
 	Dispatcher  bool
+	Threads     bool
 	History     bool
 	Identities  bool
 }
@@ -74,7 +77,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.CallerIdentity:
 		return true
 	case executionprofile.ActionService:
-		return (!needs.Environment || e.service.Environment != nil) &&
+		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
 			(!needs.History || e.service.History != nil) &&
 			(!needs.Identities || e.service.Identities != nil)

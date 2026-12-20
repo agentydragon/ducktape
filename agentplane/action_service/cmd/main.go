@@ -44,12 +44,14 @@ import (
 	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
+	threadactions "github.com/agentydragon/ducktape/agentplane/action_service/threads"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	// Aliased: agentplane/net/listener is also `listener`.
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -274,6 +276,7 @@ var serviceFactories = map[string]struct {
 }{
 	catalog.Environments:      {environments.NewExecutor, environments.RequiredServicePeers},
 	catalog.SessionDispatcher: {sessiondispatcher.NewExecutor, sessiondispatcher.RequiredServicePeers},
+	catalog.Threads:           {threadactions.NewExecutor, threadactions.RequiredServicePeers},
 	catalog.History:           {historyactions.NewExecutor, historyactions.RequiredServicePeers},
 }
 
@@ -544,6 +547,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer conn.Close()
 		callerPeers.History = historypb.NewHistoryServiceClient(conn)
+	}
+	if peer := c.settings.GetThreadService(); peer != nil {
+		conn, err := dialDelegated(peer)
+		if err != nil {
+			return fmt.Errorf("dial delegated Thread Service: %w", err)
+		}
+		defer conn.Close()
+		callerPeers.Threads = threadspb.NewThreadServiceClient(conn)
 	}
 	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {

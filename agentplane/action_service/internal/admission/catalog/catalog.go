@@ -116,6 +116,7 @@ const (
 	Environments      = "environments"
 	SessionDispatcher = "session_dispatcher"
 	History           = "history"
+	Threads           = "threads"
 )
 
 func (MCPBinding) isBinding()           {}
@@ -385,6 +386,8 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:
 		return ServiceBinding{Kind: SessionDispatcher, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:
+		return ServiceBinding{Kind: Threads, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
 		return ServiceBinding{Kind: History, Description: s.GetDescription()}, nil
 	default:
