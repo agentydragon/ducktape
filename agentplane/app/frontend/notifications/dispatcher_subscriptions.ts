@@ -5,7 +5,7 @@ import {
   WatchSubscriptionsResponseSchema,
   type MailboxSubscription,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import type { Subscription } from "../../../notification_service/api/notifications/notifications_pb";
+import type { Subscription } from "../../../notifications/api/notifications_pb";
 import { HttpError } from "../transport/client";
 import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";

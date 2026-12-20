@@ -30,7 +30,7 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   creation, management, and explicit resume on every replica. See
   [deployment and runtime settings](environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
-- [GitHub observation service](notification_service/README.md) (the `notifications` deployment):
+- [GitHub Observer](github_observer/README.md) (the `notifications` deployment):
   GitHub App watches and state reconciliation, delivered to Dispatcher subscriptions.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
