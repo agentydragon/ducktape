@@ -280,6 +280,18 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 		if old, ok := previous.(*policyapi.PolicySet); ok {
 			before = &old.Spec
 		}
+		for _, rule := range obj.Spec.Rules {
+			if target := rule.TargetIdentity; target != nil && target.Name != "" {
+				uid, err := uuid.Parse(string(target.UID))
+				if err != nil || uid == uuid.Nil {
+					return status.Error(codes.InvalidArgument, "invalid session target Identity UID")
+				}
+				if _, err := tx.Identity(target.Name, uid); err != nil {
+					return err
+				}
+				target.Name = ""
+			}
+		}
 		if err := pinEnvironmentIdentities(tx, &obj.Spec, before); err != nil {
 			return err
 		}
@@ -293,7 +305,10 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 		if old, ok := previous.(*policyapi.PolicyBinding); ok {
 			before = &old.Spec
 		}
-		return pinBinding(tx, &obj.Spec, before)
+		if err := pinBinding(tx, &obj.Spec, before); err != nil {
+			return err
+		}
+		return omitBindingNames(&obj.Spec)
 	case *policyapi.ServiceAccountGrant:
 		var prior map[string]string
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
@@ -364,21 +379,21 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 	return nil
 }
 
-// pinBinding resolves new references under the policy writer lock. Omitting a
-// UID on an unrelated edit preserves even a deleted or unresolved target.
-// Supplying a different UID is an explicit rebind and must match a live record.
+// Resolve authoring names only on creation. Edits must supply explicit
+// pins; never infer the target of an old permission from a current name.
 func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBindingSpec) error {
-	if subject := spec.Subject.Identity; subject != nil {
-		expected := uuid.Nil
-		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == "" {
-			return status.Error(codes.FailedPrecondition, "stored Identity lacks a name, supply the subject UID explicitly")
+	if previous != nil {
+		if identity := spec.Subject.Identity; identity != nil && identity.UID == "" {
+			return status.Error(codes.FailedPrecondition, "supply the subject Identity UID explicitly")
 		}
-		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == subject.Name {
-			subject.UID = previous.Subject.Identity.UID
-			if subject.UID == "" {
-				return status.Error(codes.FailedPrecondition, "stored Identity reference lacks a UID, supply one explicitly")
+		for _, ref := range spec.PolicySetRefs {
+			if ref.UID == "" {
+				return status.Error(codes.FailedPrecondition, "supply PolicySet UIDs explicitly")
 			}
 		}
+	}
+	if subject := spec.Subject.Identity; subject != nil {
+		expected := uuid.Nil
 		if subject.UID != "" {
 			var err error
 			expected, err = uuid.Parse(subject.UID)
@@ -399,11 +414,7 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 		}
 		subject.UID = uid.String()
 	}
-	var prior map[string]string
-	if previous != nil {
-		prior = priorPins(previous.PolicySetRefs)
-	}
-	return pinSets(tx, identitystore.Set, spec.PolicySetRefs, prior)
+	return pinSets(tx, identitystore.Set, spec.PolicySetRefs, nil)
 }
 
 // Keep omitted pins distinct from new references. An unrelated edit must

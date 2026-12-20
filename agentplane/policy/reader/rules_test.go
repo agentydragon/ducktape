@@ -62,13 +62,17 @@ func TestAKindWhoseRequestsFailIsUnavailableUntilItsWatchResumes(t *testing.T) {
 	f.eventually("the view to recover once its requests succeed again", f.health.Available)
 }
 
-func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
+func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	f := newFixture(t)
 	f.create(f.policySet("test-early", testRule(), testRule()))
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
+	f.create(f.policySet("test-late", testRule()))
+	old := f.policy.DatabasePolicySet(t, "test-late")
+	early := f.policy.DatabasePolicySet(t, "test-early")
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
 	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name}}
 	f.create(grant)
+	f.policy.DeleteDatabasePolicySet(t, old)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
@@ -77,8 +81,8 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 
 	missing := f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionFalse })
 	if missing.Status != metav1.ConditionFalse || missing.Reason != policyapi.PolicySetUnavailable ||
-		!strings.Contains(missing.Message, "test-late") || strings.Contains(missing.Message, "test-early") {
-		t.Errorf("a binding naming a set that does not exist: %+v", missing)
+		!strings.Contains(missing.Message, string(old.UID)) || strings.Contains(missing.Message, string(early.UID)) {
+		t.Errorf("a binding pinned to a deleted set: %+v", missing)
 	}
 	written := f.binding("test-grant")
 
@@ -93,7 +97,7 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	}
 	spec := got.GetBinding().GetSpec()
 	for _, ref := range spec.PolicySetRefs {
-		if ref.Name == late.Name {
+		if ref.Uid == string(old.UID) {
 			ref.Uid = string(late.UID)
 		}
 	}

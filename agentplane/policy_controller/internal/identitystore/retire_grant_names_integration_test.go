@@ -89,3 +89,37 @@ func TestRetireGrantNames(t *testing.T) {
 		t.Fatalf("unexpected pruned grant: %+v, %s", pruned, pruned.Object)
 	}
 }
+
+func TestRetireSessionTargetNames(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 27)
+	store := &Store{db: db}
+	owner, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeSet := func(name string, pin uuid.UUID) PolicyRecord {
+		obj := fmt.Sprintf(`{"spec":{"rules":[{"targetIdentity":{"name":"agent","uid":%q},"type":"session_access"}]},"status":{"opaque":1.00}}`, pin)
+		return PolicyRecord{Kind: Set, Name: name, UID: uuid.New(), Object: json.RawMessage(obj)}
+	}
+	valid, stale := makeSet("current", owner.UID), makeSet("stale", uuid.New())
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error {
+		if err := tx.Insert(&valid); err != nil {
+			return err
+		}
+		return tx.Insert(&stale)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	migratetest.UpTo(t, db, schema, 28)
+	got, err := store.Policy(ctx, Set, valid.Name)
+	want := fmt.Sprintf(`{"spec":{"rules":[{"targetIdentity":{"uid":%q},"type":"session_access"}]},"status":{"opaque":1.00}}`, owner.UID)
+	if err != nil || string(got.Object) != want || got.Revision <= valid.Revision {
+		t.Fatalf("verified target: %s, %v", got.Object, err)
+	}
+	got, err = store.Policy(ctx, Set, stale.Name)
+	if err != nil || string(got.Object) != string(stale.Object) || got.Revision != stale.Revision {
+		t.Fatalf("stale target: %s, %v", got.Object, err)
+	}
+}

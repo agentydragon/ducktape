@@ -60,7 +60,7 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 	if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 		return err
 	}
-	if err := omitGeneratedNames(&binding.Spec); err != nil {
+	if err := omitBindingNames(&binding.Spec); err != nil {
 		return err
 	}
 	record, err := recordObject(binding, identitystore.Binding)
@@ -158,7 +158,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if !revocableSubject(binding.Spec.Subject.Identity, identity) {
+	if !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
 	}
 	if binding.UID == "" || binding.ResourceVersion == "" {
@@ -168,15 +168,6 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
-}
-
-// Old grants without a subject pin must remain revocable by name after
-// ownership checks. Never use this fallback for authorization.
-func revocableSubject(ref *policyapi.IdentityRef, identity identitystore.Record) bool {
-	if ref != nil && ref.UID == "" {
-		return ref.Name != "" && ref.Name == identity.Name
-	}
-	return ref.Matches(identity.Name, identity.UID.String())
 }
 
 func validSandboxName(name string) error {
@@ -234,9 +225,9 @@ func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) er
 	return status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
 }
 
-// Generated grants can omit names only after admission has verified the pins.
+// Bindings can omit names only after admission has verified the pins.
 // A set deleted between request validation and insertion cannot be granted.
-func omitGeneratedNames(spec *policyapi.PolicyBindingSpec) error {
+func omitBindingNames(spec *policyapi.PolicyBindingSpec) error {
 	if subject := spec.Subject.Identity; subject != nil {
 		if _, err := parseRecordUID(subject.UID); err != nil {
 			return err
