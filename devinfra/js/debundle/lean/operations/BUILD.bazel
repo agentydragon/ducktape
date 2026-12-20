@@ -3068,6 +3068,7 @@ lean_proof_test(
         "Operations.PlacementIntent",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_invariant",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_placement",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_placement",
         "EsmSplit.Approaches.Operations.PlacementIntent.check",

@@ -739,6 +739,10 @@ the validator need not enumerate cuts.
 
 ## Validation
 
+`GraphState.replayInvariant` composes the installed baseline, source rows,
+host assumptions and accumulated placement through one induction. Keep-going
+uses it on the accepted subsequence.
+
 Use distinct IDs and one-based ranks. Keep the ID attaining each maximum
 for diagnostics. Default all maxima to zero.
 
