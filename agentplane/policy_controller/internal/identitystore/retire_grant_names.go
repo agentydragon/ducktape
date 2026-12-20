@@ -57,6 +57,12 @@ func migrateGrantNames(ctx context.Context, tx *sql.Tx, mixed bool) error {
 		      )
 		  )`
 	}
+	return rewriteGrants(ctx, tx, query, func(doc json.RawMessage) (json.RawMessage, error) {
+		return withoutGrantNames(doc, sets, names)
+	})
+}
+
+func rewriteGrants(ctx context.Context, tx *sql.Tx, query string, rewrite func(json.RawMessage) (json.RawMessage, error)) error {
 	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return err
@@ -75,9 +81,9 @@ func migrateGrantNames(ctx context.Context, tx *sql.Tx, mixed bool) error {
 	}
 	writer := &PolicyTx{ctx: ctx, tx: tx}
 	for _, record := range grants {
-		doc, err := withoutGrantNames(record.Object, sets, names)
+		doc, err := rewrite(record.Object)
 		if err != nil {
-			return fmt.Errorf("remove names from grant %q: %w", record.Name, err)
+			return fmt.Errorf("rewrite grant %q: %w", record.Name, err)
 		}
 		if doc == nil {
 			continue
@@ -152,4 +158,62 @@ func withoutGrantNames(raw json.RawMessage, sets, names map[string]string) (json
 	spec["policySetRefs"] = append(append([]byte{'['}, bytes.Join(encoded, []byte(","))...), ']')
 	object["spec"] = spec.encode()
 	return object.encode(), nil
+}
+
+// Migration 27 prunes only the missing, still-named references left by 26.
+// Keep conflicting pins for review and never empty a grant.
+func pruneMissingGrantSets(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "SELECT revision FROM identity_revision FOR UPDATE"); err != nil {
+		return err
+	}
+	live, err := referenceCatalog(ctx, tx)
+	if err != nil {
+		return err
+	}
+	names := make(map[string]string, len(live[Set]))
+	for name, uid := range live[Set] {
+		names[uid] = name
+	}
+	return rewriteGrants(ctx, tx, `SELECT `+policyColumns+` FROM policy_object p
+		WHERE p.kind = 'PolicyBinding' AND p.identity_owned
+		  AND p.object #>> '{metadata,labels,agentplane.allegedly.works/identity-uid}' = p.identity_uid::text
+		  AND p.object #>> '{spec,subject,identity,uid}' = p.identity_uid::text
+		  AND p.object #> '{spec,subject,identity,name}' IS NULL
+		  AND EXISTS (SELECT FROM identity i WHERE i.uid = p.identity_uid AND i.deleted_at IS NULL)
+		  AND NOT EXISTS (SELECT FROM policy_create_key k WHERE k.record_uid = p.uid)`,
+		func(raw json.RawMessage) (json.RawMessage, error) {
+			var object, spec rawPolicyObject
+			if err := json.Unmarshal(raw, &object); err != nil {
+				return nil, err
+			}
+			if err := object.decodeField("spec", &spec); err != nil {
+				return nil, err
+			}
+			var refs []json.RawMessage
+			if err := spec.decodeField("policySetRefs", &refs); err != nil {
+				return nil, err
+			}
+			var keep [][]byte
+			for _, data := range refs {
+				var ref struct{ Name, UID string }
+				if err := json.Unmarshal(data, &ref); err != nil {
+					return nil, err
+				}
+				uid, err := uuid.Parse(ref.UID)
+				if err != nil || uid == uuid.Nil || uid.String() != ref.UID {
+					return nil, nil
+				}
+				if ref.Name == "" && names[ref.UID] != "" {
+					keep = append(keep, data)
+				} else if ref.Name == "" || names[ref.UID] != "" || live[Set][ref.Name] != "" {
+					return nil, nil
+				}
+			}
+			if len(keep) == 0 || len(keep) == len(refs) {
+				return nil, nil
+			}
+			spec["policySetRefs"] = append(append([]byte{'['}, bytes.Join(keep, []byte(","))...), ']')
+			object["spec"] = spec.encode()
+			return object.encode(), nil
+		})
 }
