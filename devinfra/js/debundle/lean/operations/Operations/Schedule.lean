@@ -281,6 +281,11 @@ private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) 
   | .decl .const _ _, .expr _ =>
     let ⟨rev⟩ ← MachineLiteralScript.preparedLeft? ready vs us (some steps.reverse)
     return ⟨fun w hw d n => (rev w hw d n).symm⟩
+  | .decl .const .., .decl .const _ (.call (.var f) []) =>
+    let callee ← SharedPrefix.returnCallee? ready later.env f
+    guard callee.body.literalValue?.isSome
+    let ⟨same⟩ ← MachinePrefix.compare? ready us vs false
+    return ⟨fun w _ d n => same w d (n+2)⟩
   | .decl .., .decl _ _ (.get ..) | .decl _ _ (.get ..), .decl .. =>
     let ⟨same⟩ ← MachinePrefix.compare? ready us vs false
     return ⟨fun w _ d n => same w d (n+2)⟩

@@ -192,6 +192,13 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("function describe() { return table.large; } const table = { small: 's', large: 'l' }; " ++
+    "const seen = new Set([table.small, table.large]); const chosen = [[table.large]]; " ++
+    "export { chosen };") [1,3]
+  insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
+    "record('start'); const label = 'area'; function describe() { return label; } " ++
+    "var events; function record(event) { events = (events || '') + event; } " ++
+    "export { describe, area, events };") [4,5]
   insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
     "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
     "export { Kind };") [2] [.objectPrototypeOwnAbsent "first", .objectPrototypeOwnAbsent "second", .ecmascript]
@@ -199,6 +206,9 @@ public def main : IO Unit := do
     "(Kind || {}); export { Kind };") [1]
     [.objectPrototypeOwnAbsent "low", .objectPrototypeOwnAbsent "0", .objectPrototypeOwnAbsent "high",
       .objectPrototypeOwnAbsent "4.5", .ecmascript]
+  insertion ("export const events = []; function hook(...args) { events.push(args); } " ++
+    "hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [3,4] [.nativeArrayIteration]
   insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
     "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
   insertion ("const table = { first: '__proto__', second: 'two' }; " ++

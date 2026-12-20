@@ -937,6 +937,10 @@ names or matching export samples cannot discharge that premise.
   `capture.mjs` and `write.mjs`. The writer still gives
   `(calls,snapshot,marker,answer) = (1,0,1,42)`. Moving call 4 across
   snapshot 2 as well (`unsafe.yaml`, `01423`) instead gives `(1,1,1,42)`.
+  The literal-returning control can advance over both declarations.
+  Resolve its hoisted function and compare the linked prefixes, including
+  their budgets and final stores. A function that reads the captured
+  `calls` cell does not qualify for this literal rule.
 
 **Transitional exchange interface (two proof stacks).** After alignment, check one summary per
 source slot against its linked row and environment. Return a conservative
@@ -1636,6 +1640,16 @@ For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
 call and frozen destinations.
 
+In the [authored layout](fixtures/resolved/source/main.js), the hoisted
+`describe` closes over `label` before `record("start")` runs. The
+[window check](Operations/RotationObservation.lean) follows incoming
+edges to propose a list of closures to keep private alongside `label`.
+It then checks the whole store for outgoing edges from the remaining
+regions into that set. Every statement crossed on either side must
+allocate outside the hidden regions and capture only allowed names.
+A call through `describe` or another hoist that captures it fails this
+check. The root region must remain available for intrinsics.
+
 For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
 data descriptor counts as present even when its value is `undefined`.
 A miss requires a checked ordinary receiver and a matching
@@ -2125,9 +2139,25 @@ The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+For [a constructor receiving an array of fields](nested_member_read_test.mjs),
+the [machine reduction](Operations/MachineArrayArgument.lean) resolves
+the global reference first. A returning lookup preserves the private
+bindings and their heap objects. Check every argument read in that store,
+excluding the moved declaration's region. After the array allocation
+the constructor receives only the resulting values. Require them to
+stay inside the constructor's accessible regions. A private table
+supplying strings can remain hidden even when a hoist captures it.
+An exported callback that exposes the table through an earlier call
+invalidates the isolation check.
+
 For [a dense spread crossing a hook](fixtures/array_spread/reacquired.mjs),
 check each source array in the store reached by the earlier declarations.
 The hook must be unable to reach the source binding or the array.
+For a local hook that appends to `events`, protect the destination and
+the regions of the names captured by the array expression. Check each
+read against this set and the hook's capabilities against its complement.
+The hook can change `events` if it has no path from there into a protected
+region.
 Check the native iterator and its `next` method, and require the
 native array iteration promise to seal both prototype descriptors
 across the hook. Reserve enough machine steps for every index and

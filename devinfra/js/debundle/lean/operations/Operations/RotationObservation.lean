@@ -1,6 +1,7 @@
 module
 
 public import Operations.HostRotation
+public import Operations.MachineArrayArgument
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineDivision
@@ -76,11 +77,11 @@ theorem equivalentAt {k : Nat} {worlds : World → Prop}
 
 /-- Returning from a peer maintains the hypotheses for the rest of the
 window. This includes reactions scheduled by this peer and earlier ones. -/
-theorem peerReturned {R : Addr → Prop} {s t : State w} {u : LinkedUnit} {r n : Nat} {flow : Flow}
-    {A : HeapNode → Prop} {G : Nat → Prop} (active : Runs G r (u.id+1))
-    (frame : ReachFrame G r R [] A (FlowSafe A) (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
+theorem peerReturned {R : Addr → Prop} {s t : State w} {id r : Nat} {effect : M w Flow} {flow : Flow}
+    {A : HeapNode → Prop} {G : Nat → Prop} (active : Runs G r (id+1))
+    (frame : ReachFrame G r R [] A (FlowSafe A) effect)
     (access : Access [] A s) (roots : CheckpointRoots A s)
-    (ran : step (n+2) u s = .ok flow t) :
+    (ran : CoreJS.inRegion id effect s = .ok flow t) :
     Access [] A t ∧ CheckpointRoots A t ∧ t.region = 0 := by
   have graph := frame.accessible _ (access.withRegion _) active
   have kept := frame.checkpoint _ (access.withRegion _) active ⟨roots.queued, roots.errors⟩
@@ -91,6 +92,70 @@ theorem peerReturned {R : Addr → Prop} {s t : State w} {u : LinkedUnit} {r n :
 
 /-- Move a returning local declaration from the end to the start of
 a window. Only a returning peer reaches the rest of the window. -/
+theorem replayEffects {H : State w → Prop} {act : M w Flow} {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
+    (loc : Local (first.id+1) R act)
+    (init : step (n+2) first s = .ok .normal t)
+    (start : H s)
+    (same : ∀ z, H z → CoreJS.inRegion first.id act z = step (n+2) first z)
+    (keep : ∀ u ∈ pre, ∀ z f z', Access [] A z → H z → step (n+2) u z = .ok f z' → H z')
+    (away : Away (first.id+1) R A) (access : Access [] A s)
+    (roots : CheckpointRoots A s)
+    (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
+      ∃ effect : M w Flow, ReachFrame G (first.id+1) R [] A (FlowSafe A) effect ∧
+        ∀ z, H z → ∀ heap cells, step (n+2) u z = CoreJS.inRegion u.id effect z ∧
+          step (n+2) u (z.put (first.id+1) heap cells) =
+            CoreJS.inRegion u.id effect (z.put (first.id+1) heap cells)) :
+    SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
+  induction pre generalizing s t with
+  | nil =>
+    simp only [List.nil_append, cons, M.bind_apply, init]
+    exact .refl _
+  | cons u pre ih =>
+    obtain ⟨active,effect,frame,acts⟩ := ok u (by simp)
+    have ranAct := (same s start).trans init
+    obtain ⟨heap,cells,eq⟩ := loc.inRegion_put ranAct
+    have sameRegion : t = s.put (first.id+1) heap cells := by
+      rw [eq]
+      cases s
+      simp only [State.put] at root ⊢
+      subst_vars
+      rfl
+    clear eq
+    subst t
+    rw [List.cons_append,cons,cons _ u]
+    obtain ⟨early,late⟩ := acts s start heap cells
+    rw [M.bind_apply,M.bind_apply,early,late,← M.bind_apply,← M.bind_apply]
+    by_cases stop : (CoreJS.inRegion u.id effect s).Abrupt
+    · have same := MachinePrivateReset.observeEffect away access active frame heap cells roots
+      have moved : (CoreJS.inRegion u.id effect (s.put (first.id+1) heap cells)).Abrupt := by
+        rw [(frame.framesAt _ (access.withRegion _) active).inRegion_replace]
+        cases ran : CoreJS.inRegion u.id effect s <;>
+          rw [ran] at stop <;> exact stop
+      rw [M.bind_abrupt stop,M.bind_abrupt moved]
+      have gone : ∀ {r : Res w Flow}, r.Abrupt → ∀ t, Res.abruptAs r ≠ .ok () t := by
+        intro r failed t
+        cases r <;> first | contradiction | exact fun eq => by cases eq
+      exact ⟨fun t => iff_of_false (gone stop t) (gone moved t), same⟩
+    · cases ran : CoreJS.inRegion u.id effect s with
+      | ok f out =>
+        have moved : CoreJS.inRegion u.id effect (s.put (first.id+1) heap cells) =
+            .ok f (out.put (first.id+1) heap cells) := by
+          have same := (frame.framesAt _ (access.withRegion _) active).inRegion_replace heap cells
+          rw [ran] at same
+          rw [CoreJS.inRegion_result] at same ⊢
+          exact same
+        obtain ⟨out',before,after⟩ := local_frame_inRegion_commuteOn
+          (i := first.id) (j := u.id) (P := Access [] A) loc
+          (fun _ a => frame.framesAt _ (a.withRegion _) active)
+          s access _ _ _ _ ranAct moved
+        have nextH := keep u (by simp) _ _ _ access start (early.trans ran)
+        rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2, same _ nextH] at after
+        obtain ⟨graph,kept,next⟩ := peerReturned active frame access roots ran
+        simp only [M.bind_apply,ran,moved]
+        exact ih after nextH (fun v mem => keep v (by simp [mem])) graph kept next
+          fun v mem => ok v (by simp [mem])
+      | _ => rw [ran] at stop; exact (stop trivial).elim
+
 theorem replayWindow {H : State w → Prop} {act : M w Flow} {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) R act)
     (init : step (n+2) first s = .ok .normal t)
@@ -103,55 +168,9 @@ theorem replayWindow {H : State w → Prop} {act : M w Flow} {R : Addr → Prop}
       ReachFrame G (first.id+1) R [] A (FlowSafe A)
         (Machine.execStmt (n+2) u.env u.stmt : M w Flow)) :
     SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
-  induction pre generalizing s t with
-  | nil =>
-    simp only [List.nil_append, cons, M.bind_apply, init]
-    exact .refl _
-  | cons u pre ih =>
-    obtain ⟨active,frame⟩ := ok u (by simp)
-    have ranAct := (same s start).trans init
-    obtain ⟨heap,cells,eq⟩ := loc.inRegion_put ranAct
-    have sameRegion : t = s.put (first.id+1) heap cells := by
-      rw [eq]
-      cases s
-      simp only [State.put] at root ⊢
-      subst_vars
-      rfl
-    clear eq
-    subst t
-    rw [List.cons_append,cons,cons _ u]
-    by_cases stop : (step (n+2) u s).Abrupt
-    · have same := MachinePrivateReset.observeAway away access active n frame heap cells roots
-      have moved : (step (n+2) u (s.put (first.id+1) heap cells)).Abrupt := by
-        unfold step at stop ⊢
-        rw [(frame.framesAt _ (access.withRegion _) active).inRegion_replace]
-        cases ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s <;>
-          rw [ran] at stop <;> exact stop
-      rw [M.bind_abrupt stop,M.bind_abrupt moved]
-      have gone : ∀ {r : Res w Flow}, r.Abrupt → ∀ t, Res.abruptAs r ≠ .ok () t := by
-        intro r failed t
-        cases r <;> first | contradiction | exact fun eq => by cases eq
-      exact ⟨fun t => iff_of_false (gone stop t) (gone moved t), same⟩
-    · cases ran : step (n+2) u s with
-      | ok f out =>
-        have moved : step (n+2) u (s.put (first.id+1) heap cells) =
-            .ok f (out.put (first.id+1) heap cells) := by
-          have same := (frame.framesAt _ (access.withRegion _) active).inRegion_replace heap cells
-          unfold step at ran ⊢
-          rw [ran] at same
-          rw [CoreJS.inRegion_result] at same ⊢
-          exact same
-        obtain ⟨out',before,after⟩ := local_frame_inRegion_commuteOn
-          (i := first.id) (j := u.id) (P := Access [] A) loc
-          (fun _ a => frame.framesAt _ (a.withRegion _) active)
-          s access _ _ _ _ ranAct moved
-        have nextH := keep u (by simp) _ _ _ access start ran
-        rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2, same _ nextH] at after
-        obtain ⟨graph,kept,next⟩ := peerReturned active frame access roots ran
-        simp only [M.bind_apply,ran,moved]
-        exact ih after nextH (fun v mem => keep v (by simp [mem])) graph kept next
-          fun v mem => ok v (by simp [mem])
-      | _ => rw [ran] at stop; exact (stop trivial).elim
+  refine replayEffects (G := G) pre loc init start same keep away access roots root ?_
+  intro u mem
+  exact ⟨(ok u mem).1,_,(ok u mem).2,fun _ _ _ _ => ⟨rfl,rfl⟩⟩
 
 theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) R (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
@@ -267,9 +286,41 @@ private structure Advance (ps : List HostPromise) (s : State World.probe) (call 
     SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
       (Machine.runUnits (n+2) [row,call] (linkState w d s))
 
+private def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
+  decide (¬ keep x.addr.region)
+
+open CoreJS.Machine in
+private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
+    (nonroot : ¬ keep 0) (inside : ¬ keep (u.id+1))
+    (roots : (u.env.capture u.stmt.free).nodes.all (visibleToCall keep))
+    (supported : MachineScope.supported u.stmt) (hidden : keep r) (n : Nat) (w : World) :
+    let A := fun x => visibleToCall keep x = true
+    let G := fun g => ¬ keep g
+    Away r (fun _ => False) A ∧ Runs G r (u.id+1) ∧
+      ReachFrame G r (fun _ => False) [] A (FlowSafe A) (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  let A := fun x => visibleToCall keep x = true
+  let G := fun g => ¬ keep g
+  have away : Away r (fun _ => False) A := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro x allowed eq
+    exact (of_decide_eq_true allowed) (eq.symm ▸ hidden)
+  refine ⟨away,⟨fun eq => inside (eq.symm ▸ hidden),inside⟩,?_⟩
+  have frames := machineFrames (W := w) (G := G) (n+2) away
+    (by intro a h; exact decide_eq_true h.2)
+    (by intro a h; exact decide_eq_true h.2)
+    (by intro i; simp [A,visibleToCall,HeapNode.addr,nonroot])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp roots
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ safe => safe.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
+  exact frame
+
 open MachinePrivateReset in
 private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
-    {native : Bool} (plan : MachinePathArray.Plan call.id s row native)
+    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
     Option (Advance ps s call row) := do
@@ -277,39 +328,41 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
-    accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
+  let .isTrue ok := (inferInstance : Decidable (¬ keep (call.id+1) ∧ s.region = 0 ∧
+    accessOk s [] (visibleToCall keep) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
     MachineScope.supported call.stmt)) | none
+  let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
   return ⟨plan.ticks,plan.next,by
     intro w d n enough
     obtain ⟨_,_,ran,replay⟩ := plan.proof w
-    exact (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (linked w d) _ enough).symm.trans (ran d),by
+    exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (linked w d) _ enough).symm.trans (ran d),by
     intro w hw d n enough
-    have start : MachinePathArray.Preserved call.id s (linkState w d s) :=
-      ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩
+    have start : MachinePathArray.PreservedOn keep s (linkState w d s) :=
+      ⟨fun _ _ => ⟨rfl,rfl⟩⟩
     obtain ⟨act,loc,initialRun,replay⟩ := plan.proof w
     have run := (replay _ start (linked w d) _ enough).symm.trans (initialRun d)
     change step (n+2) row _ = _ at run
     rw [cons _ row, M.bind_apply, run]
-    refine replayWindow (G := Region call)
-      (H := fun t => MachinePathArray.Preserved call.id s t ∧ (native → NativeArrayIteration t))
+    have frames := fun {r} (h : keep r) => frameOutside safe.1 ok.1 ok.2.2.2.1 ok.2.2.2.2 h n w
+    refine replayWindow (G := fun g => ¬ keep g)
+      (H := fun t => MachinePathArray.PreservedOn keep s t ∧ (native → NativeArrayIteration t))
       [call] loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
-      (withinAway (Nat.succ_ne_zero _) ok.1) (accessOk_sound ok.2.2.1)
+      (frames safe.2).1 (accessOk_sound ok.2.2.1)
       (by constructor <;> simp [linkState]) ok.2.1 ?_
     · intro u mem z f t closed before ran
       obtain rfl := List.mem_singleton.mp mem
       refine ⟨⟨?_⟩,?_⟩
-      · intro r nz other
-        have frame := privateFrame (w := w) nz (Ne.symm other) ok.2.2.2.1 ok.2.2.2.2 n
-        have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨Ne.symm other,Or.inr rfl⟩
+      · intro r region
+        obtain ⟨_,runs,frame⟩ := frames region
+        have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
         obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
         rw [done] at kept
         change Preserves r _ _ mid at kept
-        have prev := before.1.kept r nz other
+        have prev := before.1.kept r region
         exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
       intro enabled
-      have frame := privateFrame (w := w) (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n
-      have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨ok.1,Or.inr rfl⟩
+      obtain ⟨_,runs,frame⟩ := frames safe.2
+      have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
       obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
       rw [done] at kept
       change Preserves (row.id+1) _ _ mid at kept
@@ -319,19 +372,91 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
         (kept.sealedProps arrayIteratorProto (Nat.zero_ne_add_one _) (by rw [seals.2]; simp))
     · intro u mem
       obtain rfl := List.mem_singleton.mp mem
-      exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n⟩⟩
+      exact (frames safe.2).2⟩
+
+open MachinePrivateReset MachinePathArray in
+private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
+    (call : LinkedUnit) → Option (Advance ps s call row)
+  | (id,.decl .const x (.new (.prim (.globalRef name) []) [.arr es]),env) => do
+    let u : LinkedUnit := (id,.decl .const x (.new (.prim (.globalRef name) []) [.arr es]),env)
+    let plan ← MachineNestedArray.plan? id s row
+    let args ← MachinePathArray.check? (fun r => privateRegion id r ∧ r ≠ row.id+1) s env false es
+    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
+    let .isTrue ok := (inferInstance : Decidable (id+1 ≠ row.id+1 ∧ s.region = 0 ∧
+      accessOk s [] (reachable u) ∧ reachable u (.cell dest) ∧
+      args.values.all fun v => v.nodes.all (reachable u))) | none
+    return ⟨max plan.ticks (args.need+8+args.frames+1+2+6),plan.next,by
+      intro w d n enough
+      obtain ⟨_,_,ran,replay⟩ := plan.proof w
+      exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) _ (by omega)).symm.trans (ran d),by
+      intro w hw d n enough
+      let k := n+2-(8+args.frames+1+2+6)
+      have cost : n+2 = k+8+args.frames+1+2+6 := by unfold k; omega
+      let effect := MachineArrayArgument.call env x name args.values k (w := w)
+      have frames (r : Nat) (region : privateRegion id r) :
+          ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u)) effect := by
+        refine MachineArrayArgument.frame (withinAway (u := u) region.1 (Ne.symm region.2)) ?_ ?_ ?_ ?_ ?_ _
+        · intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2
+        · intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2
+        · intro i; simp [Within,reachable,HeapNode.addr]
+        · intro a hit
+          rw [bound] at hit
+          cases hit
+          exact ok.2.2.2.1
+        · exact fun v mem => List.all_eq_true.mp (List.all_eq_true.mp ok.2.2.2.2 v mem)
+      have eq (z : State w) (held : PreservedOn (fun r => privateRegion id r ∧ r ≠ row.id+1) s z) :
+          step (n+2) u z = CoreJS.inRegion id effect z := by
+        rw [cost]
+        simp only [step, u, CoreJS.inRegion_result, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+          MachineArrayArgument.reduce args (t := {z with region := id+1}) ⟨held.kept⟩ x name k (by omega),effect]
+      have start : Preserved id s (linkState w d s) := ⟨fun _ _ => ⟨rfl,rfl⟩⟩
+      obtain ⟨act,loc,initialRun,replay⟩ := plan.proof w
+      have run := (replay _ start (by simp) (n+2) (by omega)).symm.trans (initialRun d)
+      change step (n+2) row _ = _ at run
+      rw [cons _ row, M.bind_apply, run]
+      refine replayEffects (G := Region u) (H := Preserved id s) [u] loc run start
+        (fun z h => replay z h (by simp) _ (by omega)) ?_ (withinAway (Nat.succ_ne_zero _) ok.1)
+        (accessOk_sound ok.2.2.1) (by constructor <;> simp [linkState]) ok.2.1 ?_
+      · intro v mem z f t closed before ran
+        have hu := List.mem_singleton.mp mem
+        subst v
+        rw [eq z ⟨fun a h => before.kept a h.1⟩] at ran
+        constructor
+        intro r region
+        have kept := (frames r region).preserves _ (closed.withRegion (id+1)) ⟨Ne.symm region.2,Or.inr rfl⟩
+        obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+        rw [done] at kept
+        change Preserves r _ _ mid at kept
+        have old := before.kept r region
+        exact ⟨kept.cells.trans old.1,kept.heap.trans old.2⟩
+      · intro v mem
+        have hu := List.mem_singleton.mp mem
+        subst v
+        refine ⟨⟨ok.1,Or.inr rfl⟩,effect,frames _ ⟨Nat.succ_ne_zero _, Ne.symm ok.1⟩,?_⟩
+        intro z before heap cells
+        refine ⟨eq z ⟨fun a h => before.kept a h.1⟩,eq _ ⟨?_⟩⟩
+        intro r h
+        simp only [State.put, set!_getElem?, Ne.symm h.2, ↓reduceIte]
+        exact before.kept r h.1⟩
+  | _ => none
 
 private def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :
     Option (Advance ps s call row) := do
+  if let some h := constructor? ps s row call then return h
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
       MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row <|>
       MachineFreshEnum.plan? call.id s row then
-    return ← planAdvance? ps s call row plan (by simp) (by simp)
+    if let some moved := planAdvance? ps s call row plan (by simp) (by simp) then return moved
+  let protectedRegions := (row.id+1) :: (row.env.capture row.stmt.free).nodes.map (·.addr.region)
+  if let some plan := MachinePathArray.planOn? false (· ∈ protectedRegions) s row then
+    if let some moved := planAdvance? ps s call row plan (by simp) (by simp) then return moved
   if mem : HostPromise.nativeArrayIteration ∈ ps then
-    let plan ← MachinePathArray.planFor? true call.id s row
     let ⟨native⟩ ← nativeArrayIteration? s
+    if let some plan := MachinePathArray.planFor? true call.id s row then
+      if let some moved := planAdvance? ps s call row plan (fun _ => native) (fun _ => mem) then return moved
+    let plan ← MachinePathArray.planOn? true (· ∈ protectedRegions) s row
     planAdvance? ps s call row plan (fun _ => native) (fun _ => mem)
   else none
 
@@ -388,16 +513,12 @@ theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
 pivot to the front on both sides of the proof, checking even the shared
 prefix for references and propagating any stop there. -/
 theorem insertion {s t : State w} {first : LinkedUnit} {n : Nat} (pre peers : List LinkedUnit)
-    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
-    (init : step (n+2) first s = .ok .normal t)
-    (access : Access [] (Outside (first.id+1)) s)
-    (roots : CheckpointRoots (Outside (first.id+1)) s)
-    (root : s.region = 0) (ok : (pre ++ peers).all (MachinePrivateReset.safe (first.id+1))) :
+    (late : SameAt (Machine.runUnits (n+2) (pre ++ peers ++ [first]) s)
+      (Machine.runUnits (n+2) (pre ++ peers) t))
+    (early : SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t)) :
     SameAt (Machine.runUnits (n+2) (pre ++ peers ++ [first]) s)
       (Machine.runUnits (n+2) (pre ++ first :: peers) s) := by
-  apply (window (pre ++ peers) loc init access roots root ok).trans
-  simp only [List.all_append,Bool.and_eq_true] at ok
-  have early := window pre loc init access roots root ok.1
+  apply late.trans
   have run := early.bind (fun _ => Machine.runUnits (n+2) peers)
   change SameAt ((Machine.runUnits (n+2) (pre ++ [first]) >>= fun _ => Machine.runUnits (n+2) peers) s)
     ((Machine.runUnits (n+2) pre >>= fun _ => Machine.runUnits (n+2) peers) t) at run
@@ -703,7 +824,7 @@ private def complete? (s : State World.probe) : (us : List LinkedUnit) → Optio
     return ⟨max b.ticks tail.threshold,tail.next,by
       intro w d n enough
       obtain ⟨_,_,start,replay⟩ := b.proof w
-      have run := (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) (by omega)).symm.trans (start d)
+      have run := (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) (by omega)).symm.trans (start d)
       change step (n+2) u _ = _ at run
       rw [cons,M.bind_apply,run]
       exact tail.run w d n (by omega)⟩
@@ -846,6 +967,57 @@ def enumWindow? (work : Prepared p q) (ps : List HostPromise) :
     simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
     exact ⟨safe.1.1,trivial⟩⟩⟩
 
+/-- Keep the pivot and any closures that can reach it out of the
+peer envelope. The candidate list is checked against the actual store. -/
+private def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
+  decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
+
+private def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
+  decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
+    MachineScope.supported u.stmt
+
+open CoreJS.Machine in
+private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 ∉ hidden)
+    (ok : respects hidden b u) (n : Nat) (w : World) :
+    let A := fun node => outsideMask hidden b node = true
+    let G := fun g => g ∉ hidden
+    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
+  let A := fun node => outsideMask hidden b node = true
+  let G := fun g => g ∉ hidden
+  have away : Away (b.id+1) (fun _ => False) A := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro node allowed
+    simp only [A,outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+    exact allowed.2
+  have frames := machineFrames (W := w) (G := G) (n+2) away
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro i; simp [A,outsideMask,HeapNode.addr,nonroot])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ safe => safe.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
+  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
+
+private theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
+    (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
+    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+    (init : step (n+2) first s = .ok .normal t)
+    (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
+    (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
+    SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
+  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_ (accessOk_sound closed)
+    roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
+  refine ⟨?_,fun _ _ impossible => impossible⟩
+  intro node allowed
+  simp only [outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+  exact allowed.2
+
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
 def window? (work : Prepared p q) (ps : List HostPromise) :
@@ -856,8 +1028,10 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
   guard (!peers.isEmpty)
   let ready := work.pair.before.ready
   let h ← declaration? work ps ready first
-  let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
-    (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
+  let hidden ← if accessOk ready [] (outsideRegion (first.id+1)) then some []
+    else observerClosure? ready (first.id+1)
+  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk ready [] (outsideMask hidden first) ∧
+    (pre ++ peers).all (respects hidden first))) | none
   let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) xs).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) ys).toOption
   let ⟨sched⟩ ← work.suffix.get.toOption
@@ -865,44 +1039,12 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
     intro w hw d n enough
     rw [← right.runs w n, ← left.runs w n]
     have init := h.step w hw d (n+2) enough
-    exact insertion pre peers (h.localStep w hw _) init (accessOk_outsideRegion ok.1)
-      (initial _ _ _ _) sched.root ok.2⟩⟩
-
-/-- A captured binding may have incoming edges from the first
-private closure. Exclude both declarations when closing the window. -/
-def outsidePair (a b : LinkedUnit) (node : HeapNode) : Bool :=
-  node.addr.region != a.id+1 && node.addr.region != b.id+1
-
-def respects (a b u : LinkedUnit) : Bool :=
-  u.id != a.id && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsidePair a b) &&
-    MachineScope.supported u.stmt
-
-open CoreJS.Machine in
-private theorem pairFrame {a b u : LinkedUnit} (ok : respects a b u) (n : Nat) (w : World) :
-    let A := fun node => outsidePair a b node = true
-    let G := fun g => g ≠ a.id+1
-    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
-  let A := fun node => outsidePair a b node = true
-  let G := fun g => g ≠ a.id+1
-  have away : Away (b.id+1) (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro node allowed
-    simp only [A,outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
-    exact allowed.2
-  have frames := machineFrames (W := w) (G := G) (n+2) away
-    (by intro addr h; simp [A,outsidePair,HeapNode.addr,h.1, show addr.region ≠ a.id+1 from h.2])
-    (by intro addr h; simp [A,outsidePair,HeapNode.addr,h.1, show addr.region ≠ a.id+1 from h.2])
-    (by intro i; simp [A,outsidePair,HeapNode.addr])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
-  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
+    have loc := h.localStep w hw (n+2)
+    have all := ok.2.2
+    simp only [List.all_append,Bool.and_eq_true] at all
+    exact insertion pre peers
+      (maskedWindow ok.1 _ loc init ok.2.1 ok.2.2 (by constructor <;> simp [linkState]) sched.root)
+      (maskedWindow ok.1 _ loc init ok.2.1 all.1 (by constructor <;> simp [linkState]) sched.root)⟩⟩
 
 /-- Execute a shared declaration that closes over the pivot. A peer
 cannot observe the pivot indirectly through this captured binding. -/
@@ -911,8 +1053,8 @@ private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUni
     Option (Rotation ps work.pair.before.ready (a :: (peers ++ [b])) (a :: b :: peers)) := do
   let first ← declaration? work ps work.pair.before.ready a
   let second ← declaration? work ps first.next b
-  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsidePair a b) ∧
-    peers.all (respects a b) ∧ first.next.region = 0)) | none
+  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsideMask [a.id+1] b) ∧
+    peers.all (respects [a.id+1] b) ∧ first.next.region = 0)) | none
   return ⟨max first.ticks second.ticks,⟨by
     intro w hw d n enough
     have start := first.step w hw d (n+2) (by omega)
@@ -920,13 +1062,8 @@ private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUni
     change step (n+2) a _ = _ at start
     change step (n+2) b _ = _ at next
     simp only [cons _ a, cons _ b, M.bind_apply, start, next]
-    refine framedWindow (G := fun g => g ≠ a.id+1) peers (second.localStep w hw _) next ?_
-      (accessOk_sound ok.1) ?_ ok.2.2 (fun u mem => pairFrame (List.all_eq_true.mp ok.2.1 u mem) n w)
-    · refine ⟨?_,fun _ _ impossible => impossible⟩
-      intro node allowed
-      simp only [outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
-      exact allowed.2
-    · constructor <;> simp [linkState]⟩⟩
+    exact maskedWindow (hidden := [a.id+1]) (by simp) peers (second.localStep w hw _) next
+      ok.1 ok.2.1 (by constructor <;> simp [linkState]) ok.2.2⟩⟩
 
 /-- Move a reader together with its aliases to the front on both
 sides, then compare the helper in the store reached by these rows. -/

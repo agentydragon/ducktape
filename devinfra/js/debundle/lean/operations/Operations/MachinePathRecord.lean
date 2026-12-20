@@ -18,13 +18,13 @@ theorem advance {α : Type} {m : M w α} {v : α} (d : Display)
     (hit : m (linkState w d s) = .ok v (linkState w d u))
     (before : Preserved peer s t) (reg : t.region = r) :
     ∃ z, m t = .ok v z ∧ Preserved peer u z ∧ z.region = r ∧ u.region = r := by
-  have eq := before.kept r away.1 away.2
+  have eq := before.kept r away
   have sees : Sees r (fun _ => False) (linkState w d s) t :=
     ⟨own,reg,eq.2.symm,eq.1.symm,by simp⟩
   obtain ⟨heap,cells,wrote,ran⟩ := loc _ _ _ _ sees hit
   refine ⟨_,ran,?_,reg,?_⟩
   · constructor
-    intro i nz ne
+    intro i keptRegion
     change _ = (linkState w d u).cells[i]? ∧ _ = (linkState w d u).heap[i]?
     rw [wrote]
     by_cases same : r = i
@@ -32,7 +32,7 @@ theorem advance {α : Type} {m : M w α} {v : α} (d : Display)
       have kept := sees.put heap cells
       exact ⟨kept.cells.symm,kept.heap.symm⟩
     simp only [State.put,set!_getElem?,same,↓reduceIte]
-    exact before.kept i nz ne
+    exact before.kept i keptRegion
   · change (linkState w d u).region = r
     rw [wrote]
     exact own
