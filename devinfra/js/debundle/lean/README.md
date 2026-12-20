@@ -22,6 +22,8 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 
 ## Layout
 
+[Architecture](ARCHITECTURE.md) follows a request from decoding through replay and publication, with module ownership and dependency checks.
+
 | Path                                                                        | What                                                                                                      |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, authored selectors, moves and renames                                     |
