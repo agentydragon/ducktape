@@ -2499,7 +2499,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Compose.checkFor?",
         "EsmSplit.Approaches.Operations.JointDecision.exact?",
         "EsmSplit.Approaches.Operations.Compose.compare?",
-        "EsmSplit.Approaches.Operations.Compose.step?",
+        "EsmSplit.Approaches.Operations.Compose.inferRuns?",
     ],
     deps = [":operations_joint_decision"],
 )

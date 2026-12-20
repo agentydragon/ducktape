@@ -39,31 +39,63 @@ private def capture? (ps : List HostPromise) (s : State World.probe) :
         read c.bound c.access.live fuel⟩
   | _ => none
 
-def step? {worlds : World → Prop} (ps : List HostPromise)
-    (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
-    (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.BudgetFor worlds s u) := do
-  if let some b := row? s u then
-    return ⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩
-  if let some b := MachineRegExp.row? ps s u <|> capture? ps s u then
-    return ⟨b.threshold, b.next, fun fuel w hw => b.run fuel w (admit w hw)⟩
-  RecordRotation.readBudget? ps admit s u
+def noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
+  fun _ h => nomatch h
 
-/-- Compare the submitted orders, including all intermediate reads, rather
-than selecting a proof by permutation shape. -/
+private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=
+  MachineRegExp.row? ps s u <|> capture? ps s u <|>
+    RecordRotation.readBudget? ps (fun _ hw => hw) s u
+
+/-- The tag is computed from the proof used, not the presence of promises
+on the command line. A conditional row restricts the whole prefix. -/
+abbrev Domain (ps : List HostPromise) (used : Bool) (w : World) :=
+  used = true → HostPromise.Worlds ps w
+
+private def step? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
+  if let some b := row? s u then
+    return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
+  if let some b := additional? [] s u then
+    return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w (noPromises w trivial)⟩
+  guard (!ps.isEmpty)
+  let b ← additional? ps s u
+  return ⟨true,b.threshold,b.next,fun fuel w hw => b.run fuel w (hw rfl)⟩
+
+private def restrictPrefix {ps : List HostPromise} {s us} {a b : Bool}
+    (budget : MachinePrefix.PrefixBudgetFor (Domain ps a) s us) (use : a = true → b = true) :
+    MachinePrefix.PrefixBudgetFor (Domain ps b) s us :=
+  ⟨budget.threshold, budget.next, fun fuel w hw => budget.run fuel w (fun h => hw (use h))⟩
+
+def prefix? (ps : List HostPromise) (s : State World.probe) : (us : List LinkedUnit) →
+    Option ((used : Bool) × MachinePrefix.PrefixBudgetFor (Domain ps used) s us)
+  | [] => some ⟨false, .empty s⟩
+  | u :: us => do
+    let ⟨a, head⟩ ← step? ps s u
+    let ⟨b, tail⟩ ← prefix? ps head.next us
+    let first : MachineDeclaration.BudgetFor (Domain ps (a || b)) s u :=
+      ⟨head.threshold,head.next,fun fuel w hw => head.run fuel w (fun h => hw (by simp [h]))⟩
+    return ⟨a || b, .prepend first (restrictPrefix tail (fun h => by simp [h]))⟩
+
+/-- Compare both submitted orders in the intersection of the domains
+required by their steps. No prefix replay is needed to infer this domain. -/
+def inferRuns? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
+    Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
+      Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
+  guard (unmatchedUnitIds us vs).isEmpty
+  let _ ← ExchangeScript.planFor us vs
+  let ⟨a,l⟩ ← prefix? ps s us
+  let ⟨b,r⟩ ← prefix? ps s vs
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? (worlds := Domain ps (a || b))
+    (restrictPrefix l (fun h => by simp [h])) (restrictPrefix r (fun h => by simp [h]))
+  return ⟨a || b, ⟨runs⟩⟩
+
 def compareFor? {worlds : World → Prop} (ps : List HostPromise)
     (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
     (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, worlds w → ∀ d fuel, Machine.runUnits fuel us (linkState w d s) =
       Machine.runUnits fuel vs (linkState w d s))) := do
-  guard (unmatchedUnitIds us vs).isEmpty
-  let _ ← ExchangeScript.planFor us vs
-  let left ← MachinePrefix.prefixBudgetFor? (step? ps admit) s us
-  let right ← MachinePrefix.prefixBudgetFor? (step? ps admit) s vs
-  let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨machine⟩
-
-def noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
-  fun _ h => nomatch h
+  let ⟨_, ⟨runs⟩⟩ ← inferRuns? ps s us vs
+  return ⟨fun w hw => runs w (fun _ => admit w hw)⟩
 
 def compare? := compareFor? [] noPromises
 

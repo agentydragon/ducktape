@@ -2683,5 +2683,7 @@ factory rows carry their admitted-world budget and check the live callee;
 no schedule pattern chooses between pairs and triples.
 
 Descriptor reads enter the same fold through their checked derivation.
-The placement decision first checks unconditional budgets. Only a proof
-that needs the offered promises uses the conditional startup family.
+Each order folds once. Each step records whether it required a host premise.
+The prefix combines these flags and the comparison restricts the proof
+to the intersection of both orders' admitted worlds. Pure schedules keep
+an unconditional startup family even when the caller offers promises.
