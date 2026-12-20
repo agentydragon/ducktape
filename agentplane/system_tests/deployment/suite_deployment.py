@@ -21,7 +21,7 @@ def render(
     runtime: SandboxRuntime,
     backend: Backend,
     include_app: bool,
-    embedded_api: bool = False,
+    embedded_controller: bool = False,
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
     include_history_and_notifications: bool = True,
@@ -75,8 +75,8 @@ def render(
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
 
-    if embedded_api:
-        env = replace(env, embed_environment_api=True, route_environment_api=True)
+    if embedded_controller:
+        env = replace(env, embed_environment_controller=True)
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)
     if not include_history_and_notifications:

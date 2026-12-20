@@ -136,11 +136,11 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
 		return bindings(bindingService{Store: store})
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "test-set-one", Uid: "policy-set-test-set-one"}},
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-one"}},
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "test-set-two", Uid: "policy-set-test-set-two"}},
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-two"}},
 	},
 		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })
 }

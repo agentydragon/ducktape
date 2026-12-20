@@ -129,6 +129,43 @@ theorem wi_makeFunc (w : World) (env : Env) (f : Func) (name : DisplayName := f.
   intro _
   exact (wi_initSelf w closed f.self f.name (.obj a)).bind fun _ => wi_pure _ _
 
+private theorem wi_declare (w : World) (env : Env) (bs : List (Name × Binding)) :
+    WorldIndependent w display (declare env bs) (declare env bs) :=
+  (wi_newCells w bs).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }
+
+private theorem wi_functions (w : World) (env : Env) (fs : List Func) :
+    WorldIndependent w display
+      (fs.forM fun f => do initVar env f.name (← makeFunc env f))
+      (fs.forM fun f => do initVar env f.name (← makeFunc env f)) := by
+  induction fs with
+  | nil => exact wi_pure _ _
+  | cons f fs ih =>
+    exact ((wi_makeFunc w env f).bind fun v => wi_initVar w env f.name v).bind fun _ => ih
+
+/-- Ordinary entry creates parameter cells, lexical bindings and hoisted
+closures before the first body statement. None of these steps consults
+the host or uses the initial display. -/
+theorem wi_enterFactory (w : World) (name : DisplayName) (self : Bool) (params : List Name)
+    (body : List Stmt) (site : Option (Nat × Nat)) (closed : Env) (args : List Val) :
+    let f := Func.mk name .normal self params body site
+    WorldIndependent w display (enterFunction f closed .undef args) (enterFunction f closed .undef args) := by
+  dsimp only
+  unfold enterFunction
+  apply WorldIndependent.bind
+  · unfold strictArgumentsBindings
+    split
+    · exact (wi_alloc w _).bind fun _ => wi_pure w _
+    · exact wi_pure w _
+  intro supplied
+  apply WorldIndependent.bind (wi_pure w (fixedParameterBindings params args))
+  intro ps
+  apply WorldIndependent.bind (wi_declare w _ _)
+  intro env
+  unfold enterBlock
+  apply WorldIndependent.bind (wi_declare w _ _)
+  intro inner
+  exact (wi_functions w inner _).bind fun _ => wi_pure w inner
+
 /-- Creating a function in an initializer captures the same cells and
 allocates the same self binding and prototype in every initial world. -/
 theorem makeFunc_from_probe {s t : State World.probe} {env : Env} {f : Func} {v : Val}

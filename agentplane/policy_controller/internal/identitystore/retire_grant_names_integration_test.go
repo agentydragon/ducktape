@@ -54,9 +54,7 @@ func TestRetireGrantNames(t *testing.T) {
 	if err != nil || before.Revision != records[1].Revision {
 		t.Fatalf("migration 25 changed mixed grant: %+v, %v", before, err)
 	}
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 26)
 	for _, original := range records {
 		got, err := store.Policy(ctx, original.Kind, original.Name)
 		if err != nil {
@@ -78,5 +76,16 @@ func TestRetireGrantNames(t *testing.T) {
 		if string(got.Object) != want {
 			t.Fatalf("%s: got %s, want %s", original.Name, got.Object, want)
 		}
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	pruned, err := store.Policy(ctx, Binding, "mixed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`{"metadata":{"labels":{"agentplane.allegedly.works/identity-uid":%[1]q}},"spec":{"expiresAt":"2030-12-01T00:00:00Z","policySetRefs":[{"uid":%[2]q}],"subject":{"identity":{"uid":%[1]q}}},"status":{"opaque":1.00}}`, owner.UID, set.UID)
+	if string(pruned.Object) != want || pruned.Revision != before.Revision+3 {
+		t.Fatalf("unexpected pruned grant: %+v, %s", pruned, pruned.Object)
 	}
 }

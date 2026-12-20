@@ -88,7 +88,7 @@ theorem Evaluates.binaryResult (left : Evaluates s env a i x t) (right : Evaluat
 
 /-- Form a property reference before evaluating the RHS. The saved base
 survives reentry. The write acts on the store left by the RHS. -/
-theorem Evaluates.assignMember {key : String} (base : Evaluates s env a i x t)
+theorem Evaluates.assignMember {key : JSString} (base : Evaluates s env a i x t)
     (rhs : Evaluates t env b j v u) (put : ∀ n, setProp (call n) x (.str key) v u = .ok () z) :
     Evaluates s env (.assign (.member a (.str key)) b) (i + j + 7) v z := by
   intro k n
