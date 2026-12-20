@@ -197,7 +197,8 @@ Sessions image at `//agentplane/session_dispatcher:image`. See the
 opening the listener. Run the same binary with `--migrate-only` for explicit fixture or
 maintenance use. The startup probe waits for initialization before `grpc.health.v1` readiness.
 
-Automatic wake execution and its budget contract live in [`wake`](wake/manager.go): it reserves the
-requester's attempt at the next generation, then calls `WakeEnvironment`, which applies the
-[`lifecycle` policy](../../environments/lifecycle/SPEC.md) and writes only at the expected generation.
+Automatic wake execution and its budget contract live in [`wake`](wake/manager.go): the shared store
+charges the requester when the guarded generation write commits. Separate stores reserve
+before calling `WakeEnvironment`. Both paths apply the
+[`lifecycle` policy](../../environments/lifecycle/SPEC.md) and write only at the expected generation.
 Environments owns explicit resume, which reserves no budget. An uncertain outcome is never replayed.

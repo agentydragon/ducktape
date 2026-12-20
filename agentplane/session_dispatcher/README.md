@@ -31,8 +31,8 @@ at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifyi
 `spiffe://agentplane/runtime-proxy`. The client supplies the Environment UID and original
 command ID. Central delivery calls the sampler, which uses the same gateway for Executor.
 
-Dispatcher automatic wake retains each row's attribution, reserves that requester's shared budget,
-and asks `WakeEnvironment` to wake the Sandbox at the generation it observed. Environments applies
+Dispatcher automatic wake retains each row's attribution, and commits the requester's budget debit
+with the guarded generation write on the shared database. Environments applies
 `wakeOnSend`, the requester's policy or its own service-broker grants (`wake_service_callers`).
 Action-attributed rows request as the Actions service while keeping the effective Identity in
 attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with

@@ -2,6 +2,7 @@ package recordstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -13,6 +14,8 @@ import (
 // kind. A write fails with the API server's error: Conflict when the record changed since the caller read it,
 // AlreadyExists when a create's name is taken.
 type Records struct {
+	// WakeDebit is set only on the request-local writer for an automatic wake.
+	WakeDebit                 func(context.Context, *sql.Tx) error
 	IndependentVolumeDefaults bool
 	// Objects reads and writes the API server, uncached.
 	Objects client.Client
@@ -34,7 +37,7 @@ func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error 
 // result.
 func (r Records) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
 	change(&sandbox.Spec)
-	return apiError(sandbox, r.Store.WriteSpec(ctx, sandbox))
+	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, r.WakeDebit))
 }
 
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes

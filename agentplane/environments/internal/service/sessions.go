@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -68,6 +69,17 @@ func (c Sessions) Follow(ctx context.Context, send func(*environmentpb.WatchEnvi
 		}
 		return send(frame)
 	})
+}
+
+// WakeWithDebit binds the debit to this request's guarded generation write.
+// Authorization and all cluster reads still precede the transaction.
+func (c Sessions) WakeWithDebit(ctx context.Context, r *environmentpb.WakeEnvironmentRequest, debit func(context.Context, *sql.Tx) error) (*environmentpb.WakeEnvironmentResponse, error) {
+	service := *c.s
+	records := service.writes
+	records.WakeDebit = debit
+	service.lifecycle = service.lifecycle.WithWakeRecords(records)
+	c.s = &service
+	return c.WakeEnvironment(ctx, r)
 }
 
 func (c Sessions) WakeEnvironment(ctx context.Context, r *environmentpb.WakeEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.WakeEnvironmentResponse, error) {
