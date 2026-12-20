@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.PivotInputs
 public import EsmSplit.CoreJS.QuietAhead
 public import EsmSplit.CoreJS.ReadyCompletion
 
@@ -26,13 +27,6 @@ theorem declaresCell_spec {c : Addr} {u : LinkedUnit} (h : declaresCell c u = tr
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨kind, x, e, hs, h.1, h.2⟩
   · contradiction
-
-/-- `u` is an allocation-only declaration of the binding at `c` whose
-initializer is a `keyLiteral`. -/
-def declaresKeyCell (c : Addr) (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ x e => e.allocOnly && e.keyLiteral && u.env.vars.lookup x == some c
-  | _ => false
 
 theorem declaresKeyCell_spec {c : Addr} {u : LinkedUnit} (h : declaresKeyCell c u = true) :
     ∃ kind x e, u.stmt = .decl kind x e ∧ e.allocOnly = true ∧ e.keyLiteral = true ∧
@@ -72,15 +66,6 @@ theorem readyPivot_spec {u : LinkedUnit} (h : readyPivot u = true) :
       exact mem_foreignReads hz hl found
   · contradiction
 
-/-- The binding at `c` exists in the linked state, and is initialized there
-(a `var`) or by its own region's lexical declaration among the units placed
-before the pivot. Every other unit of that region declares it too. -/
-def cellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) : Bool :=
-  (ready.cellAt c).isSome &&
-    ((ready.cellAt c).any (·.value.isSome) ||
-      pre.any fun u => u.id + 1 == c.region && declaresCell c u) &&
-    pre.all fun u => u.id + 1 != c.region || declaresCell c u
-
 def CellInit {w : World} (s : State w) (c : Addr) : Prop :=
   ∃ b v, s.cellAt c = some b ∧ b.value = some v
 
@@ -88,25 +73,12 @@ def CellInit {w : World} (s : State w) (c : Addr) : Prop :=
 def KeyCell {w : World} (s : State w) (c : Addr) : Prop :=
   ∃ b v, s.cellAt c = some b ∧ b.value = some v ∧ v.keyable = true
 
-/-- The bindings a declaration reads as computed object literal keys. -/
-def keyCells (u : LinkedUnit) : List Addr :=
-  match u.stmt with
-  | .decl _ _ e => e.keyReads.filterMap fun z => u.env.vars.lookup z
-  | _ => []
-
 theorem mem_keyCells {u : LinkedUnit} {kind : DeclKind} {x z : Name} {e : Expr}
     (hs : u.stmt = .decl kind x e) (hz : z ∈ e.keyReads) {c : Addr}
     (hl : u.env.vars.lookup z = some c) : c ∈ keyCells u := by
   unfold keyCells
   rw [hs]
   exact List.mem_filterMap.mpr ⟨z, hz, hl⟩
-
-/-- The binding at `c` holds a `keyable` value in the linked state, or its own
-region's declaration among the units placed before the pivot gives it one.
-Every unit of that region placed earlier gives it a `keyLiteral`. -/
-def keyCellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) : Bool :=
-  ((ready.cellAt c).any (·.value.any Val.keyable) || pre.any fun u => u.id + 1 == c.region) &&
-    pre.all fun u => u.id + 1 != c.region || declaresKeyCell c u
 
 theorem keyCellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
     (h : keyCellReady ready pre c = true) :
@@ -164,10 +136,6 @@ theorem CheckedInit.forWorld {ready : State World.probe} {pre pivot}
     (checks : CheckedInit ready pre pivot) (w : World) (display : Display) :
     CheckedInit (linkState w display ready) pre pivot :=
   ⟨checks.pivotReady, checks.cells, checks.keys⟩
-
-/-- The foreign key reads are `keyable` once the units before the pivot have run. -/
-def keysReady {w : World} (ready : State w) (pre : List LinkedUnit) (pivot : LinkedUnit) : Bool :=
-  (foreignReads pivot).all fun c => !(keyCells pivot).contains c || keyCellReady ready pre c
 
 def checkInit? {w : World} (ready : State w) (pre : List PreparedUnit) (pivot : LinkedUnit) :
     Option (PLift (CheckedInit ready (pre.map (·.unit)) pivot)) :=

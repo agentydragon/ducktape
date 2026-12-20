@@ -237,12 +237,17 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:
     routes = find_resource(staging_manifests, "CiliumNetworkPolicy", "platform-route-clients")["spec"]
-    routed_services = {
-        endpoint["matchLabels"].get("app.kubernetes.io/name")
+    # EnvironmentService shares the Dispatcher endpoint. Only its gRPC port
+    # belongs in the platform route; Runtime traffic remains direct.
+    routed_ports = {
+        port["port"]
         for rule in routes["egress"]
         for endpoint in rule.get("toEndpoints", [])
+        if endpoint["matchLabels"].get("app.kubernetes.io/name") == runner_gateway.NAME
+        for target in rule.get("toPorts", [])
+        for port in target["ports"]
     }
-    assert runner_gateway.NAME not in routed_services
+    assert routed_ports == {str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)}
 
     gateway = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
     assert all(

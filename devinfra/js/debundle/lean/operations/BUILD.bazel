@@ -2817,12 +2817,21 @@ lean_library(
         ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
         "//devinfra/js/debundle/lean:corejs_linked_schedule_difference",
+        "//devinfra/js/debundle/lean:corejs_local_pivot_shape",
         "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
+        "//devinfra/js/debundle/lean:corejs_pivot_inputs",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_window_envelope",
     ],
+)
+
+lean_library(
+    name = "operations_request_operation",
+    testonly = False,
+    srcs = ["Operations/Request/Operation.lean"],
+    module_system = True,
 )
 
 lean_library(
@@ -2831,6 +2840,7 @@ lean_library(
     srcs = ["Operations/Move.lean"],
     module_system = True,
     deps = [
+        ":operations_request_operation",
         "//devinfra/js/debundle/lean:corejs_fragment",
         "//devinfra/js/debundle/lean:corejs_module_location",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
@@ -2847,6 +2857,7 @@ lean_library(
     srcs = ["Operations/Rename.lean"],
     module_system = True,
     deps = [
+        ":operations_request_operation",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:estree_class_self",
         "//devinfra/js/debundle/lean:estree_emit",
@@ -2957,6 +2968,7 @@ lean_library(
         ":operations_placement_intent",
         ":operations_public_exports",
         ":operations_rename",
+        ":operations_request_operation",
         ":operations_schedule",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
@@ -3657,7 +3669,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_ordered_machine",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -4294,7 +4306,7 @@ executable_test(
     deps = [
         ":operations_machine_scope_assign",
         ":operations_machine_scope_check",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -8012,8 +8024,8 @@ lean_library(
     srcs = ["Operations/OperationLog.lean"],
     module_system = True,
     deps = [
-        ":operations_graph",
         ":operations_request_fields",
+        ":operations_request_operation",
     ],
 )
 
@@ -8080,6 +8092,12 @@ lean_library(
     srcs = ["Operations/RuntimeGuardTest.lean"],
     meta_deps = [":operations_main"],
     module_system = True,
+)
+
+assert_no_deps(
+    name = "operations_main_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 build_test(
@@ -8596,7 +8614,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_machine_presented_call",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
@@ -9591,8 +9609,8 @@ executable_test(
         ":operations_machine_terminal_export",
         ":operations_reference",
         ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
@@ -9609,7 +9627,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_readback_trace",
         ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -11097,9 +11115,9 @@ executable_test(
         ":operations_normal_export",
         ":operations_retained_delivery",
         ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -11154,8 +11172,8 @@ executable_test(
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
         ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -11184,8 +11202,8 @@ test_runner(
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
         ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -11230,7 +11248,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_linked_exchange",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -11543,9 +11561,10 @@ executable_test(
         ":operations_machine_private_observation",
         ":operations_move",
         ":operations_private_registration_fixture",
+        "//devinfra/js/debundle/lean:corejs_collection_site",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
-        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic_descriptor",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -13775,4 +13794,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostRotation.advance",
     ],
     deps = [":operations_machine_batch"],
+)
+
+assert_no_deps(
+    name = "operation_log_no_checker_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_graph$",
+        "//devinfra/js/debundle/lean/operations:operations_schedule$",
+        "//devinfra/js/debundle/lean:corejs_.*",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_operation_log"],
 )

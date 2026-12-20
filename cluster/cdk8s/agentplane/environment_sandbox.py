@@ -389,7 +389,8 @@ class EnvironmentSandboxTemplate(Construct):
             self.env,
             name=name,
             platform_routes=platform_routes.listener(
-                *platform_routes.runner_routes(self.env.namespace), listen_host=bind_host
+                *platform_routes.runner_routes(self.env.namespace, embedded=self.env.embed_environment_controller),
+                listen_host=bind_host,
             ),
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
             listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
@@ -466,7 +467,13 @@ class EnvironmentSandboxTemplate(Construct):
             ingress=isolate_ingress(),
             egress=proxy_egress,
         )
-        platform_routes.PlatformRouteFences(scope, "platform-routes", namespace=namespace, clients=pods(namespace))
+        platform_routes.PlatformRouteFences(
+            scope,
+            "platform-routes",
+            namespace=namespace,
+            embedded=self.env.embed_environment_controller,
+            clients=pods(namespace),
+        )
         if not self.env.embed_environment_controller:
             NetworkPolicy(
                 scope,

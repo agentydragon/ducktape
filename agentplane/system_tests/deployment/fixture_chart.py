@@ -781,7 +781,9 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         environment_service_endpoint=(
-            environment_service.environments_service(NAMESPACE) if actions.environment_service_required(env) else None
+            environment_service.peer(NAMESPACE, embedded=env.embed_environment_controller)
+            if actions.environment_service_required(env)
+            else None
         ),
         placement=None,
         registry_secret_name=None,

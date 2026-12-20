@@ -1,5 +1,6 @@
 module
 
+public import Operations.Request.Operation
 public import EsmSplit.CoreJS.ModuleInput
 public import EsmSplit.ESTree.ClassSelf
 public import EsmSplit.ESTree.Map
@@ -36,14 +37,6 @@ refuses a binding that opaque code may name.
 namespace EsmSplit.Approaches.Operations
 
 open ESTree
-
-structure RenameOperation where
-  /-- A current module whose units include the binding's declaration. -/
-  module : String
-  /-- The binding's current display name. -/
-  binding : String
-  to : String
-  deriving Repr, DecidableEq
 
 /-- Identity (original spelling) ↦ printed name, for the renamed module-scope
 bindings of one original module. -/

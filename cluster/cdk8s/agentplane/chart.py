@@ -245,7 +245,7 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         environment_service_endpoint=(
-            environment_service.environments_service(env.namespace)
+            environment_service.peer(env.namespace, embedded=env.embed_environment_controller)
             if actions.environment_service_required(env)
             else None
         ),

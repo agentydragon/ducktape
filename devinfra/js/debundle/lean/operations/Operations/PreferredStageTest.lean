@@ -104,7 +104,7 @@ private def suite (fixture root : System.FilePath) (ps : List HostPromise) (w : 
   | _ => throw (IO.userError "expected batch")
 
 /-- The constant/read-only 01423 controls may satisfy the integrated motion laws.
-Inspect the fixed pair but never turn that observation into a selected graph. -/
+Compare the inspected pair with the selected graph and its actual order. -/
 private def disjointEarly (fixture : System.FilePath) (file : String) : IO Unit := do
   let (_,s,_,steps) ← CorpusBatchFixture.loadWithInput fixture file "unsafe.yaml" [.ecmascript]
   let .batch ms imports ord := Resolved.Step.batch steps | throw (IO.userError "expected batch")
@@ -112,18 +112,15 @@ private def disjointEarly (fixture : System.FilePath) (file : String) : IO Unit 
   unless target a.pair == [0,1,4,2,3] do throw (IO.userError "unexpected early request")
   let cert ← IO.ofExcept (CommonValidator.check a.pair)
   have _full := (cert.exactLayout [.ecmascript]).allOutcomes
-  match file, SelectorReadback.execute s [] steps with
-  | "constant.mjs", .ok (sel,_) =>
-    unless sel.state.startupUnits == [0,1,4,2,3] &&
-        (SyntaxMatch.programEq a.candidate sel.state.layout.installed).isSome do
-      throw (IO.userError "selector chose a different constant layout")
-    IO.println "constant 01423: selected; inspection only"
-  | "capture.mjs", .error why =>
-    let some failure := why.refusal.scheduleFailure | throw (IO.userError why.refusal.reason)
-    unless why.operation == 1 && failure.namedUnits.map (·.id) == [3,4] do
-      throw (IO.userError s!"unexpected capture refusal: {why.refusal.reason}")
-    IO.println "capture 01423: selector refused exchange 3/4; inspection only"
-  | _, _ => throw (IO.userError s!"unexpected selector verdict for {file}/unsafe.yaml")
+  let (sel,_) ← IO.ofExcept ((SelectorReadback.execute s [] steps).mapError (·.refusal.reason))
+  unless sel.state.startupUnits == [0,1,4,2,3] &&
+      (SyntaxMatch.programEq a.candidate sel.state.layout.installed).isSome do
+    throw (IO.userError s!"selector chose a different layout for {file}")
+  if file == "capture.mjs" then
+    let .allOutcomes := sel.state.layout.strength |
+      throw (IO.userError s!"missing exact proof for {file}")
+    pure ()
+  IO.println s!"{file} 01423: selected; inspection only"
 
 public def main (args : List String) : IO Unit := do
   let [arith, calls, root] := args | throw (IO.userError "expected arithmetic, calls and work directory")

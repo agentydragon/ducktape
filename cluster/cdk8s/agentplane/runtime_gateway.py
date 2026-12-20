@@ -9,7 +9,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.environments import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
-from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
     central_sampler,
@@ -51,7 +51,7 @@ class RuntimeGateway(Construct):
         namespace = env.namespace
         gateway = service(namespace)
         metrics = replace(gateway, port=_METRICS)
-        environments = environment_service.environments_service(namespace)
+        environments = environment_service.peer(namespace, embedded=env.embed_environment_controller)
         workload = add_service_workload(
             self,
             env,
@@ -78,7 +78,10 @@ class RuntimeGateway(Construct):
         settings = config_pb2.RuntimeGatewaySettings(
             rpc=certificate.spiffe_listener(gateway.pod_port),
             environments_target=environments.authority,
-            environments_tls=certificate.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_RUNTIME_PROXY_URI),
+            environments_tls=certificate.client_tls(
+                environment_service.server_uri(embedded=env.embed_environment_controller),
+                client_uri=GATEWAY_RUNTIME_PROXY_URI,
+            ),
             runner_security=peertls_config_pb2.Security(
                 mtls=peertls_config_pb2.TLS(
                     cert_file=certificate.cert_file, key_file=certificate.key_file, ca_file=certificate.ca_file

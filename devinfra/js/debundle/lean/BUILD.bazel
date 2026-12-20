@@ -3385,6 +3385,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_collection_site",
+    srcs = ["EsmSplit/CoreJS/CollectionSite.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_program_link",
+        ":corejs_runtime_ecmascript_collections",
+    ],
+)
+
+lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     module_system = True,
@@ -3429,6 +3439,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_fragment",
+        ":corejs_object_model",
     ],
 )
 
@@ -3509,7 +3520,7 @@ executable_test(
     src = "EsmSplit/CoreJS/LinkedPivotIntrinsicTest.lean",
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_check",
+        ":corejs_local_pivot_shape",
         ":corejs_stable_intrinsic_recognition",
     ],
 )
@@ -5131,12 +5142,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_pivot_inputs",
+    srcs = ["EsmSplit/CoreJS/PivotInputs.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_pivot_structure",
+        ":corejs_total_initializer_shape",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_init",
     srcs = ["EsmSplit/CoreJS/LinkedPivotInit.lean"],
     module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_linked_pivot_structure",
+        ":corejs_pivot_inputs",
         ":corejs_quiet_ahead",
         ":corejs_ready_completion",
     ],
@@ -5155,6 +5177,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_envelope",
+    srcs = ["EsmSplit/CoreJS/WindowEnvelope.lean"],
+    module_system = True,
+    deps = [":corejs_linked_pivot_structure"],
+)
+
+assert_no_deps(
+    name = "window_envelope_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_window_envelope"],
+)
+
+lean_library(
     name = "corejs_kept_pivot",
     srcs = ["EsmSplit/CoreJS/KeptPivot.lean"],
     module_system = True,
@@ -5163,6 +5198,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_image",
         ":corejs_linked_pivot_structure",
+        ":corejs_window_envelope",
     ],
 )
 
@@ -5913,14 +5949,14 @@ lean_proof_test(
         "Operations.Schedule",
         "Operations.Move",
         "EsmSplit.CoreJS.HostPromise",
-        "EsmSplit.CoreJS.ThrowEquivalent",
+        "EsmSplit.CoreJS.SuspendingEquivalence",
     ],
     required_theorems = [
         "CoreJS.HostPromise.closure_worlds",
         "CoreJS.HostPromise.intrinsics_worlds",
-        "CoreJS.LinkedBehavior.Strength.Holds.mono",
-        "CoreJS.LinkedBehavior.Strength.Holds.trans",
-        "CoreJS.LinkedBehavior.runUnits_pivot_stop",
+        "CoreJS.Machine.Suspending.Equivalent.mono",
+        "CoreJS.Machine.Suspending.Equivalent.trans",
+        "CoreJS.Machine.Suspending.Equivalent.withStop",
         "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
         "EsmSplit.Approaches.Operations.machineTrace_normal",
         "EsmSplit.Approaches.Operations.GraphState.applyBatch_inspected",
@@ -8350,7 +8386,7 @@ test_runner(
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
-        ":corejs_linked_behavior",
+        ":corejs_checked_link",
         ":corejs_linked_input",
         ":corejs_machine",
         ":estree_units",
