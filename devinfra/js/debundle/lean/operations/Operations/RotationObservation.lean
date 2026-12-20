@@ -4,6 +4,7 @@ public import Operations.HostRotation
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineFreeze
+public import Operations.MachinePathArray
 public import Operations.MachineSchedule
 public import Operations.MachineSymbol
 public import EsmSplit.CoreJS.HostWriteFilter
@@ -84,9 +85,12 @@ theorem peerReturned {R : Addr → Prop} {s t : State w} {u : LinkedUnit} {r n :
 
 /-- Move a returning local declaration from the end to the start of
 a window. Only a returning peer reaches the rest of the window. -/
-theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
-    (loc : Local (first.id+1) R (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+theorem replayWindow {H : State w → Prop} {act : M w Flow} {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
+    (loc : Local (first.id+1) R act)
     (init : step (n+2) first s = .ok .normal t)
+    (start : H s)
+    (same : ∀ z, H z → CoreJS.inRegion first.id act z = step (n+2) first z)
+    (keep : ∀ u ∈ pre, ∀ z f z', Access [] A z → H z → step (n+2) u z = .ok f z' → H z')
     (away : Away (first.id+1) R A) (access : Access [] A s)
     (roots : CheckpointRoots A s)
     (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
@@ -99,7 +103,8 @@ theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pr
     exact .refl _
   | cons u pre ih =>
     obtain ⟨active,frame⟩ := ok u (by simp)
-    obtain ⟨heap,cells,eq⟩ := loc.inRegion_put init
+    have ranAct := (same s start).trans init
+    obtain ⟨heap,cells,eq⟩ := loc.inRegion_put ranAct
     have sameRegion : t = s.put (first.id+1) heap cells := by
       rw [eq]
       cases s
@@ -133,12 +138,26 @@ theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pr
         obtain ⟨out',before,after⟩ := local_frame_inRegion_commuteOn
           (i := first.id) (j := u.id) (P := Access [] A) loc
           (fun _ a => frame.framesAt _ (a.withRegion _) active)
-          s access _ _ _ _ init moved
-        rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2] at after
+          s access _ _ _ _ ranAct moved
+        have nextH := keep u (by simp) _ _ _ access start ran
+        rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2, same _ nextH] at after
         obtain ⟨graph,kept,next⟩ := peerReturned active frame access roots ran
         simp only [M.bind_apply,ran,moved]
-        exact ih after graph kept next fun v mem => ok v (by simp [mem])
+        exact ih after nextH (fun v mem => keep v (by simp [mem])) graph kept next
+          fun v mem => ok v (by simp [mem])
       | _ => rw [ran] at stop; exact (stop trivial).elim
+
+theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
+    (loc : Local (first.id+1) R (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+    (init : step (n+2) first s = .ok .normal t)
+    (away : Away (first.id+1) R A) (access : Access [] A s)
+    (roots : CheckpointRoots A s)
+    (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
+      ReachFrame G (first.id+1) R [] A (FlowSafe A)
+        (Machine.execStmt (n+2) u.env u.stmt : M w Flow)) :
+    SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
+  exact replayWindow (H := fun _ => True) pre loc init trivial (fun _ _ => rfl)
+    (fun _ _ _ _ _ _ _ _ => trivial) away access roots root ok
 
 theorem window {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
@@ -421,6 +440,61 @@ def computed? (work : Prepared p q) (ps : List HostPromise) :
     intro u mem
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrameWith away ok.2.2.2.1 ok.2.2.2.2 n⟩⟩
+
+open MachinePrivateReset in
+private def pathRows? (s : State World.probe) (call row : LinkedUnit) :
+    Option ((ticks : Nat) × PLift (∀ w d n, ticks ≤ n+2 →
+      SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
+        (Machine.runUnits (n+2) [row,call] (linkState w d s)))) := do
+  let plan ← MachinePathArray.plan? call.id s row
+  let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
+    accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
+    MachineScope.supported call.stmt)) | none
+  return ⟨plan.ticks,⟨by
+    intro w d n enough
+    have start : MachinePathArray.Preserved call.id s (linkState w d s) :=
+      ⟨fun _ _ => rfl,fun _ _ => rfl⟩
+    have run := (plan.replay w _ start _ enough).symm.trans (plan.run w d)
+    change step (n+2) row _ = _ at run
+    rw [cons _ row, M.bind_apply, run]
+    refine replayWindow (G := Region call) (H := MachinePathArray.Preserved call.id s)
+      [call] (plan.own w) run start (fun z h => plan.replay w z h _ enough) ?_
+      (withinAway (Nat.succ_ne_zero _) ok.1) (accessOk_sound ok.2.2.1)
+      (by constructor <;> simp [linkState]) ok.2.1 ?_
+    · intro u mem z f t closed before ran
+      obtain rfl := List.mem_singleton.mp mem
+      have kept (a : Addr) (safe : MachinePathArray.Private u.id a) :=
+        keptPrivateFromAccess safe.1 (Ne.symm safe.2) closed ok.2.2.2.1 ok.2.2.2.2 n ran
+      exact ⟨fun a ha => ((kept a ha).cells a rfl).trans (before.cells a ha),
+        fun a ha => ((kept a ha).objects a rfl).trans (before.heap a ha)⟩
+    · intro u mem
+      obtain rfl := List.mem_singleton.mp mem
+      exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n⟩⟩⟩
+
+/-- First cross the record, then use its private data paths in the
+state with the record already published. -/
+def pathArray? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  let [call,first,row] := work.left | none
+  guard (row.stmt matches .decl _ _ (.arr _))
+  let h ← crossing? work.pair.before.ready call first
+  let ⟨ticks,⟨rows⟩⟩ ← pathRows? h.supplier.mid call row
+  let ⟨left⟩ ← (MachineExchange.checkOrdered [call,first,row] work.left).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered [first,row,call] work.right).toOption
+  let ⟨sched⟩ ← work.suffix.get.toOption
+  return ⟨by
+    apply equivalentAt (k := max h.supplier.ticks ticks)
+    intro w _ d n enough
+    apply scheduleSame sched
+    rw [← work.left_active, ← work.right_active, ← left.runs w n, ← right.runs w n]
+    have one : SameAt (Machine.runUnits (n+2) ([call,first] ++ [row]) (linkState w d work.pair.before.ready))
+        (Machine.runUnits (n+2) ([first,call] ++ [row]) (linkState w d work.pair.before.ready)) := by
+      rw [MachineExchange.append, MachineExchange.append]
+      exact (h.rows w d n (by omega)).bind _
+    apply one.trans
+    have init := h.supplier.run w d (n+2) (by omega)
+    simp only [List.cons_append, List.nil_append, cons _ first, M.bind_apply, init]
+    exact rows w d n (by omega)⟩
 
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/

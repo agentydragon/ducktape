@@ -1747,6 +1747,17 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
+For [arrays of private field reads](Operations/MachinePathArray.lean),
+move the record first, then check each array element at the resulting
+store. For example, `[catalog.active.label]` needs a live binding and
+two own data properties. Check every receiver along the path, not only
+the first object. Each must lie outside the root and call regions.
+A returning call that cannot reach these regions preserves the cells
+and descriptors, so the array allocation and binding write use the
+same values in either order. A throw or stop uses the existing visible
+exit comparison. The [certificate tests](Operations/ReachedFieldsTest.lean)
+cover both the two-hop read and a pair of reads in a var initializer.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
