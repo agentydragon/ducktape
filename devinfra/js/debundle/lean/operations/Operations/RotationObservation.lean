@@ -216,7 +216,7 @@ def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) 
         (Machine.runUnits (n+2) (rows ++ [call]) (linkState w d s))))
   | [] => some ⟨0,⟨fun _ _ _ _ _ => .refl _⟩⟩
   | row :: tail => do
-    if row.stmt matches .decl .var _ (.obj _) | .decl .var _ (.func _) | .decl .var _ (.num _) then
+    if row.stmt matches .decl .var _ (.obj _) | .decl _ _ (.func _) | .decl .var _ (.num _) then
       let h ← crossing? s call row
       let ⟨cost,⟨rest⟩⟩ ← series? ps call h.supplier.mid tail
       return ⟨max h.supplier.ticks cost,⟨by
@@ -315,6 +315,23 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
     rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
     have init := (budget.run (n+2) w trivial d).trans (ite_eq_right (show ¬ n+2 < budget.threshold by omega))
     exact insertion pre peers (loc w _) init (accessOk_outsideRegion ok.1) (initial _ _ _ _) sched.root ok.2⟩
+
+def captured? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  match left : work.left with
+  | [call,a,b] =>
+    guard (a.stmt matches .decl _ _ (.func _))
+    guard (b.stmt matches .decl _ _ (.func _))
+    let ⟨cost,⟨runs⟩⟩ ← series? ps call work.pair.before.ready [a,b]
+    let ⟨right⟩ ← (MachineExchange.checkOrdered [a,b,call] work.right).toOption
+    let ⟨sched⟩ ← work.suffix.get.toOption
+    return ⟨by
+      apply equivalentAt (k := cost)
+      intro w hw d n enough
+      apply scheduleSame sched
+      rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
+      exact runs w hw d n (by omega)⟩
+  | _ => none
 
 /-- Compare the target's actual linked scopes with the proposed rotation.
 A matching list of row IDs alone is insufficient. -/

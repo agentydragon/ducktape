@@ -1703,6 +1703,16 @@ global and call regions. If these stay within those regions, the call
 preserves both the private binding and the object used by Get. A call
 that captures the moved record fails this check.
 
+For `const first = () => second(); const second = () => "v";`,
+creating the first function captures the second binding without reading
+its value. After that allocation the rest of the heap is no longer
+disjoint from the second region. Check whether the earlier call stays
+within the global and call regions, using its captured environment and
+actual heap edges. The [crossing](Operations/HostRotation.lean) uses
+this smaller set for both the returning and abrupt cases.
+[Capture controls](capture_group_test.mjs) distinguish an independent
+effect from a call that reads or writes the captured binding early.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful

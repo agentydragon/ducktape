@@ -45,6 +45,36 @@ private bindings. Check closure only on the accessible part of the heap. -/
 def reachable (u : LinkedUnit) (node : HeapNode) : Bool :=
   node.addr.region == 0 || node.addr.region == u.id+1
 
+def Within (u : LinkedUnit) (node : HeapNode) : Prop := reachable u node = true
+
+def Region (u : LinkedUnit) (g : Nat) : Prop := g = 0 ∨ g = u.id + 1
+
+theorem withinAway {u : LinkedUnit} {r : Nat} (nz : r ≠ 0) (other : u.id+1 ≠ r) :
+    Away r (fun _ => False) (Within u) := by
+  refine ⟨?_,fun _ _ h => h⟩
+  intro node allowed
+  simp only [Within, reachable, Bool.or_eq_true, beq_iff_eq] at allowed
+  rcases allowed with h | h <;> omega
+
+theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
+    (nz : r ≠ 0) (other : u.id+1 ≠ r)
+    (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
+    (supported : MachineScope.supported u.stmt) (n : Nat) :
+    ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u))
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  have frames := machineFrames (W := w) (G := Region u) (n+2) (withinAway nz other)
+    (by intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2)
+    (by intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2)
+    (by intro i; simp [Within,reachable,HeapNode.addr])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe (Within u) e := List.all_eq_true.mp roots
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ ok => ok.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
+  exact frame
+
 theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
     (nz : r ≠ 0) (other : u.id+1 ≠ r)
     (closed : accessOk s [] (reachable u))
@@ -52,23 +82,8 @@ theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : 
     (supported : MachineScope.supported u.stmt) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
     IsolatedInitializer.Kept r s t := by
-  let A := fun node => reachable u node = true
-  let G := fun g : Nat => g == 0 || g == u.id+1
-  have away : Away r (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro node allowed
-    simp only [A, reachable, Bool.or_eq_true, beq_iff_eq] at allowed
-    rcases allowed with h | h <;> omega
-  have frames := machineFrames (W := w) (G := fun g => G g) (n+2) away
-    (fun _ h => h.2) (fun _ h => h.2) (by intro i; simp [A,reachable,HeapNode.addr])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp roots
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ ok => ok.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
-  have kept := frame.preserves _ ((accessOk_sound closed).withRegion (u.id+1)) ⟨other,by simp [G]⟩
+  have frame := privateFrame (w := w) nz other roots supported n
+  have kept := frame.preserves _ ((accessOk_sound closed).withRegion (u.id+1)) ⟨other,Or.inr rfl⟩
   obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
   rw [done] at kept
   change Preserves r _ _ mid at kept
@@ -134,33 +149,37 @@ theorem replayWrite {w : World} {s : State w} {u : LinkedUnit} {a : Addr}
 
 /-- Replacing a region outside the request and checkpoint roots preserves
 the visible graph, including every queued reaction and microtask error. -/
+theorem visibleAway {A : HeapNode → Prop} {w : World} {s : State w} {r : Nat}
+    (away : Away r (fun _ => False) A) (closed : Access [] A s) (roots : CheckpointRoots A s)
+    (heap : Array Obj) (cells : Array Binding) :
+    VisibleFrame A s (s.put r heap cells) := by
+  refine ⟨rfl, rfl, rfl, rfl, closed.handed, roots.queued, roots.errors, closed.closed, ?_, ?_⟩
+  · intro a outside
+    rw [State.objAt_put, ite_eq_right (show a.region ≠ r from away.region (.obj a) outside)]
+  · intro a outside
+    rw [State.cellAt_put, ite_eq_right (show a.region ≠ r from away.region (.cell a) outside)]
+
 theorem visiblePut {w : World} {s : State w} {r : Nat}
     (closed : Access [] (Outside r) s) (roots : CheckpointRoots (Outside r) s)
     (heap : Array Obj) (cells : Array Binding) :
     VisibleFrame (Outside r) s (s.put r heap cells) := by
-  refine ⟨rfl, rfl, rfl, rfl, closed.handed, roots.queued, roots.errors, closed.closed, ?_, ?_⟩
-  · intro a outside
-    rw [State.objAt_put, if_neg (show a.region ≠ r from outside)]
-  · intro a outside
-    rw [State.cellAt_put, if_neg (show a.region ≠ r from outside.1)]
+  exact visibleAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ closed roots heap cells
 
 open CoreJS.LinkedBehavior.JobObservation
 
 /-- Compare abrupt exits of a linked statement and its replay after a
 private allocation. The frame propagates the initial checkpoint roots
 through the call, including all newly queued work. -/
-theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
-    (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
+theorem observeAway {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
+    (away : Away r (fun _ => False) A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
+    (frame : ReachFrame G r (fun _ => False) [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
     (heap : Array Obj) (cells : Array Binding)
-    (initial : CheckpointRoots (Outside r) s) (exit : Exit) (obs : Snapshot w) :
+    (initial : CheckpointRoots A s) (exit : Exit) (obs : Snapshot w) :
     let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
     Observes (Res.abruptAs (run s)) exit obs ↔
       Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
-  have frame := statementFrame (w := w) nz ok n
   have access := closed.withRegion (u.id+1)
-  have active : Runs (fun _ => True) r (u.id+1) := by
-    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
-    exact ⟨ok.1.1, trivial⟩
   have graph := frame.accessible _ access active
   have roots := frame.checkpoint _ access active ⟨initial.queued, initial.errors⟩
   have atRow := frame.framesAt _ access active
@@ -169,14 +188,28 @@ theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
   cases h : Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1} with
   | throw v t =>
     rw [h] at graph roots
-    have same := (visiblePut graph.2 roots heap cells).snapshot_eq graph.1
+    have same := (visibleAway away graph.2 roots heap cells).snapshot_eq graph.1
     simp only [Res.put, Res.abruptAs, Observes, same]
   | unknown why t =>
     rw [h] at graph roots
-    have same := (visiblePut graph roots heap cells).snapshot_eq
-      (show SafeVal (Outside r) .undef by simp [SafeVal, Val.nodes])
+    have same := (visibleAway away graph roots heap cells).snapshot_eq
+      (show SafeVal A .undef by simp [SafeVal, Val.nodes])
     simp only [Res.put, Res.abruptAs, Observes, same]
   | _ => rfl
+
+theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
+    (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
+    (heap : Array Obj) (cells : Array Binding)
+    (initial : CheckpointRoots (Outside r) s) (exit : Exit) (obs : Snapshot w) :
+    let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
+    Observes (Res.abruptAs (run s)) exit obs ↔
+      Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
+  have frame := statementFrame (w := w) nz ok n
+  have active : Runs (fun _ => True) r (u.id+1) := by
+    simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+    exact ⟨ok.1.1, trivial⟩
+  exact observeAway ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩ closed active n frame
+    heap cells initial exit obs
 
 /-- A normal return must keep the entire state. An allocating initializer
 local to its own row can move to either side of the framed statement. -/

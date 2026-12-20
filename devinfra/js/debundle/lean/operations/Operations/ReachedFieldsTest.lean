@@ -184,6 +184,9 @@ public def main : IO Unit := do
   insertion "hook('x'); const tag = 'y'; export { tag };" [1]
   insertion ("const events = {}; function record(value) { events.firstEvent = value; } " ++
     "record('x'); const tag = 'y'; export { events, tag };") [3]
+  for kind in ["const", "var"] do
+    insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
+      kind ++ " first = () => second(); " ++ kind ++ " second = () => 'v'; console.log(first());") [1,2]
   for form in ["class X", "const X = class", "let X = class Inner", "var X = class"] do
     insertion ("const log = []; function note(v) { log.push(v); return v; } " ++
       "class Base { m() { return 'base'; } static s() { return 's'; } } " ++
