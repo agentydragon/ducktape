@@ -685,6 +685,29 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != sandbox.uid {
 		t.Fatalf("launcher grants: %v", rules)
 	}
+	env := rules[1].GetEnvironments()[0]
+	if rules[0].TargetIdentity.Name != "" || env.Sandbox.Name != "" || env.GetBoundIdentity().GetUid() != child || env.BoundIdentity.Name != "" {
+		t.Fatalf("expected UID-only launcher targets: %v", rules)
+	}
+
+	// Simulate a grant written before the switch. Only the exact old names
+	// paired with these UIDs are a replay.
+	rules[0].TargetIdentity.Name = sandbox.identity
+	env.BoundIdentity.Name = sandbox.identity
+	env.Sandbox.Name = sandbox.name
+	update := &policypb.UpdatePolicySetRequest{Name: "target.launcher", RecordUid: current.PolicySet.Identity.Uid, Spec: current.PolicySet.Spec}
+	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatalf("retry legacy grant: %v", err)
+	}
+	env.Sandbox.Name = "different"
+	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, req)
+	wantCode(t, "different legacy name", err, codes.AlreadyExists)
 }
 
 func TestEditCannotRepairMissingPinsByName(t *testing.T) {

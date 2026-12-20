@@ -220,12 +220,13 @@ async def launcher_drives_only_the_sandbox_it_launched(
         )
         execution = {"name": descriptor["identity_name"], "uid": descriptor["identity_uid"]}
         assert execution == {"name": name, "uid": launched_identity.uid}
+        identity_pin = {"uid": launched_identity.uid}
         assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
-            {"type": "session_access", "targetIdentity": execution, "operations": ["control", "create"]},
+            {"type": "session_access", "targetIdentity": identity_pin, "operations": ["control", "create"]},
             {
                 "type": "environment",
                 "operations": ["bind_session", "read"],
-                "environments": [{"sandbox": target, "boundIdentity": execution}],
+                "environments": [{"sandbox": {"uid": target["uid"]}, "boundIdentity": identity_pin}],
             },
         ]
         async with policy_client(cluster) as policy:
