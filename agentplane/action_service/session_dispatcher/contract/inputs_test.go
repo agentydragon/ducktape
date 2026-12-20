@@ -21,7 +21,7 @@ func TestSessionInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		t.Fatalf("session group = %q", GroupSessions)
 	}
 	actions := inputs.SessionActions()
-	if got, want := slices.Sorted(maps.Keys(actions)), []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !reflect.DeepEqual(got, want) {
+	if got, want := slices.Sorted(maps.Keys(actions)), []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_github_watch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
 	attachFields := []string{"environment_name", "environment_uid", "expected_generation", "session_id"}

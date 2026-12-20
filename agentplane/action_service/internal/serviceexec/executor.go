@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -33,10 +34,14 @@ type Peers struct {
 	Threads     threadspb.ThreadServiceClient
 	History     historypb.HistoryServiceClient
 	Identities  IdentityReader
+
+	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
+	Observations readspb.GitHubObservationsClient
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
 type ServicePeerRequirements struct {
+	CallerOnly  bool
 	Environment bool
 	Dispatcher  bool
 	Threads     bool
@@ -77,7 +82,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.CallerIdentity:
 		return true
 	case executionprofile.ActionService:
-		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
+		return !needs.CallerOnly && !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
 			(!needs.History || e.service.History != nil) &&
 			(!needs.Identities || e.service.Identities != nil)

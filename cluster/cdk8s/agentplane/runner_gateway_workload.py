@@ -276,6 +276,7 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSubscription",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
