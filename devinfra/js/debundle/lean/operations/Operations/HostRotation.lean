@@ -31,28 +31,35 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
     return ⟨mid,some a,ReachedRecord.width u * 6 + 6,fun w d fuel enough =>
       (built.machine w d fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
-structure Checked (s : State World.probe) (call first read : LinkedUnit) where
+structure Crossing (s : State World.probe) (call first : LinkedUnit) where
   supplier : Supplier s first
   isolated : accessOk s [] (outsideRegion (first.id+1))
   privateCall : MachinePrivateReset.safe (first.id+1) call
   own : ∀ w n, Local (first.id+1) (fun _ => False) (Machine.execStmt n first.env first.stmt : M w Flow)
+
+def crossing? (s : State World.probe) (call first : LinkedUnit) :
+    Option (Crossing s call first) := do
+  let supply ← supplier? s first
+  let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? first
+  if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
+    return ⟨supply,ok.1,ok.2,own⟩
+  else none
+
+structure Checked (s : State World.probe) (call first read : LinkedUnit) extends Crossing s call first where
   dependent : RecordRotation.DependentWrite supplier.mid call read
 
 def check? (s : State World.probe) (call first read : LinkedUnit) :
     Option (Checked s call first read) := do
-  let supply ← supplier? s first
-  let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? first
-  if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
-    let dep ← RecordRotation.dependentWrite? supply.mid supply.fresh call read
-    return ⟨supply,ok.1,ok.2,own,dep⟩
-  else none
+  let h ← crossing? s call first
+  let dep ← RecordRotation.dependentWrite? h.supplier.mid h.supplier.fresh call read
+  return ⟨h,dep⟩
 
 variable {s : State World.probe} {call first read : LinkedUnit} {w : World} {d : Display}
   {n : Nat}
 
 /-- Move the supplier first. Replacing its region in the call's actual
 reply gives the reached state for both orders, even if it allocated. -/
-theorem Checked.supply (h : Checked s call first read) (enough : h.supplier.ticks ≤ n+2)
+theorem Crossing.supply (h : Crossing s call first) (enough : h.supplier.ticks ≤ n+2)
     {flow : Flow} {out : State w}
     (ran : step (n+2) call (linkState w d s) = .ok flow out) :
     ∃ mid, step (n+2) first out = .ok .normal mid ∧
@@ -79,7 +86,7 @@ theorem Checked.supply (h : Checked s call first read) (enough : h.supplier.tick
   rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2] at after
   exact ⟨_,after,moved⟩
 
-private theorem cons (fuel : Nat) (u : LinkedUnit) (tail : List LinkedUnit) (start : State w) :
+theorem cons (fuel : Nat) (u : LinkedUnit) (tail : List LinkedUnit) (start : State w) :
     Machine.runUnits fuel (u :: tail) start =
       (step fuel u >>= fun _ => Machine.runUnits fuel tail) start := by
   cases u; rfl
@@ -133,6 +140,21 @@ private theorem initial (w : World) (d : Display) (s : State World.probe) (r : N
     CheckpointRoots (Outside r) (linkState w d s) := by
   constructor <;> simp [linkState]
 
+theorem Crossing.stopped (h : Crossing s call first)
+    (enough : h.supplier.ticks ≤ n+2)
+    (stops : (step (n+2) call (linkState w d s)).Abrupt) :
+    (step (n+2) call (linkState w d h.supplier.mid)).Abrupt ∧
+      ∀ exit obs, Observes (Res.abruptAs (step (n+2) call (linkState w d s))) exit obs ↔
+        Observes (Res.abruptAs (step (n+2) call (linkState w d h.supplier.mid))) exit obs := by
+  have init := h.supplier.run w d (n+2) enough
+  obtain ⟨heap,cells,eq⟩ := (h.own w (n+2)).inRegion_put init
+  obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
+    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells (initial _ _ _ _) stops
+  have midEq : step (n+2) call (linkState w d h.supplier.mid) =
+      step (n+2) call ((linkState w d s).put (first.id+1) heap cells) := by rw [eq]; rfl
+  rw [← midEq] at moved one
+  exact ⟨moved,one⟩
+
 /-- The linked state starts with an empty checkpoint. The statement
 frame protects both private regions even if a callback enqueues jobs. -/
 theorem Checked.abrupt (h : Checked s call first read)
@@ -145,12 +167,7 @@ theorem Checked.abrupt (h : Checked s call first read)
   have init := h.supplier.run w d (n+2) (by omega)
   have write := h.dependent.step w d n (by omega)
   change step (n+2) read _ = _ at write
-  obtain ⟨heap,cells,eq⟩ := (h.own w (n+2)).inRegion_put init
-  obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
-    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells (initial _ _ _ _) stops
-  have midEq : step (n+2) call (linkState w d h.supplier.mid) =
-      step (n+2) call ((linkState w d s).put (first.id+1) heap cells) := by rw [eq]; rfl
-  rw [← midEq] at moved one
+  obtain ⟨moved,one⟩ := h.stopped (by omega) stops
   obtain ⟨heap',cells',eq'⟩ := assigned (linkState w d h.supplier.mid) h.dependent.dest h.dependent.value
   obtain ⟨last,two⟩ := acrossPut h.dependent.nz
     (accessOk_outsideRegion (s := linkState w d h.supplier.mid) h.dependent.closed)

@@ -1642,6 +1642,14 @@ This gives `upToStop` through the job drain. The scheduler checks the export
 cells and uses this proof before trying the linked pivot evaluator. It
 retains the original exact-exchange failure and startup script.
 
+The same [single crossing](Operations/HostRotation.lean) also handles
+a fresh record moved ahead of `var saved = Object.defineProperty`.
+It checks the lookup's captures against the private region. A successful
+lookup keeps the full post-state; an abrupt lookup keeps its observable
+heap and queued roots. No assumption about the method's stability is
+needed. The [extraction test](Operations/ReachedFieldsTest.lean) checks
+the saved observation and rejects a peer that reads the record itself.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement

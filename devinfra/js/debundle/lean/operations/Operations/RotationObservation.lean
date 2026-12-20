@@ -62,6 +62,29 @@ theorem equivalentAt {k : Nat} {worlds : World → Prop}
       rw [fuel_mono hit nf (show n ≤ n+k+2 by omega)]
       exact seen
 
+/-- One private declaration can cross a lookup that might stop. Only
+the returning branch continues with a common post-state. -/
+theorem Crossing.rows {s call first} (h : Crossing s call first) (w : World) (d : Display)
+    (n : Nat) (enough : h.supplier.ticks ≤ n+2) :
+    SameAt (Machine.runUnits (n+2) [call,first] (linkState w d s))
+      (Machine.runUnits (n+2) [first,call] (linkState w d s)) := by
+  have init := h.supplier.run w d _ enough
+  by_cases stop : (step (n+2) call (linkState w d s)).Abrupt
+  · obtain ⟨moved,same⟩ := h.stopped enough stop
+    rw [cons, M.bind_abrupt stop, cons, M.bind_apply, init]
+    change SameAt _ (Machine.runUnits (n+2) [call] (linkState w d h.supplier.mid))
+    rw [cons, M.bind_abrupt moved]
+    have gone : ∀ {r : Res w Flow}, r.Abrupt → ∀ t, Res.abruptAs r ≠ .ok () t := by
+      intro r failed t
+      cases r <;> first | contradiction | exact fun eq => by cases eq
+    exact ⟨fun t => iff_of_false (gone stop t) (gone moved t), same⟩
+  · cases ran : step (n+2) call (linkState w d s) with
+    | ok flow out =>
+      obtain ⟨mid,firstRun,moved⟩ := h.supply enough ran
+      simp only [cons, M.bind_apply, ran, firstRun, init, moved]
+      exact .refl _
+    | _ => rw [ran] at stop; exact (stop trivial).elim
+
 theorem Checked.rows {s call first read} (h : Checked s call first read) (w : World) (d : Display)
     (n : Nat) (enough : max h.supplier.ticks 8 ≤ n+2) :
     SameAt (Machine.runUnits (n+2) [call,first,read] (linkState w d s))
@@ -99,6 +122,16 @@ A matching list of row IDs alone is insufficient. -/
 def observation? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   match left : work.left with
+  | [peer,first] =>
+    let h ← crossing? work.pair.before.ready peer first
+    let ⟨right⟩ ← (MachineExchange.checkOrdered [first,peer] work.right).toOption
+    let ⟨sched⟩ ← work.suffix.get.toOption
+    return ⟨by
+      apply equivalentAt (k := h.supplier.ticks)
+      intro w _ d n enough
+      apply scheduleSame sched
+      rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
+      exact h.rows w d n (by omega)⟩
   | [call,first,read] =>
     guard (call.stmt matches .expr (.call ..))
     let h ← check? work.pair.before.ready call first read

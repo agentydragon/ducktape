@@ -101,6 +101,8 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   match work.left with
   | [(_, .expr (.call ..), _),_,_] => HostRotation.observation? work ps
+  | [(_, .decl .var _ (.get ..), _),(_, .decl .const _ (.obj _), _)] =>
+    HostRotation.observation? work ps
   | [a,b] =>
     guard (steps.get == some [0])
     match a.stmt, b.stmt with

@@ -88,7 +88,26 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let some actual := ReachedRecord.field? mach addr record.env owner key | throw (IO.userError "lost own field")
   unless actual.value == v do throw (IO.userError "wrong machine value")
 
+private def freshRecord : IO Unit := do
+  let source := "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing fresh-record observation across the lookup")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [peer,record] := work.left | throw (IO.userError "missing lookup and record")
+  let some _ := HostRotation.crossing? pair.before.ready peer record
+    | throw (IO.userError "lookup could not cross an independent record")
+  let exposed : LinkedUnit := (peer.id, .expr (.var "record"), record.env)
+  if (HostRotation.crossing? pair.before.ready exposed record).isSome then
+    throw (IO.userError "accepted a lookup of the moved record")
+
 public def main : IO Unit := do
+  freshRecord
   let (_,q) ← moved "report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large; export { chosen };"
   exercise q "sizes" "large" (.num 2) 2
   exercise q "sizes" "small" (.num 1) 2
