@@ -2356,6 +2356,13 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Padding a sparse schedule](../SparseMetadataPaddingTest.lean) with a
+trailing empty block preserves the live address of `x` but adds a heap
+region. At two machine ticks the declaration finishes and the block
+exhausts the budget. At eight ticks both finish with different states.
+The same extra region survives a throw or a stop before the block.
+The proofs use the actual links and the machine's empty job drain.
+
 The [exchange cut](Operations/ExchangeCut.lean) checks the unchanged
 tail with [unit matching](../EsmSplit/CoreJS/UnitMatch.lean). It compares
 captures as well as IDs and syntax. The [budget control](../ProjectionBudgetTest.lean)

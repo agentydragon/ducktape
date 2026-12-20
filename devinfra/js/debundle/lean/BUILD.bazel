@@ -5872,6 +5872,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean:sparse_metadata_axioms_test_modules",
         "//devinfra/js/debundle/lean:sparse_metadata_machine_run_test_runner",
+        "//devinfra/js/debundle/lean:sparse_metadata_padding_test_modules",
     ],
 )
 
@@ -5881,7 +5882,7 @@ lean_library(
     srcs = ["SparseMetadataPaddingTest.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval_fuel",
+        ":corejs_machine_job",
         ":sparse_metadata_axioms_test_modules",
     ],
 )
