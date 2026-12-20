@@ -81,7 +81,7 @@ theorem initStep {mid : State w} {cost : Nat} (hit : text.toString? = some key)
 
 /-- The inner object returns to its enclosing property before the parent
 can write it. Keep the allocated address, heap and exact continuation cost. -/
-private structure Nested (a : Addr) (s : State World.probe) (env : Env) (ps : List PropDef) where
+structure Nested (a : Addr) (s : State World.probe) (env : Env) (ps : List PropDef) where
   cost : Nat
   next : State World.probe
   operand : ∀ w r, MachineRegion.Fields w r (fun _ => False) env ps
@@ -141,6 +141,11 @@ private def nested? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (e
     | _ => none
   | _ => none
 end
+
+/-- Continue an object literal after an independently proved property. -/
+def remaining? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (env : Env) (ps : List PropDef) :
+    Option (Nested a s env ps) :=
+  nested? a own s env ps
 
 /-- The declaration publishes the finished object. A var declaration
 needs an existing writable binding, checked after allocating the properties. -/

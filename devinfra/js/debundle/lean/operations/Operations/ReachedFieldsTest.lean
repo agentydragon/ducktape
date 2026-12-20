@@ -181,6 +181,13 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  let collections := "!(function () { console.log('prologue'); })(); " ++
+    "var WM = new WeakMap(); var M = new Map(); var S = new Set(); var WS = new WeakSet(); " ++
+    "export { WM, M, S, WS };"
+  for id in [1,2,3,4] do
+    insertion collections [id] [.ecmascript]
+  insertion ("!(function () { console.log('prologue'); })(); " ++
+    "var record = { pointers: new Map(), center: null, distance: null }; export { record };") [1] [.ecmascript]
   for ps in [[HostPromise.ecmascript],[HostPromise.intrinsic .mathMin]] do
     insertion "!(function () { console.log('prologue'); })(); var MIN = Math.min; export { MIN };" [1] ps
   insertion "hook('x'); const tag = 'y'; export { tag };" [1]

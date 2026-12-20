@@ -4581,6 +4581,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_collection",
+    testonly = False,
+    srcs = ["Operations/MachineCollection.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_object",
+        ":operations_machine_region",
+        "//devinfra/js/debundle/lean:corejs_allocation_shape",
+        "//devinfra/js/debundle/lean:corejs_machine_argument_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_collection_axioms_test",
+    modules = ["Operations.MachineCollection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCollection.evaluates",
+        "EsmSplit.Approaches.Operations.MachineCollection.operand",
+        "EsmSplit.Approaches.Operations.MachineCollection.check?",
+    ],
+    deps = [":operations_machine_collection"],
+)
+
+lean_library(
     name = "operations_machine_region",
     testonly = False,
     srcs = ["Operations/MachineRegion.lean"],
@@ -5777,6 +5802,7 @@ lean_library(
     deps = [
         ":operations_host_rotation",
         ":operations_machine_base_class",
+        ":operations_machine_collection",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_host_write_filter",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
