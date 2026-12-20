@@ -13,8 +13,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionevent"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	npb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
+	npb "github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"

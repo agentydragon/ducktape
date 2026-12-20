@@ -32,12 +32,12 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     environment_vm,
     frontend,
+    github_observer,
     guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    notifications,
     runner_gateway,
     runner_gateway_workload,
     runtime_gateway,
@@ -263,7 +263,7 @@ def environment_chart(
     mcp_edge.McpEdge(
         chart, "mcp-edge", env, database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace)
     ).add_platform_resources()
-    notifications.Notifications(
+    github_observer.GitHubObserver(
         chart,
         "notifications",
         env,

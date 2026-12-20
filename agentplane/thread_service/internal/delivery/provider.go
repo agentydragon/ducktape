@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	notificationspb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
+	notificationspb "github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/protobuf/proto"
 )

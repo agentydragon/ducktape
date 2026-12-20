@@ -20,6 +20,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
       if (path.endsWith("/models")) {
         return Response.json({
           futureCatalogField: true,
+          grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
           models: [
             { futureModelField: 42, model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] },
           ],
@@ -80,6 +81,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   );
 
   const catalog = await listModels();
+  expect(catalog.grouping?.groups[0]).toMatchObject({ id: "local", displayName: "Local", models: ["model-a"] });
   expect(
     catalog.models.map(({ model, displayName, reasoningEfforts }) => ({ model, displayName, reasoningEfforts }))
   ).toEqual([{ model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }]);
@@ -103,7 +105,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   expect(form.policySets).toEqual(["alpha", "zeta"]);
   expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
   expect(paths).toEqual([
-    "/upstream/app-config/v1/models?include_route_groups=true",
+    "/upstream/app-config/v1/models",
     "/upstream/app-config/v1/frontend-config",
     "/upstream/app-config/v1/presets",
     "/upstream/app-config/v1/sandbox-form",

@@ -99,7 +99,7 @@ The operator listed the directions without ranking them.
 - [Input metadata](notification_presentation.md) — a sequenced follow-up to command admission
 - Notification follow-ups: [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources)
   and [missed-update reliability](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes).
-  Current behavior belongs in the [service docs](../notification_service/README.md).
+  Current behavior belongs in the [service docs](../github_observer/README.md).
 
 ## Other active design and rollout notes
 

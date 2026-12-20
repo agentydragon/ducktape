@@ -58,7 +58,7 @@ const HistoryIngressURI = "spiffe://agentplane/history-ingress"
 // ThreadsURI identifies the authored Thread service.
 const ThreadsURI = "spiffe://agentplane/threads"
 
-// NotificationsURI is the Notification Service workload listener.
+// NotificationsURI is the GitHub Observer workload listener.
 const NotificationsURI = "spiffe://agentplane/notifications"
 
 // LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -210,7 +212,7 @@ func asJSON(t *testing.T, value any) string {
 }
 
 // fakeGitHub stands in for GitHub's unauthenticated repository endpoint, confirming only named fixture repositories.
-func fakeGitHub(t *testing.T, visibility visibilityVector) *Visibility {
+func fakeGitHub(t *testing.T, visibility visibilityVector) Visibility {
 	t.Helper()
 	confirmed := sets.New[[2]string]()
 	for _, pair := range visibility.Public {
@@ -237,7 +239,7 @@ func fakeGitHub(t *testing.T, visibility visibilityVector) *Visibility {
 		}
 	}))
 	t.Cleanup(server.Close)
-	visibilityService, err := NewVisibility(server.URL, VisibilityTTL)
+	visibilityService, err := publicrepo.NewVisibility(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

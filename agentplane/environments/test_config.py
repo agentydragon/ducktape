@@ -103,6 +103,11 @@ def test_runtime_gateway_settings() -> None:
         assignment_timeout=duration_pb2.Duration(seconds=30),
     )
     protovalidate.validate(gateway)
+    gateway.environments_tls.server_uri = "spiffe://agentplane/app"
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(gateway)
+    gateway.environments_tls.server_uri = "spiffe://agentplane/session-dispatcher"
+    protovalidate.validate(gateway)
     gateway.environments_tls.client_uri = _CONTROLLER
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(gateway)

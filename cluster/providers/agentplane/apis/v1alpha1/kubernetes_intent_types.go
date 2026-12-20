@@ -34,6 +34,8 @@ type ServiceAccountGrantParameters struct {
 type ServiceAccountGrantStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
 	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
+	// RoleSetNames associates verified pins with declaration names across edits.
+	RoleSetNames map[string]string `json:"roleSetNames,omitempty"`
 }
 
 // ServiceAccountGrant submits one PostgreSQL intent record through the Agentplane PolicyService.
