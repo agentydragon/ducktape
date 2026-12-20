@@ -196,13 +196,10 @@ async def launcher_drives_only_the_sandbox_it_launched(
         await policy_objects.wait_ready(f"{name}.launcher", "EnvironmentReady")
         launcher_identity = await get_identity(cluster, launcher_view.identity_name)
         launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
-        assert json_format.MessageToDict(launcher_binding.spec.subject) == {
-            "identity": {"name": launcher_view.identity_name, "uid": launcher_identity.uid}
-        }
-        assert [ref.name for ref in launcher_binding.spec.policy_set_refs] == [f"{name}.launcher"]
+        assert json_format.MessageToDict(launcher_binding.spec.subject) == {"identity": {"uid": launcher_identity.uid}}
         launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
         assert [(ref.name, ref.uid) for ref in launcher_binding.spec.policy_set_refs] == [
-            (f"{name}.launcher", launcher_set.identity.uid)
+            ("", launcher_set.identity.uid)
         ]
         launched_identity = await get_identity(cluster, name)
         # Resolve the execution Identity as the launcher, just as a real caller must do.
@@ -234,10 +231,11 @@ async def launcher_drives_only_the_sandbox_it_launched(
         identity_binding = one(
             binding for binding in bindings if binding.labels.get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
-        assert json_format.MessageToDict(identity_binding.spec.subject) == {
-            "identity": {"name": name, "uid": launched_identity.uid}
-        }
-        assert [ref.name for ref in identity_binding.spec.policy_set_refs] == sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        assert json_format.MessageToDict(identity_binding.spec.subject) == {"identity": identity_pin}
+        assert [(ref.name, ref.uid) for ref in identity_binding.spec.policy_set_refs] == [
+            ("", (await policy_objects.get_policy_set(set_name)).identity.uid)
+            for set_name in sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        ]
         assert identity_binding.subject_identity_uid == launched_identity.uid
 
         session_id = str(uuid4())

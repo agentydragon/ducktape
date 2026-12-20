@@ -80,15 +80,15 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		t.Errorf("Sandbox Identity UID = %q, want %q", sandbox.GetIdentityUid(), identity.UID)
 	}
 	grant := f.identityGrant(t, identity)
-	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "test-worker" ||
-		len(grant.Spec.PolicySetRefs) != 1 || grant.Spec.PolicySetRefs[0].Name != testExtraPolicy || grant.Spec.PolicySetRefs[0].UID == "" ||
+	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "" || grant.Spec.Subject.Identity.UID != identity.UID ||
+		len(grant.Spec.PolicySetRefs) != 1 || grant.Spec.PolicySetRefs[0].Name != "" || grant.Spec.PolicySetRefs[0].UID != string(f.policySet(t, testExtraPolicy).UID) ||
 		len(grant.OwnerReferences) != 0 || grant.Labels[policyapi.IdentityUIDLabel] != string(identity.UID) {
 		t.Errorf("the Identity grant is %+v owned by %v, labels %v", grant.Spec, grant.OwnerReferences, grant.Labels)
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != f.caller.Identity.Name ||
-		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "test-worker.launcher" || binding.Spec.PolicySetRefs[0].UID == "" {
+	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != "" || binding.Spec.Subject.Identity.UID != f.caller.Identity.UID ||
+		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "" || binding.Spec.PolicySetRefs[0].UID == "" {
 		t.Errorf("the launcher grant binds %+v", binding.Spec)
 	}
 	set := f.policySet(t, "test-worker.launcher")
@@ -201,7 +201,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		t.Fatalf("retry launched %+v, want %+v", again.Sandbox, first.Sandbox)
 	}
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != launcher.Name || binding.Spec.Subject.Namespace != "" || binding.Spec.Subject.Name != "" {
+	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != "" || binding.Spec.Subject.Identity.UID != string(launcher.UID) || binding.Spec.Subject.Namespace != "" || binding.Spec.Subject.Name != "" {
 		t.Fatalf("launcher grant subject = %+v", binding.Spec.Subject)
 	}
 	if len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].Kind != reference.SandboxKind || binding.OwnerReferences[0].UID != first.Sandbox.UID ||

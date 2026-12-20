@@ -330,6 +330,15 @@ func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	if !sameLauncherBinding(stored, *previous) || !sameLauncherBinding(*previous, stored) {
 		t.Fatal("matching references were not recognized as a replay")
 	}
+	stored.Subject.Identity.Name = "wrong"
+	if sameLauncherBinding(stored, *previous) {
+		t.Fatal("conflicting legacy name was accepted")
+	}
+	stored.Subject.Identity.Name = ""
+	stored.PolicySetRefs[0].Name = ""
+	if !sameLauncherBinding(stored, *previous) {
+		t.Fatal("UID-only replay failed")
+	}
 	stored.PolicySetRefs[0].UID = uuid.NewString()
 	if sameLauncherBinding(stored, *previous) {
 		t.Fatal("a same-name replacement was treated as a replay")
@@ -374,7 +383,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 		t.Fatalf("launcher rules = %v, %v", current, err)
 	}
 	retry, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
-	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != "launcher" || retry.GetBinding().GetSubjectIdentityUid() != request.IdentityUid {
+	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != "" || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetUid() != request.IdentityUid || retry.GetBinding().GetSubjectIdentityUid() != request.IdentityUid {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
 	// Neither a changed principal nor a subset of the original operations is a replay.
