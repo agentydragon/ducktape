@@ -3,8 +3,8 @@ module
 import EsmSplit.CoreJS.Machine
 import Operations.Discover
 import Operations.MachineReadArgument
-import EsmSplit.CoreJS.ClassAliasWindow
-import EsmSplit.CoreJS.ReadArgumentFrame
+import Operations.MachineArgumentFrame
+import Operations.RotationObservation
 import EsmSplit.CoreJS.UndefinedCall
 
 
@@ -63,24 +63,22 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
     return
   let expected := mode == "class-alias" || mode == "alias"
   let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
-  let pre := LinkedBehavior.PreparedUnit.ofUnits (units.take pos)
-  let crossed := LinkedBehavior.PreparedUnit.ofUnits [field]
-  let certified := (LinkedBehavior.classAliasWindow? ready (Thunk.mk fun _ => none) pre crossed alias).isSome
+  let before := (units.take pos).filter (fun u => !u.stmt.inert)
+  let some owner := before.getLast? | throw (IO.userError "missing class declaration")
+  let certified := (HostRotation.classAlias? ready before.dropLast owner field alias).isSome
   unless certified == expected do
-    throw (IO.userError s!"expected the all-world alias window to be {expected}, got {certified}")
-  let accepted := (checkCallAliasAt? reached field alias).isSome
-  unless accepted == expected do
-    throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
+    throw (IO.userError s!"expected the all-world machine alias window to be {expected}, got {certified}")
   let .decl kind name (.var y) := alias.stmt | throw (IO.userError "expected a plain alias")
   let .expr (.call (.var fn) (.var x :: tail)) := field.stmt | throw (IO.userError "expected a field call")
   let some a := argumentAlias? (alias.id + 1) alias.env name y | throw (IO.userError "nonlocal alias")
   -- The machine checks the reached reads and the tail grammar. The
-  -- remaining frame is an explicit premise of the successful swap.
+  -- saved stack supplies the remaining frame at every residual budget.
   match MachineReadArgument.check { reached with region := field.id + 1 }
       (alias.id + 1) a.source field.env fn x tail with
   | some site =>
     unless expected do throw (IO.userError "accepted a write to the outer binding")
-    have _cross := MachineReadArgument.alias_commute (s := reached) (j := field.id) kind a site
+    have _cross := fun n => MachineReadArgument.alias_commute (s := reached) (j := field.id)
+      kind a site n (site.rest_frame (n+1))
     pure ()
   | none =>
     if expected then throw (IO.userError "rejected a safe field alias")
