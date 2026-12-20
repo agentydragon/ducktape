@@ -3,7 +3,7 @@ module
 import all EsmSplit.ModuleFiles
 import Operations.OperationLog
 import Operations.PreparedReadback
-import Operations.MachineBeforeJobs
+import Operations.Machine.BeforeJobs
 import Operations.ScalarTree
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations ModuleFiles

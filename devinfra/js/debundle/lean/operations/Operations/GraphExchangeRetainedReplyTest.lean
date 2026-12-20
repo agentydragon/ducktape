@@ -1,8 +1,8 @@
 module
 
 import Operations.StartupTransfer
-import Operations.MachineExchange
-import Operations.MachineRetainedReply
+import Operations.Machine.Exchange
+import Operations.Machine.RetainedReply
 import Operations.RetainedDelivery
 import Operations.GraphRealization
 import Operations.GraphTrace

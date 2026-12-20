@@ -1,7 +1,7 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.MachineCallBoundary
+public import Operations.Machine.CallBoundary
 public import EsmSplit.CoreJS.InteractionLaws
 public import EsmSplit.CoreJS.StateMatch
 

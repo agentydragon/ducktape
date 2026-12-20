@@ -4825,11 +4825,11 @@ lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
-        "Operations.MachineOuterExportReads",
+        "Operations.Machine.Outer.ExportReads",
         "Operations.DeploymentStartup",
         "Operations.Graph",
         "Operations.LegacyHolds",
-        "Operations.MachineExportRead",
+        "Operations.Machine.ExportRead",
         "Operations.GraphTrace",
         "Operations.Reference",
         "Operations.Rename",

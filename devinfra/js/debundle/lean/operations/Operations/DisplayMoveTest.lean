@@ -2,7 +2,7 @@ module
 
 import Operations.CallbackStartup
 import Operations.DisplayTransfer
-import Operations.MachineBeforeJobs
+import Operations.Machine.BeforeJobs
 import Operations.Reference
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck

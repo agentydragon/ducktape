@@ -3,8 +3,8 @@ module
 public import Operations.AwaitDelivery
 public import Operations.DecisionPrefix
 public import Operations.DecisionWorld
-public import Operations.MachineFamily
-public import Operations.MachineSites
+public import Operations.Machine.Family
+public import Operations.Machine.Sites
 public import Operations.PublicIdentity
 public import Operations.SelectorBindings
 

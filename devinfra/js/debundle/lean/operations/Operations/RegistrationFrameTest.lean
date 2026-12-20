@@ -10,8 +10,8 @@ import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.RegistrationFixture
-import Operations.MachinePrivateReset
-import Operations.MachineLocalThrow
+import Operations.Machine.PrivateReset
+import Operations.Machine.LocalThrow
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

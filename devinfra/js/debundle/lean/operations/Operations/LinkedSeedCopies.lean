@@ -1,7 +1,7 @@
 module
 
 public import Operations.GuardedSeedPair
-public import Operations.MachineStartupEvidence
+public import Operations.Machine.StartupEvidence
 public import Operations.ScalarFrames
 public import Operations.AlignedScalarRows
 

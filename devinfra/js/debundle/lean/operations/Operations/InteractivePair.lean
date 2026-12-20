@@ -1,7 +1,7 @@
 module
 
 public import Operations.InteractiveCall
-public import Operations.MachineCallBoundary
+public import Operations.Machine.CallBoundary
 
 @[expose] public section
 

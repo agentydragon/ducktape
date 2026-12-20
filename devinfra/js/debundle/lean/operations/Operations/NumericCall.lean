@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineProjection
+public import Operations.Machine.Projection
 public import Operations.NullaryWriter
 public import EsmSplit.CoreJS.FunctionEntryTransport
 import EsmSplit.CoreJS.SuspendingFuel

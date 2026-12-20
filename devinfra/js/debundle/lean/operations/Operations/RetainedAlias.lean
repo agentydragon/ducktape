@@ -1,7 +1,7 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.MachineRetainedReply
+public import Operations.Machine.RetainedReply
 
 @[expose] public section
 

@@ -1,9 +1,9 @@
 module
 
 import Operations.LinkedExchange
-import Operations.MachineCapture
-import Operations.MachineExchange
-import Operations.MachinePrefix
+import Operations.Machine.Capture
+import Operations.Machine.Exchange
+import Operations.Machine.Prefix
 
 public section
 

@@ -1,7 +1,7 @@
 module
 
 import Operations.DecisionPrefix
-import Operations.MachineFamily
+import Operations.Machine.Family
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

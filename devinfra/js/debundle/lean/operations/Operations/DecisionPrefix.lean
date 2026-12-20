@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.ExternalCall
 public import Operations.AwaitDelivery
 public import Operations.DecisionWorld
-public import Operations.MachineSites
+public import Operations.Machine.Sites
 public import Operations.PublicIdentity
 public import Operations.ReplyTree
 

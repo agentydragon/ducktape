@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineCapture
+import Operations.Machine.Capture
 import Operations.PropertyRead
 import Operations.StartupTransfer
 

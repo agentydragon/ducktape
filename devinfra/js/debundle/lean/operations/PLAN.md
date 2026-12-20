@@ -42,7 +42,7 @@ normal startup. No recursive fuel comparison remains a goal.
 [all-budget machine proof](Operations/StartupTransfer.lean) through
 [reinstallation](Operations/GraphTrace.lean). A bounded startup check
 alone can still serve an AST-only client.
-The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
+The [moved-write proof](Operations/Machine/FuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
 The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
@@ -54,19 +54,19 @@ when it cannot justify certified startup.
 For an admitted `Object.defineProperty` capture moved across two scalar
 declarations, the [property test](Operations/PropertyReadTest.lean) now checks
 both authored rotations and obtains the installed machine family. The
-[constructor test](Operations/MachineConstructionTest.lean) covers
+[constructor test](Operations/Machine/Test/ConstructionTest.lean) covers
 `const item = /tag/; const aux = new RegExp("x");` in the installed graph.
-The [direct exchange](Operations/MachineRegExpDirect.lean) checks allocation
+The [direct exchange](Operations/Machine/RegExpDirect.lean) checks allocation
 and initialization at each reached cell and compares both orders through
 the 14-tick boundary. It also covers a native constructor crossing a
-numeric constant in either direction on the original rows. The [adjacent checker](Operations/MachineExchange.lean)
+numeric constant in either direction on the original rows. The [adjacent checker](Operations/Machine/Exchange.lean)
 replays the submitted positions on the linked rows. A failed crossing
-retains the two original unit IDs for diagnostics. [Property rotations](Operations/MachineCapture.lean) check the original rows
+retains the two original unit IDs for diagnostics. [Property rotations](Operations/Machine/Capture.lean) check the original rows
 with the effective host promises.
 
 The [linked step](Operations/LinkedExchange.lean) now checks array
 allocations, redundant private resets and protected constant calls in
-the same traversal as literal and alias writes. The [exchange fixtures](Operations/MachineExchangeTest.lean)
+the same traversal as literal and alias writes. The [exchange fixtures](Operations/Machine/Test/ExchangeTest.lean)
 require the installed machine family after suspension.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
@@ -138,9 +138,9 @@ finish under a budget that stops the original expression.
 states. Share full-row alignment, live lookup and checkpoint proofs
 across these consumers:
 
-- **O · Ordered.** Use the [ordered family](Operations/MachineBeforeJobs.lean)
+- **O · Ordered.** Use the [ordered family](Operations/Machine/BeforeJobs.lean)
   on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
-  and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine
+  and [missed replies](Operations/Machine/MissedReplyCheck.lean) now use machine
   checkpoints. [Layout proofs](Operations/LegacyHolds.lean) use the saved
   machine evidence for ordered moves. Keep first-tick refusals and check
   unsupported scopes before publication.
@@ -154,7 +154,7 @@ across these consumers:
   evaluator and its proof and test dependencies have been removed.
   A bare script supplies no such receipt. Generalize the private
   throw check to reached prefixes without treating weaker claims as strict startup.
-- **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)
+- **S · Startup and diagnostics.** [Startup](Operations/Machine/Trace.lean)
   and [observations](Operations/TraceObservation.lean) now share the production
   trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to
   both checkpoints. Keep testing that instrumentation erases through
@@ -195,7 +195,7 @@ on the same revision. A helper unused by production does not close a gap.
 **Held reader · One checked client.** The [live counter](Operations/LiveThrowFixture.lean)
 uses the [published family](ALGORITHM.md#after-drain) on the reinstalled
 program to transfer witnessed normal startup through the drain.
-[MachineClient.installed](Operations/MachineClient.lean) equates
+[MachineClient.installed](Operations/Machine/Client.lean) equates
 the whole exercise on both links, including its final state on success.
 It also applies to a chosen prefix, but equality alone permits two stops.
 

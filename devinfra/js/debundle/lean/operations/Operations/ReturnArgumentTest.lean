@@ -1,8 +1,8 @@
 module
 
-import Operations.MachineCoercion
-import Operations.MachineFreshSource
-import Operations.MachineReturnArgument
+import Operations.Machine.Coercion
+import Operations.Machine.FreshSource
+import Operations.Machine.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceInstallation
 import Operations.SourceMethod

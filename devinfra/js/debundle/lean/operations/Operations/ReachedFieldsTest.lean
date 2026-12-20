@@ -1,9 +1,9 @@
 module
 
 import Operations.HostRotation
-import Operations.MachineBatch
+import Operations.Machine.Batch
 import Operations.RecordRotation
-import Operations.MachinePrivateReset
+import Operations.Machine.PrivateReset
 import Operations.StartupTransfer
 import NativeJs.Input
 

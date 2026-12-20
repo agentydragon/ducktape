@@ -1,7 +1,7 @@
 module
 
 public import Operations.GuardedPlan
-public import Operations.MachineSchedule
+public import Operations.Machine.Schedule
 
 public section
 

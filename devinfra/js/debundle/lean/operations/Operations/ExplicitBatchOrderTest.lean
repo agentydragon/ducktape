@@ -3,7 +3,7 @@ module
 import Operations.Graph
 import Operations.PairedComparison
 import Operations.StartupTransfer
-import Operations.MachineCheckpoint
+import Operations.Machine.Checkpoint
 import Operations.WeakMapMachine
 import NativeJs.Input
 

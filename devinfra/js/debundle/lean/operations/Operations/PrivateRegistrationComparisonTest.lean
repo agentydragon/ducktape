@@ -1,8 +1,8 @@
 module
 
 import Operations.PrivateRegistrationFixture
-import Operations.MachineDirectCall
-import Operations.MachinePrivateRegistration
+import Operations.Machine.DirectCall
+import Operations.Machine.PrivateRegistration
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 open EsmSplit.Approaches.Operations

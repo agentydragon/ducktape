@@ -1,7 +1,7 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.MachineCheckpoint
+public import Operations.Machine.Checkpoint
 public import Operations.RegistrationCells
 
 @[expose] public section

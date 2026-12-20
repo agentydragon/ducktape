@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCoercion
+public import Operations.Machine.Coercion
 public import EsmSplit.CoreJS.StateMatch
 
 public section

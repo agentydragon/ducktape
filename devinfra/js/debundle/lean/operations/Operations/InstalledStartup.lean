@@ -2,8 +2,8 @@ module
 
 public import Operations.GraphRealization
 public import Operations.GraphTrace
-public import Operations.MachineSchedule
-public import Operations.MachineStartupEvidence
+public import Operations.Machine.Schedule
+public import Operations.Machine.StartupEvidence
 
 public section
 

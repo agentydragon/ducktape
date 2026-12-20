@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.PrivateRoot
 import EsmSplit.CoreJS.StateMatch
-import Operations.MachineSites
+import Operations.Machine.Sites
 
 public section
 

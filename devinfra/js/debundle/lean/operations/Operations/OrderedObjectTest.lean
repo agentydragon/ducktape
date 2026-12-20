@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineScopeCheck
+import Operations.Machine.Scope.Check
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope

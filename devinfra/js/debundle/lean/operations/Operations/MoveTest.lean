@@ -3,11 +3,11 @@ module
 import Operations.ConstantCallPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
-import Operations.MachineExportRead
-import Operations.MachinePrivateNumeric
-import Operations.MachinePrivateObservation
-import Operations.MachineDirectCall
-import Operations.MachineOuterRows
+import Operations.Machine.ExportRead
+import Operations.Machine.PrivateNumeric
+import Operations.Machine.PrivateObservation
+import Operations.Machine.DirectCall
+import Operations.Machine.Outer.Rows
 import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace

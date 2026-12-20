@@ -1,7 +1,7 @@
 module
 
-public import Operations.MachineBeforeJobs
-public import Operations.MachineExchangePlan
+public import Operations.Machine.BeforeJobs
+public import Operations.Machine.ExchangePlan
 
 @[expose] public section
 

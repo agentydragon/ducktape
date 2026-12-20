@@ -1,10 +1,10 @@
 module
 
 import Operations.Graph
-import Operations.MachineRegExpReader
+import Operations.Machine.RegExpReader
 import Operations.StartupTransfer
-import Operations.MachineRegExp
-import Operations.MachineExchange
+import Operations.Machine.RegExp
+import Operations.Machine.Exchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 

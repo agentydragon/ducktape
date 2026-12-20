@@ -2,7 +2,7 @@ module
 
 import Operations.InteractiveCall
 import Operations.InteractivePair
-import Operations.MachineCallBoundary
+import Operations.Machine.CallBoundary
 import Operations.StartupTransfer
 import Operations.GraphRealization
 import NativeJs.Input

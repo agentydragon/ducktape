@@ -1,8 +1,8 @@
 module
 
-import Operations.MachineDenseSpread
-import Operations.MachinePrefix
-public import Operations.MachineTrace
+import Operations.Machine.DenseSpread
+import Operations.Machine.Prefix
+public import Operations.Machine.Trace
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Runtime.Web.Startup

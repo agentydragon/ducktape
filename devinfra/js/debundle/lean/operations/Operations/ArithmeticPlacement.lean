@@ -1,7 +1,7 @@
 module
 
-public import Operations.MachineProjection
-public import Operations.MachinePrefix
+public import Operations.Machine.Projection
+public import Operations.Machine.Prefix
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section

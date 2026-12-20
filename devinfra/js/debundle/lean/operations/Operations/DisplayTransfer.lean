@@ -2,7 +2,7 @@ module
 
 public import Operations.CallbackRequest
 public import Operations.DisplayRegistration
-public import Operations.MachineSchedule
+public import Operations.Machine.Schedule
 import EsmSplit.CoreJS.LinkedRun
 import EsmSplit.CoreJS.MachineArgumentRead
 import EsmSplit.CoreJS.MachineJob

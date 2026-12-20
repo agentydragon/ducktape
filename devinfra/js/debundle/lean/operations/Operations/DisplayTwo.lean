@@ -2,7 +2,7 @@ module
 
 public import Operations.CallbackRequest
 public import Operations.CallbackStartup
-public import Operations.MachineCheckpoint
+public import Operations.Machine.Checkpoint
 import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section

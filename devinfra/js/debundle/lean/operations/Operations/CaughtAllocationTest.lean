@@ -1,7 +1,7 @@
 module
 
 import Operations.Graph
-import Operations.MachineExchange
+import Operations.Machine.Exchange
 import Operations.StartupCheckpoint
 import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.StateMatch

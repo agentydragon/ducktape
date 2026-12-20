@@ -1,7 +1,7 @@
 module
 
-public import Operations.MachineCallBoundary
-public import Operations.MachineOuter
+public import Operations.Machine.CallBoundary
+public import Operations.Machine.Outer.Basic
 public import EsmSplit.CoreJS.InteractivePath
 
 @[expose] public section

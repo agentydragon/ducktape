@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineTrace
+public import Operations.Machine.Trace
 public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.SuspendingFuel
 

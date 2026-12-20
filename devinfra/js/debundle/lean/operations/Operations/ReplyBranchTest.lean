@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineMissedReplyCheck
+import Operations.Machine.MissedReplyCheck
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 

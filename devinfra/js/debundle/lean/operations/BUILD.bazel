@@ -499,7 +499,7 @@ lean_library(
 lean_library(
     name = "operations_machine_local_throw",
     testonly = False,
-    srcs = ["Operations/MachineLocalThrow.lean"],
+    srcs = ["Operations/Machine/LocalThrow.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
@@ -514,7 +514,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_local_throw_axioms_test",
-    modules = ["Operations.MachineLocalThrow"],
+    modules = ["Operations.Machine.LocalThrow"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineLocalThrow.Pair.programs",
         "EsmSplit.Approaches.Operations.MachineLocalThrow.Pair.publicCell",
@@ -2198,7 +2198,7 @@ lean_library(
 lean_library(
     name = "operations_machine_missed_reply",
     testonly = True,
-    srcs = ["Operations/MachineMissedReply.lean"],
+    srcs = ["Operations/Machine/MissedReply.lean"],
     module_system = True,
     deps = [
         ":operations_machine_sites",
@@ -2217,7 +2217,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_missed_reply_check",
     testonly = True,
-    srcs = ["Operations/MachineMissedReplyCheck.lean"],
+    srcs = ["Operations/Machine/MissedReplyCheck.lean"],
     module_system = True,
     deps = [
         ":operations_machine_missed_reply",
@@ -2229,8 +2229,8 @@ lean_library(
 lean_proof_test(
     name = "machine_missed_reply_axioms_test",
     modules = [
-        "Operations.MachineMissedReply",
-        "Operations.MachineMissedReplyCheck",
+        "Operations.Machine.MissedReply",
+        "Operations.Machine.MissedReplyCheck",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
@@ -2640,7 +2640,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_capture",
     testonly = False,
-    srcs = ["Operations/MachineCapture.lean"],
+    srcs = ["Operations/Machine/Capture.lean"],
     module_system = True,
     deps = [
         ":operations_linked_exchange",
@@ -2652,7 +2652,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_capture_axioms_test",
-    modules = ["Operations.MachineCapture"],
+    modules = ["Operations.Machine.Capture"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCapture.Comparison.capture",
         "EsmSplit.Approaches.Operations.MachineCapture.compare?",
@@ -2711,7 +2711,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_regexp_direct",
     testonly = False,
-    srcs = ["Operations/MachineRegExpDirect.lean"],
+    srcs = ["Operations/Machine/RegExpDirect.lean"],
     module_system = True,
     deps = [
         ":operations_machine_construction",
@@ -2726,7 +2726,7 @@ lean_library(
 lean_proof_test(
     name = "operations_regexp_audit_axioms_test",
     modules = [
-        "Operations.MachineRegExpDirect",
+        "Operations.Machine.RegExpDirect",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
@@ -2749,7 +2749,7 @@ executable_test(
 lean_proof_test(
     name = "operations_regexp_factory_audit_axioms_test",
     modules = [
-        "Operations.MachineRegExp",
+        "Operations.Machine.RegExp",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap?",
@@ -2771,14 +2771,14 @@ executable_test(
 lean_library(
     name = "operations_machine_regexp_dispatch",
     testonly = False,
-    srcs = ["Operations/MachineRegExpDispatch.lean"],
+    srcs = ["Operations/Machine/RegExpDispatch.lean"],
     module_system = True,
     deps = [":operations_machine_regexp"],
 )
 
 executable_test(
     name = "machine_regexp_dispatch_test",
-    src = "Operations/MachineRegExpDispatchTest.lean",
+    src = "Operations/Machine/Test/RegExpDispatchTest.lean",
     module_system = True,
     deps = [":operations_machine_regexp_dispatch"],
 )
@@ -2786,7 +2786,7 @@ executable_test(
 lean_library(
     name = "operations_machine_regexp",
     testonly = False,
-    srcs = ["Operations/MachineRegExp.lean"],
+    srcs = ["Operations/Machine/RegExp.lean"],
     module_system = True,
     deps = [
         ":operations_machine_construction",
@@ -2800,7 +2800,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_regexp_axioms_test",
-    modules = ["Operations.MachineRegExp"],
+    modules = ["Operations.Machine.RegExp"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.compare?",
         "EsmSplit.Approaches.Operations.MachineRegExp.resolveFactory_after_write",
@@ -3113,7 +3113,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_machine_export_read",
-    srcs = ["Operations/MachineExportRead.lean"],
+    srcs = ["Operations/Machine/ExportRead.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
@@ -3680,14 +3680,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_advance",
     testonly = False,
-    srcs = ["Operations/MachineAdvance.lean"],
+    srcs = ["Operations/Machine/Advance.lean"],
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 lean_proof_test(
     name = "machine_advance_axioms_test",
-    modules = ["Operations.MachineAdvance"],
+    modules = ["Operations.Machine.Advance"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.advance_bind",
         "EsmSplit.Approaches.Operations.MachineScope.advance_saved",
@@ -3804,7 +3804,7 @@ js_test(
 
 test_runner(
     name = "machine_exchange_runner",
-    src = "Operations/MachineExchangeTest.lean",
+    src = "Operations/Machine/Test/ExchangeTest.lean",
     module_system = True,
     deps = [
         ":operations_startup_transfer",
@@ -3877,14 +3877,14 @@ js_test(
 lean_library(
     name = "operations_machine_scope_statements",
     testonly = False,
-    srcs = ["Operations/MachineScopeStatements.lean"],
+    srcs = ["Operations/Machine/Scope/Statements.lean"],
     module_system = True,
     deps = [":operations_machine_scope_logic"],
 )
 
 lean_proof_test(
     name = "machine_scope_statements_axioms_test",
-    modules = ["Operations.MachineScopeStatements"],
+    modules = ["Operations.Machine.Scope.Statements"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.enterAt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
@@ -3907,14 +3907,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_scope_loop",
     testonly = False,
-    srcs = ["Operations/MachineScopeLoop.lean"],
+    srcs = ["Operations/Machine/Scope/Loop.lean"],
     module_system = True,
     deps = [":operations_machine_scope_binding"],
 )
 
 executable_test(
     name = "machine_scope_loop_test",
-    src = "Operations/MachineScopeLoopTest.lean",
+    src = "Operations/Machine/Scope/Test/LoopTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_scope_check",
@@ -3926,14 +3926,14 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_chain",
     testonly = False,
-    srcs = ["Operations/MachineScopeChain.lean"],
+    srcs = ["Operations/Machine/Scope/Chain.lean"],
     module_system = True,
     deps = [":operations_machine_arguments"],
 )
 
 lean_proof_test(
     name = "machine_scope_chain_axioms_test",
-    modules = ["Operations.MachineScopeChain"],
+    modules = ["Operations.Machine.Scope.Chain"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Chain.get",
         "EsmSplit.Approaches.Operations.MachineScope.Chain.call",
@@ -3945,14 +3945,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_scope_binding",
     testonly = False,
-    srcs = ["Operations/MachineScopeBinding.lean"],
+    srcs = ["Operations/Machine/Scope/Binding.lean"],
     module_system = True,
     deps = [":operations_machine_scope_statements"],
 )
 
 lean_proof_test(
     name = "machine_scope_binding_axioms_test",
-    modules = ["Operations.MachineScopeBinding"],
+    modules = ["Operations.Machine.Scope.Binding"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bind",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.bounded",
@@ -3970,14 +3970,14 @@ lean_proof_test(
 
 executable_test(
     name = "machine_scope_chain_test",
-    src = "Operations/MachineScopeChainTest.lean",
+    src = "Operations/Machine/Scope/Test/ChainTest.lean",
     module_system = True,
     deps = [":operations_machine_scope_check"],
 )
 
 executable_test(
     name = "machine_scope_binding_test",
-    src = "Operations/MachineScopeBindingTest.lean",
+    src = "Operations/Machine/Scope/Test/BindingTest.lean",
     module_system = True,
     deps = [
         ":operations_ordered_execution",
@@ -3987,7 +3987,7 @@ executable_test(
 
 executable_test(
     name = "machine_scope_statements_test",
-    src = "Operations/MachineScopeStatementsTest.lean",
+    src = "Operations/Machine/Scope/Test/StatementsTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_scope_check",
@@ -3998,14 +3998,14 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_reference",
     testonly = False,
-    srcs = ["Operations/MachineScopeReference.lean"],
+    srcs = ["Operations/Machine/Scope/Reference.lean"],
     module_system = True,
     deps = [":operations_machine_scope"],
 )
 
 lean_proof_test(
     name = "machine_scope_reference_axioms_test",
-    modules = ["Operations.MachineScopeReference"],
+    modules = ["Operations.Machine.Scope.Reference"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.superMember",
@@ -4018,14 +4018,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_scope_class",
     testonly = False,
-    srcs = ["Operations/MachineScopeClass.lean"],
+    srcs = ["Operations/Machine/Scope/Class.lean"],
     module_system = True,
     deps = [":operations_machine_scope_call"],
 )
 
 lean_proof_test(
     name = "machine_scope_class_axioms_test",
-    modules = ["Operations.MachineScopeClass"],
+    modules = ["Operations.Machine.Scope.Class"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.cls",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.derived",
@@ -4139,7 +4139,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_initializer_wrapper",
     testonly = False,
-    srcs = ["Operations/MachineInitializerWrapper.lean"],
+    srcs = ["Operations/Machine/InitializerWrapper.lean"],
     module_system = True,
     deps = [
         ":operations_machine_scope",
@@ -4151,7 +4151,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_initializer_wrapper_axioms_test",
-    modules = ["Operations.MachineInitializerWrapper"],
+    modules = ["Operations.Machine.InitializerWrapper"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineInitializerWrapper.dispatch",
         "EsmSplit.Approaches.Operations.MachineInitializerWrapper.expression",
@@ -4164,7 +4164,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_scope",
     testonly = False,
-    srcs = ["Operations/MachineScope.lean"],
+    srcs = ["Operations/Machine/Scope/Basic.lean"],
     module_system = True,
     deps = [
         ":operations_ordered_global_read",
@@ -4175,7 +4175,7 @@ lean_library(
 lean_library(
     name = "operations_machine_scope_check",
     testonly = False,
-    srcs = ["Operations/MachineScopeCheck.lean"],
+    srcs = ["Operations/Machine/Scope/Check.lean"],
     module_system = True,
     deps = [
         ":operations_machine_arguments",
@@ -4198,10 +4198,10 @@ lean_library(
 lean_proof_test(
     name = "machine_scope_axioms_test",
     modules = [
-        "Operations.MachineArguments",
-        "Operations.MachineScope",
-        "Operations.MachineScopeCheck",
-        "Operations.MachineScopeLoop",
+        "Operations.Machine.Arguments",
+        "Operations.Machine.Scope.Basic",
+        "Operations.Machine.Scope.Check",
+        "Operations.Machine.Scope.Loop",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
@@ -4251,14 +4251,14 @@ executable_test(
 lean_library(
     name = "operations_machine_arguments",
     testonly = False,
-    srcs = ["Operations/MachineArguments.lean"],
+    srcs = ["Operations/Machine/Arguments.lean"],
     module_system = True,
     deps = [":operations_machine_scope"],
 )
 
 lean_proof_test(
     name = "machine_arguments_axioms_test",
-    modules = ["Operations.MachineArguments"],
+    modules = ["Operations.Machine.Arguments"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Args.eval",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.array",
@@ -4270,7 +4270,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_read_argument",
     testonly = False,
-    srcs = ["Operations/MachineReadArgument.lean"],
+    srcs = ["Operations/Machine/ReadArgument.lean"],
     module_system = True,
     deps = [
         ":operations_machine_initializer",
@@ -4289,7 +4289,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "machine_read_argument_axioms_test",
-    modules = ["Operations.MachineReadArgument"],
+    modules = ["Operations.Machine.ReadArgument"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.captured",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.captured_frame",
@@ -4321,7 +4321,7 @@ executable_test(
 
 executable_test(
     name = "machine_read_argument_test",
-    src = "Operations/MachineReadArgumentTest.lean",
+    src = "Operations/Machine/Test/ReadArgumentTest.lean",
     module_system = True,
     deps = [":operations_machine_read_argument"],
 )
@@ -4329,7 +4329,7 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_call",
     testonly = False,
-    srcs = ["Operations/MachineScopeCall.lean"],
+    srcs = ["Operations/Machine/Scope/Call.lean"],
     module_system = True,
     deps = [
         ":operations_machine_arguments",
@@ -4339,7 +4339,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_scope_call_axioms_test",
-    modules = ["Operations.MachineScopeCall"],
+    modules = ["Operations.Machine.Scope.Call"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.call",
         "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.construct",
@@ -4351,7 +4351,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_scope_call_test",
-    src = "Operations/MachineScopeCallTest.lean",
+    src = "Operations/Machine/Scope/Test/CallTest.lean",
     module_system = True,
     deps = [":operations_machine_scope_check"],
 )
@@ -4359,14 +4359,14 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_assign",
     testonly = False,
-    srcs = ["Operations/MachineScopeAssign.lean"],
+    srcs = ["Operations/Machine/Scope/Assign.lean"],
     module_system = True,
     deps = [":operations_machine_scope_reference"],
 )
 
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
-    modules = ["Operations.MachineScopeAssign"],
+    modules = ["Operations.Machine.Scope.Assign"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignLogical",
@@ -4377,7 +4377,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_scope_assign_test",
-    src = "Operations/MachineScopeAssignTest.lean",
+    src = "Operations/Machine/Scope/Test/AssignTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_scope_assign",
@@ -4389,14 +4389,14 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_method",
     testonly = False,
-    srcs = ["Operations/MachineScopeMethod.lean"],
+    srcs = ["Operations/Machine/Scope/Method.lean"],
     module_system = True,
     deps = [":operations_machine_scope_call"],
 )
 
 lean_proof_test(
     name = "machine_scope_method_axioms_test",
-    modules = ["Operations.MachineScopeMethod"],
+    modules = ["Operations.Machine.Scope.Method"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.callMethod",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.callSuper",
@@ -4406,7 +4406,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_scope_method_test",
-    src = "Operations/MachineScopeMethodTest.lean",
+    src = "Operations/Machine/Scope/Test/MethodTest.lean",
     module_system = True,
     deps = [":operations_machine_scope_check"],
 )
@@ -4414,14 +4414,14 @@ executable_test(
 lean_library(
     name = "operations_machine_scope_logic",
     testonly = False,
-    srcs = ["Operations/MachineScopeLogic.lean"],
+    srcs = ["Operations/Machine/Scope/Logic.lean"],
     module_system = True,
     deps = [":operations_machine_scope"],
 )
 
 lean_proof_test(
     name = "machine_scope_logic_axioms_test",
-    modules = ["Operations.MachineScopeLogic"],
+    modules = ["Operations.Machine.Scope.Logic"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.cond",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.logical",
@@ -4433,7 +4433,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_scope_logic_test",
-    src = "Operations/MachineScopeLogicTest.lean",
+    src = "Operations/Machine/Scope/Test/LogicTest.lean",
     module_system = True,
     deps = [":operations_machine_scope_check"],
 )
@@ -4540,7 +4540,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_checkpoint",
     testonly = False,
-    srcs = ["Operations/MachineCheckpoint.lean"],
+    srcs = ["Operations/Machine/Checkpoint.lean"],
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -4550,7 +4550,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_checkpoint_axioms_test",
-    modules = ["Operations.MachineCheckpoint"],
+    modules = ["Operations.Machine.Checkpoint"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCheckpoint.finish",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
@@ -4579,7 +4579,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_segments",
     testonly = False,
-    srcs = ["Operations/MachineSegments.lean"],
+    srcs = ["Operations/Machine/Segments.lean"],
     module_system = True,
     deps = [":operations_ordered_execution"],
 )
@@ -4587,7 +4587,7 @@ lean_library(
 lean_library(
     name = "operations_machine_sites",
     testonly = False,
-    srcs = ["Operations/MachineSites.lean"],
+    srcs = ["Operations/Machine/Sites.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
@@ -4612,7 +4612,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "machine_sites_axioms_test",
-    modules = ["Operations.MachineSites"],
+    modules = ["Operations.Machine.Sites"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSites.read_ok",
         "EsmSplit.Approaches.Operations.MachineSites.finish",
@@ -4632,7 +4632,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_sites_test",
-    src = "Operations/MachineSitesTest.lean",
+    src = "Operations/Machine/Test/SitesTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_trace",
@@ -4669,7 +4669,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_collection",
     testonly = False,
-    srcs = ["Operations/MachineCollection.lean"],
+    srcs = ["Operations/Machine/Collection.lean"],
     module_system = True,
     deps = [
         ":operations_machine_object",
@@ -4682,7 +4682,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_collection_axioms_test",
-    modules = ["Operations.MachineCollection"],
+    modules = ["Operations.Machine.Collection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCollection.evaluates",
         "EsmSplit.Approaches.Operations.MachineCollection.operand",
@@ -4694,14 +4694,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_freeze",
     testonly = False,
-    srcs = ["Operations/MachineFreeze.lean"],
+    srcs = ["Operations/Machine/Freeze.lean"],
     module_system = True,
     deps = [":operations_machine_collection"],
 )
 
 lean_proof_test(
     name = "machine_freeze_axioms_test",
-    modules = ["Operations.MachineFreeze"],
+    modules = ["Operations.Machine.Freeze"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFreeze.evaluates",
         "EsmSplit.Approaches.Operations.MachineFreeze.operand",
@@ -4713,14 +4713,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_division",
     testonly = False,
-    srcs = ["Operations/MachineDivision.lean"],
+    srcs = ["Operations/Machine/Division.lean"],
     module_system = True,
     deps = [":operations_machine_collection"],
 )
 
 lean_proof_test(
     name = "machine_division_axioms_test",
-    modules = ["Operations.MachineDivision"],
+    modules = ["Operations.Machine.Division"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDivision.operand",
         "EsmSplit.Approaches.Operations.MachineDivision.member",
@@ -4732,14 +4732,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_symbol",
     testonly = False,
-    srcs = ["Operations/MachineSymbol.lean"],
+    srcs = ["Operations/Machine/Symbol.lean"],
     module_system = True,
     deps = [":operations_machine_collection"],
 )
 
 lean_proof_test(
     name = "machine_symbol_axioms_test",
-    modules = ["Operations.MachineSymbol"],
+    modules = ["Operations.Machine.Symbol"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSymbol.evaluates",
         "EsmSplit.Approaches.Operations.MachineSymbol.operand",
@@ -4752,7 +4752,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_array_argument",
     testonly = False,
-    srcs = ["Operations/MachineArrayArgument.lean"],
+    srcs = ["Operations/Machine/ArrayArgument.lean"],
     module_system = True,
     deps = [
         ":operations_machine_path_array",
@@ -4762,7 +4762,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_array_argument_axioms_test",
-    modules = ["Operations.MachineArrayArgument"],
+    modules = ["Operations.Machine.ArrayArgument"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineArrayArgument.reduce",
         "EsmSplit.Approaches.Operations.MachineArrayArgument.frame",
@@ -4773,7 +4773,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_path_array",
     testonly = False,
-    srcs = ["Operations/MachinePathArray.lean"],
+    srcs = ["Operations/Machine/PathArray.lean"],
     module_system = True,
     deps = [
         ":operations_machine_dense_spread",
@@ -4785,7 +4785,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_path_array_axioms_test",
-    modules = ["Operations.MachinePathArray"],
+    modules = ["Operations.Machine.PathArray"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePathArray.check?",
         "EsmSplit.Approaches.Operations.MachinePathArray.reduce",
@@ -4797,14 +4797,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_path_record",
     testonly = False,
-    srcs = ["Operations/MachinePathRecord.lean"],
+    srcs = ["Operations/Machine/PathRecord.lean"],
     module_system = True,
     deps = [":operations_machine_path_array"],
 )
 
 lean_proof_test(
     name = "machine_path_record_axioms_test",
-    modules = ["Operations.MachinePathRecord"],
+    modules = ["Operations.Machine.PathRecord"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePathRecord.advance",
         "EsmSplit.Approaches.Operations.MachinePathRecord.fields?",
@@ -4816,7 +4816,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_enum_declaration",
     testonly = False,
-    srcs = ["Operations/MachineEnumDeclaration.lean"],
+    srcs = ["Operations/Machine/EnumDeclaration.lean"],
     module_system = True,
     deps = [
         ":operations_machine_initializer",
@@ -4826,7 +4826,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_enum_declaration_axioms_test",
-    modules = ["Operations.MachineEnumDeclaration"],
+    modules = ["Operations.Machine.EnumDeclaration"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineEnumDeclaration.completes",
         "EsmSplit.Approaches.Operations.MachineEnumDeclaration.localAction",
@@ -4838,7 +4838,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_fresh_enum",
     testonly = False,
-    srcs = ["Operations/MachineFreshEnum.lean"],
+    srcs = ["Operations/Machine/FreshEnum.lean"],
     module_system = True,
     deps = [
         ":operations_machine_null_receiver",
@@ -4849,7 +4849,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_fresh_enum_axioms_test",
-    modules = ["Operations.MachineFreshEnum"],
+    modules = ["Operations.Machine.FreshEnum"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFreshEnum.body",
         "EsmSplit.Approaches.Operations.MachineFreshEnum.invoke",
@@ -4863,7 +4863,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_null_receiver",
     testonly = False,
-    srcs = ["Operations/MachineNullReceiver.lean"],
+    srcs = ["Operations/Machine/NullReceiver.lean"],
     module_system = True,
     deps = [
         ":operations_machine_nested_array",
@@ -4876,7 +4876,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_null_receiver_axioms_test",
-    modules = ["Operations.MachineNullReceiver"],
+    modules = ["Operations.Machine.NullReceiver"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineNullReceiver.literalStep",
         "EsmSplit.Approaches.Operations.MachineNullReceiver.assignment",
@@ -4889,7 +4889,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_derived",
     testonly = False,
-    srcs = ["Operations/MachineDerived.lean"],
+    srcs = ["Operations/Machine/Derived.lean"],
     module_system = True,
     deps = [
         ":operations_machine_nested_array",
@@ -4899,7 +4899,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_derived_axioms_test",
-    modules = ["Operations.MachineDerived"],
+    modules = ["Operations.Machine.Derived"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDerived.parent?",
         "EsmSplit.Approaches.Operations.MachineDerived.buildWorld",
@@ -4912,7 +4912,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_factory",
     testonly = False,
-    srcs = ["Operations/MachineFactory.lean"],
+    srcs = ["Operations/Machine/Factory.lean"],
     module_system = True,
     deps = [
         ":operations_machine_nested_array",
@@ -4923,7 +4923,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_factory_axioms_test",
-    modules = ["Operations.MachineFactory"],
+    modules = ["Operations.Machine.Factory"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineFactory.plan?"],
     deps = [":operations_machine_factory"],
 )
@@ -4931,7 +4931,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_nested_array",
     testonly = False,
-    srcs = ["Operations/MachineNestedArray.lean"],
+    srcs = ["Operations/Machine/NestedArray.lean"],
     module_system = True,
     deps = [
         ":operations_machine_literal_budget",
@@ -4941,7 +4941,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_nested_array_axioms_test",
-    modules = ["Operations.MachineNestedArray"],
+    modules = ["Operations.Machine.NestedArray"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineNestedArray.cons",
         "EsmSplit.Approaches.Operations.MachineNestedArray.array",
@@ -4956,7 +4956,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_region",
     testonly = False,
-    srcs = ["Operations/MachineRegion.lean"],
+    srcs = ["Operations/Machine/Region.lean"],
     module_system = True,
     deps = [
         ":operations_machine_advance",
@@ -4977,7 +4977,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "operations_machine_region_axioms_test",
-    modules = ["Operations.MachineRegion"],
+    modules = ["Operations.Machine.Region"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegion.advance",
         "EsmSplit.Approaches.Operations.MachineRegion.Operand.binary",
@@ -4993,7 +4993,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_reduction",
     testonly = False,
-    srcs = ["Operations/MachineReduction.lean"],
+    srcs = ["Operations/Machine/Reduction.lean"],
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -5034,7 +5034,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_initializer",
     testonly = False,
-    srcs = ["Operations/MachineInitializer.lean"],
+    srcs = ["Operations/Machine/Initializer.lean"],
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
@@ -5049,7 +5049,7 @@ lean_library(
 lean_library(
     name = "operations_machine_string_append",
     testonly = False,
-    srcs = ["Operations/MachineStringAppend.lean"],
+    srcs = ["Operations/Machine/StringAppend.lean"],
     module_system = True,
     deps = [":operations_machine_initializer"],
 )
@@ -5057,7 +5057,7 @@ lean_library(
 lean_library(
     name = "operations_machine_string_append_placement",
     testonly = False,
-    srcs = ["Operations/MachineStringAppendPlacement.lean"],
+    srcs = ["Operations/Machine/StringAppendPlacement.lean"],
     module_system = True,
     deps = [
         ":operations_machine_prefix",
@@ -5076,7 +5076,7 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_string_append_placement_axioms_test",
     modules = [
-        "Operations.MachineStringAppendPlacement",
+        "Operations.Machine.StringAppendPlacement",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
@@ -5118,7 +5118,7 @@ executable_test(
 
 executable_test(
     name = "operations_machine_string_append_test",
-    src = "Operations/MachineStringAppendTest.lean",
+    src = "Operations/Machine/Test/StringAppendTest.lean",
     module_system = True,
     deps = [":operations_machine_prefix"],
 )
@@ -5126,7 +5126,7 @@ executable_test(
 lean_library(
     name = "operations_machine_projection",
     testonly = False,
-    srcs = ["Operations/MachineProjection.lean"],
+    srcs = ["Operations/Machine/Projection.lean"],
     module_system = True,
     deps = [
         ":operations_machine_initializer",
@@ -5149,7 +5149,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_writer",
     testonly = False,
-    srcs = ["Operations/MachineWriter.lean"],
+    srcs = ["Operations/Machine/Writer.lean"],
     module_system = True,
     deps = [
         ":operations_machine_projection",
@@ -5162,7 +5162,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_projection_axioms_test",
-    modules = ["Operations.MachineProjection"],
+    modules = ["Operations.Machine.Projection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Access.live",
         "EsmSplit.Approaches.Operations.MachineProjection.Derivation.read",
@@ -5185,7 +5185,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_local_call",
     testonly = False,
-    srcs = ["Operations/MachineLocalCall.lean"],
+    srcs = ["Operations/Machine/LocalCall.lean"],
     module_system = True,
     deps = [
         ":operations_machine_declaration",
@@ -5197,7 +5197,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_local_call_axioms_test",
-    modules = ["Operations.MachineLocalCall"],
+    modules = ["Operations.Machine.LocalCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineLocalCall.budget?",
         "EsmSplit.Approaches.Operations.MachineLocalCall.invoke",
@@ -5210,7 +5210,7 @@ lean_proof_test(
 
 executable_test(
     name = "operations_machine_local_call_test",
-    src = "Operations/MachineLocalCallTest.lean",
+    src = "Operations/Machine/Test/LocalCallTest.lean",
     module_system = True,
     deps = [":operations_machine_exchange"],
 )
@@ -5226,7 +5226,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "operations_machine_writer_axioms_test",
-    modules = ["Operations.MachineWriter"],
+    modules = ["Operations.Machine.Writer"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineWriter.stable?",
         "EsmSplit.Approaches.Operations.MachineWriter.check?",
@@ -5237,7 +5237,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_construction",
     testonly = False,
-    srcs = ["Operations/MachineConstruction.lean"],
+    srcs = ["Operations/Machine/Construction.lean"],
     module_system = True,
     deps = [
         ":operations_machine_projection",
@@ -5280,7 +5280,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "operations_machine_construction_axioms_test",
-    modules = ["Operations.MachineConstruction"],
+    modules = ["Operations.Machine.Construction"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineConstruction.arrayLength",
         "EsmSplit.Approaches.Operations.MachineConstruction.arrayString",
@@ -5298,7 +5298,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_construction_test",
-    src = "Operations/MachineConstructionTest.lean",
+    src = "Operations/Machine/Test/ConstructionTest.lean",
     module_system = True,
     deps = [
         ":operations_graph",
@@ -5313,7 +5313,7 @@ executable_test(
 lean_library(
     name = "operations_machine_regexp_reader",
     testonly = False,
-    srcs = ["Operations/MachineRegExpReader.lean"],
+    srcs = ["Operations/Machine/RegExpReader.lean"],
     module_system = True,
     deps = [
         ":operations_machine_object",
@@ -5324,7 +5324,7 @@ lean_library(
 lean_proof_test(
     name = "operations_regexp_reader_audit_axioms_test",
     modules = [
-        "Operations.MachineRegExpReader",
+        "Operations.Machine.RegExpReader",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
@@ -5526,7 +5526,7 @@ executable_test(
 lean_library(
     name = "operations_machine_literal_script",
     testonly = False,
-    srcs = ["Operations/MachineLiteralScript.lean"],
+    srcs = ["Operations/Machine/LiteralScript.lean"],
     module_system = True,
     deps = [
         ":operations_machine_literal_peer",
@@ -5538,7 +5538,7 @@ lean_library(
 
 executable_test(
     name = "machine_literal_script_test",
-    src = "Operations/MachineLiteralScriptTest.lean",
+    src = "Operations/Machine/Test/LiteralScriptTest.lean",
     module_system = True,
     deps = [
         ":operations_exchange_transfer",
@@ -5550,7 +5550,7 @@ executable_test(
 
 lean_proof_test(
     name = "machine_literal_script_axioms_test",
-    modules = ["Operations.MachineLiteralScript"],
+    modules = ["Operations.Machine.LiteralScript"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineLiteralScript.Block.run",
         "EsmSplit.Approaches.Operations.MachineLiteralScript.Block.cross",
@@ -5564,21 +5564,21 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_literal_peer",
     testonly = False,
-    srcs = ["Operations/MachineLiteralPeer.lean"],
+    srcs = ["Operations/Machine/LiteralPeer.lean"],
     module_system = True,
     deps = [":operations_machine_read_window"],
 )
 
 executable_test(
     name = "machine_literal_peer_test",
-    src = "Operations/MachineLiteralPeerTest.lean",
+    src = "Operations/Machine/Test/LiteralPeerTest.lean",
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 lean_proof_test(
     name = "machine_literal_peer_axioms_test",
-    modules = ["Operations.MachineLiteralPeer"],
+    modules = ["Operations.Machine.LiteralPeer"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineLiteralPeer.literal",
         "EsmSplit.Approaches.Operations.MachineLiteralPeer.comma",
@@ -5590,14 +5590,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_read_window",
     testonly = False,
-    srcs = ["Operations/MachineReadWindow.lean"],
+    srcs = ["Operations/Machine/ReadWindow.lean"],
     module_system = True,
     deps = [":operations_machine_segments"],
 )
 
 lean_proof_test(
     name = "machine_read_window_axioms_test",
-    modules = ["Operations.MachineReadWindow"],
+    modules = ["Operations.Machine.ReadWindow"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineReadWindow.cross"],
     deps = [":operations_machine_read_window"],
 )
@@ -5605,14 +5605,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_read_sequence",
     testonly = False,
-    srcs = ["Operations/MachineReadSequence.lean"],
+    srcs = ["Operations/Machine/ReadSequence.lean"],
     module_system = True,
     deps = [":operations_linked_pivot_read"],
 )
 
 lean_proof_test(
     name = "machine_read_sequence_axioms_test",
-    modules = ["Operations.MachineReadSequence"],
+    modules = ["Operations.Machine.ReadSequence"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
@@ -5626,14 +5626,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_mixed_reads",
     testonly = False,
-    srcs = ["Operations/MachineMixedReads.lean"],
+    srcs = ["Operations/Machine/MixedReads.lean"],
     module_system = True,
     deps = [":operations_machine_read_sequence"],
 )
 
 lean_proof_test(
     name = "machine_mixed_reads_axioms_test",
-    modules = ["Operations.MachineMixedReads"],
+    modules = ["Operations.Machine.MixedReads"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineMixedReads.run",
         "EsmSplit.Approaches.Operations.MachineMixedReads.crossLocal",
@@ -5643,14 +5643,14 @@ lean_proof_test(
 
 executable_test(
     name = "machine_read_sequence_test",
-    src = "Operations/MachineReadSequenceTest.lean",
+    src = "Operations/Machine/Test/ReadSequenceTest.lean",
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 executable_test(
     name = "machine_read_window_fuel_test",
-    src = "Operations/MachineReadWindowFuelTest.lean",
+    src = "Operations/Machine/Test/ReadWindowFuelTest.lean",
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
@@ -5678,7 +5678,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_declaration",
     testonly = False,
-    srcs = ["Operations/MachineDeclaration.lean"],
+    srcs = ["Operations/Machine/Declaration.lean"],
     module_system = True,
     deps = [
         ":operations_machine_string_append",
@@ -5698,7 +5698,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_intrinsic_budget",
     testonly = False,
-    srcs = ["Operations/MachineIntrinsicBudget.lean"],
+    srcs = ["Operations/Machine/IntrinsicBudget.lean"],
     module_system = True,
     deps = [
         ":operations_machine_projection",
@@ -5708,7 +5708,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_intrinsic_budget_axioms_test",
-    modules = ["Operations.MachineIntrinsicBudget"],
+    modules = ["Operations.Machine.IntrinsicBudget"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_member_write",
@@ -5719,7 +5719,7 @@ lean_proof_test(
 
 executable_test(
     name = "operations_machine_intrinsic_budget_test",
-    src = "Operations/MachineIntrinsicBudgetTest.lean",
+    src = "Operations/Machine/Test/IntrinsicBudgetTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_intrinsic_budget",
@@ -5730,7 +5730,7 @@ executable_test(
 lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
-    srcs = ["Operations/MachineDenseSpread.lean"],
+    srcs = ["Operations/Machine/DenseSpread.lean"],
     module_system = True,
     deps = [
         ":operations_machine_declaration",
@@ -5745,21 +5745,21 @@ lean_library(
 
 executable_test(
     name = "operations_machine_division_test",
-    src = "Operations/MachineDivisionTest.lean",
+    src = "Operations/Machine/Test/DivisionTest.lean",
     module_system = True,
     deps = [":operations_machine_exchange"],
 )
 
 executable_test(
     name = "operations_machine_registry_test",
-    src = "Operations/MachineRegistryTest.lean",
+    src = "Operations/Machine/Test/RegistryTest.lean",
     module_system = True,
     deps = [":operations_machine_exchange"],
 )
 
 executable_test(
     name = "operations_machine_dense_spread_test",
-    src = "Operations/MachineDenseSpreadTest.lean",
+    src = "Operations/Machine/Test/DenseSpreadTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_dense_spread",
@@ -5785,7 +5785,7 @@ lean_library(
 lean_library(
     name = "operations_machine_live_bindings",
     testonly = False,
-    srcs = ["Operations/MachineLiveBindings.lean"],
+    srcs = ["Operations/Machine/LiveBindings.lean"],
     module_system = True,
     deps = [
         ":operations_machine_exchange",
@@ -5799,7 +5799,7 @@ lean_library(
 lean_library(
     name = "operations_machine_region_exchange",
     testonly = False,
-    srcs = ["Operations/MachineRegionExchange.lean"],
+    srcs = ["Operations/Machine/RegionExchange.lean"],
     module_system = True,
     deps = [
         ":operations_machine_exchange",
@@ -5813,7 +5813,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_region_exchange_axioms_test",
-    modules = ["Operations.MachineRegionExchange"],
+    modules = ["Operations.Machine.RegionExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegionExchange.afterPrefix",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.afterSeed",
@@ -5827,7 +5827,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_private_reset",
     testonly = False,
-    srcs = ["Operations/MachinePrivateReset.lean"],
+    srcs = ["Operations/Machine/PrivateReset.lean"],
     module_system = True,
     deps = [
         ":operations_isolated_initializer",
@@ -5843,7 +5843,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_private_reset_axioms_test",
-    modules = ["Operations.MachinePrivateReset"],
+    modules = ["Operations.Machine.PrivateReset"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivateReset.statementFrame",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.keptPrivate",
@@ -5907,7 +5907,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_exchange",
     testonly = False,
-    srcs = ["Operations/MachineExchange.lean"],
+    srcs = ["Operations/Machine/Exchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
@@ -5930,7 +5930,7 @@ lean_library(
 
 executable_test(
     name = "operations_machine_projection_test",
-    src = "Operations/MachineProjectionTest.lean",
+    src = "Operations/Machine/Test/ProjectionTest.lean",
     module_system = True,
     deps = [":operations_startup_transfer"],
 )
@@ -5950,12 +5950,12 @@ executable_test(
 lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
     modules = [
-        "Operations.MachineDenseSpread",
-        "Operations.MachineReduction",
-        "Operations.MachineSegments",
-        "Operations.MachineExchange",
+        "Operations.Machine.DenseSpread",
+        "Operations.Machine.Reduction",
+        "Operations.Machine.Segments",
+        "Operations.Machine.Exchange",
         "Operations.LinkedExchange",
-        "Operations.MachineLiveBindings",
+        "Operations.Machine.LiveBindings",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.arrayBudget?",
@@ -6017,9 +6017,9 @@ lean_library(
 lean_proof_test(
     name = "operations_shared_prefix_axioms_test",
     modules = [
-        "Operations.MachineInitializer",
-        "Operations.MachineDeclaration",
-        "Operations.MachinePrefix",
+        "Operations.Machine.Initializer",
+        "Operations.Machine.Declaration",
+        "Operations.Machine.Prefix",
         "Operations.SharedPrefix",
     ],
     required_theorems = [
@@ -6055,7 +6055,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_class_static",
     testonly = False,
-    srcs = ["Operations/MachineClassStatic.lean"],
+    srcs = ["Operations/Machine/ClassStatic.lean"],
     module_system = True,
     deps = [
         ":operations_machine_class_world",
@@ -6065,14 +6065,14 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_class_static_axioms_test",
-    modules = ["Operations.MachineClassStatic"],
+    modules = ["Operations.Machine.ClassStatic"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineClassStatic.check?"],
     deps = [":operations_machine_class_static"],
 )
 
 executable_test(
     name = "operations_machine_class_static_test",
-    src = "Operations/MachineClassStaticTest.lean",
+    src = "Operations/Machine/Test/ClassStaticTest.lean",
     module_system = True,
     deps = [":operations_machine_class_static"],
 )
@@ -6080,7 +6080,7 @@ executable_test(
 lean_library(
     name = "operations_machine_class_world",
     testonly = False,
-    srcs = ["Operations/MachineClassWorld.lean"],
+    srcs = ["Operations/Machine/ClassWorld.lean"],
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -6090,7 +6090,7 @@ lean_library(
 
 lean_proof_test(
     name = "operations_machine_class_world_axioms_test",
-    modules = ["Operations.MachineClassWorld"],
+    modules = ["Operations.Machine.ClassWorld"],
     required_theorems = [
         "CoreJS.LinkedBehavior.createData_from_probe",
         "CoreJS.LinkedBehavior.defineMethod_from_probe",
@@ -6102,7 +6102,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_iterator_key",
     testonly = False,
-    srcs = ["Operations/MachineIteratorKey.lean"],
+    srcs = ["Operations/Machine/IteratorKey.lean"],
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_allocation_shape",
@@ -6112,7 +6112,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_iterator_key_axioms_test",
-    modules = ["Operations.MachineIteratorKey"],
+    modules = ["Operations.Machine.IteratorKey"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineIteratorKey.evaluates",
         "EsmSplit.Approaches.Operations.MachineIteratorKey.short",
@@ -6123,7 +6123,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_class_members",
     testonly = False,
-    srcs = ["Operations/MachineClassMembers.lean"],
+    srcs = ["Operations/Machine/ClassMembers.lean"],
     module_system = True,
     deps = [
         ":operations_machine_class_world",
@@ -6135,7 +6135,7 @@ lean_library(
 lean_library(
     name = "operations_machine_base_class",
     testonly = False,
-    srcs = ["Operations/MachineBaseClass.lean"],
+    srcs = ["Operations/Machine/BaseClass.lean"],
     module_system = True,
     deps = [
         ":operations_machine_class_members",
@@ -6286,7 +6286,7 @@ lean_proof_test(
 lean_proof_test(
     name = "operations_reader_audit_axioms_test",
     modules = [
-        "Operations.MachineObject",
+        "Operations.Machine.Object",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineObject.reader?",
@@ -6297,7 +6297,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_literal_budget",
     testonly = False,
-    srcs = ["Operations/MachineLiteralBudget.lean"],
+    srcs = ["Operations/Machine/LiteralBudget.lean"],
     module_system = True,
     deps = [
         ":operations_machine_declaration",
@@ -6311,7 +6311,7 @@ lean_library(
 lean_library(
     name = "operations_machine_object",
     testonly = False,
-    srcs = ["Operations/MachineObject.lean"],
+    srcs = ["Operations/Machine/Object.lean"],
     module_system = True,
     deps = [
         ":operations_machine_class_world",
@@ -6324,7 +6324,7 @@ lean_library(
 
 executable_test(
     name = "machine_literal_budget_test",
-    src = "Operations/MachineLiteralBudgetTest.lean",
+    src = "Operations/Machine/Test/LiteralBudgetTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_literal_budget",
@@ -6335,8 +6335,8 @@ executable_test(
 lean_proof_test(
     name = "machine_literal_budget_axioms_test",
     modules = [
-        "Operations.MachineLiteralBudget",
-        "Operations.MachineObject",
+        "Operations.Machine.LiteralBudget",
+        "Operations.Machine.Object",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineLiteralBudget.allocated",
@@ -6356,7 +6356,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_prefix",
     testonly = False,
-    srcs = ["Operations/MachinePrefix.lean"],
+    srcs = ["Operations/Machine/Prefix.lean"],
     module_system = True,
     deps = [
         ":operations_machine_base_class",
@@ -6441,7 +6441,7 @@ executable_test(
 lean_library(
     name = "operations_machine_schedule",
     testonly = False,
-    srcs = ["Operations/MachineSchedule.lean"],
+    srcs = ["Operations/Machine/Schedule.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
@@ -6538,7 +6538,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_family",
     testonly = False,
-    srcs = ["Operations/MachineFamily.lean"],
+    srcs = ["Operations/Machine/Family.lean"],
     module_system = True,
     deps = [
         ":operations_checkpoint_selection",
@@ -6550,8 +6550,8 @@ lean_library(
 lean_proof_test(
     name = "operations_machine_family_axioms_test",
     modules = [
-        "Operations.MachineFamily",
-        "Operations.MachineSchedule",
+        "Operations.Machine.Family",
+        "Operations.Machine.Schedule",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.run",
@@ -6577,7 +6577,7 @@ lean_proof_test(
 
 test_runner(
     name = "machine_family_runner",
-    src = "Operations/MachineFamilyTest.lean",
+    src = "Operations/Machine/Test/FamilyTest.lean",
     module_system = True,
     deps = [
         ":operations_startup_transfer",
@@ -6599,7 +6599,7 @@ js_test(
 lean_library(
     name = "operations_machine_before_jobs",
     testonly = False,
-    srcs = ["Operations/MachineBeforeJobs.lean"],
+    srcs = ["Operations/Machine/BeforeJobs.lean"],
     module_system = True,
     deps = [
         ":operations_linked_pivot_placement",
@@ -6613,7 +6613,7 @@ lean_library(
 lean_library(
     name = "operations_machine_exchange_plan",
     testonly = False,
-    srcs = ["Operations/MachineExchangePlan.lean"],
+    srcs = ["Operations/Machine/ExchangePlan.lean"],
     module_system = True,
     deps = [":operations_machine_schedule"],
 )
@@ -6644,13 +6644,13 @@ lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
     modules = [
         "Operations.ExchangeTransfer",
-        "Operations.MachineBeforeJobs",
-        "Operations.MachineDeclaration",
-        "Operations.MachineBaseClass",
-        "Operations.MachineClassMembers",
-        "Operations.MachineObject",
-        "Operations.MachineExchangePlan",
-        "Operations.MachinePrefix",
+        "Operations.Machine.BeforeJobs",
+        "Operations.Machine.Declaration",
+        "Operations.Machine.BaseClass",
+        "Operations.Machine.ClassMembers",
+        "Operations.Machine.Object",
+        "Operations.Machine.ExchangePlan",
+        "Operations.Machine.Prefix",
         "Operations.OrderedPlacement",
         "Operations.StartupCheckpoint",
         "Operations.StartupTransfer",
@@ -6708,7 +6708,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_startup_evidence",
     testonly = True,
-    srcs = ["Operations/MachineStartupEvidence.lean"],
+    srcs = ["Operations/Machine/StartupEvidence.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
@@ -6734,7 +6734,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_startup",
     testonly = True,
-    srcs = ["Operations/MachineStartup.lean"],
+    srcs = ["Operations/Machine/Startup.lean"],
     module_system = True,
     deps = [
         ":operations_graph_realization",
@@ -7010,8 +7010,8 @@ assert_no_deps(
 lean_proof_test(
     name = "operations_machine_startup_axioms_test",
     modules = [
-        "Operations.MachineStartup",
-        "Operations.MachineStartupEvidence",
+        "Operations.Machine.Startup",
+        "Operations.Machine.StartupEvidence",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStartup.Evidence.beforeJobs_eq",
@@ -7106,7 +7106,7 @@ test_runner(
 lean_library(
     name = "operations_machine_publication",
     testonly = True,
-    srcs = ["Operations/MachinePublication.lean"],
+    srcs = ["Operations/Machine/Publication.lean"],
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
@@ -7116,7 +7116,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_publication_axioms_test",
-    modules = ["Operations.MachinePublication"],
+    modules = ["Operations.Machine.Publication"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePublication.Certificate.outcomes",
         "EsmSplit.Approaches.Operations.MachinePublication.Run.event",
@@ -7130,7 +7130,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_publication",
     testonly = True,
-    srcs = ["Operations/MachineOuterPublication.lean"],
+    srcs = ["Operations/Machine/Outer/Publication.lean"],
     module_system = True,
     deps = [
         ":operations_deployment_startup",
@@ -7154,7 +7154,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "machine_outer_publication_axioms_test",
-    modules = ["Operations.MachineOuterPublication"],
+    modules = ["Operations.Machine.Outer.Publication"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.client_eq",
         "EsmSplit.Approaches.Operations.MachineOuter.publication",
@@ -7166,7 +7166,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_export_reads",
     testonly = True,
-    srcs = ["Operations/MachineOuterExportReads.lean"],
+    srcs = ["Operations/Machine/Outer/ExportReads.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_publication",
@@ -7176,7 +7176,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_outer_export_reads_axioms_test",
-    modules = ["Operations.MachineOuterExportReads"],
+    modules = ["Operations.Machine.Outer.ExportReads"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Ready.runAt_eq",
         "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads",
@@ -7188,7 +7188,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_outer_export_reads_test",
-    src = "Operations/MachineOuterExportReadsTest.lean",
+    src = "Operations/Machine/Outer/Test/ExportReadsTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_outer_export_reads",
@@ -8259,7 +8259,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_trace",
     testonly = False,
-    srcs = ["Operations/MachineTrace.lean"],
+    srcs = ["Operations/Machine/Trace.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
@@ -8594,7 +8594,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_presented_call",
     testonly = True,
-    srcs = ["Operations/MachinePresentedCall.lean"],
+    srcs = ["Operations/Machine/PresentedCall.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer",
@@ -8606,7 +8606,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_presented_call_axioms_test",
-    modules = ["Operations.MachinePresentedCall"],
+    modules = ["Operations.Machine.PresentedCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupPresentation.Helper.find?",
         "EsmSplit.Approaches.Operations.StartupPresentation.Helper.invoke_stock",
@@ -8666,7 +8666,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_presentation_test",
-    src = "Operations/MachinePresentationTest.lean",
+    src = "Operations/Machine/Test/PresentationTest.lean",
     module_system = True,
     deps = [
         ":operations_shared_presentation",
@@ -8678,7 +8678,7 @@ executable_test(
 lean_library(
     name = "operations_machine_shared_presentation",
     testonly = True,
-    srcs = ["Operations/MachineSharedPresentation.lean"],
+    srcs = ["Operations/Machine/SharedPresentation.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_publication",
@@ -8689,7 +8689,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_shared_presentation_axioms_test",
-    modules = ["Operations.MachineSharedPresentation"],
+    modules = ["Operations.Machine.SharedPresentation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPresentation.inspectPresented",
         "EsmSplit.Approaches.Operations.SharedPresentation.presented_eq",
@@ -8976,7 +8976,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_source_factory",
     testonly = True,
-    srcs = ["Operations/MachineSourceFactory.lean"],
+    srcs = ["Operations/Machine/Source/Factory.lean"],
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
@@ -8986,7 +8986,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_factory_axioms_test",
-    modules = ["Operations.MachineSourceFactory"],
+    modules = ["Operations.Machine.Source.Factory"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.resume",
         "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.segment",
@@ -8999,7 +8999,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_source_startup",
     testonly = True,
-    srcs = ["Operations/MachineSourceStartup.lean"],
+    srcs = ["Operations/Machine/Source/Startup.lean"],
     module_system = True,
     deps = [
         ":operations_machine_source_calls",
@@ -9012,7 +9012,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_startup_axioms_test",
-    modules = ["Operations.MachineSourceStartup"],
+    modules = ["Operations.Machine.Source.Startup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.source",
         "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.stock",
@@ -9024,7 +9024,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_source_startup_test",
-    src = "Operations/MachineSourceStartupTest.lean",
+    src = "Operations/Machine/Source/Test/StartupTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_source_startup",
@@ -9035,7 +9035,7 @@ executable_test(
 
 executable_test(
     name = "machine_allocation_test",
-    src = "Operations/MachineAllocationTest.lean",
+    src = "Operations/Machine/Test/AllocationTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_source_factory",
@@ -9067,7 +9067,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_source_read",
     testonly = True,
-    srcs = ["Operations/MachineSourceRead.lean"],
+    srcs = ["Operations/Machine/Source/Read.lean"],
     module_system = True,
     deps = [
         ":operations_machine_region",
@@ -9077,7 +9077,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_read_axioms_test",
-    modules = ["Operations.MachineSourceRead"],
+    modules = ["Operations.Machine.Source.Read"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceReadFrame.Kept.inRegion",
         "EsmSplit.Approaches.Operations.SourceReadFrame.Kept.ofLocal",
@@ -9094,7 +9094,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_source_read_test",
-    src = "Operations/MachineSourceReadTest.lean",
+    src = "Operations/Machine/Source/Test/ReadTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_source_call_frame",
@@ -9180,7 +9180,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_source_method",
     testonly = True,
-    srcs = ["Operations/MachineSourceMethod.lean"],
+    srcs = ["Operations/Machine/Source/Method.lean"],
     module_system = True,
     deps = [
         ":operations_machine_sites",
@@ -9190,7 +9190,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_method_axioms_test",
-    modules = ["Operations.MachineSourceMethod"],
+    modules = ["Operations.Machine.Source.Method"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceMethod.run",
         "EsmSplit.Approaches.Operations.MachineSourceMethod.source",
@@ -9201,7 +9201,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_source_method_test",
-    src = "Operations/MachineSourceMethodTest.lean",
+    src = "Operations/Machine/Source/Test/MethodTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_source_method",
@@ -9213,7 +9213,7 @@ executable_test(
 lean_library(
     name = "operations_machine_source_call_frame",
     testonly = True,
-    srcs = ["Operations/MachineSourceCallFrame.lean"],
+    srcs = ["Operations/Machine/Source/CallFrame.lean"],
     module_system = True,
     deps = [
         ":operations_machine_source_read",
@@ -9223,7 +9223,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_call_frame_axioms_test",
-    modules = ["Operations.MachineSourceCallFrame"],
+    modules = ["Operations.Machine.Source.CallFrame"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
         "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
@@ -9237,7 +9237,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_source_prefix",
     testonly = True,
-    srcs = ["Operations/MachineSourcePrefix.lean"],
+    srcs = ["Operations/Machine/Source/Prefix.lean"],
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
@@ -9247,7 +9247,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_source_prefix_axioms_test",
-    modules = ["Operations.MachineSourcePrefix"],
+    modules = ["Operations.Machine.Source.Prefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceCallFrame.machineArgument?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.machinePrefix?",
@@ -9258,7 +9258,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_source_prefix_test",
-    src = "Operations/MachineSourcePrefixTest.lean",
+    src = "Operations/Machine/Source/Test/PrefixTest.lean",
     module_system = True,
     deps = [":operations_machine_source_prefix"],
 )
@@ -9317,14 +9317,14 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_source_calls",
     testonly = True,
-    srcs = ["Operations/MachineSourceCalls.lean"],
+    srcs = ["Operations/Machine/Source/Calls.lean"],
     module_system = True,
     deps = [":operations_machine_return_argument"],
 )
 
 lean_proof_test(
     name = "machine_source_calls_axioms_test",
-    modules = ["Operations.MachineSourceCalls"],
+    modules = ["Operations.Machine.Source.Calls"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceCalls.start_stock",
         "EsmSplit.Approaches.Operations.MachineSourceCalls.units_stock",
@@ -9628,7 +9628,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_direct_call",
     testonly = False,
-    srcs = ["Operations/MachineDirectCall.lean"],
+    srcs = ["Operations/Machine/DirectCall.lean"],
     module_system = True,
     deps = [
         ":operations_machine_sites",
@@ -9640,7 +9640,7 @@ lean_library(
 lean_library(
     name = "operations_machine_terminal_call",
     testonly = False,
-    srcs = ["Operations/MachineTerminalCall.lean"],
+    srcs = ["Operations/Machine/TerminalCall.lean"],
     module_system = True,
     deps = [
         ":operations_machine_sites",
@@ -9651,7 +9651,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_terminal_call_axioms_test",
-    modules = ["Operations.MachineTerminalCall"],
+    modules = ["Operations.Machine.TerminalCall"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineTerminalCall.both"],
     deps = [":operations_machine_terminal_call"],
 )
@@ -9669,7 +9669,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_terminal_export",
     testonly = False,
-    srcs = ["Operations/MachineTerminalExport.lean"],
+    srcs = ["Operations/Machine/TerminalExport.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
@@ -9680,7 +9680,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_terminal_export_axioms_test",
-    modules = ["Operations.MachineTerminalExport"],
+    modules = ["Operations.Machine.TerminalExport"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.applyAll_checkedTerminalExport",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_machineTerminalExport",
@@ -9690,7 +9690,7 @@ lean_proof_test(
 
 lean_proof_test(
     name = "machine_direct_call_axioms_test",
-    modules = ["Operations.MachineDirectCall"],
+    modules = ["Operations.Machine.DirectCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDirectCall.Reached.before",
         "EsmSplit.Approaches.Operations.MachineDirectCall.locate",
@@ -9706,7 +9706,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_retained_reply",
     testonly = True,
-    srcs = ["Operations/MachineRetainedReply.lean"],
+    srcs = ["Operations/Machine/RetainedReply.lean"],
     module_system = True,
     deps = [
         ":operations_machine_direct_call",
@@ -9718,7 +9718,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_retained_reply_axioms_test",
-    modules = ["Operations.MachineRetainedReply"],
+    modules = ["Operations.Machine.RetainedReply"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDirectCall.retained",
         "EsmSplit.Approaches.Operations.MachineDirectCall.checkRetained",
@@ -10021,7 +10021,7 @@ executable_test(
 lean_library(
     name = "operations_machine_outer",
     testonly = True,
-    srcs = ["Operations/MachineOuter.lean"],
+    srcs = ["Operations/Machine/Outer/Basic.lean"],
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean:__pkg__"],
     deps = [":operations_machine_sites"],
@@ -10030,7 +10030,7 @@ lean_library(
 lean_library(
     name = "operations_machine_outer_ordered",
     testonly = True,
-    srcs = ["Operations/MachineOuterOrdered.lean"],
+    srcs = ["Operations/Machine/Outer/Ordered.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer",
@@ -10055,14 +10055,14 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_outer_prefix",
     testonly = True,
-    srcs = ["Operations/MachineOuterPrefix.lean"],
+    srcs = ["Operations/Machine/Outer/Prefix.lean"],
     module_system = True,
     deps = [":operations_machine_outer_ordered"],
 )
 
 lean_proof_test(
     name = "machine_outer_prefix_axioms_test",
-    modules = ["Operations.MachineOuterPrefix"],
+    modules = ["Operations.Machine.Outer.Prefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.resume",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.returned",
@@ -10079,7 +10079,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_lexical",
     testonly = True,
-    srcs = ["Operations/MachineOuterLexical.lean"],
+    srcs = ["Operations/Machine/Outer/Lexical.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_prefix",
@@ -10089,7 +10089,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_outer_lexical_axioms_test",
-    modules = ["Operations.MachineOuterLexical"],
+    modules = ["Operations.Machine.Outer.Lexical"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Prefix.lexical",
         "EsmSplit.Approaches.Operations.MachineOuter.Prefix.lexicalReplies",
@@ -10112,7 +10112,7 @@ assert_no_deps(
 
 executable_test(
     name = "machine_outer_prefix_test",
-    src = "Operations/MachineOuterPrefixTest.lean",
+    src = "Operations/Machine/Outer/Test/PrefixTest.lean",
     module_system = True,
     deps = [
         ":operations_graph",
@@ -10133,7 +10133,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "machine_outer_ordered_axioms_test",
-    modules = ["Operations.MachineOuterOrdered"],
+    modules = ["Operations.Machine.Outer.Ordered"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.factor",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.machine",
@@ -10150,14 +10150,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_requests",
     testonly = True,
-    srcs = ["Operations/MachineOuterRequests.lean"],
+    srcs = ["Operations/Machine/Outer/Requests.lean"],
     module_system = True,
     deps = [":operations_machine_outer_ordered"],
 )
 
 lean_proof_test(
     name = "machine_outer_requests_axioms_test",
-    modules = ["Operations.MachineOuterRequests"],
+    modules = ["Operations.Machine.Outer.Requests"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.mem_requests",
         "EsmSplit.Approaches.Operations.MachineOuter.requests_ordered",
@@ -10167,14 +10167,14 @@ lean_proof_test(
 
 executable_test(
     name = "machine_outer_test",
-    src = "Operations/MachineOuterTest.lean",
+    src = "Operations/Machine/Outer/Test/BasicTest.lean",
     module_system = True,
     deps = [":operations_machine_outer_requests"],
 )
 
 lean_proof_test(
     name = "machine_outer_axioms_test",
-    modules = ["Operations.MachineOuter"],
+    modules = ["Operations.Machine.Outer.Basic"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.CallSite.resume_eq",
         "EsmSplit.Approaches.Operations.MachineOuter.append",
@@ -10188,14 +10188,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_operands",
     testonly = True,
-    srcs = ["Operations/MachineOuterOperands.lean"],
+    srcs = ["Operations/Machine/Outer/Operands.lean"],
     module_system = True,
     deps = [":operations_machine_outer_ordered"],
 )
 
 lean_proof_test(
     name = "machine_outer_operands_axioms_test",
-    modules = ["Operations.MachineOuterOperands"],
+    modules = ["Operations.Machine.Outer.Operands"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.SameBoundary.run",
         "EsmSplit.Approaches.Operations.MachineOuter.argsBoundary",
@@ -10207,14 +10207,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_rows",
     testonly = True,
-    srcs = ["Operations/MachineOuterRows.lean"],
+    srcs = ["Operations/Machine/Outer/Rows.lean"],
     module_system = True,
     deps = [":operations_machine_outer_operands"],
 )
 
 lean_proof_test(
     name = "machine_outer_rows_axioms_test",
-    modules = ["Operations.MachineOuterRows"],
+    modules = ["Operations.Machine.Outer.Rows"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.declaration",
         "EsmSplit.Approaches.Operations.MachineOuter.exec_small",
@@ -10231,7 +10231,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_outer_terminal",
     testonly = True,
-    srcs = ["Operations/MachineOuterTerminal.lean"],
+    srcs = ["Operations/Machine/Outer/Terminal.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_rows",
@@ -10241,7 +10241,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_outer_terminal_axioms_test",
-    modules = ["Operations.MachineOuterTerminal"],
+    modules = ["Operations.Machine.Outer.Terminal"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.linked",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.terminal",
@@ -10266,7 +10266,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_outer_terminal_export",
     testonly = True,
-    srcs = ["Operations/MachineOuterTerminalExport.lean"],
+    srcs = ["Operations/Machine/Outer/TerminalExport.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
@@ -10276,14 +10276,14 @@ lean_library(
 
 lean_proof_test(
     name = "machine_outer_terminal_export_axioms_test",
-    modules = ["Operations.MachineOuterTerminalExport"],
+    modules = ["Operations.Machine.Outer.TerminalExport"],
     required_theorems = ["EsmSplit.Approaches.Operations.GraphState.applyAll_outerTerminalExport"],
     deps = [":operations_machine_outer_terminal_export"],
 )
 
 executable_test(
     name = "machine_outer_terminal_test",
-    src = "Operations/MachineOuterTerminalTest.lean",
+    src = "Operations/Machine/Outer/Test/TerminalTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_outer_terminal_export",
@@ -10304,7 +10304,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_outer_argument",
     testonly = True,
-    srcs = ["Operations/MachineOuterArgument.lean"],
+    srcs = ["Operations/Machine/Outer/Argument.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_prefix",
@@ -10314,7 +10314,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_outer_argument_axioms_test",
-    modules = ["Operations.MachineOuterArgument"],
+    modules = ["Operations.Machine.Outer.Argument"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.Prefix.argumentTDZ",
         "EsmSplit.Approaches.Operations.MachineOuter.inspectArgumentTDZ",
@@ -10334,7 +10334,7 @@ assert_no_deps(
 
 executable_test(
     name = "machine_outer_argument_test",
-    src = "Operations/MachineOuterArgumentTest.lean",
+    src = "Operations/Machine/Outer/Test/ArgumentTest.lean",
     module_system = True,
     deps = [
         ":operations_graph",
@@ -10355,7 +10355,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_call_boundary",
     testonly = False,
-    srcs = ["Operations/MachineCallBoundary.lean"],
+    srcs = ["Operations/Machine/CallBoundary.lean"],
     module_system = True,
     deps = [":operations_machine_sites"],
 )
@@ -10391,7 +10391,7 @@ lean_proof_test(
 
 lean_proof_test(
     name = "machine_call_boundary_axioms_test",
-    modules = ["Operations.MachineCallBoundary"],
+    modules = ["Operations.Machine.CallBoundary"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
@@ -10406,7 +10406,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_call_boundary_test",
-    src = "Operations/MachineCallBoundaryTest.lean",
+    src = "Operations/Machine/Test/CallBoundaryTest.lean",
     module_system = True,
     deps = [":operations_machine_call_boundary"],
 )
@@ -10691,7 +10691,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_guarded_registration",
     testonly = True,
-    srcs = ["Operations/MachineGuardedRegistration.lean"],
+    srcs = ["Operations/Machine/GuardedRegistration.lean"],
     module_system = True,
     deps = [
         ":operations_machine_exchange",
@@ -10702,7 +10702,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_guarded_registration_axioms_test",
-    modules = ["Operations.MachineGuardedRegistration"],
+    modules = ["Operations.Machine.GuardedRegistration"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineGuardedRegistration.ends",
         "EsmSplit.Approaches.Operations.MachineGuardedRegistration.checkBranch",
@@ -10855,14 +10855,14 @@ executable_test(
 lean_library(
     name = "operations_machine_reply_prefix",
     testonly = True,
-    srcs = ["Operations/MachineReplyPrefix.lean"],
+    srcs = ["Operations/Machine/ReplyPrefix.lean"],
     module_system = True,
     deps = [":operations_machine_direct_call"],
 )
 
 lean_proof_test(
     name = "machine_reply_prefix_axioms_test",
-    modules = ["Operations.MachineReplyPrefix"],
+    modules = ["Operations.Machine.ReplyPrefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineReplyPrefix.Step.runs",
         "EsmSplit.Approaches.Operations.MachineReplyPrefix.first",
@@ -11122,7 +11122,7 @@ lean_library(
 lean_library(
     name = "operations_machine_private",
     testonly = True,
-    srcs = ["Operations/MachinePrivate.lean"],
+    srcs = ["Operations/Machine/Private.lean"],
     module_system = True,
     deps = [
         ":operations_machine_sites",
@@ -11133,7 +11133,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_private_axioms_test",
-    modules = ["Operations.MachinePrivate"],
+    modules = ["Operations.Machine.Private"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.before",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.production",
@@ -11151,7 +11151,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_private_observation",
     testonly = True,
-    srcs = ["Operations/MachinePrivateObservation.lean"],
+    srcs = ["Operations/Machine/PrivateObservation.lean"],
     module_system = True,
     deps = [
         ":operations_machine_private",
@@ -11164,7 +11164,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_private_observation_axioms_test",
-    modules = ["Operations.MachinePrivateObservation"],
+    modules = ["Operations.Machine.PrivateObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFramed",
@@ -11182,7 +11182,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_private_numeric",
     testonly = True,
-    srcs = ["Operations/MachinePrivateNumeric.lean"],
+    srcs = ["Operations/Machine/PrivateNumeric.lean"],
     module_system = True,
     deps = [
         ":operations_machine_outer_ordered",
@@ -11194,7 +11194,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_private_numeric_axioms_test",
-    modules = ["Operations.MachinePrivateNumeric"],
+    modules = ["Operations.Machine.PrivateNumeric"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Ending.compare",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.before",
@@ -11206,7 +11206,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_private_numeric_test",
-    src = "Operations/MachinePrivateNumericTest.lean",
+    src = "Operations/Machine/Test/PrivateNumericTest.lean",
     module_system = True,
     deps = [":operations_machine_private_numeric"],
 )
@@ -11214,7 +11214,7 @@ executable_test(
 lean_library(
     name = "operations_machine_private_registration",
     testonly = True,
-    srcs = ["Operations/MachinePrivateRegistration.lean"],
+    srcs = ["Operations/Machine/PrivateRegistration.lean"],
     module_system = True,
     deps = [
         ":operations_machine_private_observation",
@@ -11472,7 +11472,7 @@ js_test(
 lean_library(
     name = "operations_machine_coercion",
     testonly = True,
-    srcs = ["Operations/MachineCoercion.lean"],
+    srcs = ["Operations/Machine/Coercion.lean"],
     module_system = True,
     deps = [
         ":operations_live_closure_source",
@@ -11482,7 +11482,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_coercion_axioms_test",
-    modules = ["Operations.MachineCoercion"],
+    modules = ["Operations.Machine.Coercion"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ImplicitSource.Standard.conversion",
         "EsmSplit.Approaches.Operations.ImplicitSource.machine?",
@@ -11495,7 +11495,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_coercion_test",
-    src = "Operations/MachineCoercionTest.lean",
+    src = "Operations/Machine/Test/CoercionTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_coercion",
@@ -11548,14 +11548,14 @@ js_test(
 lean_library(
     name = "operations_machine_argument_source",
     testonly = True,
-    srcs = ["Operations/MachineArgumentSource.lean"],
+    srcs = ["Operations/Machine/ArgumentSource.lean"],
     module_system = True,
     deps = [":operations_live_closure_source"],
 )
 
 lean_proof_test(
     name = "machine_argument_source_axioms_test",
-    modules = ["Operations.MachineArgumentSource"],
+    modules = ["Operations.Machine.ArgumentSource"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ArgumentSource.conversion",
         "EsmSplit.Approaches.Operations.ArgumentSource.machine_stock",
@@ -11583,7 +11583,7 @@ assert_no_deps(
 lean_library(
     name = "operations_machine_return_argument",
     testonly = True,
-    srcs = ["Operations/MachineReturnArgument.lean"],
+    srcs = ["Operations/Machine/ReturnArgument.lean"],
     module_system = True,
     deps = [
         ":operations_live_closure_source",
@@ -11594,7 +11594,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_return_argument_axioms_test",
-    modules = ["Operations.MachineReturnArgument"],
+    modules = ["Operations.Machine.ReturnArgument"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ReturnArgument.activation?",
         "EsmSplit.Approaches.Operations.ReturnArgument.machineRun_stock",
@@ -11606,7 +11606,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_fresh_source",
     testonly = True,
-    srcs = ["Operations/MachineFreshSource.lean"],
+    srcs = ["Operations/Machine/FreshSource.lean"],
     module_system = True,
     deps = [
         ":operations_machine_call_boundary",
@@ -11619,7 +11619,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_fresh_source_axioms_test",
-    modules = ["Operations.MachineFreshSource"],
+    modules = ["Operations.Machine.FreshSource"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.FreshSource.Entry.fresh",
         "EsmSplit.Approaches.Operations.FreshSource.Entry.segment",
@@ -11636,7 +11636,7 @@ lean_proof_test(
 
 executable_test(
     name = "machine_fresh_source_test",
-    src = "Operations/MachineFreshSourceTest.lean",
+    src = "Operations/Machine/Test/FreshSourceTest.lean",
     module_system = True,
     deps = [
         ":operations_machine_fresh_source",
@@ -11777,8 +11777,8 @@ lean_proof_test(
     name = "operations_lexical_exchange_axioms_test",
     modules = [
         "Operations.LinkedExchange",
-        "Operations.MachineDeclaration",
-        "Operations.MachinePrefix",
+        "Operations.Machine.Declaration",
+        "Operations.Machine.Prefix",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.LinkedExchange.prefixPair?",
@@ -13326,14 +13326,14 @@ executable_test(
 lean_library(
     name = "operations_machine_client",
     testonly = True,
-    srcs = ["Operations/MachineClient.lean"],
+    srcs = ["Operations/Machine/Client.lean"],
     module_system = True,
     deps = [":operations_graph_trace"],
 )
 
 lean_proof_test(
     name = "machine_client_axioms_test",
-    modules = ["Operations.MachineClient"],
+    modules = ["Operations.Machine.Client"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineClient.installed",
         "EsmSplit.Approaches.Operations.MachineClient.caught",
@@ -13344,7 +13344,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_fuel_boundary",
     testonly = True,
-    srcs = ["Operations/MachineFuelBoundary.lean"],
+    srcs = ["Operations/Machine/FuelBoundary.lean"],
     module_system = True,
     deps = [
         ":operations_installed_exact",
@@ -13354,7 +13354,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_fuel_boundary_axioms_test",
-    modules = ["Operations.MachineFuelBoundary"],
+    modules = ["Operations.Machine.FuelBoundary"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFuelBoundary.checkpoints",
         "EsmSplit.Approaches.Operations.MachineFuelBoundary.installed",
@@ -13368,7 +13368,7 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_argument_frame",
     testonly = False,
-    srcs = ["Operations/MachineArgumentFrame.lean"],
+    srcs = ["Operations/Machine/ArgumentFrame.lean"],
     module_system = True,
     deps = [
         ":operations_machine_read_argument",
@@ -13387,7 +13387,7 @@ assert_no_deps(
 
 lean_proof_test(
     name = "machine_argument_frame_axioms_test",
-    modules = ["Operations.MachineArgumentFrame"],
+    modules = ["Operations.Machine.ArgumentFrame"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.rest_frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.effect_frame",
@@ -13399,14 +13399,14 @@ lean_proof_test(
 lean_library(
     name = "operations_machine_batch",
     testonly = False,
-    srcs = ["Operations/MachineBatch.lean"],
+    srcs = ["Operations/Machine/Batch.lean"],
     module_system = True,
     deps = [":operations_rotation_observation"],
 )
 
 lean_proof_test(
     name = "machine_batch_axioms_test",
-    modules = ["Operations.MachineBatch"],
+    modules = ["Operations.Machine.Batch"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.SameAt.append",
         "EsmSplit.Approaches.Operations.HostRotation.batch?",

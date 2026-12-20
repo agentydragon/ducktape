@@ -6,8 +6,8 @@ import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphReadbackTrace
 import Operations.GraphTrace
-import Operations.MachineDirectCall
-import Operations.MachineTerminalExport
+import Operations.Machine.DirectCall
+import Operations.Machine.TerminalExport
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.CheckedLink

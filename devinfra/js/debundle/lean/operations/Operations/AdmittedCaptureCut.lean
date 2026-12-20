@@ -1,7 +1,7 @@
 module
 
 public import Operations.CommonValidator
-public import Operations.MachineCapture
+public import Operations.Machine.Capture
 public import Operations.ReachedCallEffects
 
 public section

@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineObject
+public import Operations.Machine.Object
 public import EsmSplit.CoreJS.Frame
 
 public section

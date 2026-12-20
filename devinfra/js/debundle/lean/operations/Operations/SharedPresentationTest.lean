@@ -1,7 +1,7 @@
 module
 
 import Operations.Reference
-import Operations.MachineSharedPresentation
+import Operations.Machine.SharedPresentation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

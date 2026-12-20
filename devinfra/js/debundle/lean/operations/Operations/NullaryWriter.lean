@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineInitializer
+public import Operations.Machine.Initializer
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.MachineCall
 import EsmSplit.CoreJS.SuspendingFuel

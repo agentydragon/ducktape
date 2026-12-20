@@ -1,9 +1,9 @@
 module
 
 import EsmSplit.CoreJS.Machine
-import Operations.MachinePrivate
-import Operations.MachinePrivateNumeric
-import Operations.MachineDirectCall
+import Operations.Machine.Private
+import Operations.Machine.PrivateNumeric
+import Operations.Machine.DirectCall
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

@@ -86,10 +86,10 @@ pairs. A snapshot can start at the same value as a live export and still
 refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
 rejects this substitution. The suspended-call fixture and the separate
 [FIFO control](Operations/ScalarStartupTest.lean) no longer construct
-`FixedLayout.Exact`. [MachineFamily.orderedFor?](Operations/MachineBeforeJobs.lean)
+`FixedLayout.Exact`. [MachineFamily.orderedFor?](Operations/Machine/BeforeJobs.lean)
 requires saved machine evidence and compares the first tick of both
 full schedules. It supplies entry export agreement and pre-drain equality
-in each admitted world at every common display and bound. [MachineStartup.carry](Operations/MachineStartupEvidence.lean)
+in each admitted world at every common display and bound. [MachineStartup.carry](Operations/Machine/StartupEvidence.lean)
 then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
@@ -100,7 +100,7 @@ import name for the same live cell. The logging statement still reads `x`.
 the comparison includes exhaustion as well as completion. An assignment
 after `await` has a different obligation: its first tick can save the
 whole environment in the frame that will write the reply.
-[The suspension control](Operations/MachineScopeStatementsTest.lean)
+[The suspension control](Operations/Machine/Scope/Test/StatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
 The graph and [retry](../RetrierPendingTest.lean)
@@ -134,7 +134,7 @@ The [private suffix test](../PrivateFrameTest.lean) checks the captured
 bindings of each linked statement via `unitEnvOk`. The
 [private prefix test](../PrivatePrefixTest.lean) compares the reached
 callee, argument, state and suffix at dispatch. For a numeric argument,
-[compare the reached results](Operations/MachinePrivateNumeric.lean)
+[compare the reached results](Operations/Machine/PrivateNumeric.lean)
 at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
 but a different sum and a nested call fail this check. The machine
 [writer proof](Operations/HostExchangeWriter.lean) and its
@@ -154,7 +154,7 @@ the type error, so the guard rejects it.
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
 check on that pair of probe links before staging. Publication and
-`orderedFor?` use [one family constructor](Operations/MachineBeforeJobs.lean).
+`orderedFor?` use [one family constructor](Operations/Machine/BeforeJobs.lean).
 Publication takes witness presence from successful startup; it does not
 rebuild the placement or run startup again. A missing first-tick
 proof refuses publication even if both programs would finish normally
@@ -171,12 +171,12 @@ assignment outside the changed prefix. [Arithmetic placement](Operations/Arithme
 checks binary expressions even in that case. It compares the machine
 cost and reached state on both sides.
 
-For `var re = /tag/` and `var pair = [0, -1]`, the [literal budget](Operations/MachineLiteralBudget.lean)
+For `var re = /tag/` and `var pair = [0, -1]`, the [literal budget](Operations/Machine/LiteralBudget.lean)
 checks the destination in the state after allocation. The first declaration
 completes at four ticks and the second at sixteen. The same value proof
-charges [object properties](Operations/MachineObject.lean) one tick for a
+charges [object properties](Operations/Machine/Object.lean) one tick for a
 literal and three for `!0`, in addition to five for the key, write and
-continuations. The [boundary test](Operations/MachineLiteralBudgetTest.lean)
+continuations. The [boundary test](Operations/Machine/Test/LiteralBudgetTest.lean)
 checks exhaustion one tick earlier and refuses missing or uninitialized
 destinations.
 
@@ -192,7 +192,7 @@ ordered machine runs only from two ticks onward. The separate layout
 audit checked the recursive evaluator. Both now use the ordered machine
 family for startup transfer and [agreement at all budgets on the reinstalled program](Operations/StagedLayout.lean).
 The source run must still complete and drain. For behavioral layouts,
-[staging](Operations/MachineStartup.lean) also retains any family returned
+[staging](Operations/Machine/Startup.lean) also retains any family returned
 by `checkedFor?` and uses it for the startup transfer. If that check yields
 no family, the fallback certifies only the chosen checkpoint. The physical
 fixture checks both a scalar exchange with a family and a suspended alias
@@ -222,7 +222,7 @@ witnessed normal source run in `World.probe` through the drain to `q`.
 
 Before promotion, `observe` supplies that `StartupAt`, certified output,
 both checked links and unique resolved entry exports to
-[MachineClient.installed](Operations/MachineClient.lean). The common
+[MachineClient.installed](Operations/Machine/Client.lean). The common
 drained state and identical live lookup give equal results for the same
 modeled computation. `sharedSteps` applies this twice: to `pure` to identify
 the starting lookup and state, and to the exercise to transfer the source's
@@ -651,7 +651,7 @@ Transporting the probe link preserves both binding records for each guard
 after this producer. The proof covers this cut only.
 
 `certifyPair` accepts the checked links directly. Given a normal source run,
-`Certificate.startup` uses [`MachineStartup.carry`](Operations/MachineStartupEvidence.lean)
+`Certificate.startup` uses [`MachineStartup.carry`](Operations/Machine/StartupEvidence.lean)
 with the candidate link at the same world, display and bound. It preserves
 admission and the states before and after the FIFO drain. In the
 [test](Operations/LinkedSeedCopiesTest.lean), `readOnceWorld` uses a nonempty
@@ -1051,14 +1051,14 @@ these obligations for occurrences 2 and 5 after the prefix `0134`. The
 [staging test](Operations/PreferredStageTest.lean) exercises whole layouts.
 
 **RegExp factories.** [Placement](Operations/JointDecision.lean) checks
-the call and its peer on the [machine](Operations/MachineRegExp.lean).
+the call and its peer on the [machine](Operations/Machine/RegExp.lean).
 For a RegExp, number or object literal moving across a stored reader
 and a factory call, resolve the live closure after the reader and again
 after the move. [The factory test](Operations/RegExpFactoryAuditTest.lean)
 shows why equal budgets alone do not suffice: a missing destination
 can alias the parameter allocated during the call.
 
-**Promised reads.** [Capture scripts](Operations/MachineCapture.lean)
+**Promised reads.** [Capture scripts](Operations/Machine/Capture.lean)
 resolve each descriptor at the reached state and advance the original
 rows. The terminal check compares statements and captures.
 [The constructor test](Operations/RegExpAuditTest.lean)
@@ -1145,14 +1145,14 @@ the intervening units, or permission to publish the staged layout.
 for the rows, suspended activations, resumption and jobs. Each statement
 gets `n`; nested calls use the remaining bound. Prove alignment and
 reached exchanges once on these rows, with one set of cuts for the
-selected plan. [MachineFamily.CheckedFor](Operations/MachineSchedule.lean)
+selected plan. [MachineFamily.CheckedFor](Operations/Machine/Schedule.lean)
 pairs entry exports with the required pre-drain equality.
-[MachineCheckpoint.finish and transfer](Operations/MachineCheckpoint.lean)
+[MachineCheckpoint.finish and transfer](Operations/Machine/Checkpoint.lean)
 derive complete machine equality: bind that same result to
 `Machine.drainJobs n n`. Only a normal return drains. A synchronous
 throw retains its pending queue; a stop, violation or fuel exhaustion
 also bypasses the drain. The converse would lose the pre-drain state.
-[Startup tracing](Operations/MachineTrace.lean) recovers this run by
+[Startup tracing](Operations/Machine/Trace.lean) recovers this run by
 `machineTrace_program`. A second traversal for site checks duplicated
 the rules for which unit stopped and which state to retain. To inspect
 a site, trace its preceding units with `machineTrace` and check the site
@@ -1453,7 +1453,7 @@ execution separately. JavaScript startup has no general completion bound.
 
 **Projected record reads.** The [record comparison](Operations/RecordRotation.lean)
 checks the [reached receiver](Operations/ReachedRecord.lean), not just
-the value at the property. The [machine projection](Operations/MachineProjection.lean)
+the value at the property. The [machine projection](Operations/Machine/Projection.lean)
 keeps the original operands and their transition costs. Matching values
 at a large budget cannot justify a substitution at smaller budgets.
 [The budget test](../ProjectionBudgetTest.lean) folds a string addition:
@@ -1630,7 +1630,7 @@ after the scan cannot recover a plain attempt the scan already refused.
 After `var seed = 32`, a later `const alias = seed` can cross an independent
 literal declaration. The literal-only checker could not justify the read.
 [Schedule](Operations/Schedule.lean) now follows the fixed script once,
-using [the same local check](Operations/MachineLiveBindings.lean) for literal
+using [the same local check](Operations/Machine/LiveBindings.lean) for literal
 and alias steps. A successful prefix establishes which mutable cells are
 initialized. An unrecognized row discards those facts. The two declarations
 must write different cells and neither may read the other's destination.
@@ -1646,7 +1646,7 @@ construct the list of untested pairs.
 from the two linked statements at each position. Three more cases use
 the same traversal after a possibly suspending call:
 
-- [Literal allocation](Operations/MachineRegionExchange.lean). A successful
+- [Literal allocation](Operations/Machine/RegionExchange.lean). A successful
   prefix preserves the number of heap regions and the presence of linked
   cells. Check distinct, allocated regions for both declarations. For
   `const b = [seed]` require the last prefix write to initialize the
@@ -1656,7 +1656,7 @@ the same traversal after a possibly suspending call:
   with enough ticks. After two unknown constructor calls, this lets the
   [diagnostic](certified_startup_test.mjs) count the record crossing a
   number before it reports the refused crossing with the second call.
-- [Private reset](Operations/MachinePrivateReset.lean). Moving
+- [Private reset](Operations/Machine/PrivateReset.lean). Moving
   `var flag = undefined` across `saved(reader)` requires a mutable
   binding already holding `undefined` that the prefix and call cannot
   reach. A callback writing `flag` breaks this proof. The reset takes
@@ -1683,7 +1683,7 @@ still compares the resulting rows, including captures, with the actual
 target. A truncated script cannot certify a different target.
 
 For `report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large;`,
-the [statement frame](Operations/MachinePrivateReset.lean) uses the
+the [statement frame](Operations/Machine/PrivateReset.lean) uses the
 captured free names of the call and checks that it allocates outside the
 private declaration's region. A normal swap with a local declaration
 preserves the full store. On an abrupt exit, replacing the private row
@@ -1713,7 +1713,7 @@ check. The root region must remain available for intrinsics.
 For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
 data descriptor counts as present even when its value is `undefined`.
 A miss requires a checked ordinary receiver and a matching
-`object-prototype-own-absent` promise. The [statement frame](Operations/MachinePrivateReset.lean)
+`object-prototype-own-absent` promise. The [statement frame](Operations/Machine/PrivateReset.lean)
 preserves absence of this particular key on the root. Check the
 [receiver and root](../EsmSplit/CoreJS/PropertyReadFootprint.lean) both
 before and after the call. The lookup gives `undefined` and the membership
@@ -1752,7 +1752,7 @@ For a declaration inserted after a common prefix, compare the two
 schedules to the same run with the declaration first. This requires the
 prefix to pass the frame check too. In the [class examples](class_definitions_test.mjs),
 a method can capture `note` without calling it at class definition time.
-The [machine proof](Operations/MachineBaseClass.lean) checks each member
+The [machine proof](Operations/Machine/BaseClass.lean) checks each member
 and the final binding write. A `var` binding must be live and writable
 after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](Operations/ReachedFieldsTest.lean)
@@ -1760,9 +1760,9 @@ checks the stored observation for a declaration and three expression forms.
 
 For a [computed iterator key](symbol_keys_test.mjs), first check that
 the global `Symbol` binding is stable after filtering writes. A shadowed
-binding fails this check. The [key evaluation](Operations/MachineIteratorKey.lean)
+binding fails this check. The [key evaluation](Operations/Machine/IteratorKey.lean)
 takes seven transitions and returns the well-known iterator symbol.
-A literal name takes one transition. For each [member](Operations/MachineClassMembers.lean),
+A literal name takes one transition. For each [member](Operations/Machine/ClassMembers.lean),
 count a transition to enter the key, one to install the result and one
 to return from the rest of the list. Each member starts in the state
 left by its predecessor. The checker also proves that every shorter
@@ -1784,7 +1784,7 @@ This gives `upToStop` through the job drain. The scheduler checks the export
 cells and uses this proof before trying the batch checker. It
 retains the original exact-exchange failure and startup script.
 
-For a [mixed record](Operations/MachineObject.lean), use the reached
+For a [mixed record](Operations/Machine/Object.lean), use the reached
 object budget for both allocation and the proof that its effects are
 local. Obtain the receiver address from the published binding. A nested
 record or closure beside an own data field need not be evaluated again
@@ -1797,7 +1797,7 @@ For a sequence such as `sizes`, `weights`, `pick = key => sizes[key]`,
 compose these crossings at the state reached after each declaration.
 The ten-declaration test checks each prefix and the final script.
 The reference from `pick` to `sizes` crosses regions, but neither is
-visible to `report`. [The frame proof](Operations/MachinePrivateReset.lean)
+visible to `report`. [The frame proof](Operations/Machine/PrivateReset.lean)
 checks the call's captured bindings and all outgoing edges from the
 global and call regions. If these stay within those regions, the call
 preserves both the private binding and the object used by Get. A call
@@ -1869,7 +1869,7 @@ first log call. [The controls](math_member_test.mjs) require the
 matching method promise and reject a shadowed receiver and a write
 through an alias. No call of the saved method is assumed safe.
 
-For [empty collection constructors](Operations/MachineCollection.lean),
+For [empty collection constructors](Operations/Machine/Collection.lean),
 check that the effective promises preserve the global constructor.
 The seven expression transitions include GetValue, the empty argument
 list and construction with the resolved constructor as newTarget.
@@ -1882,7 +1882,7 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
-For [arrays of private field reads](Operations/MachinePathArray.lean),
+For [arrays of private field reads](Operations/Machine/PathArray.lean),
 move the record first, then check each array element at the resulting
 store. For example, `[catalog.active.label]` needs a live binding and
 two own data properties. Check every receiver along the path, not only
@@ -1893,7 +1893,7 @@ same values in either order. A throw or stop uses the existing visible
 exit comparison. The [certificate tests](Operations/ReachedFieldsTest.lean)
 cover both the two-hop read and a pair of reads in a var initializer.
 
-For [records reading private fields](Operations/MachinePathRecord.lean),
+For [records reading private fields](Operations/Machine/PathRecord.lean),
 allocate the record before checking its values. For each string key,
 evaluate the literal or private data path, then run the own data property
 definition. Transport each successful write to the corresponding state
@@ -1909,7 +1909,7 @@ their store, then check the array against the store containing the
 derived record. Each step checks reachability from the call anew.
 Compose the individual moves only after comparing both linked orders.
 
-For a [nested array](Operations/MachineNestedArray.lean), check elements
+For a [nested array](Operations/Machine/NestedArray.lean), check elements
 from left to right. An inner array allocates after all its elements,
 including any nested arrays, have run. Replay those allocations in the
 declaration's private region and show that each yields the same address
@@ -1977,7 +1977,7 @@ references, including the roots. An overlap with either key supplier
 prevents this crossing. The same frame protects the new table and the
 checkpoint roots on a throw or stop.
 
-For [assignment on a fresh receiver](Operations/MachineNullReceiver.lean),
+For [assignment on a fresh receiver](Operations/Machine/NullReceiver.lean),
 the literal `{ __proto__: null }` allocates an empty object and clears
 its prototype in seven transitions. Retain its address, decode the
 string key and check the [first write](../EsmSplit/CoreJS/FreshReceiver.lean).
@@ -1988,7 +1988,7 @@ private region and publish the assigned string. The [ordinary object
 control](adjacent_exchange_test.mjs) keeps its prototype and fails this
 check.
 
-For an [enum initializer](Operations/MachineFreshEnum.lean) of the form
+For an [enum initializer](Operations/Machine/FreshEnum.lean) of the form
 `(e => (e.k = "label", e))({ __proto__: null })`, allocate the closure
 before the argument. A fallback `Kind || { __proto__: null }` requires
 the original binding to be private and still hold `undefined`. Check
@@ -2005,19 +2005,19 @@ key across every crossed statement. A numeric member like
 `e[e.low = 0] = "low"` needs both `low` and `"0"`. Check the inner
 write before using its result as the outer key. Each first write must
 leave all subsequent keys absent. Unrelated prototype properties can
-change. The [declaration proof](Operations/MachineEnumDeclaration.lean)
+change. The [declaration proof](Operations/Machine/EnumDeclaration.lean)
 replays the closure, receiver, parameter binding, writes and publication
 in the original region. It applies only while the binding holds
 `undefined` and the crossed statements cannot reach that region.
 
-For [division by a numeric literal](Operations/MachineDivision.lean),
+For [division by a numeric literal](Operations/Machine/Division.lean),
 select a numeric member from the host promises that survive write
 filtering. A read such as `Math.PI` costs seven transitions. Reuse the
 machine's binary expression proof to evaluate the entire quotient in
 eleven. At smaller budgets the read can stop after resolving the binding
 or before returning its property. Neither step touches a private cell.
 
-The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
+The [symbol rule](Operations/Machine/Symbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
 allocates a distinct identity in its declaration's region. A
 [Symbol.for](symbol_registry_test.mjs) call returns the registered identity
@@ -2032,7 +2032,7 @@ reachability again at every step: an earlier initializer may have stored a
 reference to the next declaration. The required budget is the maximum of
 the individual declaration budgets.
 
-For [Object.freeze](Operations/MachineFreeze.lean), resolve the promised
+For [Object.freeze](Operations/Machine/Freeze.lean), resolve the promised
 method before evaluating the argument. Retain the receiver on the call
 stack and the address from the record allocation through the last field
 write. Check the actual freeze operation on this record, including the
@@ -2079,12 +2079,12 @@ The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
 
-For a [literal insertion](Operations/MachineLiteralScript.lean), check
+For a [literal insertion](Operations/Machine/LiteralScript.lean), check
 the script and both linked prefixes before trying a batch of insertions.
 Lift the comparison across the common suffix and check the initial machine
 transition on the full schedules. Store this family alongside the script
 in either direction. The verdict still gives `upToStop` and the diagnostic
-still describes the original crossings. The [script fixture](Operations/MachineLiteralScriptTest.lean)
+still describes the original crossings. The [script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
 checks a declaration that reads an initialized binding and rejects a
 variant that exposes the temporal dead zone at six ticks.
 
@@ -2123,7 +2123,7 @@ For [display transfer](Operations/DisplayTransfer.lean), initialize the source
 under each display at machine fuel `n + 5`. Use the checked family's
 checkpoint at the renamed display to transfer that run. A complete Boolean
 initializer drains an empty queue; a registration cut instead resumes the
-actual linked suffix and need not finish. A [missed reply](Operations/MachineMissedReplyCheck.lean)
+actual linked suffix and need not finish. A [missed reply](Operations/Machine/MissedReplyCheck.lean)
 that yields different observed values after the drain at `n + 8` rules out
 the family if the distinguishing world is admitted. Refuting structural
 order also requires compatible active scopes.
@@ -2133,7 +2133,7 @@ pair and its export gates. [CommonNext](Operations/CommonNext.lean) stores
 the machine checkpoint directly. Graph construction still requires recursive
 row equality in `MoveProof.behavioral`.
 
-The [moved-write control](Operations/MachineFuelBoundary.lean)
+The [moved-write control](Operations/Machine/FuelBoundary.lean)
 executes the branch before the write in the source and after it in the candidate.
 Both arms cost the same number of machine ticks. Below budget 16 both schedules
 exhaust their fuel; from 16 onward both reach the same state with the exported
@@ -2177,8 +2177,8 @@ Two equal throws satisfy exactness but cannot certify normal startup.
 
 A primitive literal takes one transition to put its value on the pending
 frames. [Ordered declarations](Operations/OrderedExecution.lean),
-[projections](Operations/MachineProjection.lean) and
-[static fields](Operations/MachineClassStatic.lean) use the same
+[projections](Operations/Machine/Projection.lean) and
+[static fields](Operations/Machine/ClassStatic.lean) use the same
 [machine law](../EsmSplit/CoreJS/MachineExpression.lean). An empty expression
 stack still needs a tick to return the value. For a throw, use the throw frame:
 [the private-write check](Operations/PrivateThrowAudit.lean) compares the
@@ -2215,7 +2215,7 @@ checked artifact.
 
 For [subclasses between two calls](nested_member_read_test.mjs),
 resolve the parent after creating the child's name binding. The
-[heritage check](Operations/MachineDerived.lean) requires an ordinary
+[heritage check](Operations/Machine/Derived.lean) requires an ordinary
 class constructor with its own data `prototype` holding an object.
 Run the intervening class declarations before the first call in both
 orders, checking that the call cannot reach the parent or children.
@@ -2226,7 +2226,7 @@ when an instance is initialized.
 
 For [linked factories that store callbacks](nested_member_read_test.mjs),
 resolve the callee binding before evaluating the arguments and check the
-function object at dispatch. The [machine proof](Operations/MachineFactory.lean)
+function object at dispatch. The [machine proof](Operations/Machine/Factory.lean)
 replays argument allocation, function entry and the allocation-only
 return. It charges for hoists but leaves their bodies for later calls.
 Move the field reads past the intervening report in the state reached by
@@ -2235,7 +2235,7 @@ the returned object and all captured cells. A factory that runs a
 callback while building its result does not pass this check.
 
 For [a constructor receiving an array of fields](nested_member_read_test.mjs),
-the [machine reduction](Operations/MachineArrayArgument.lean) resolves
+the [machine reduction](Operations/Machine/ArrayArgument.lean) resolves
 the global reference first. A returning lookup preserves the private
 bindings and their heap objects. Check every argument read in that store,
 excluding the moved declaration's region. After the array allocation
@@ -2264,16 +2264,16 @@ machine costs. For example, reading the promised `Symbol.for` costs seven
 transitions; calling it with one string literal costs thirteen. The
 [machine law](../EsmSplit/CoreJS/MachineStableIntrinsic.lean) accounts for
 the receiver, observed property, argument and saved continuation. The
-[projection checker](Operations/MachineProjection.lean) uses the selected
+[projection checker](Operations/Machine/Projection.lean) uses the selected
 descriptor from the effective promises; a written binding, a written
 method or a key needing conversion cannot justify this call.
-[Registry declarations](Operations/MachineRegistryTest.lean) exercise
+[Registry declarations](Operations/Machine/Test/RegistryTest.lean) exercise
 the live destination and the completion boundary in either order.
 
 In `const seed=7; const marker=true; var saved=Object.defineProperty;`,
 moving `saved` first uses positions `[1,0]`. At the first crossing the
 checker has already initialized `seed`; at the second it starts at the link
-state. [Each crossing](Operations/MachineCapture.lean) retains the reached
+state. [Each crossing](Operations/Machine/Capture.lean) retains the reached
 declarations, observed property, live destinations and disjoint reads and writes.
 The common tail receives the same machine result at every budget. The final
 comparison checks the target's captures and scopes. Filtering either the
@@ -2282,7 +2282,7 @@ An empty script cannot substitute a different initializer.
 
 For the rotation to `marker, saved, seed`, position 0 exchanges the two
 ordinary declarations and position 1 crosses the promised read. The
-[same script](Operations/MachineCapture.lean) uses the linked machine rule
+[same script](Operations/Machine/Capture.lean) uses the linked machine rule
 for an ordinary pair at the state reached by its current prefix. It then
 checks the property against the effective promises. The reverse script
 checks the same obligations in reverse order. The [test](Operations/PropertyReadTest.lean)
@@ -2474,7 +2474,7 @@ destination. Reading the alias source and proving independence remain separate.
 
 For `field(Bounds, key, value)`, a machine frame that protects the binding
 of `Bounds` cannot grant the call access to the whole lexical scope.
-[Save the first operand](Operations/MachineArgumentFrame.lean) after
+[Save the first operand](Operations/Machine/ArgumentFrame.lean) after
 reading the callee. At eight steps or more the residual machine keeps
 the precise remaining budget, both saved values, and only the free names
 of the remaining arguments. A failing callee lookup still raises its own
@@ -2492,7 +2492,7 @@ and the outer cell stays fixed. The normal path agrees on the full
 state for the suffix. On a throw, only observations agree: the alias may
 already have been written. This gives an up-to-stop check.
 
-For [multiple insertions](Operations/MachineBatch.lean), pull each requested
+For [multiple insertions](Operations/Machine/Batch.lean), pull each requested
 unit out of the remaining source rows. To move a declaration over some
 peers, compare two rotations to the front: one over the common prefix
 and the peers, the other over the prefix alone. Check isolation over
@@ -2524,7 +2524,7 @@ prefix and window against that exclusion. In the two-hop regression,
 `indirect()` can reach `last` through `read()`; calling it prevents
 the move even though the call site does not mention `last`.
 
-For a nested array or record, check the [allocation tree](Operations/MachineNestedArray.lean)
+For a nested array or record, check the [allocation tree](Operations/Machine/NestedArray.lean)
 at the linked state. Replay it over the common prefix alone and over
 the prefix followed by the crossed statements. Each replay requires
 the destination region to be private. In the direct tests, reporting
@@ -2548,7 +2548,7 @@ by each move. The inverse gives the requested observation. With
 `report(second)` instead, the second declaration fails isolation.
 
 A regular expression literal such as `/a/g` allocates in the
-declaration's own region. Use the [literal budget](Operations/MachineLiteralBudget.lean)
+declaration's own region. Use the [literal budget](Operations/Machine/LiteralBudget.lean)
 for that allocation and binding write. For a nested record containing
 `!0`, use the same module's closed unary operand proof at the reached
 store, including both additional machine transitions. In both cases

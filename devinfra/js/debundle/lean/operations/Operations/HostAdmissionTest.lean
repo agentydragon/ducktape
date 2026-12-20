@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineStartupEvidence
+import Operations.Machine.StartupEvidence
 import Operations.Reference
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

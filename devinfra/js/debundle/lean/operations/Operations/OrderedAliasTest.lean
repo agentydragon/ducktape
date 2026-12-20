@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineStartupEvidence
+import Operations.Machine.StartupEvidence
 import Operations.OrderedMachine
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup

@@ -1,7 +1,7 @@
 module
 
 public import Operations.DisplayMove
-public import Operations.MachineCheckpoint
+public import Operations.Machine.Checkpoint
 public import Operations.OrderedPlacement
 public import Operations.PresentedCall
 

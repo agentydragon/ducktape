@@ -2,7 +2,7 @@ module
 
 public import Operations.ScalarTree
 public import Operations.StartupTransfer
-public import Operations.MachineClient
+public import Operations.Machine.Client
 
 namespace EsmSplit.Approaches.Operations.LiveThrowFixture
 

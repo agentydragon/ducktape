@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCheckpoint
+public import Operations.Machine.Checkpoint
 public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.EntryExports
 

@@ -486,7 +486,7 @@ had machine support for all 29 accepted changed scopes. R6 needs transfer
 for every accepted ordered link. In particular, the private partial
 `linkedStatement` and `linkedBlockBody` functions do not supply a theorem
 about their output, and body lowering can also produce opaque statements.
-[Opaque statements](Operations/MachineScopeStatements.lean) already have
+[Opaque statements](Operations/Machine/Scope/Statements.lean) already have
 scope transfer via `ScopedStmt.opaqueStmt`. R9 must cover the concrete
 outputs, including successful retries, or remove the need for that premise.
 
@@ -580,17 +580,17 @@ reads the home object's prototype after the key expression runs. The
 [machine](../EsmSplit/CoreJS/Machine.lean) now build assignment targets
 with [makeSuperRef](../EsmSplit/CoreJS/Runtime/EvalOps.lean). The
 [scope proof](../EsmSplit/CoreJS/ScopeKernel.lean) shows that the
-result needs no more name lookups. The [machine target proof](Operations/MachineScopeReference.lean)
-uses [advanceBindOk](Operations/MachineAdvance.lean) to apply this fact
+result needs no more name lookups. The [machine target proof](Operations/Machine/Scope/Reference.lean)
+uses [advanceBindOk](Operations/Machine/Advance.lean) to apply this fact
 to the reference actually returned in the state left by the key.
 
-[Scoped.computedKey](Operations/MachineScope.lean) relates the two
+[Scoped.computedKey](Operations/Machine/Scope/Basic.lean) relates the two
 continuations at every budget. A throw skips the waiting frame.
 Super reads, calls and targets use this rule, as do ordinary method
 calls and the active branch of a chain lookup. A nullish guard can
 still skip the key entirely.
 
-In the [machine controls](Operations/MachineScopeMethodTest.lean),
+In the [machine controls](Operations/Machine/Scope/Test/MethodTest.lean),
 changing the home prototype during the key selects the new getter
 and setter. The borrower supplies 7 and receives 22. Its own x stays 99. A later argument can replace the prototype without changing a
 callee already read. The [Node comparisons](../model/cases.mjs)
@@ -605,17 +605,17 @@ operations, and a key that suspends still needs separate evidence.
 
 ## 2026-12-17: unwinding a machine step
 
-[MachineScope.advance_bind](Operations/MachineAdvance.lean) factors
+[MachineScope.advance_bind](Operations/Machine/Advance.lean) factors
 the first effect out of a guarded step. A value resumes the step.
 A throw reaches the remaining stack with the state left by the effect.
 Both paths use the same remaining budget. A refusal, exhausted fuel or
 a broken seal bypasses both paths.
 
-[Method lookup](Operations/MachineScopeMethod.lean), chain operations,
+[Method lookup](Operations/Machine/Scope/Method.lean), chain operations,
 references, declarations and object creation use this rule to compare
-two stacks. [Catch entry](Operations/MachineScopeStatements.lean) uses
+two stacks. [Catch entry](Operations/Machine/Scope/Statements.lean) uses
 `advance_saved` to compare the computations selected by two different
-environments. [Region locality](Operations/MachineRegion.lean) still
+environments. [Region locality](Operations/Machine/Region.lean) still
 needs proof that the stack cannot recover from a throw. A successful
 run could otherwise come from the handler.
 
@@ -624,7 +624,7 @@ The evaluator's [fuel](https://github.com/agentydragon/ducktape/blob/14b4303c9b1
 `execStmt_tryCatch` and `execStmt_tryFinally`. Both see the same
 `attempt` interface. Only a normal finalizer restores the saved result.
 
-In the [machine regression](Operations/MachineScopeStatementsTest.lean),
+In the [machine regression](Operations/Machine/Scope/Test/StatementsTest.lean),
 a getter writes 1 and throws 4. Catch appends the reason and finally
 appends 5, giving 145. Returning a method instead gives 1235, including
 the argument and call. A refusal leaves 1. A sealed prototype write
@@ -636,11 +636,11 @@ scope check.
 
 [Machine.Evaluates](../EsmSplit/CoreJS/MachineExpression.lean) counts
 the transitions from an expression to its value above any saved frames.
-It carries the resulting store. [Projection](Operations/MachineProjection.lean)
+It carries the resulting store. [Projection](Operations/Machine/Projection.lean)
 requires that store to equal the input. A [fresh literal](../EsmSplit/CoreJS/FreshObject.lean)
 instead leaves an allocation that the following property read must see.
 
-[Construction](Operations/MachineConstruction.lean) and
+[Construction](Operations/Machine/Construction.lean) and
 [writable globals](../EsmSplit/CoreJS/WritableGlobal.lean) share
 `Evaluates.beforeArguments`. Once the callee is known, the machine saves
 it in the call or construction frame. Reading a saved cell costs one
@@ -791,18 +791,18 @@ following reset and preserves the callback's write.
 ## 2026-12-17: from layout to startup
 
 At `8e4c6091e2`, [strict startup](Operations/StartupTransfer.lean)
-can use one proof for every budget. The [ordered case](Operations/MachineBeforeJobs.lean)
+can use one proof for every budget. The [ordered case](Operations/Machine/BeforeJobs.lean)
 needs machine evidence and agreement on the first action. Even an
 unchanged layout must resolve the entry exports. A conditional proof
 applies only in admitted worlds. A saved script still needs a separate
-check. [Projection tests](Operations/MachineProjectionTest.lean)
+check. [Projection tests](Operations/Machine/Test/ProjectionTest.lean)
 exercise the distinction in [CI](https://app.buildbuddy.io/invocation/172dab7e-ba71-53ce-8d06-59230a6bb941).
 
 The [layout constructor](Operations/Schedule.lean) still requires
 `Strength.Holds` for a behavioral move. Moving the theorem that reads
 that field into an audit cannot remove the dependency. Prove each
 decision on the machine and preserve the old guarantee during migration.
-Trace the remaining uses through [staging](Operations/MachineStartup.lean),
+Trace the remaining uses through [staging](Operations/Machine/Startup.lean),
 [suspension](Operations/SuspendExchange.lean) and
 [registration](Operations/RegistrationReadback.lean). In particular,
 [the registration test](Operations/RegistrationFrameTest.lean) skips
@@ -837,14 +837,14 @@ proof that substituting the stock dispatcher recovers every outcome.
 
 ## 2026-12-17: binding the result of a method call
 
-For `const result = x.toString()`, the [machine proof](Operations/MachineSourceMethod.lean)
+For `const result = x.toString()`, the [machine proof](Operations/Machine/Source/Method.lean)
 starts with 11 + n statement steps. A getter can use 5 + n steps. Evaluating
 the empty argument list and entering the call leave 3 + n for the method.
 Stock dispatch reproduces the entire statement result. With source dispatch,
 a successful intrinsic read binds the text in the state left by lookup.
 The suffix starts in the root region at the original statement budget.
 
-The [test](Operations/MachineSourceMethodTest.lean) installs one seven-step
+The [test](Operations/Machine/Source/Test/MethodTest.lean) installs one seven-step
 closure as a getter and as a data override. The getter can first finish at
 13 statement steps and the override at 15. It also checks the effects of
 a returning getter and compares the full state of a throwing getter.
@@ -864,7 +864,7 @@ A visible capture pointing into the private row rules out the swap.
 own call frame to the same proof. The machine proof covers only the
 intrinsic after operand evaluation.
 
-[MachineSourceCalls](Operations/MachineSourceCalls.lean) follows direct
+[MachineSourceCalls](Operations/Machine/Source/Calls.lean) follows direct
 calls from a const initializer through single-return helpers. Once a
 method lookup and all arguments finish, the saved receiver determines
 which source to read. With stock dispatch, the linked units and job
@@ -900,13 +900,13 @@ successful first step alone cannot certify a completed checkpoint.
 checks the saved ordered placement at the requested fuel. It transfers
 the source checkpoint to the reinstalled program, then reads the live
 export from the source's final state. A normal run drains jobs first.
-A user throw must leave no pending jobs. The [regression](Operations/MachinePresentationTest.lean)
+A user throw must leave no pending jobs. The [regression](Operations/Machine/Test/PresentationTest.lean)
 replaces a sibling with the renamed reader in a queued job or just
 before throwing. It also checks rejection of a pending job, an engine
 diagnostic and exhaustion.
 
 When a helper reads the verified source during startup,
-[inspectPresented](Operations/MachineSharedPresentation.lean) checks the
+[inspectPresented](Operations/Machine/SharedPresentation.lean) checks the
 ordered scopes and first actions before transferring the call and job
 drain. The [test](Operations/SharedPresentationTest.lean) reflects the
 renamed function after a normal return and after its name becomes the
@@ -923,7 +923,7 @@ retains the recursive startup comparison. At positive fuel both dispatchers
 agree on the intrinsic, including a refusal. Zero fuel and ordinary callees
 go to the supplied dispatcher with their original budget.
 
-[MachinePresentedCall](Operations/MachinePresentedCall.lean) enters an
+[MachinePresentedCall](Operations/Machine/PresentedCall.lean) enters an
 ordinary helper that returns `fn.toString()`. A call with 13 steps gives
 five to property lookup and three to method dispatch. Only that dispatch
 can use the checked presentation. Disabling it reproduces the whole
@@ -944,28 +944,28 @@ stops both reads before the state comparison.
 
 ## 2026-12-17: carrying a reader across declarations
 
-[MachineSourceRead](Operations/MachineSourceRead.lean) checks the binding,
+[MachineSourceRead](Operations/Machine/Source/Read.lean) checks the binding,
 closure, captured argument, intrinsic and display at initialization. A
 successful machine prefix preserves those facts when each declaration
 writes only in its own unprotected region. The caller must still resolve
 the same binding at the read. The recursive startup checks share these
 obligations and keep their separate rules for intervening calls.
 
-The [test](Operations/MachineSourceReadTest.lean) reads an alias and
+The [test](Operations/Machine/Source/Test/ReadTest.lean) reads an alias and
 allocates an array containing both references. Writing a property through
 the alias leaves the captured value and source text unchanged, but fails
 the preservation check. Shadowing the reader with the alias also fails.
 
-[MachineSourceCallFrame](Operations/MachineSourceCallFrame.lean) enters an
+[MachineSourceCallFrame](Operations/Machine/Source/CallFrame.lean) enters an
 ordinary helper with the supplied arguments and checks its single returned
 expression in that scope. For any budget, a successful call preserves the
 reader's rows and display. The same test returns the reader and the
 arguments object in a fresh array. A helper that writes through its
 argument returns normally but fails the check, including through a proxy.
 
-[MachineSourcePrefix](Operations/MachineSourcePrefix.lean) combines
+[MachineSourcePrefix](Operations/Machine/Source/Prefix.lean) combines
 declarations with direct calls to these helpers. Each check uses the
-state left by the preceding unit. The [test](Operations/MachineSourcePrefixTest.lean)
+state left by the preceding unit. The [test](Operations/Machine/Source/Test/PrefixTest.lean)
 passes a newly bound alias and a numeric literal to the same helper.
 Both calls finish at 17 statement steps. Redirecting the result cell
 into a protected row fails even if the helper preserves the reader.
@@ -980,13 +980,13 @@ read use that same address, in sequence.
 pair at the reached initializer. The recursive factory and reader
 comparisons have a [separate audit](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/RecursiveAllocation.lean).
 
-[MachineSourceFactory](Operations/MachineSourceFactory.lean) connects that
+[MachineSourceFactory](Operations/Machine/Source/Factory.lean) connects that
 allocation to the declaration `const reader = make(7)`. At 17 statement
 steps the actual call has seven left. The factory must resolve to the
 selected hoist. After storing the reader, the machine runs the original
 suffix in the root region. This equation also covers a failing suffix.
 
-The [test](Operations/MachineAllocationTest.lean) runs both installations.
+The [test](Operations/Machine/Test/AllocationTest.lean) runs both installations.
 Two calls to one factory return identical text but capture different
 values. Another factory returns different text with the same value.
 The test repeats all three calls in one region after startup. Changing
@@ -996,11 +996,11 @@ source lookup and fails the allocation check.
 The proof covers a single-parameter factory that
 returns a zero-argument reader of that parameter.
 
-[MachineSourceStartup](Operations/MachineSourceStartup.lean) follows
+[MachineSourceStartup](Operations/Machine/Source/Startup.lean) follows
 the saved reader through intervening declarations and helper calls
 to a later `reader.toString()`. The prefix check returns the reached state
 and the preservation proof in one pass. At 17 statement steps, lookup
-gets 11 and the verified call gets nine. The [test](Operations/MachineSourceStartupTest.lean)
+gets 11 and the verified call gets nine. The [test](Operations/Machine/Source/Test/StartupTest.lean)
 copies the resulting text and can throw that copy. Passing an alias
 through an identity function keeps the reader. Writing through that alias
 directly or inside a helper fails the check even when the reader still
@@ -1019,9 +1019,9 @@ This is a placement test. A model stop still fails strict startup.
 Use [ordered machine evidence](Operations/OrderedExecution.lean) at the
 requested budget. At one tick check `sameStart` on the full schedules.
 If a scope change lacks machine evidence, structural agreement alone
-cannot transfer startup. [Admitted source execution](Operations/MachineStartupEvidence.lean)
+cannot transfer startup. [Admitted source execution](Operations/Machine/StartupEvidence.lean)
 now has its own [dependency check](BUILD.bazel); the
-[staged proof](Operations/MachineStartup.lean) still needs exact layout,
+[staged proof](Operations/Machine/Startup.lean) still needs exact layout,
 readback and a transferred checkpoint before the job drain.
 
 At `b02acee4be`, [GraphOpenCall](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/GraphOpenCall.lean) covers
@@ -1046,7 +1046,7 @@ lookup separately.
 [ExternalCall.machine_one](../EsmSplit/CoreJS/ExternalCall.lean) starts
 the conversation after converting one argument with an undefined
 receiver. [Startup](Operations/CallbackStartup.lean) and the
-[linked call](Operations/MachineDirectCall.lean) still establish the
+[linked call](Operations/Machine/DirectCall.lean) still establish the
 route and remaining budget. The [regression](../CallbackHandleTest.lean)
 seeds the table with a duplicate, echoes the original object, throws a
 new one and returns the original through the older alias. The
@@ -1086,14 +1086,14 @@ the original receiver. These checks cover a zero-argument method call.
 
 ## 2026-12-17: implicit conversion of a live function
 
-[MachineCoercion](Operations/MachineCoercion.lean) checks the three
+[MachineCoercion](Operations/Machine/Coercion.lean) checks the three
 property reads for `fn + ""` after both operands have run. Plain
 descriptors give the same result for any dispatcher that agrees on the
 final intrinsic call. A getter leaves conversion to the caller.
 On that path, a successful intrinsic read authenticates the original
 receiver in the state the last getter produced.
 
-The [machine test](Operations/MachineCoercionTest.lean) runs both the
+The [machine test](Operations/Machine/Test/CoercionTest.lean) runs both the
 original and reinstalled graph. A getter redirects the export to a
 sibling with the same return value. The addition still reads the first
 function's text and retains the write. A throw or a changed intrinsic
@@ -1101,7 +1101,7 @@ also preserves the getter's effects.
 [ImplicitSource](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/ImplicitSource.lean) checks agreement with
 recursive evaluation separately.
 
-[MachineArgumentSource](Operations/MachineArgumentSource.lean) selects a
+[MachineArgumentSource](Operations/Machine/ArgumentSource.lean) selects a
 binary conversion by the frames below it. The [root expression](implicit_source_test.mjs)
 has no enclosing frames. In a call, each earlier argument leaves one
 frame, even if a spread supplied several values. The machine uses the
@@ -1110,7 +1110,7 @@ callee and remaining budget. The [argument test](argument_source_test.mjs)
 changes the callee binding and receiver before conversion, then checks
 the effects of a return or a throw at each stage on both installations.
 
-[MachineReturnArgument](Operations/MachineReturnArgument.lean) follows
+[MachineReturnArgument](Operations/Machine/ReturnArgument.lean) follows
 a direct call in a single return statement. It selects a conversion at
 the root of the return or in the second argument of the returned call.
 The [test](return_argument_test.mjs) reads the same closure twice through
@@ -1122,12 +1122,12 @@ and exhausts at ten.
 ## 2026-12-17: converting a fresh function argument
 
 For `const result = wrap(function () { ... })` with `return fn + ""`,
-[MachineFreshSource](Operations/MachineFreshSource.lean) checks the
+[MachineFreshSource](Operations/Machine/FreshSource.lean) checks the
 linked prefix, argument allocation and wrapper entry. At 21 statement
 ticks, 11 remain for dispatch and three for conversion. More fuel
 increases both budgets by the same amount.
 
-The [test](Operations/MachineFreshSourceTest.lean) reads a binding
+The [test](Operations/Machine/Test/FreshSourceTest.lean) reads a binding
 changed by the prefix through the new closure. The stock machine stops
 at the host intrinsic. With authenticated source, the declaration
 receives the original spelling and the next unit copies it.
@@ -1139,9 +1139,9 @@ separately, using its own prefix and budget.
 [Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one
 tick to enter the closure at the actual callee address. It passes the
 receiver, arguments and stored environment to the suspending machine.
-[Constant initializers](Operations/MachineInitializer.lean),
-[writers](Operations/MachineWriter.lean) and
-[RegExp factories](Operations/MachineConstruction.lean) use that
+[Constant initializers](Operations/Machine/Initializer.lean),
+[writers](Operations/Machine/Writer.lean) and
+[RegExp factories](Operations/Machine/Construction.lean) use that
 equation before proving the effects of their own bodies. The same
 step covers [installed readers](Operations/InstalledReader.lean) and
 [retained callbacks](../EsmSplit/CoreJS/RetainedCallback.lean).
@@ -1159,11 +1159,11 @@ At `8bae6c4c08`, [exact placement](Operations/JointDecision.lean)
 records the original lexical writes or intrinsic capture, the shared
 suffix and the link boundary. The [audit](Operations/LegacyHolds.lean)
 derives the evaluator result from that evidence. Keep the two fuel
-checks separate: the [capture test](Operations/MachineProjectionTest.lean)
+checks separate: the [capture test](Operations/Machine/Test/ProjectionTest.lean)
 needs four ticks in the evaluator and ten in the machine. Equality at
 one machine budget cannot justify equality at the same evaluator budget.
 
-The [suspended alias](Operations/MachineExchangeTest.lean) needs a
+The [suspended alias](Operations/Machine/Test/ExchangeTest.lean) needs a
 different check. A layout can have an exact evaluator proof but only a
 script for machine startup. Check the linked prefix and carry the
 reached state, including the pending activation, into the suffix.
@@ -1313,15 +1313,15 @@ PY
 ## 2026-12-16: machine exchange without Eval
 
 At `ac3d0ce201`, the last dependency from
-[MachineExchange](Operations/MachineExchange.lean) to the evaluator
-was in RegExp construction. [MachineConstruction](Operations/MachineConstruction.lean)
+[MachineExchange](Operations/Machine/Exchange.lean) to the evaluator
+was in RegExp construction. [MachineConstruction](Operations/Machine/Construction.lean)
 now shares the [factory entry and allocation](../EsmSplit/CoreJS/RegExpFactoryRuntime.lean)
 and [fresh parameter cell](../EsmSplit/CoreJS/FreshCell.lean) with the
 recursive proof. The construction test, both proof audits and
 [`operations_machine_schedule_no_eval_test`](BUILD.bazel)
 [passed](https://app.buildbuddy.io/invocation/cc3e31e1-e08c-44e8-a6fe-d6f9b8b46f3d).
 That test guards construction, exchange and scheduling. An import walk
-also found no path to Eval from [MachineFamily](Operations/MachineFamily.lean)
+also found no path to Eval from [MachineFamily](Operations/Machine/Family.lean)
 or [SuspendedPrefix](Operations/SuspendedPrefix.lean).
 [StartupTransfer](Operations/StartupTransfer.lean) still reaches Eval
 through GraphTrace → Graph → Schedule.
@@ -1335,7 +1335,7 @@ clients when shrinking a proof module's imports.
 ## 2026-12-16: machine budgets and live reads
 
 At `84b710577f`, [ordered execution](Operations/OrderedExecution.lean)
-and [machine schedules](Operations/MachineSchedule.lean) share
+and [machine schedules](Operations/Machine/Schedule.lean) share
 `runUnits_from_two`. Even when the active lists are empty, zero ticks
 distinguish an empty schedule from an inert declaration. Only a budget
 of one needs `sameStart`. The [retained callback](Operations/RetainedWitness.lean)
@@ -1366,7 +1366,7 @@ enabled, a capture mismatch can also take the path from a failed
 replacing the evaluator. Matching unit IDs alone cannot justify a
 change of scope.
 
-[Prepared exchanges](Operations/MachineSchedule.lean) share the
+[Prepared exchanges](Operations/Machine/Schedule.lean) share the
 comparison of the linked heaps and the ordered suffix check between
 placement and [startup](Operations/StartupTransfer.lean). An exchange
 after suspension can still need a runtime check. The
@@ -1376,17 +1376,17 @@ refuses. A bare pair has no saved evidence and must prepare its own
 schedule. Keep the first two fuel bounds separate from startup at
 `n + 8`.
 
-[Prepared schedules](Operations/MachineSchedule.lean) and
-[direct calls](Operations/MachineSites.lean) use the same
-[segment proofs](Operations/MachineSegments.lean) without importing
+[Prepared schedules](Operations/Machine/Schedule.lean) and
+[direct calls](Operations/Machine/Sites.lean) use the same
+[segment proofs](Operations/Machine/Segments.lean) without importing
 the recursive evaluator. `Schedule.activeBefore` and
 `MachineDirectCall.compareCuts` both use the checked suffix for any
 incoming state. The [interleaved call test](Operations/InterleavedProgramsTest.lean)
 rejects a changed suffix even when a throw skips it. At `84b710577f` the
-[exchange checker](Operations/MachineExchange.lean) still imports
+[exchange checker](Operations/Machine/Exchange.lean) still imports
 the evaluator through `LinkedPivotCheck`.
 
-[One prefix walk](Operations/MachinePrefix.lean) can also record the
+[One prefix walk](Operations/Machine/Prefix.lean) can also record the
 addresses written so far. Check each read before adding its destination.
 In the [self-read test](Operations/EffectBridgeTest.lean), a live
 `seed` on entry lets the ordinary budget check read `seed`. The
@@ -1415,7 +1415,7 @@ and [Schedule](Operations/Schedule.lean). Start with these imports:
 - ExactProjectedSwap → CaughtAllocation → EvalFuel
 - HoistedFunctionLink → LinkedBehavior → Scope
 
-The [staged startup test client](Operations/MachineStartup.lean) now
+The [staged startup test client](Operations/Machine/Startup.lean) now
 passes the accepted schedule and host admission to the same
 [`transferUnits`](Operations/StartupTransfer.lean) as production. It no
 longer runs a separate exchange check or counts the exchanges again.
@@ -1674,7 +1674,7 @@ to their costs. `MachineExchange.Scalar.check?` still requires literal arithmeti
 `MachineWriter.stable?` excludes reads of the binding being written.
 `MachineProjection.project` requires agreement on both operands' cells and the heap.
 
-[The machine test](Operations/MachineProjectionTest.lean) checks the fuel
+[The machine test](Operations/Machine/Test/ProjectionTest.lean) checks the fuel
 boundary for `2 * spacing` with `spacing = 3`. In the [Node control](initializer_effects_test.mjs),
 `valueOf` returns 3 and increments a counter. Moving the multiplication
 changes the saved counter even though both products are 6. CoreJS still
@@ -1960,7 +1960,7 @@ reference even though the module's own declarations are distinct.
 - For reordered units, `transferUnits` first tries a prefix proof via
   [SuspendExchange.checkPrefix](Operations/SuspendExchange.lean).
   Failing that, `reachedFrom` calls
-  [MachineExchange.checkSchedule?](Operations/MachineExchange.lean).
+  [MachineExchange.checkSchedule?](Operations/Machine/Exchange.lean).
   It checks each conditional exchange in the state reached by the
   current prefix and composes the results. The CLI infers the effects;
   [explicit summary rows](Operations/EffectBridgeTest.lean) exercise a
@@ -2040,7 +2040,7 @@ Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080
   replay can finish normally even when the stronger claim fails. Reserve
   the certificate field for strict publication. Make preview and certified
   results distinct types so a reporter cannot confuse them.
-- **Reachability.** [MachineStartup](Operations/MachineStartup.lean) and
+- **Reachability.** [MachineStartup](Operations/Machine/Startup.lean) and
   [OrderedPublication](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/operations/Operations/OrderedPublication.lean) have test clients.
   Do not count a theorem there as a CLI feature without tracing its use
   through the publication decision. Remove the unused private `checkLog`
