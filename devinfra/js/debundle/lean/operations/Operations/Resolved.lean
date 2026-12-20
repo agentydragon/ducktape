@@ -94,8 +94,6 @@ structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
-  /-- The logical residual owner whose source intervals may move separately. -/
-  intervalCatchall : Option String := none
 
 structure ChunkModule where
   chunk : String
@@ -123,22 +121,6 @@ def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : 
     if let .qualified _ owner := entry then
       return moduleTarget module id owner
     return module
-
-/-- Partition the sorted residual ordinals before computing dependencies. Keep
-the original route for the first run, including the single-run case. -/
-def intervals (owner : String) (units : List Nat) : List (String × List Nat) := Id.run do
-  let mut runs : Array (String × List Nat) := #[]
-  let mut current : List Nat := []
-  let mut name := owner
-  for i in units do
-    if let last :: _ := current then
-      if last + 1 != i then
-        runs := runs.push (name, current.reverse)
-        current := []
-        name := s!"{owner}-part-{i}"
-    current := i :: current
-  if !current.isEmpty then runs := runs.push (name, current.reverse)
-  return runs.toList
 
 /-- Resolve names to graph paths once, before checking any move. -/
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
@@ -179,8 +161,6 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
             invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
-    if chunkPlacement.intervalCatchall.isSome then
-      throw s!"chunk {chunk}: split_intervals requires separately named owners with explicit imports"
     let some requests := placement.chunkImports
       | throw s!"missing chunk_imports.{chunk}; write [] for no requests"
     let imports ← requests.mapM (importPath chunk file chunkModules)

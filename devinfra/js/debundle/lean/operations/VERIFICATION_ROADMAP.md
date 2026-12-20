@@ -59,8 +59,8 @@ machine agreement at every budget.
    [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
    With no stand-ins, [`SelectorRealization.stage`](Operations/SelectorRealization.lean)
    ties the same decoder result to original and printed declaration slots,
-   freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
-   checks any physical slices against accepted moves. `GraphState.Readback`
+   freshness and routes. `SelectorRealization.checkRequests` compares each
+   authored row with the staged syntax. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
    For all strict files, [`PublishedStartup`](Operations/GraphTrace.lean)
    also retains entry export agreement and the all-bound machine proof.

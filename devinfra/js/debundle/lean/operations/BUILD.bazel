@@ -7265,34 +7265,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_selector_routes",
-    testonly = False,
-    srcs = ["Operations/SelectorRoutes.lean"],
-    module_system = True,
-    deps = [":operations_selector_resolution"],
-)
-
-lean_library(
-    name = "operations_named_slices",
-    testonly = False,
-    srcs = ["Operations/NamedSlices.lean"],
-    module_system = True,
-    deps = [":operations_selector_routes"],
-)
-
-executable_test(
-    name = "operations_named_slices_test",
-    src = "Operations/NamedSlicesTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_named_slices",
-        "//devinfra/js/debundle/lean/native_js:input",
-        "@lean4_hash//:fast",
-        "@lean4_hash//:hex",
-    ],
-)
-
-lean_library(
     name = "operations_spec_comments",
     testonly = False,
     srcs = ["Operations/SpecComments.lean"],
@@ -7359,13 +7331,8 @@ lean_proof_test(
     name = "selector_realization_axioms_test",
     modules = [
         "Operations.SelectorRealization",
-        "Operations.SelectorRoutes",
-        "Operations.SlicePlacement",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.NamedSlices.check",
-        "EsmSplit.Approaches.Operations.NamedSlices.projectSlices",
-        "EsmSplit.Approaches.Operations.NamedSlices.deliver",
         "EsmSplit.Approaches.Operations.SelectorRealization.checkRequests",
         "EsmSplit.Approaches.Operations.SelectorRealization.sound",
         "EsmSplit.Approaches.Operations.SelectorRealization.check",
@@ -7382,19 +7349,6 @@ lean_proof_test(
     ],
     deps = [
         ":operations_selector_realization",
-        ":operations_selector_routes",
-        ":operations_slice_placement",
-    ],
-)
-
-lean_library(
-    name = "operations_slice_placement",
-    testonly = False,
-    srcs = ["Operations/SlicePlacement.lean"],
-    module_system = True,
-    deps = [
-        ":operations_named_slices",
-        ":operations_selector_realization",
     ],
 )
 
@@ -7404,7 +7358,6 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_selector_realization",
-        ":operations_slice_placement",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -7829,7 +7782,6 @@ lean_library(
         ":operations_selector_realization",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
-        ":operations_slice_placement",
         ":operations_spec_comments",
         ":operations_startup_transfer",
         ":operations_unit_trace",
@@ -9241,7 +9193,6 @@ executable_test(
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
-        ":operations_selector_routes",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",

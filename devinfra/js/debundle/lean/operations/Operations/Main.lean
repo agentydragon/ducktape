@@ -26,7 +26,6 @@ public import Operations.SelectorCandidates
 public import Operations.SelectorCoverage
 public import Operations.SelectorOutput
 public import Operations.SelectorReadback
-public import Operations.SlicePlacement
 public import Operations.SelectorRealization
 public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
@@ -579,13 +578,12 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (routes : List (NamedSlices.Routed files))
+    (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
-  let authored := routes.map (·.checked)
   let chunks := authored.map (·.chunk)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules [])
   let index := Receipt.index steps
@@ -629,22 +627,21 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           throw (IO.userError "accepted callback IDs differ from the retained selector operations")
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
-    let comments ← IO.ofExcept (SpecComments.ofAuthored (routes.map (·.logical)))
+    let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       (fun tree actual => SelectorRealization.RequestsMatch chunks chunkModules tree ∧
-        NamedSlices.Delivered routes [] resolved run failed plan tree actual ∧
+        SelectorRealization.Staged authored [] resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index false guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
         let ⟨requests⟩ ← SelectorRealization.checkRequests chunks chunkModules tree
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
           (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
-        let ⟨delivered⟩ ← NamedSlices.deliver routes staged
         -- Only the full path proved the installation during physical readback.
         let ⟨verified⟩ ← if full : files.standIns = [] then
             pure (PLift.up ((staged.files full).readback report.matched))
           else names.state.checkReadback read report.matched
-        return ⟨⟨requests, delivered, by
+        return ⟨⟨requests, staged, by
           intro config selected
           obtain ⟨route, certified, full, pinned⟩ := permitted config selected
           obtain ⟨v, shared⟩ := report.registered config selected
@@ -721,7 +718,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     | .error failure =>
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
-  let mut routes : List (NamedSlices.Routed files) := []
+  let mut authored : List (SelectorResolution.Checked files) := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -748,13 +745,11 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
-    if input.mode.intervalCatchall.isSome then
-      throw (IO.userError s!"chunk {chunk}: replace split_intervals with named owners and explicit imports")
     let (modules, resolved, matched) ← fromSelector (SelectorResolution.resolveWithHelpers files file input)
     let checked ← IO.ofExcept (SelectorResolution.certify files modules
       { chunk, file, placement := resolved } matched)
-    routes := routes ++ [.plain checked]
-  applyResolved promises name root out work files routes chunkModules
+    authored := authored ++ [checked]
+  applyResolved promises name root out work files authored chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)

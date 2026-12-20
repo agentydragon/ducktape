@@ -4,7 +4,6 @@ import Operations.StartupTransfer
 import Operations.GraphTrace
 import Operations.Reference
 public import Operations.SelectorCoverage
-import Operations.SelectorRoutes
 import Operations.SelectorReadback
 import Operations.SelectorResolution
 import Operations.SelectorOutput
@@ -142,22 +141,6 @@ private def omissions : IO Unit := do
     throw (IO.userError "lost structural owner while retaining the direct pin")
   if (SelectorResolution.certify input modules partialChunk emptyReceipt).isOk then
     throw (IO.userError "lost structural owner and its resolver evidence")
-
-/-- A valid graph which puts both residual rows in one file cannot satisfy
-the interval request, even though every logical owner was published. -/
-private def missingInterval : IO Unit := do
-  let modules := #[member "body" "b" "b"]
-  let (input, logical, receipt) ← IO.ofExcept (resolve
-    "export const a = 7; export const b = 7; export const c = 7;" modules (.catchallIntervals "rest"))
-  let chunk := { logical with intervalCatchall := some "rest" }
-  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let unsplitChunk := { logical with placement := { logical.placement with imports := [("rest", []), ("body", [])] } }
-  let steps ← IO.ofExcept (Resolved.steps input [unsplitChunk] [] [])
-  let .ok (unsplit, _) := execute initial [] false steps | throw (IO.userError "unsplit control failed")
-  let .error why := SelectorCoverage.check [checked] [] unsplit.moves unsplit (SelectorCoverage.noneRefused unsplit)
-    | throw (IO.userError "one catchall file covered two separate intervals")
-  unless why == "required selector owner not attempted" do throw (IO.userError why)
 
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
@@ -322,27 +305,17 @@ private def explicitOrInferred : IO Unit := do
   let pinH := {inferH with spec := {inferH.spec with members := inferH.spec.members.push h}}
   let decoy := member "other" "decoy" "decoy"
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 js.toUTF8)
-  let one : SelectorCandidates.ModuleSpec → IO (Bool × List ChunkPlacement × List Move) := fun choice => do
+  let one : SelectorCandidates.ModuleSpec → IO (List ChunkPlacement × List Move) := fun choice => do
     let spec : SelectorCandidates.ChunkProgram := {
       chunk := "main", program := parsed.program, modules := #[choice, decoy], mode := .inlineInEntry
       sourceSha256 := some digest, importOrder := #["owner", "other"]
       chunkImports := some #[.module "owner", .module "other"] }
     let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
-    let h : NamedSlices.Slice := ⟨"owner", "owner-part-0", [0]⟩
-    let d : NamedSlices.Slice := ⟨"other", "other", [1]⟩
-    let f : NamedSlices.Slice := ⟨"owner", "owner", [2]⟩
-    let check := NamedSlices.check result ["owner"]
-    unless (check [h,d,f]).isOk == (choice.spec.members.size == 1) do
-      throw (IO.userError "helper split disagrees with the original explicit pin")
-    for bad in [[d,f], [h,d,{f with units := [0,2]}], [h,{d with units := [2]},{f with units := [1]}],
-        [{h with physicalOwner := d.physicalOwner},d,f], [{h with physicalOwner := "owner-part-2"},d,f]] do
-      if (check bad).isOk then throw (IO.userError "accepted a missing, duplicate, or redirected helper")
     let chunks := [result.checked.chunk]
     let moves := (← IO.ofExcept (Resolved.steps files chunks [] [])).flatMap (·.moves)
-    return ((check [h,d,f]).isOk, chunks, moves)
-  let (inferred, c1, m1) ← one inferH
-  let (explicitPin, c2, m2) ← one pinH
-  unless inferred && !explicitPin do throw (IO.userError "wrong helper-only authorization")
+    return (chunks, moves)
+  let (c1, m1) ← one inferH
+  let (c2, m2) ← one pinH
   if (c1,m1) = (c2,m2) then
     let a ← IO.ofExcept (requested c1 m1)
     let b ← IO.ofExcept (requested c2 m2)
@@ -360,6 +333,5 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
-  EsmSplit.Approaches.Operations.missingInterval
   EsmSplit.Approaches.Operations.renamedOwners
   EsmSplit.Approaches.Operations.nested
