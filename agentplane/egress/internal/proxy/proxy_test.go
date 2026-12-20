@@ -275,7 +275,7 @@ func (l *lab) allow(rules ...policyapi.Rule) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: string(l.workload.Identity.UID)}},
 			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})

@@ -25,7 +25,7 @@ func Set(namespace, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
 func SetRefs(names ...string) []policyapi.SetReference {
 	refs := make([]policyapi.SetReference, len(names))
 	for i, name := range names {
-		refs[i] = policyapi.SetReference{Name: name, UID: setUID(name)}
+		refs[i] = policyapi.SetReference{UID: setUID(name)}
 	}
 	return refs
 }
