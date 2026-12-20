@@ -59,6 +59,23 @@ theorem keptRow {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow
     change mid.objAt a = s.objAt a
     simp only [State.objAt, region, preserved.heap]
 
+/-- Moving a private write before the statement replays exactly that write
+in the reply. All other cells, allocations and host effects are retained. -/
+theorem replayWrite {w : World} {s : State w} {u : LinkedUnit} {a : Addr}
+    (nz : a.region ≠ 0) (closed : Access [] (Outside a.region) s) (ok : safe a.region u)
+    (n : Nat) (v : Val) :
+    let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
+    run (s.assign a v) = PrivateFrame.replay a v (run s) := by
+  have frame := statementFrame (w := w) nz ok n
+  simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+  have atRow := frame.framesAt _ (closed.withRegion (u.id+1)) ⟨ok.1.1,trivial⟩
+  dsimp only
+  rw [inRegion_result, inRegion_result]
+  have eq := (atRow.replayAssign a v).1
+  change Machine.execStmt (n+2) u.env u.stmt {s.assign a v with region := u.id+1} = _ at eq
+  rw [eq]
+  cases Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1} <;> rfl
+
 /-- Replacing a region outside the request and checkpoint roots preserves
 the visible graph, including every queued reaction and microtask error. -/
 theorem visiblePut {w : World} {s : State w} {r : Nat}

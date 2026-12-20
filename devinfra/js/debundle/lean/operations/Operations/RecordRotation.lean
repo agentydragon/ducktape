@@ -78,6 +78,37 @@ theorem readAfterStatement {w : World} {d : Display} {s : State World.probe} {t 
     (accessOk_outsideRegion (s := linkState w d s) access) safe n ran
   exact readKeptField f (kept.cells f.cell own) (kept.objects a rfl) id
 
+/-- If the dependent read survives the call, the same declaration can
+run on either side. Replaying the write recovers the entire return state,
+including host effects outside the destination's region. -/
+theorem writeAcross {w : World} {s t : State w} {u : LinkedUnit} {flow : Flow}
+    {dest : Addr} {env : Env} {name : Name} {id i n : Nat} {e : Expr} {v : Val}
+    (nz : dest.region ≠ 0) (closed : CoreJS.Access [] (Outside dest.region) s)
+    (safe : MachinePrivateReset.safe dest.region u)
+    (bound : env.vars.lookup name = some dest)
+    (access : MachineProjection.Access (s.cellAt dest) .var)
+    (before : Reads {s with region := id+1} env e i v)
+    (ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok flow t)
+    (after : Reads {t with region := id+1} env e i v) (enough : i+3 ≤ n+2) :
+    let decl := CoreJS.inRegion id (Machine.execStmt (n+2) env (.decl .var name e) : M w Flow)
+    ∃ mid, decl s = .ok .normal mid ∧
+      CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) mid = .ok flow (t.assign dest v) ∧
+      decl t = .ok .normal (t.assign dest v) := by
+  have kept := MachinePrivateReset.keptRow nz closed safe n ran
+  have live : MachineProjection.Access (t.cellAt dest) .var := by
+    rw [kept.cells dest rfl]
+    exact access
+  refine ⟨{s.assign dest v with region := 0}, ?_, ?_, ?_⟩
+  · exact (before.declarationBudget bound access.live (n+2)).trans (if_neg (Nat.not_lt.mpr enough))
+  · have replay := MachinePrivateReset.replayWrite nz closed safe n v
+    dsimp only at replay
+    rw [ran, CoreJS.inRegion_result] at replay
+    rw [CoreJS.inRegion_result]
+    exact replay
+  · rw [after.declarationBudget bound live.live, if_neg (Nat.not_lt.mpr enough)]
+    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
+    rfl
+
 theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (id : Nat) :
     Reads {linkState w d s with region := id+1} env e m v := by

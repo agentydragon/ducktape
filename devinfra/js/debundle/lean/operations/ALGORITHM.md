@@ -1593,7 +1593,10 @@ jobs and microtask errors. The [record check](Operations/ReachedFieldsTest.lean)
 recognizes the allocating row. After the host call returns, the
 [dependent field read](Operations/RecordRotation.lean) uses the preserved
 binding and receiver to recover the same own data property at the same
-five-tick cost. The call may have changed other regions and queued jobs.
+five-tick cost. Writing `chosen` takes three more ticks. With a writable
+destination isolated from the call, replaying just that write before the
+call gives the same full return state as writing after the call. This
+allows changes in other regions and preserves jobs queued by the call.
 
 ### Existing proof routes
 
