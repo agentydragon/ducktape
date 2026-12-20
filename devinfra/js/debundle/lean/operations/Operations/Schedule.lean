@@ -550,6 +550,12 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     else ExchangeScript.planFor rows.before.units rows.after.units
   -- List-based fallbacks share a single expansion if one actually asks.
   let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
+  -- Comparing the reached values can hide a redirected import.
+  -- Match the unprojected source binding of each reordered row first.
+  if allowInitializerSwap && !work.get.sameOrder then
+    let unmatched := unmatchedUnitIds work.get.left work.get.right
+    if let some row := work.get.right.find? (fun u => unmatched.contains u.id) then
+      throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
