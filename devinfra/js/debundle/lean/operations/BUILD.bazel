@@ -2898,6 +2898,26 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_cli_args",
+    testonly = False,
+    srcs = ["Operations/Cli/Args.lean"],
+    module_system = True,
+    deps = [":operations_fresh_global"],
+)
+
+lean_library(
+    name = "operations_reporting_guarantee",
+    testonly = False,
+    srcs = ["Operations/Reporting/Guarantee.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_replay",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+    ],
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
@@ -8164,6 +8184,7 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
+        ":operations_cli_args",
         ":operations_deployment",
         ":operations_deployment_request",
         ":operations_deployment_startup",
@@ -8182,6 +8203,7 @@ lean_library(
         ":operations_receipt",
         ":operations_reference",
         ":operations_registration_config",
+        ":operations_reporting_guarantee",
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
