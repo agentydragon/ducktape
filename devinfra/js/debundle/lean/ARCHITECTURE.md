@@ -27,7 +27,8 @@ authored selector tree. Both workflows must account for the actual linked schedu
    [refusal rows](operations/Operations/Diagnostics/Refusal.lean) for diagnostics;
    the proof in `CheckedLayout` refers to the installed program itself.
 5. [Graph realization](operations/Operations/Graph/Realization.lean) connects
-   output readback to the checked program. [Guarantee reports](operations/Operations/Reporting/Guarantee.lean)
+   output readback to the checked program. [Publication](operations/Operations/Application/Publish.lean)
+   requires evidence for that decoded program. [Guarantee reports](operations/Operations/Reporting/Guarantee.lean)
    classify the reference run's coverage separately from the proved strength.
 
 ## Where to add a semantic rule
