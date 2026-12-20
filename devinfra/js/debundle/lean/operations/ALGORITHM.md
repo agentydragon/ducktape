@@ -2356,6 +2356,12 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Await handlers](../EsmSplit/CoreJS/AwaitQueue.lean) use the active
+region directly: the first allocation preserves the heap and cell row
+bounds needed for the second. The FIFO and retained-frame proofs still
+check the actual allocated handlers. Object identity, strict arguments
+and WeakSet proofs use the shared allocation frame.
+
 The [custom move](../CustomMoveExample.lean) swaps two Boolean expression
 statements even though the generic syntax test refuses the inversion.
 [Linked scopes](../EsmSplit/CoreJS/SplitScopes.lean) give both statements

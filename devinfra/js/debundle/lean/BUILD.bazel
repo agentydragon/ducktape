@@ -2965,7 +2965,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ObjectIdentity.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_origin",
         ":corejs_frame",
         ":corejs_machine",
     ],
@@ -4755,7 +4754,6 @@ lean_library(
     deps = [
         ":corejs_job_observation",
         ":corejs_machine",
-        ":corejs_ready_completion",
         ":corejs_request_allocation",
     ],
 )
@@ -6580,7 +6578,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/WeakSetProof.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_origin",
+        ":corejs_frame",
         ":corejs_state_match",
     ],
 )
@@ -7227,7 +7225,10 @@ lean_library(
     name = "corejs_strict_arguments",
     srcs = ["EsmSplit/CoreJS/StrictArguments.lean"],
     module_system = True,
-    deps = [":corejs_class_origin"],
+    deps = [
+        ":corejs_frame",
+        ":corejs_runtime_function_ops",
+    ],
 )
 
 lean_proof_test(
