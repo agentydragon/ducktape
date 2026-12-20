@@ -197,7 +197,7 @@ func TestOperatorFacadesMayOmitTheAppSVID(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
+func TestEnvironmentServiceRequiresExpectedPeerAndAppIdentity(t *testing.T) {
 	for name, test := range map[string]struct {
 		change func(map[string]any)
 		want   string
@@ -206,7 +206,7 @@ func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
 		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
-				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
+				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.NotificationsURI)
 			},
 			"environment_service.server_uri",
 		},

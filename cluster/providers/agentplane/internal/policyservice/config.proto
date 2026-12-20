@@ -31,8 +31,8 @@ message Settings {
 message EnvironmentServicePeer {
   option (buf.validate.message).cel = {
     id: "environment_service.server_uri"
-    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
-    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller or spiffe://agentplane/session-dispatcher"
+    expression: "this.tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher']"
   };
 
   string target = 1 [

@@ -510,7 +510,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 		"missing target":    strings.Replace(environment, "  target: sandbox-controller.agentplane.svc:8082\n", "", 1),
 		"missing timeout":   strings.Replace(environment, "  request_timeout: 12s\n", "", 1),
 		"missing SVID":      strings.Replace(environment, "  tls:\n    ca_file: /trust/ca.pem\n    server_uri: spiffe://agentplane/sandbox-controller\n    cert_file: /svid/actions.crt\n    key_file: /svid/actions.key\n    client_uri: spiffe://agentplane/actions\n", "", 1),
-		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.SessionDispatcherURI, 1),
+		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.NotificationsURI, 1),
 		"wrong caller SVID": strings.Replace(environment, peertls.ActionsURI, peertls.AppURI, 1),
 		"partial SVID":      strings.Replace(environment, "    key_file: /svid/actions.key\n", "", 1),
 	} {
