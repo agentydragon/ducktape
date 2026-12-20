@@ -275,6 +275,7 @@ def test_agentplane_postgres_is_replica_only(credentials: list[dict[str, Any]]) 
                 "egress",
                 "mcp_edge",
                 "notifications",
+                "threads",
                 "sandbox_service",
                 "session_dispatcher",
                 "central_sampler",

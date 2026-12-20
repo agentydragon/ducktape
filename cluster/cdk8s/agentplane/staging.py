@@ -55,6 +55,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -984,6 +985,7 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
+        threads=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
@@ -1341,6 +1343,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             EGRESS_PROXY_URI: workload_namespaces,
             GATEWAY_SESSIONS_URI: {env.namespace},
             HISTORY_SERVICE_URI: {env.namespace},
+            THREADS_URI: {env.namespace},
             LLM_INGRESS_URI: {env.namespace},
             SANDBOX_CONTROLLER_URI: {env.namespace},
         },

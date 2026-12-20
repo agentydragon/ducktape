@@ -64,6 +64,7 @@ READER_TABLES: dict[Database, tuple[str, ...]] = {
         "notification_service_goose_version",
         "subscription",
     ),
+    Database.THREADS: ("thread_service_goose_version",),
     Database.HISTORY: (
         "history_service_goose_version",
         "session_event",

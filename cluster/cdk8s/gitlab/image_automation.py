@@ -54,6 +54,7 @@ GITLAB_IMAGES = (
     "agentplane-sandbox",
     "agentplane-sandbox-build",
     "agentplane-sessions",
+    "agentplane-thread-service",
     "ai-session-archive-importer",
     "ai-session-archive-web",
     "aiquota-api",

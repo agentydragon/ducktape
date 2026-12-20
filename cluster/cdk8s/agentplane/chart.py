@@ -44,6 +44,7 @@ from cluster.cdk8s.agentplane import (
     sandbox_controller,
     sandbox_pod,
     telemetry,
+    threads,
 )
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
@@ -128,6 +129,13 @@ def environment_chart(
         ],
     ).add_platform_resources()
     sandbox_pod.add_tool_config(chart, env)
+    if env.threads:
+        threads.Threads(
+            chart,
+            "threads",
+            env,
+            callers=[app_component.service(env.namespace).pods, actions.service(env.namespace).pods],
+        )
     app_caller = {app_account: app_component.service(env.namespace).pods}
     orchestration_callers = actions.orchestration_callers(env)
     history_delegation_actor = (

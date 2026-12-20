@@ -52,6 +52,7 @@ from cluster.cdk8s.agentplane import (
     runner_gateway,
     runtime_gateway,
     sandbox_controller,
+    threads,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -388,6 +389,8 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         ).pods,
     }
     orchestration = actions.orchestration_callers(env)
+    if env.threads:
+        callers[ServiceAccountRef(namespace=env.namespace, name=threads.NAME)] = threads.service(env.namespace).pods
     dispatcher_delegation = actions.session_dispatcher_callers(env)
     delegation_actor = (
         ServiceAccountRef(namespace=env.namespace, name=actions.NAME)

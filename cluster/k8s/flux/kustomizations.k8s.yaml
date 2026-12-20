@@ -4325,6 +4325,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: postgresql.cnpg.io/v1
       kind: Database
+      name: threads
+      namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
       name: sandbox-service
       namespace: agentplane-staging
     - apiVersion: postgresql.cnpg.io/v1
@@ -4350,6 +4354,10 @@ spec:
     - apiVersion: apps/v1
       kind: Deployment
       name: egress
+      namespace: agentplane-staging
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: threads
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
@@ -4406,6 +4414,10 @@ spec:
     - apiVersion: cert-manager.io/v1
       kind: Certificate
       name: agentplane-egress-root-ca
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: threads-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
@@ -4479,6 +4491,10 @@ spec:
     - apiVersion: batch/v1
       kind: Job
       name: database-reader-grants-notifications
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-threads
       namespace: agentplane-staging
     - apiVersion: batch/v1
       kind: Job
