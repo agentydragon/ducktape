@@ -1662,6 +1662,16 @@ heap and queued roots. No assumption about the method's stability is
 needed. The [extraction test](Operations/ReachedFieldsTest.lean) checks
 the saved observation and rejects a peer that reads the record itself.
 
+For a [sequence of string declarations](Operations/RotationObservation.lean),
+check each expression in the state left by its predecessors. Require
+initialized immutable string bindings for every operand. The [expression
+proof](Operations/RecordRotation.lean) uses ToString on a primitive string
+and the string case of ApplyStringOrNumericBinaryOperator. Each adjacent
+move preserves the call's visible exits and its entire normal result.
+Compose those moves before checking the common suffix. The
+[template fixture](Operations/ReachedFieldsTest.lean) computes
+`[item]:item` and rejects reading the prefix before initialization.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement

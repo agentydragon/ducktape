@@ -83,20 +83,20 @@ theorem readAfterStatement {w : World} {d : Display} {s : State World.probe} {t 
 run on either side. Replaying the write recovers the entire return state,
 including host effects outside the destination's region. -/
 theorem writeAcross {w : World} {s t : State w} {u : LinkedUnit} {flow : Flow}
-    {dest : Addr} {env : Env} {name : Name} {id i n : Nat} {e : Expr} {v : Val}
+    {dest : Addr} {env : Env} {name : Name} {id i n : Nat} {kind : DeclKind} {e : Expr} {v : Val}
     (nz : dest.region ≠ 0) (closed : CoreJS.Access [] (Outside dest.region) s)
     (safe : MachinePrivateReset.safe dest.region u)
     (bound : env.vars.lookup name = some dest)
-    (access : MachineProjection.Access (s.cellAt dest) .var)
+    (access : MachineProjection.Access (s.cellAt dest) kind)
     (before : Reads {s with region := id+1} env e i v)
     (ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok flow t)
     (after : Reads {t with region := id+1} env e i v) (enough : i+3 ≤ n+2) :
-    let decl := CoreJS.inRegion id (Machine.execStmt (n+2) env (.decl .var name e) : M w Flow)
+    let decl := CoreJS.inRegion id (Machine.execStmt (n+2) env (.decl kind name e) : M w Flow)
     ∃ mid, decl s = .ok .normal mid ∧
       CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) mid = .ok flow (t.assign dest v) ∧
       decl t = .ok .normal (t.assign dest v) := by
   have kept := MachinePrivateReset.keptRow nz closed safe n ran
-  have live : MachineProjection.Access (t.cellAt dest) .var := by
+  have live : MachineProjection.Access (t.cellAt dest) kind := by
     rw [kept.cells dest rfl]
     exact access
   refine ⟨{s.assign dest v with region := 0}, ?_, ?_, ?_⟩
@@ -230,6 +230,50 @@ private def membership? (ps : List HostPromise) (s : State World.probe) (a : Add
       (accessOk_outsideRegion (s := linkState w d s) ok.2.2.1) ok.2.2.2 n ran
     exact atState t (kept.cells f.cell ok.1) (kept.objects a rfl)⟩
 
+/-- Read only already initialized immutable strings. Each named operand
+retains its own binding across the intervening statement. -/
+def text? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) (env : Env) :
+    (e : Expr) → Option (DependentRead ps s u env e)
+  | .str (.text x) => some ⟨.str (.text x),1,fun _ _ _ _ => Reads.literal rfl,
+      fun _ _ _ _ _ _ _ _ => Reads.literal rfl⟩
+  | .var x => do
+    let ⟨a,bound⟩ ← (env.vars.lookup x).attach
+    let .isTrue ok := (inferInstance : Decidable (a.region ≠ 0 ∧ accessOk s [] (outsideRegion a.region)
+      ∧ MachinePrivateReset.safe a.region u)) | none
+    match live : s.cellAt a with
+    | some ⟨some (.str (.text value)),false⟩ =>
+      have read {w : World} (t : State w) (hit : t.cellAt a = s.cellAt a) (id : Nat) :
+          Reads {t with region := id+1} env (.var x) 1 (.str (.text value)) := by
+        apply Reads.named
+        have cell : ({t with region := id+1} : State w).cellAt a = _ := hit.trans live
+        simp only [readVar, bound, M.bind_apply, getState, cell]
+        rfl
+      return ⟨.str (.text value),1,fun w _ d => read (linkState w d s) rfl,by
+        intro w _ d n f t ran
+        have kept := MachinePrivateReset.keptRow ok.1
+          (accessOk_outsideRegion (s := linkState w d s) ok.2.1) ok.2.2 n ran
+        exact read t (kept.cells a rfl)⟩
+    | _ => none
+  | .unary .toString arg => do
+    let h ← text? ps s u env arg
+    match eq : h.value with
+    | .str text =>
+      return ⟨.str text,h.cost+2,fun w hw d id => Reads.toString (eq ▸ h.before w hw d id),
+        fun w hw d n f t ran id => Reads.toString (eq ▸ h.after w hw d n f t ran id)⟩
+    | _ => none
+  | .binary .add left right => do
+    let l ← text? ps s u env left
+    let r ← text? ps s u env right
+    match hl : l.value, hr : r.value with
+    | .str (.text x), .str (.text y) =>
+      return ⟨.str (.text (x ++ y)),l.cost+r.cost+3,
+        fun w hw d id => Reads.binary (l.before w hw d id) (r.before w hw d id) (by
+          intro n; rw [hl,hr]; rfl),
+        fun w hw d n f t ran id => Reads.binary (l.after w hw d n f t ran id)
+          (r.after w hw d n f t ran id) (by intro k; rw [hl,hr]; rfl)⟩
+    | _, _ => none
+  | _ => none
+
 def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
     (e : Expr) → Option (DependentRead ps s u env e)
   | .hasProp (.str (.text key)) (.var root) => do
@@ -288,11 +332,14 @@ structure DependentWrite (ps : List HostPromise) (s : State World.probe) (u read
 
 def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) :
     (read : LinkedUnit) → Option (DependentWrite ps s u read)
-  | (id, .decl .var name e, env) => do
-    let ⟨dest,bound,live⟩ ← destination? s env name .var
+  | (id, .decl kind name e, env) => do
+    let ⟨dest,bound,live⟩ ← destination? s env name kind
     if ok : dest.region ≠ 0 ∧ accessOk s [] (outsideRegion dest.region) ∧
         MachinePrivateReset.safe dest.region u then
-      let rhs ← dependentRead? ps s a u env e
+      let rhs ← match kind with
+        | .const => text? ps s u env e
+        | .var => dependentRead? ps s a u env e
+        | _ => none
       return ⟨dest,rhs.value,ok.1,ok.2.1,ok.2.2,rhs.cost+3,by
         intro w hw d n enough
         exact ((rhs.before w hw d id).declarationBudget bound live.live (n+2)).trans

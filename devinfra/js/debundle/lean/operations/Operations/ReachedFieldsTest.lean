@@ -126,7 +126,28 @@ private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : I
   if !ps.isEmpty && (HostRotation.check? [.objectPrototypeOwnAbsent "other"] pair.before.ready call first read).isSome then
     throw (IO.userError "accepted an unrelated prototype promise")
 
+private def strings : IO Unit := do
+  let source := "report('before'); const prefix = 'item'; const key = `[${prefix}]`; const label = key + ':' + prefix; export { label };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2,3],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing machine observation for derived strings")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let [call,first,key,label] := OrderedMachine.active pair.before | throw (IO.userError "unexpected string schedule")
+  let some ⟨cost,_⟩ := HostRotation.series? [] call pair.before.ready [first,key,label]
+    | throw (IO.userError "missing constant sequence")
+  if (HostRotation.series? [] call pair.before.ready [key,first,label]).isSome then
+    throw (IO.userError "accepted an uninitialized template binding")
+  let .ok () t := Machine.runUnits cost [first,key,label] pair.before.ready
+    | throw (IO.userError "derived strings exhausted their budget")
+  let some c := label.env.vars.lookup "label" | throw (IO.userError "missing string binding")
+  unless t.cellAt c == some ⟨some (.str "[item]:item"),false⟩ do throw (IO.userError "wrong derived string")
+
 public def main : IO Unit := do
+  strings
   let absent := [HostPromise.objectPrototypeOwnAbsent "key"]
   keyTest "size: 24" "props.key" absent .undef
   keyTest "size: 24" "'key' in props" absent (.bool false)

@@ -99,6 +99,64 @@ theorem Checked.rows {s call first read} (h : Checked ps s call first read) (w :
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
+theorem SameAt.trans {c : Res w Unit} (ab : SameAt a b) (bc : SameAt b c) : SameAt a c :=
+  ⟨fun t => (ab.normal t).trans (bc.normal t),
+   fun exit obs => (ab.visible exit obs).trans (bc.visible exit obs)⟩
+
+open RecordRotation
+
+/-- Move the current declaration ahead of the peer, leaving the reached
+state for the remaining crossings. -/
+theorem writeRows {s call row} (h : DependentWrite ps s call row)
+    (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (n : Nat)
+    (enough : h.ticks ≤ n+2) (tail : List LinkedUnit) :
+    SameAt (Machine.runUnits (n+2) (call :: row :: tail) (linkState w d s))
+      (Machine.runUnits (n+2) (call :: tail)
+        (linkState w d {s.assign h.dest h.value with region := 0})) := by
+  by_cases stop : (step (n+2) call (linkState w d s)).Abrupt
+  · obtain ⟨heap,cells,eq⟩ := assigned (linkState w d s) h.dest h.value
+    obtain ⟨moved,one⟩ := acrossPut h.nz
+      (accessOk_outsideRegion (s := linkState w d s) h.closed)
+      h.safe heap cells (initial _ _ _ _) stop
+    rw [← eq] at moved one
+    let mid := linkState w d {s.assign h.dest h.value with region := 0}
+    have late : (step (n+2) call mid).Abrupt := moved
+    rw [cons, M.bind_abrupt stop, cons, M.bind_abrupt late]
+    have gone : ∀ {r : Res w Flow}, r.Abrupt → ∀ t, Res.abruptAs r ≠ .ok () t := by
+      intro r failed t
+      cases r <;> first | contradiction | exact fun eq => by cases eq
+    exact ⟨fun t => iff_of_false (gone stop t) (gone late t), one⟩
+  · cases ran : step (n+2) call (linkState w d s) with
+    | ok flow out =>
+      obtain ⟨mid,early,replay,late⟩ := h.transfer w hw d n flow out enough ran
+      have write := h.step w hw d n enough
+      have eq := (Res.ok.inj (early.symm.trans write)).2
+      subst mid
+      change step (n+2) call (linkState w d {s.assign h.dest h.value with region := 0}) = _ at replay
+      change step (n+2) row out = _ at late
+      simp only [cons, M.bind_apply, ran, replay, late]
+      exact .refl _
+    | _ => rw [ran] at stop; exact (stop trivial).elim
+
+/-- Build a chain at the original linked state. Every step checks its
+inputs in the state actually reached by the preceding declarations. -/
+def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) :
+    (rows : List LinkedUnit) → Option ((ticks : Nat) × PLift (∀ w, HostPromise.Worlds ps w →
+      ∀ d n, ticks ≤ n+2 → SameAt (Machine.runUnits (n+2) (call :: rows) (linkState w d s))
+        (Machine.runUnits (n+2) (rows ++ [call]) (linkState w d s))))
+  | [] => some ⟨0,⟨fun _ _ _ _ _ => .refl _⟩⟩
+  | row :: tail => do
+    guard (row.stmt matches .decl .const ..)
+    let h ← dependentWrite? ps s none call row
+    let ⟨cost,⟨rest⟩⟩ ← series? ps call {s.assign h.dest h.value with region := 0} tail
+    return ⟨max h.ticks cost,⟨by
+      intro w hw d n enough
+      apply (writeRows h w hw d n (by omega) tail).trans
+      have run := h.step w hw d n (by omega)
+      change step (n+2) row _ = _ at run
+      rw [List.cons_append, cons _ row, M.bind_apply, run]
+      exact rest w hw d n (by omega)⟩⟩
+
 theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
     (sched : Schedule pair count) (w : World) (d : Display)
     (runs : SameAt
@@ -143,7 +201,18 @@ def observation? (work : Prepared p q) (ps : List HostPromise) :
       apply scheduleSame sched
       rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
       exact h.rows w hw d n (by omega)⟩
-  | _ => none
+  | call :: rows =>
+    guard (call.stmt matches .expr (.call ..))
+    let ⟨cost,⟨runs⟩⟩ ← series? ps call work.pair.before.ready rows
+    let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ [call]) work.right).toOption
+    let ⟨sched⟩ ← work.suffix.get.toOption
+    return ⟨by
+      apply equivalentAt (k := cost)
+      intro w hw d n enough
+      apply scheduleSame sched
+      rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
+      exact runs w hw d n (by omega)⟩
+  | [] => none
 
 end EsmSplit.Approaches.Operations.HostRotation
 

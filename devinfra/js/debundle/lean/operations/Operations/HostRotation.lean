@@ -112,7 +112,7 @@ open CoreJS.LinkedBehavior.JobObservation
 
 /-- An unsuccessful peer skips all subsequent statements. Compare the
 reply after a single region update, keeping any pending jobs in scope. -/
-private theorem acrossPut {start : State w} {r : Nat}
+theorem acrossPut {start : State w} {r : Nat}
     (nz : r ≠ 0) (closed : CoreJS.Access [] (Outside r) start)
     (ok : MachinePrivateReset.safe r call) (heap : Array Obj) (cells : Array Binding)
     (roots : CheckpointRoots (Outside r) start)
@@ -129,14 +129,14 @@ private theorem acrossPut {start : State w} {r : Nat}
   cases h : CoreJS.inRegion call.id (Machine.execStmt (n+2) call.env call.stmt) start <;>
     rw [h] at abrupt <;> exact abrupt
 
-private theorem assigned (start : State w) (dest : Addr) (v : Val) :
+theorem assigned (start : State w) (dest : Addr) (v : Val) :
     ∃ heap cells, start.assign dest v = start.put dest.region heap cells := by
   refine ⟨start.heap[dest.region]?.getD #[],
     (start.cells[dest.region]?.getD #[]).modify dest.index fun b => { b with value := some v }, ?_⟩
   simp only [State.put, State.assign, set!_same rfl]
   rw [modify_eq_set! _ _ _ #[]]
 
-private theorem initial (w : World) (d : Display) (s : State World.probe) (r : Nat) :
+theorem initial (w : World) (d : Display) (s : State World.probe) (r : Nat) :
     CheckpointRoots (Outside r) (linkState w d s) := by
   constructor <;> simp [linkState]
 

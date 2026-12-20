@@ -5783,6 +5783,8 @@ lean_proof_test(
     name = "rotation_observation_axioms_test",
     modules = ["Operations.RotationObservation"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.HostRotation.series?",
+        "EsmSplit.Approaches.Operations.HostRotation.writeRows",
         "EsmSplit.Approaches.Operations.HostRotation.Crossing.rows",
         "EsmSplit.Approaches.Operations.HostRotation.SameAt.bind",
         "EsmSplit.Approaches.Operations.HostRotation.equivalentAt",
