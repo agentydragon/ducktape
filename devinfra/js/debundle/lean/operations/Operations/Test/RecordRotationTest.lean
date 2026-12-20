@@ -27,7 +27,7 @@ private def refused (p q : Program) (why : String) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  if (RecordRotation.compare? [.ecmascript] pair.before.ready work.left work.right).isSome then
+  if (Compose.compareFor? [.ecmascript] (fun _ hw => hw) pair.before.ready work.left work.right).isSome then
     throw (IO.userError why)
 
 /-- An equal-valued record at a different address is still a different receiver. -/
@@ -90,12 +90,10 @@ public def main : IO Unit := do
     let work := MachineFamily.prepare pair rows
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-    let some (saved, ⟨comparison⟩) := RecordRotation.check? [.ecmascript] work boundary
+    let some saved := Compose.checkFor? [.ecmascript] (fun _ hw => hw) work boundary
       | throw (IO.userError "missing reached-record exchange")
-    if (RecordRotation.check? [] work boundary).isSome then throw (IO.userError "accepted without Math binding")
+    if (Compose.check? work boundary).isSome then throw (IO.userError "accepted without Math binding")
     let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-    let .exchanged _ (.record _) _ _ := published
-      | throw (IO.userError "record exchange used the general replay")
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
     let a := rows.before.units
     let b := rows.after.units
@@ -105,8 +103,8 @@ public def main : IO Unit := do
     let l := pair.before.forWorld w []
     let r := pair.after.forWorld w []
     let raw := (MachineExchange.checkStepsFor (LinkedExchange.step? pair.before.ready) a b plan).isOk
-    let exact := (RecordRotation.compare? [.ecmascript] pair.before.ready work.left work.right).isSome
-    let missing := (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome
+    let exact := (Compose.compareFor? [.ecmascript] (fun _ hw => hw) pair.before.ready work.left work.right).isSome
+    let missing := (Compose.compare? pair.before.ready work.left work.right).isSome
     let unpromised := (checkLinkedMove [] pair true).toOption.any (·.proof.strength == .allOutcomes)
     let low := (scheduleBefore? [.ecmascript] l r 3 (some layout) .empty).isSome
     let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
@@ -122,7 +120,6 @@ public def main : IO Unit := do
     let some (_,env) := pair.before.linked.find? (·.1.name == "entry") | throw (IO.userError "missing entry")
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
-    have _prefix := comparison.machine w admitted []
     have _drained (n : Nat) : Machine.runProgram w [] n p = Machine.runProgram w [] n q :=
       MachineCheckpoint.transfer (saved.checked.before w admitted [] n)
     let .ok () _ := Machine.runProgram w [] referenceFuel p | throw (IO.userError "source did not drain")
@@ -138,6 +135,16 @@ public def main : IO Unit := do
     (entry (right ++ [(5,.throw .null)])))
   if (checkLinkedMove [.ecmascript] changed true).isOk then
     throw (IO.userError "used the window with a changed suffix")
+  -- Two disjoint reorderings and their inverses; no single rotation explains these.
+  let extra : Nat × Stmt := (5, .decl .const "array" (.arr [.str "extra"]))
+  let a := entry (left ++ [extra])
+  let b := entry [spacing,common,extra,threshold,label,angle]
+  for (p,q) in [(a,b),(b,a)] do
+    let linked ← IO.ofExcept (checkProbePair p q)
+    let move ← IO.ofExcept (checkLinkedMove [.ecmascript] linked true)
+    let .behavioral .allOutcomes (.machine proof) _ := move.proof
+      | throw (IO.userError "mixed field permutation missed the machine proof")
+    have _ := proof.before w admitted [] 0
   refused original (split "spacing") "accepted a redirected import with the same read syntax"
   let redirected := (1, Stmt.decl .const "label" (.get (.var "options") (.str "other")))
   refused original (entry [common,angle,spacing,threshold,redirected]) "accepted redirected field"
@@ -156,11 +163,12 @@ public def main : IO Unit := do
     ⟨"entry", [⟨"entry", [], xs, [("angle","angle"),("threshold","threshold")]⟩]⟩
   let pair ← IO.ofExcept (checkProbePair (numbers [spacing,angle,threshold]) (numbers [angle,threshold,spacing]))
   let rows := OrderedMachine.scheduleRows pair
-  let some ⟨_, ⟨source⟩⟩ := RecordRotation.rows? [.ecmascript] none pair.before.ready rows.before.units
+  let row := Compose.step? (worlds := HostPromise.Worlds [.ecmascript]) [.ecmascript] (fun _ hw => hw)
+  let some source := MachinePrefix.prefixBudgetFor? row pair.before.ready rows.before.units
     | throw (IO.userError "initialized spacing did not supply a number")
-  if (RecordRotation.rows? [.ecmascript] none pair.before.ready rows.after.units).isSome then
+  if (MachinePrefix.prefixBudgetFor? row pair.before.ready rows.after.units).isSome then
     throw (IO.userError "read spacing in the temporal dead zone")
-  have _ := source.machine w admitted [] 12 (by decide)
+  have _ := source.run 12 w admitted []
   let start := linkState w [] pair.before.ready
   let .throw (.error .reference _) _ := Machine.runUnits 12 rows.after.units start
     | throw (IO.userError "candidate did not stop on its uninitialized supplier")

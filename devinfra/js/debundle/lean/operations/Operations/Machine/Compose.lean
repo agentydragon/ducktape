@@ -18,22 +18,39 @@ def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.B
   MachineDeclaration.scalar? s u <|> ArithmeticPlacement.row? s u <|>
     DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u
 
+def step? {worlds : World → Prop} (ps : List HostPromise)
+    (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
+    (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.BudgetFor worlds s u) := do
+  if let some b := row? s u then
+    return ⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩
+  RecordRotation.readBudget? ps admit s u
+
 /-- Compare the submitted orders, including all intermediate reads, rather
 than selecting a proof by permutation shape. -/
-def compare? (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (MachineFamily.PrefixRuns (fun _ => True) s us vs)) := do
+def compareFor? {worlds : World → Prop} (ps : List HostPromise)
+    (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
+    (s : State World.probe) (us vs : List LinkedUnit) :
+    Option (PLift (MachineFamily.PrefixRuns worlds s us vs)) := do
   guard (unmatchedUnitIds us vs).isEmpty
   let _ ← ExchangeScript.planFor us vs
-  let left ← MachinePrefix.prefixBudgetFor? row? s us
-  let right ← MachinePrefix.prefixBudgetFor? row? s vs
+  let left ← MachinePrefix.prefixBudgetFor? (step? ps admit) s us
+  let right ← MachinePrefix.prefixBudgetFor? (step? ps admit) s vs
   let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨fun w _ d n => machine w trivial d (n+2)⟩
+  return ⟨fun w hw d n => machine w hw d (n+2)⟩
 
-def check? (work : MachineFamily.Prepared p q)
+def noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
+  fun _ h => nomatch h
+
+def compare? := compareFor? [] noPromises
+
+def checkFor? {worlds : World → Prop} (ps : List HostPromise)
+    (admit : ∀ w, worlds w → HostPromise.Worlds ps w) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (fun _ => True) work) := do
-  let ⟨runs⟩ ← compare? work.pair.before.ready work.left work.right
+    Option (JointPlacement.Saved worlds work) := do
+  let ⟨runs⟩ ← compareFor? ps admit work.pair.before.ready work.left work.right
   JointPlacement.finishMachineFor _ work boundary runs
+
+def check? {p q : Program} := checkFor? (p := p) (q := q) [] noPromises
 
 end EsmSplit.Approaches.Operations.Compose
 

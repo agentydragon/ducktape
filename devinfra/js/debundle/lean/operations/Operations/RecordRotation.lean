@@ -386,88 +386,22 @@ def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option 
 def methodWrite? (ps : List HostPromise) (s : State World.probe) (u read : LinkedUnit) :
     Option (DependentWrite ps s u read) := writeUsing? ps s none u true read
 
-inductive Rows (ps : List HostPromise) (a : Option Addr) :
-    State World.probe → List LinkedUnit → State World.probe → Prop where
-  | nil {s} : Rows ps a s [] s
-  | cons {s id env x e dest v m us next} (bound : env.vars.lookup x = some dest)
-      (value : Value ps s a env e v m)
-      (tail : Rows ps a {s.assign dest v with region := 0} us next) :
-      Rows ps a s ((id, .decl .const x e, env) :: us) next
-
-def rows? (ps : List HostPromise) (a : Option Addr) (s : State World.probe) : (us : List LinkedUnit) →
-    Option ((next : State World.probe) × PLift (Rows ps a s us next))
-  | [] => some ⟨s,⟨.nil⟩⟩
-  | (_, .decl .const x e, env) :: us => do
-    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
-    guard (s.cellAt dest).isSome
-    let ⟨v,_,⟨value⟩⟩ ← value? ps s a env e
-    let ⟨_,⟨tail⟩⟩ ← rows? ps a {s.assign dest v with region := 0} us
-    return ⟨_,⟨.cons bound value tail⟩⟩
+/-- Resolve the actual receiver in this row's input store. The same
+declaration theorem accounts for exhaustion before the read completes. -/
+def readBudget? (ps : List HostPromise) {worlds : World → Prop}
+    (admit : ∀ w, worlds w → HostPromise.Worlds ps w) (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor worlds s u)
+  | (id, .decl kind x e, env) => do
+    let ⟨dest, bound, live⟩ ← destination? s env x kind
+    let receiver : Option Addr := do
+      let .get (.var root) _ := e | none
+      let cell ← env.vars.lookup root
+      let some ⟨some (.obj a),_⟩ := s.cellAt cell | none
+      return a
+    let ⟨v, cost, ⟨value⟩⟩ ← value? ps s receiver env e
+    return ⟨cost+3, {s.assign dest v with region := 0}, fun fuel w hw d =>
+      (value.machine w (admit w hw) d id).declarationBudget bound live.live fuel⟩
   | _ => none
-
-theorem Rows.machine {ps a s us next} (r : Rows ps a s us next)
-    (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (fuel : Nat) (enough : 12 ≤ fuel) :
-    Machine.runUnits fuel us (linkState w d s) = .ok () (linkState w d next) := by
-  induction r with
-  | nil => rfl
-  | @cons s id env x e dest v m us next bound value tail ih =>
-    have cost : m ≤ 7 := by cases value <;> decide
-    let k := fuel-m-4
-    have size : fuel = k+3+m+1 := by dsimp [k]; omega
-    have step := (value.machine w hw d id).declaration .const x k
-    rw [← size] at step
-    simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply, step, initVar, bound]
-    exact ih
-
-/-- The moved field row and all crossed scalar declarations start after
-the same allocation. Check the actual candidate environments after rotating. -/
-inductive Comparison (ps : List HostPromise) (s : State World.probe) :
-    List LinkedUnit → List LinkedUnit → Prop where
-  | rotate {u read peers vs mid a next}
-      (prefixRow : ReachedRecord.Built s u mid a)
-      (source : Rows ps (some a) mid (read :: peers) next)
-      (target : Rows ps (some a) mid (peers ++ [read]) next)
-      (ordered : MachineExchange.Ordered (u :: (peers ++ [read])) vs) :
-      Comparison ps s (u :: read :: peers) vs
-  | backwards {us vs} (forward : Comparison ps s us vs) : Comparison ps s vs us
-
-private def forward? (ps : List HostPromise) (s : State World.probe) :
-    (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
-  | u :: read :: peers, vs => do
-    guard (read.stmt matches .decl .const _ (.get (.var _) (.str _)))
-    guard (peers.any fun p => p.stmt matches .decl .const _ (.get (.prim (.globalRef _) []) (.str _)))
-    let ⟨ordered⟩ ← (MachineExchange.checkOrdered (u :: (peers ++ [read])) vs).toOption
-    let ⟨mid, a, ⟨built⟩⟩ ← ReachedRecord.build? s u
-    let ⟨left, ⟨before⟩⟩ ← rows? ps (some a) mid (read :: peers)
-    let ⟨right, ⟨afterRows⟩⟩ ← rows? ps (some a) mid (peers ++ [read])
-    let ⟨same⟩ ← StateMatch.probe left right
-    return ⟨.rotate built before (same.symm ▸ afterRows) ordered⟩
-  | _, _ => none
-
-def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (Comparison ps s us vs)) :=
-  forward? ps s us vs <|> (forward? ps s vs us).map fun h => ⟨.backwards h.down⟩
-
-theorem Comparison.machine {ps s us vs} (c : Comparison ps s us vs) :
-    MachineFamily.PrefixRuns (HostPromise.Worlds ps) s us vs := by
-  induction c with
-  | backwards _ ih => exact fun w hw d n => (ih w hw d n).symm
-  | @rotate u read peers vs mid a next built source target ordered =>
-    intro w hw d n
-    rw [← ordered.runs w n, MachinePrefix.runCons _ _ (built.machine w d (n+2)),
-      MachinePrefix.runCons _ _ (built.machine w d (n+2))]
-    have positive := built.nonempty
-    by_cases low : n+2 < ReachedRecord.width u * 6 + 6
-    · simp only [low, ↓reduceIte]
-    · simp only [low, ↓reduceIte, source.machine w hw d (n+2) (by omega), target.machine w hw d (n+2) (by omega)]
-
-def check? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (HostPromise.Worlds ps) work ×
-      PLift (Comparison ps work.pair.before.ready work.left work.right)) := do
-  let ⟨rows⟩ ← compare? ps work.pair.before.ready work.left work.right
-  let saved ← JointPlacement.finishMachineFor _ work boundary rows.machine
-  return (saved, ⟨rows⟩)
 
 end EsmSplit.Approaches.Operations.RecordRotation
 

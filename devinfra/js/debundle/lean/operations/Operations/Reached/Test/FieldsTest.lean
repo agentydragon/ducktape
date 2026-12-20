@@ -22,7 +22,7 @@ private def moved (source : String) : IO (Program × Program) := do
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
-  if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
+  if (Compose.compare? pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
   let some swap := HostRotation.check? [] pair.before.ready call first read

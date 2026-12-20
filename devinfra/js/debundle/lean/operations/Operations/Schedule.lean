@@ -132,21 +132,12 @@ structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   exports : SameExports a b
   evidence : BehaviorEvidence ps a b strength
 
-/-- The record recognizer supplies the actual saved cut and the comparison
-of its original rows. These are erased; only the selection is observable. -/
-inductive CheckedRecord (ps : List HostPromise) (a b : Program) : Prop where
-  | found {effective : List HostPromise} {work : MachineFamily.Prepared a b}
-      (saved : JointPlacement.Saved (HostPromise.Worlds effective) work)
-      (rows : RecordRotation.Comparison effective work.pair.before.ready work.left work.right)
-      (admit : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w)
-
 inductive RetainedAppend (a b : Program) : Prop where
   | found {work : MachineFamily.Prepared a b} (saved : JointPlacement.Saved (fun _ => True) work)
       (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right)
 
 inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
   | ordinary (result : ExchangeResult ps a b)
-  | record (hit : CheckedRecord ps a b)
   | retained (hit : RetainedAppend a b)
   | seed (hit : ∃ pair : CheckedProbePair a b, SeedReadPivot.Checked pair)
 
@@ -156,8 +147,6 @@ def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
       .machine (by obtain ⟨_, h⟩ := hit; exact ⟨h.exports, fun w _ => h.machine.before w⟩)⟩
   | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
       .machine (by cases hit with | found saved _ => exact restrictFamily saved.checked (fun _ _ => trivial))⟩
-  | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
-      .machine (by cases hit with | found saved _ admit => exact restrictFamily saved.checked admit)⟩
 
 /-- Expose the observation level certified by the chosen rule. -/
 abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result.strength
@@ -168,9 +157,6 @@ def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
   | .seed hit => .seed hit
   | .retained hit => .retained hit
   | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
-  | .record hit => .record (by
-      cases hit with
-      | found saved rows accepted => exact .found saved rows (fun w hw => accepted w (admit w hw)))
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
@@ -313,18 +299,17 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return .ofMachinePlacement swap saved
   if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
-  if let some placed := Compose.check? work savedBoundary then
+  if !promises.isEmpty && work.left.any (fun u =>
+      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) _)) then
+    if let some placed := Compose.checkFor? (worlds := HostPromise.Worlds promises)
+        promises (fun _ hw => hw) work savedBoundary then
+      return .ofAdmittedPlacement swap placed (.generated plan)
+  else if let some placed := Compose.check? work savedBoundary then
     return .ofMachinePlacement swap placed
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.append? work plan savedBoundary then
     return .ofMachinePlacement swap placed
-  -- Carry the checked machine evidence with the rotation through publication.
-  if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
-    let shape := compact.get.map (·.take 4)
-    if shape == some [1,2,3] || shape == some [3,2,1] then
-      return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
-        (.conditional saved.checked work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then

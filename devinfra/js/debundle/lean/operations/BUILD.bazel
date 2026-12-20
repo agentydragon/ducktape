@@ -6247,7 +6247,7 @@ lean_proof_test(
     name = "record_rotation_axioms_test",
     modules = ["Operations.RecordRotation"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.RecordRotation.Rows.machine",
+        "EsmSplit.Approaches.Operations.RecordRotation.readBudget?",
         "EsmSplit.Approaches.Operations.RecordRotation.membership",
         "EsmSplit.Approaches.Operations.RecordRotation.hasOwn",
         "EsmSplit.Approaches.Operations.RecordRotation.readKeptField",
