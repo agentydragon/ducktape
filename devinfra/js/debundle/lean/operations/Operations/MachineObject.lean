@@ -206,6 +206,15 @@ private def key? (plain : Bool) (s : State World.probe) (env : Env) : (name : Ex
       fun _ => stringKey decoded, fun _ => ⟨text, rfl, decoded⟩⟩
   | name => do
     if literal : plain then none else
+      if name matches .get .. then
+        let path ← MachineProjection.path? (fun _ => True) s env name
+        match hit : toStr path.value with
+        | .ok text =>
+          let ⟨key, decoded⟩ ← text.toString?.attach
+          return ⟨key,path.value,MachineProjection.pathExtra name+1,
+            fun w d => path.replay (linkState w d s) rfl (fun _ _ => rfl),
+            convertKey hit decoded,fun h => (literal h).elim⟩
+        | _ => none
       let source ← MachineProjection.intrinsic? [] s env name
       match hit : toStr source.value with
       | .ok text =>

@@ -192,6 +192,23 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
+    "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
+    "export { Kind };") [2] [.objectPrototypeOwnAbsent "first", .objectPrototypeOwnAbsent "second", .ecmascript]
+  insertion ("hook('before'); var Kind = (e => (e[e.low = 0] = 'low', e[e.high = 4.5] = 'high', e))" ++
+    "(Kind || {}); export { Kind };") [1]
+    [.objectPrototypeOwnAbsent "low", .objectPrototypeOwnAbsent "0", .objectPrototypeOwnAbsent "high",
+      .objectPrototypeOwnAbsent "4.5", .ecmascript]
+  insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
+  insertion ("const table = { first: '__proto__', second: 'two' }; " ++
+    "const index = { [table.first]: 'first', [table.second]: 'second' }; report(0); " ++
+    "const rows = [[table.first],[table.second]]; export { index, rows };") [0,3]
+  insertion ("const table = { first: 'one', second: 'two' }; " ++
+    "class Reader { read() { return table.second; } } report(0); " ++
+    "const rows = [[table.first],[table.second]]; export { Reader, rows };") [0,3]
+  insertion ("const read = () => value; const keys = new WeakSet([]); " ++
+    "const sample = () => value; const value = 7; export { read, sample };") [2,3] [.ecmascript]
   insertion ("console.log('before'); var observer = n => helper(n); var alias = observer; " ++
     "console.log('between'); var helper = n => n * 2; export { alias, helper };") [4]
   insertion ("report(0); const table = [{ id: 'first', items: ['a', 'b'] }]; " ++

@@ -4669,6 +4669,7 @@ lean_library(
     srcs = ["Operations/MachinePathArray.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_dense_spread",
         ":operations_machine_object",
         ":operations_machine_projection",
         ":operations_ordered_execution",
@@ -4703,6 +4704,28 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePathRecord.plan?",
     ],
     deps = [":operations_machine_path_record"],
+)
+
+lean_library(
+    name = "operations_machine_enum_declaration",
+    testonly = False,
+    srcs = ["Operations/MachineEnumDeclaration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer",
+        "//devinfra/js/debundle/lean:corejs_machine_enum_body",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_enum_declaration_axioms_test",
+    modules = ["Operations.MachineEnumDeclaration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.completes",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.localAction",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.reduce",
+    ],
+    deps = [":operations_machine_enum_declaration"],
 )
 
 lean_library(
@@ -6002,6 +6025,7 @@ lean_library(
         ":operations_machine_base_class",
         ":operations_machine_collection",
         ":operations_machine_division",
+        ":operations_machine_enum_declaration",
         ":operations_machine_freeze",
         ":operations_machine_fresh_enum",
         ":operations_machine_nested_array",

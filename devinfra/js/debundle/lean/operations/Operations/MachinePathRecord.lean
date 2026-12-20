@@ -159,7 +159,7 @@ def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Pl
           rw [CoreJS.inRegion_result]
           simp only [LinkedUnit.id,publish,M.bind_apply,linked,fields.run w d,written w d]
           rfl
-        · intro z holds fuel enough
+        · intro z holds _ fuel enough
           obtain ⟨n,rfl⟩ : ∃ n, fuel = n+5+fields.cost+2 := ⟨fuel-(fields.cost+7),by omega⟩
           have same := reduce fields kind x (t := {z with region := id+1}) away
             (alloc_region made).symm made ⟨holds.kept⟩ (alloc_region made).symm n

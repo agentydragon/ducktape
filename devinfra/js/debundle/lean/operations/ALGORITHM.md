@@ -1764,6 +1764,13 @@ Each statement may use only captures in that set. This also protects
 the helper from calls after the alias has been published. Calling
 `alias` early or passing it to the host fails the capture check.
 
+For [two readers of the same value](capture_group_test.mjs), the
+first reader can stay behind with a `WeakSet` construction. Move that
+reader to the front of the candidate order. Execute it in both orders
+and check the other reader and the captured value against the remaining
+statements. An early call of the first reader exposes the captured
+value and fails this check.
+
 If the reader is already first in both orders, run it once and
 apply the same two-region check in the resulting store. For example,
 `class Reader { make() { return new Item(); } }` captures `Item`.
@@ -1872,6 +1879,21 @@ and run it to obtain the store for the crossing. The required budget
 covers both the shared prefix and the moved declarations. If the call
 can reach the table, the private read proof fails.
 
+A [retained class](nested_member_read_test.mjs) can capture the table
+in a method before the call. Run the table and class declarations,
+then check the array crossing against the resulting store. After this
+move the array is adjacent to the class. Check the reverse move of the
+class past the array starting from the store containing just the table.
+An eager static write to the table fails the private class check.
+
+A computed key such as `[table.first]` can itself be a path to an
+own data property. Resolve it against the store at that field and
+check its conversion to a property key. When the record and the array
+both read the table, run both declaration orders from the shared store.
+Require equal final heaps and bindings above both orders' thresholds.
+This covers a computed `"__proto__"` data key; the special prototype
+initializer uses a different syntax.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
@@ -1901,6 +1923,18 @@ then read the parameter again. The arrow must return the same receiver.
 Replay the closure, receiver and parameter allocations and the write in
 that order. Reserve eighteen steps for the nested call; it does not
 consume those steps in the caller.
+
+For [ordinary enums](../EsmSplit/CoreJS/MachineEnumBody.lean),
+the fallback object inherits from `Object.prototype`. Check the
+initial absence of each key and require an absence promise for that
+key across every crossed statement. A numeric member like
+`e[e.low = 0] = "low"` needs both `low` and `"0"`. Check the inner
+write before using its result as the outer key. Each first write must
+leave all subsequent keys absent. Unrelated prototype properties can
+change. The [declaration proof](Operations/MachineEnumDeclaration.lean)
+replays the closure, receiver, parameter binding, writes and publication
+in the original region. It applies only while the binding holds
+`undefined` and the crossed statements cannot reach that region.
 
 For [division by a numeric literal](Operations/MachineDivision.lean),
 select a numeric member from the host promises that survive write
@@ -2090,6 +2124,15 @@ empty array paired with a nonempty one in either direction.
 The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
+
+For [a dense spread crossing a hook](fixtures/array_spread/reacquired.mjs),
+check each source array in the store reached by the earlier declarations.
+The hook must be unable to reach the source binding or the array.
+Check the native iterator and its `next` method, and require the
+native array iteration promise to seal both prototype descriptors
+across the hook. Reserve enough machine steps for every index and
+the final iterator result. A returning call therefore gives the same
+array contents; a stop can omit the private allocation.
 
 A stable property read and a call through that property have different
 machine costs. For example, reading the promised `Symbol.for` costs seven
