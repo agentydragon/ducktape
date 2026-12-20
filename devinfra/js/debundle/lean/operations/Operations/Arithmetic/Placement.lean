@@ -97,19 +97,6 @@ inductive Rows : State World.probe → List LinkedUnit → State World.probe →
 structure Budget (s : State World.probe) (us : List LinkedUnit) extends toPrefixBudget : MachinePrefix.PrefixBudget s us where
   rows : Rows s us next
 
-private def budget? (s : State World.probe) : (us : List LinkedUnit) → Option (Budget s us)
-  | [] => some ⟨.empty s, .nil⟩
-  | (id, .decl kind x e, env) :: us => do
-    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
-    let ⟨v,t,cost,h⟩ ← init? s env e
-    let next := {t.assign dest v with region := 0}
-    let rest ← budget? next us
-    let row : MachineDeclaration.Budget s (id, .decl kind x e, env) :=
-      ⟨cost+3, next, fun fuel w _ d => declBudget h bound lex w d fuel⟩
-    return ⟨.prepend row rest.toPrefixBudget, .cons (.decl h bound lex) rest.rows⟩
-  | _ => none
-
 /-- Build a one-row budget from a checked initializer at this state. Replay
 can use this constructor without rechecking syntax or repeating the machine proof. -/
 @[expose] def single {s mid : State World.probe} {env e v cost id dest kind x}
@@ -121,8 +108,21 @@ can use this constructor without rechecking syntax or repeating the machine proo
   ⟨.prepend step (.empty next), .cons (.decl h bound lex) .nil⟩
 
 /-- Check one declaration using the same derivation as the prefix checker. -/
-def singleton? (s : State World.probe) (u : LinkedUnit) : Option (Budget s [u]) :=
-  budget? s [u]
+def singleton? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s [u])
+  | (id, .decl kind x e, env) => do
+    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨_,_,_,h⟩ ← init? s env e
+    return single h bound lex
+  | _ => none
+
+def row? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .decl kind x e, env) => do
+    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨v,t,cost,h⟩ ← init? s env e
+    return ⟨cost+3, {t.assign dest v with region := 0}, fun fuel w _ d => declBudget h bound lex w d fuel⟩
+  | _ => none
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
   machine : ∀ w d fuel, Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
@@ -131,9 +131,9 @@ def check? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Co
   -- A closed product can move across a read even when the assignment
   -- lies entirely in the unchanged suffix.
   guard (us.any fun u => u.stmt matches .decl _ _ (.assign (.var _) _) | .decl _ _ (.binary ..))
-  let l ← budget? s us
-  let r ← budget? s vs
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? l.toPrefixBudget r.toPrefixBudget
+  let l ← MachinePrefix.prefixBudgetFor? row? s us
+  let r ← MachinePrefix.prefixBudgetFor? row? s vs
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? l r
   return ⟨⟨fun w => runs w trivial⟩⟩
 
 end EsmSplit.Approaches.Operations.ArithmeticPlacement

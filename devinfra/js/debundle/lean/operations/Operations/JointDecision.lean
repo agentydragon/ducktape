@@ -1,15 +1,11 @@
 module
 
 public import Operations.ConstantCallPlacement
-public import Operations.DenseDecision
-public import Operations.ForwardedClosure
 public import Operations.Machine.RegExpDispatch
 public import Operations.Machine.StringAppendPlacement
 public import Operations.StaticSegment
-public import Operations.RecordScalar
-public import Operations.RecordRotation
+public import Operations.Machine.Compose
 public import Operations.Machine.Capture
-public import Operations.Arithmetic.Placement
 public import Operations.PropertyRead
 
 public section
@@ -17,24 +13,6 @@ public section
 namespace EsmSplit.Approaches.Operations.JointDecision
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- Mixed plain records and arrays can cross several declarations. Require
-the same linked units and compare both actual prefixes, including the two
-fuel thresholds and the complete store. No spread or iterator is involved. -/
-def aggregates? (work : MachineFamily.Prepared p q)
-    (plan : Thunk (Option ExchangeScript.Plan))
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (fun _ => True) work) := do
-  guard (work.left.any (fun u => u.stmt matches .decl .const _ (.arr _)) &&
-    work.left.any (fun u => u.stmt matches .decl .const _ (.obj _)))
-  let _ ← plan.get
-  guard (unmatchedUnitIds work.left work.right).isEmpty
-  let start := work.pair.before.ready
-  let ⟨_, _, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
-  let ⟨_, _, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
-  let ⟨runs⟩ ← DenseDecision.pairTraces? left right
-  return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-    (fun w _ d fuel => runs w d (fuel+2))
 
 def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
@@ -79,32 +57,6 @@ def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)
   let comparison ← MachineStringAppendPlacement.check? work.pair.before.ready work.left work.right plan
   return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d n => comparison.machine w d (n+2))
-
-/-- Passing a closure through an identity function does not execute its body.
-Compare the allocation and parameter cell as part of the complete post-state. -/
-def forwarded? (work : MachineFamily.Prepared p q)
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (fun _ => True) work) := do
-  match work.left with
-  | [a,b] =>
-    let forwards := fun u : LinkedUnit => u.stmt matches .decl .const _ (.call (.var _) [.func _])
-    guard (forwards a || forwards b)
-    let _ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
-    let l ← ForwardedClosure.check? work.pair.before.ready work.left
-    let r ← ForwardedClosure.check? work.pair.before.ready work.right
-    let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? l r
-    return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-      (fun w _ d n => machine w trivial d (n+2))
-  | _ => none
-
-def lexical? (work : MachineFamily.Prepared p q)
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (fun _ => True) work) := do
-  let left ← MachinePrefix.lexicalBudget? work.pair.before.ready work.left
-  let right ← MachinePrefix.lexicalBudget? work.pair.before.ready work.right
-  let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
-  return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-    (fun w _ d n => machine w trivial d (n+2))
 
 end EsmSplit.Approaches.Operations.JointDecision
 

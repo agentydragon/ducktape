@@ -2296,7 +2296,7 @@ lean_proof_test(
         "Operations.ForwardedClosure",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ForwardedClosure.check?",
+        "EsmSplit.Approaches.Operations.ForwardedClosure.step?",
     ],
     deps = [
         ":operations_forwarded_closure",
@@ -2484,16 +2484,12 @@ lean_library(
     srcs = ["Operations/JointDecision.lean"],
     module_system = True,
     deps = [
-        ":operations_arithmetic_placement",
         ":operations_constant_call_placement",
-        ":operations_dense_decision",
-        ":operations_forwarded_closure",
         ":operations_machine_capture",
+        ":operations_machine_compose",
         ":operations_machine_regexp_dispatch",
         ":operations_machine_string_append_placement",
         ":operations_property_read",
-        ":operations_record_rotation",
-        ":operations_record_scalar",
         ":operations_static_segment",
     ],
 )
@@ -2504,7 +2500,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.JointDecision.append?",
         "EsmSplit.Approaches.Operations.JointDecision.capture?",
-        "EsmSplit.Approaches.Operations.JointDecision.lexical?",
+        "EsmSplit.Approaches.Operations.Compose.compare?",
         "EsmSplit.Approaches.Operations.JointDecision.regexp?",
     ],
     deps = [":operations_joint_decision"],
@@ -2950,6 +2946,20 @@ lean_library(
     srcs = ["Operations/Application/Profile.lean"],
     module_system = True,
     deps = [],
+)
+
+lean_library(
+    name = "operations_machine_compose",
+    testonly = False,
+    srcs = ["Operations/Machine/Compose.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_placement",
+        ":operations_dense_decision",
+        ":operations_forwarded_closure",
+        ":operations_machine_prefix",
+        ":operations_record_rotation",
+    ],
 )
 
 lean_library(
@@ -11250,23 +11260,11 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "operations_record_scalar",
-    testonly = False,
-    srcs = ["Operations/RecordScalar.lean"],
-    module_system = True,
-    deps = [
-        ":operations_joint_placement_machine",
-        ":operations_machine_prefix",
-        ":operations_reached_record",
-    ],
-)
-
 lean_proof_test(
     name = "record_scalar_axioms_test",
-    modules = ["Operations.RecordScalar"],
-    required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.machine"],
-    deps = [":operations_record_scalar"],
+    modules = ["Operations.Machine.Compose"],
+    required_theorems = ["EsmSplit.Approaches.Operations.Compose.check?"],
+    deps = [":operations_machine_compose"],
 )
 
 executable_test(
@@ -11274,7 +11272,7 @@ executable_test(
     src = "Operations/Test/RecordScalarTest.lean",
     module_system = True,
     deps = [
-        ":operations_record_scalar",
+        ":operations_machine_compose",
         ":operations_schedule",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
@@ -11286,7 +11284,7 @@ executable_test(
     src = "Operations/Test/RecordPrefixTest.lean",
     module_system = True,
     deps = [
-        ":operations_record_scalar",
+        ":operations_machine_compose",
         ":operations_schedule",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_exchange_script",

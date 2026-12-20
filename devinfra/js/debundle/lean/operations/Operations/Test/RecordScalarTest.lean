@@ -1,6 +1,6 @@
 module
 
-import Operations.RecordScalar
+import Operations.Machine.Compose
 import Operations.Startup.Transfer
 import Operations.Schedule
 import EsmSplit.CoreJS.ExchangeScript
@@ -23,7 +23,7 @@ private def refuses (p q : Program) (why : String) : IO Unit := do
   let boundary := Thunk.mk fun _ => do
     let ⟨empty, _, exports⟩ ← (checkLinkBoundary pair rows).toOption
     return ⟨MachineFamily.Boundary.mk exports empty⟩
-  if (RecordScalar.check? work (ExchangeScript.scriptFor rows.before.units rows.after.units) boundary).isSome then
+  if (Compose.check? work boundary).isSome then
     throw (IO.userError why)
 
 public def main : IO Unit := do
@@ -39,17 +39,14 @@ public def main : IO Unit := do
     unless steps == some [0] do
       throw (IO.userError "unexpected record exchange position")
     let published ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .exchanged _ (.recordScalar _) _ _ := published | throw (IO.userError "record witness bypassed")
     let .behavioral .allOutcomes _ (.machine _) := published.proof
       | throw (IO.userError "changed the unconditional record route")
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-    let some (saved,⟨witness⟩) := RecordScalar.check? work steps boundary | throw (IO.userError "record exchange missed")
-    have _ := witness.machine
+    let some saved := Compose.check? work boundary | throw (IO.userError "record exchange missed")
     have _ := saved.checked.before World.probe trivial []
-    if (RecordScalar.check? work (some []) boundary).isSome ||
-        (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then
-      throw (IO.userError "lost script or boundary check")
+    if (Compose.check? work (Thunk.mk fun _ => none)).isSome then
+      throw (IO.userError "lost boundary check")
     for us in [work.left,work.right] do
       let .fuel := Machine.runUnits 17 us ready | throw (IO.userError "record finished early")
       let .ok () machine := Machine.runUnits 18 us ready | throw (IO.userError "record failed at 18")
@@ -59,9 +56,22 @@ public def main : IO Unit := do
       let some f := ReachedRecord.field? machine addr u.env "record" "x" | throw (IO.userError "lost own x")
       unless f.value == .num 1 do throw (IO.userError "wrong own x")
   let dup := record (props ++ [.init (.str "x") (.num 9)])
-  refuses (entry [dup,marker]) (split dup) "accepted duplicate key outside the legacy literal-record rule"
+  -- DataProperty redefinition keeps the last value. Check both the
+  -- generalized acceptance and the live descriptor, not a syntax guard.
+  let pair ← IO.ofExcept (checkProbePair (entry [dup,marker]) (split dup))
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  let some ⟨_⟩ := Compose.compare? pair.before.ready work.left work.right
+    | throw (IO.userError "lost duplicate data property")
+  for us in [work.left,work.right] do
+    let .ok () final := Machine.runUnits 24 us pair.before.ready | throw (IO.userError "duplicate data failure")
+    let some u := us.find? (·.id == 0) | throw (IO.userError "missing duplicate row")
+    let some dest := u.env.vars.lookup "record" | throw (IO.userError "missing record cell")
+    let some ⟨some (.obj addr),_⟩ := final.cellAt dest | throw (IO.userError "missing object")
+    let some field := ReachedRecord.field? final addr u.env "record" "x" | throw (IO.userError "missing x")
+    unless field.value == .num 9 do throw (IO.userError "lost the final write to x")
   let dependent := record [.init (.str "x") (.var "moved")]
   refuses (entry [dependent,marker]) (split dependent) "accepted a read before its initializer"
   refuses original (split (record [.init (.str "x") (.num 2)])) "accepted changed candidate initializer"
-  let before : Nat × Stmt := (2,.decl .const "prior" (.obj []))
-  refuses (entry [before,r,marker]) (entry [before,marker,r]) "generalized a ready-state witness past an unchecked allocation"
+  let before : Nat × Stmt := (2,.decl .const "prior" (.call (.var "marker") []))
+  refuses (entry [before,r,marker]) (entry [before,marker,r]) "generalized a ready-state witness past an unchecked call"

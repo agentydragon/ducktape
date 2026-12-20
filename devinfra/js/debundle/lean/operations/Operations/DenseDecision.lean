@@ -257,6 +257,11 @@ private def step? (plain : Bool) (s : State World.probe) (tables : List Addr) :
     return ⟨{t with region := 0}, cost, tables, texts, ⟨.discard value⟩⟩
   | _ => none
 
+/-- A plain aggregate needs no iterator assumption or earlier spread table. -/
+def plainRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) := do
+  let ⟨t, cost, _, _, ⟨step⟩⟩ ← step? true s [] u
+  return ⟨cost, t, fun fuel w _ d => step.machine w d fuel⟩
+
 /-- For a renamed single spread, retain the strings read by that row
 from this execution. The other schedule supplies its own snapshot. -/
 private def traceWith? (plain : Bool) (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
@@ -271,11 +276,6 @@ private def traceWith? (plain : Bool) (watch : Option Nat) (s : State World.prob
     return ⟨last, max cost price, retained, seen, ⟨.cons first rest⟩⟩
 
 def trace? := @traceWith? false
-
-/-- Compare the exact prefix without consulting iterator contracts. A read
-must succeed at its own position in each original schedule. -/
-def plainTrace? (s : State World.probe) (us : List LinkedUnit) :=
-  traceWith? true none s [] us
 
 private def copy (u : LinkedUnit) : Bool :=
   match u.stmt with

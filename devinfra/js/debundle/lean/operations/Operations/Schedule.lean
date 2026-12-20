@@ -147,14 +147,10 @@ inductive RetainedAppend (a b : Program) : Prop where
 inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
   | ordinary (result : ExchangeResult ps a b)
   | record (hit : CheckedRecord ps a b)
-  | recordScalar (hit : ∃ work : MachineFamily.Prepared a b, ∃ _ : JointPlacement.Saved (fun _ => True) work,
-      RecordScalar.Witness work.pair.before.ready work.left work.right)
   | retained (hit : RetainedAppend a b)
   | seed (hit : ∃ pair : CheckedProbePair a b, SeedReadPivot.Checked pair)
 
 def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
-  | .recordScalar hit => ⟨.allOutcomes, by obtain ⟨_, saved, _⟩ := hit; exact saved.boundary.exported,
-      .machine (by obtain ⟨_, saved, _⟩ := hit; exact restrictFamily saved.checked (fun _ _ => trivial))⟩
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
       .machine (by obtain ⟨_, h⟩ := hit; exact ⟨h.exports, fun w _ => h.machine.before w⟩)⟩
@@ -169,7 +165,6 @@ abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result
 def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
     (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : ExchangeChoice qs a b :=
   match choice with
-  | .recordScalar hit => .recordScalar hit
   | .seed hit => .seed hit
   | .retained hit => .retained hit
   | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
@@ -318,14 +313,8 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return .ofMachinePlacement swap saved
   if let some placed := JointDecision.capture? promises work compact savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
-  if let some placed := JointDecision.forwarded? work savedBoundary then
+  if let some placed := Compose.check? work savedBoundary then
     return .ofMachinePlacement swap placed
-  if let some placed := JointDecision.lexical? work savedBoundary then
-    return .ofMachinePlacement swap placed
-  if let some ⟨rows⟩ := ArithmeticPlacement.check? pair.before.ready work.left work.right then
-    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
-        (fun w _ d n => rows.machine w d (n+2)) then
-      return .ofMachinePlacement swap saved
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.append? work plan savedBoundary then
@@ -340,13 +329,6 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
       return .exchanged swap (.retained (.found saved rows)) none (.machine saved.checked.unconditional)
-  let singleton := compact.get.bind fun steps =>
-    if steps.length == 1 then some (steps.take 1) else none
-  if let some (saved, ⟨rows⟩) := RecordScalar.check? work singleton savedBoundary then
-    return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
-      (.machine saved.checked.unconditional)
-  if let some placed := JointDecision.aggregates? work compact savedBoundary then
-    return .ofMachinePlacement swap placed
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then

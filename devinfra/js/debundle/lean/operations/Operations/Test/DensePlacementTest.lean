@@ -46,9 +46,8 @@ private def plainAggregates : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair source candidate)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
-    let plan := Thunk.mk fun _ => ExchangeScript.planFor rows.before.units rows.after.units
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let found := JointDecision.aggregates? work plan (Thunk.mk fun _ => some ⟨⟨exported, empty⟩⟩)
+    let found := Compose.check? work (Thunk.mk fun _ => some ⟨⟨exported, empty⟩⟩)
     unless found.isSome == expect do throw (IO.userError "wrong plain record/array exchange")
 
 /-- Extract three copies across both a local marker and an allocation
