@@ -585,6 +585,7 @@ private structure AuthoredPublication
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
+  inventory : SelectorRealization.ExactFiles authored tree
   requests : ∃ rows, SelectorRealization.declaredRequests inputs bindings = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
   staged : SelectorRealization.Staged authored run plan tree actual
@@ -626,6 +627,7 @@ private def verifyAuthored {ps entry}
         throw (IO.userError "accepted callback IDs differ from the retained selector operations")
       return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
   return fun tree actual read fullDecode report => do
+    let ⟨inventory⟩ ← SelectorRealization.checkFiles authored tree
     let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
     let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree actual read
       (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
@@ -633,7 +635,7 @@ private def verifyAuthored {ps entry}
     let ⟨verified⟩ ← if full : files.standIns = [] then
         pure (PLift.up ((staged.files full).readback report.matched))
       else names.state.checkReadback read report.matched
-    return ⟨⟨resolved.emitted requests, staged, by
+    return ⟨⟨inventory, resolved.emitted requests, staged, by
       intro config selected
       obtain ⟨route, certified, full, pinned⟩ := permitted config selected
       obtain ⟨v, shared⟩ := report.registered config selected

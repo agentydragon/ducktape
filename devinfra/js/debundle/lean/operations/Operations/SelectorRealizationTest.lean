@@ -105,6 +105,13 @@ private def suite (root : System.FilePath) : IO Unit := do
       let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] layout)
       let ⟨read⟩ ← IO.ofExcept (checkRequests layout tree)
       have _ := declared.emitted read
+      let _ ← IO.ofExcept (checkFiles [chosen] tree)
+      if (checkFiles [chosen, chosen] tree).isOk then
+        throw (IO.userError "accepted duplicate owner destinations")
+      if (checkFiles [chosen] { tree with files := tree.files.insert "stale.mjs" parsed.program }).isOk then
+        throw (IO.userError "accepted an unrequested output")
+      if (checkFiles [chosen] { tree with files := tree.files.erase "main/right.mjs" }).isOk then
+        throw (IO.userError "accepted a missing owner")
       -- The two equal constants commute. Only the exact request order
       -- distinguishes these layouts, including extra bare edges.
       for row in ( [[.module "right", .module "left"], [.module "left"],

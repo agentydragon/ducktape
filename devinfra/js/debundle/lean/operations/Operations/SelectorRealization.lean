@@ -101,6 +101,27 @@ theorem PreservesRequests.emitted {inputs bindings layout tree}
   obtain ⟨rows, found, same⟩ := resolved
   exact ⟨rows, found, fun pair mem => physical pair (same.mem_iff.mp mem)⟩
 
+/-- Keep all input modules, including untouched dependencies, and add one
+destination for each requested owner. Do not consult the output plan. -/
+def inventory (sources : List (SelectorResolution.Checked input)) : List String :=
+  input.files.toList.map (·.1.name) ++
+    sources.flatMap fun source =>
+      (requestedOwners [source]).eraseDups.map fun (chunk, owner) =>
+        moduleTarget source.chunk.file chunk owner
+
+structure ExactFiles (sources : List (SelectorResolution.Checked input)) (tree : Readback) : Prop where
+  unique : (inventory sources).Nodup
+  exact : (inventory sources).Perm tree.files.keys
+
+def checkFiles (sources : List (SelectorResolution.Checked input)) (tree : Readback) :
+    Except String (PLift (ExactFiles sources tree)) := do
+  let expected := inventory sources
+  let .isTrue unique := (inferInstance : Decidable expected.Nodup) |
+    throw "duplicate authored output path"
+  let .isTrue same := (inferInstance : Decidable (expected.Perm tree.files.keys)) |
+    throw "staged file inventory differs from input modules and requested owners"
+  return ⟨⟨unique, same⟩⟩
+
 /-- Require real source scans and collision claims from precisely the retained owners.
 A keep-going move subset can have fewer aliases than the original attempt. -/
 def facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
