@@ -60,6 +60,8 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
     throw (IO.userError "accepted unequal checkpoints")
   let op := Operation.batch moves rows .checked
   let next ← IO.ofExcept ((s.apply op []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof |
+    throw (IO.userError "missing saved WeakMap observation and startup script")
   unless next.layout.strength == .upToStop && next.layout.moves == s.layout.moves ++ moves do
     throw (IO.userError "weak batch did not install")
   let ((preview, levels), refused) := applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (s, #[]) [op]

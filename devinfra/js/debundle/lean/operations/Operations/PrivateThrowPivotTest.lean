@@ -41,6 +41,7 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script _ steps) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
+  let .observation _ := result.result.evidence | throw (IO.userError "missing saved throw observation")
   let steps := steps.materialize
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
@@ -139,8 +140,10 @@ private def arrayBoundary : IO Unit := do
   unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
   let script := steps.materialize
   unless script == some [0] do throw (IO.userError "expected a single array exchange")
-  if (CheckedSchedule.mk pair checked.proof).preview?.isSome then
-    throw (IO.userError "accepted a declaration with a different budget")
+  let .observation _ := choice.result.evidence | throw (IO.userError "missing array observation")
+  let some proof := (CheckedSchedule.mk pair checked.proof).preview? |
+    throw (IO.userError "missing sufficient-budget comparison")
+  if proof.family?.isSome then throw (IO.userError "unequal budgets supplied deployment checkpoints")
   match src : Machine.runProgram World.probe [] 4 p, dst : Machine.runProgram World.probe [] 4 q with
   | .throw (.bool true) s, .fuel =>
     have _different : ¬ EndingsAt (Machine.runProgram World.probe [] 4 p) (Machine.runProgram World.probe [] 4 q) := by

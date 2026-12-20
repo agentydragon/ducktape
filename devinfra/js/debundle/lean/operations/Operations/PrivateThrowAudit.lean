@@ -2,6 +2,8 @@ module
 
 public import Operations.PrivateThrowEntry
 public import Operations.SharedPrefix
+public import Operations.MachinePrefix
+public import EsmSplit.CoreJS.VisibleFrameCheck
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 public section
@@ -17,22 +19,26 @@ theorem ExitFrame.paired (frame : ExitFrame v s t) : Paired (.throw v s) (.throw
   obtain ⟨_, h, hv⟩ := frame
   exact ⟨v, s, t, rfl, rfl, h.snapshot_eq hv⟩
 
-/-- Only the fresh linked entry uses the new world's initial host state.
-The two pure rows preserve the entry queue and callback errors on either path. -/
+/-- Fresh links install the same display and host state in each world.
+A checked prefix must account for every other field of the reached state. -/
+private theorem ExitFrame.atEntry {s t : State World.probe} (frame : ExitFrame v s t)
+    (w : World) (d : Display) : ExitFrame v (linkState w d s) (linkState w d t) := by
+  obtain ⟨A, h, hv⟩ := frame
+  refine ⟨A, ⟨?_, h.out, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
+  · simp only [linkState, h.world]
+  · simp [linkState]
+  · simp [linkState]
+  · intro a b ha edge
+    apply h.closed a b ha
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell found mem
+
 private theorem Rows.atEntry {s : State World.probe} (rows : Rows s us vs) (w : World) (d : Display) :
     Rows (linkState w d s) us vs := by
   cases rows with
   | swap thrown written bound fresh frame target =>
-    obtain ⟨A, h, hv⟩ := frame
-    refine .swap thrown written bound fresh ?_ target
-    refine ⟨A, ⟨rfl, rfl, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
-    · simp [linkState]
-    · simp [linkState]
-    · intro a b ha edge
-      apply h.closed a b ha
-      cases edge with
-      | obj found mem => exact .obj found mem
-      | cell found mem => exact .cell found mem
+    exact .swap thrown written bound fresh (frame.atEntry w d) target
 
 private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
     (t : State w) (i k : Nat) (reader : Env) :
@@ -122,6 +128,56 @@ theorem Checked.equivalent {pair : CheckedProbePair p q} (h : Checked pair) (ps 
   obtain ⟨_,_,_,left,right,same⟩ := h.exits w d
   rw [Machine.Suspending.reaches_iff left, Machine.Suspending.reaches_iff right]
   simp only [Observes, same]
+
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
+/-- A checked initializer can take longer than the throw. Compare the
+two terminal observations at sufficient fuel, without requiring the
+short runs to line up. -/
+theorem pairedEquivalent (pair : CheckedProbePair p q) (ps : List HostPromise) (k : Nat)
+    (runs : ∀ w d, Paired (Machine.runUnits k (unitsOf pair.before.linked) (linkState w d pair.before.ready))
+      (Machine.runUnits k (unitsOf pair.after.linked) (linkState w d pair.after.ready))) :
+    Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q := by
+  have exits (w : World) (d : Display) :
+      ∃ v s t, Machine.Suspending.Ends w d p (.throw v s) ∧
+        Machine.Suspending.Ends w d q (.throw v t) ∧ snapshot s v = snapshot t v := by
+    obtain ⟨v,s,t,left,right,same⟩ := runs w d
+    refine ⟨v,s,t, ⟨k, ?_, by simp⟩, ⟨k, ?_, by simp⟩, same⟩
+    · simp only [Machine.runProgram, M.bind_apply, link_from_probe pair.before w d, left]
+    · simp only [Machine.runProgram, M.bind_apply, link_from_probe pair.after w d, right]
+  constructor
+  · intro w _ d t
+    obtain ⟨_,_,_,l,r,_⟩ := exits w d
+    exact iff_of_false (fun h => by cases l.unique h) (fun h => by cases r.unique h)
+  · intro exit w _ d obs
+    obtain ⟨_,_,_,l,r,same⟩ := exits w d
+    rw [Machine.Suspending.reaches_iff l, Machine.Suspending.reaches_iff r]
+    simp only [Observes, same]
+
+/-- Run the moved initializer in its own environment. Only accept a
+literal throw when the actual allocation and write stay private. -/
+def prefix? (pair : CheckedProbePair p q) (ps : List HostPromise) (steps : Option (List Nat)) :
+    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  guard (steps == some [0])
+  let ⟨initial⟩ ← StateMatch.probe pair.before.ready pair.after.ready
+  match left : unitsOf pair.before.linked with
+  | [(i,.throw arg,reader),u] =>
+    let ⟨v,thrown⟩ ← arg.literalValue?.attach
+    let ⟨target⟩ ← (MachineExchange.checkOrdered [u,(i,.throw arg,reader)] (unitsOf pair.after.linked)).toOption
+    let init ← MachinePrefix.ordinary? false pair.before.ready u
+    let ⟨frame⟩ ← (VisibleFrame.check (fun n => n.addr.region == globalObject.region) [] [v]
+      {pair.before.ready with region := i+1} {init.next with region := i+1}).toOption
+    have hidden : ExitFrame v {pair.before.ready with region := i+1} {init.next with region := i+1} :=
+      ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
+    return ⟨by
+      apply pairedEquivalent pair ps (init.threshold+4)
+      intro w d
+      rw [left, ← initial, ← target.runs w (init.threshold+2)]
+      have moved := init.run (init.threshold+4) w trivial d
+      rw [ite_eq_right (by omega)] at moved
+      simp only [Machine.runUnits, M.bind_apply, machineStop thrown, moved]
+      exact (hidden.atEntry w d).paired⟩
+  | _ => none
 
 end EsmSplit.Approaches.Operations.PrivateThrow
 end

@@ -11933,9 +11933,11 @@ lean_library(
     srcs = ["Operations/PrivateThrowAudit.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_prefix",
         ":operations_private_throw_entry",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_visible_frame_check",
     ],
 )
 
@@ -11955,6 +11957,8 @@ lean_proof_test(
     name = "private_throw_audit_axioms_test",
     modules = ["Operations.PrivateThrowAudit"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.PrivateThrow.pairedEquivalent",
+        "EsmSplit.Approaches.Operations.PrivateThrow.prefix?",
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.equivalent",
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endingsAt",
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endings",
