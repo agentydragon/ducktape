@@ -1155,12 +1155,35 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_class_parent_lookup",
+    srcs = ["EsmSplit/CoreJS/ClassParentLookup.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_own_data_read",
+        ":corejs_runtime_class_ops",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_class_parent_lookup_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_class_parent_lookup"],
+)
+
+lean_proof_test(
+    name = "corejs_class_parent_lookup_axioms_test",
+    modules = ["EsmSplit.CoreJS.ClassParentLookup"],
+    required_theorems = ["CoreJS.classParents_ownPrototype"],
+    deps = [":corejs_class_parent_lookup"],
+)
+
+lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
     module_system = True,
     deps = [
         ":corejs_class_origin",
-        ":corejs_own_data_read",
+        ":corejs_class_parent_lookup",
     ],
 )
 
@@ -2053,6 +2076,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
     module_system = True,
     deps = [
+        ":corejs_guarded_property_write",
         ":corejs_move_local",
         ":corejs_reachability",
     ],
@@ -3234,14 +3258,53 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_enum_first_write",
+    srcs = ["EsmSplit/CoreJS/EnumFirstWrite.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_frame",
+        ":corejs_guarded_property_write",
+        ":corejs_ordinary_enum_admission",
+        ":corejs_property_read_footprint",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_enum_first_write_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_enum_first_write"],
+)
+
+lean_library(
+    name = "corejs_machine_enum_body",
+    srcs = ["EsmSplit/CoreJS/MachineEnumBody.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_enum_first_write",
+        ":corejs_fresh_cell",
+        ":corejs_machine_call",
+        ":corejs_machine_expression",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_enum_body_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEnumBody"],
+    required_theorems = [
+        "CoreJS.OrdinaryEnum.Body.evaluates",
+        "CoreJS.OrdinaryEnum.Factory.evaluates",
+        "CoreJS.OrdinaryEnum.Factory.invoke",
+    ],
+    deps = [":corejs_machine_enum_body"],
+)
+
+lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
     module_system = True,
     deps = [
+        ":corejs_enum_first_write",
         ":corejs_fresh_enum",
-        ":corejs_guarded_property_write",
-        ":corejs_ordinary_enum_admission",
-        ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
 )
@@ -3274,12 +3337,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_fresh_receiver",
+    srcs = ["EsmSplit/CoreJS/FreshReceiver.lean"],
+    module_system = True,
+    deps = [":corejs_region_local"],
+)
+
+lean_proof_test(
+    name = "corejs_fresh_receiver_axioms_test",
+    modules = ["EsmSplit.CoreJS.FreshReceiver"],
+    required_theorems = [
+        "CoreJS.FreshPropertyWrite.firstWrite",
+        "CoreJS.FreshPropertyWrite.local_allocate",
+        "CoreJS.FreshPropertyWrite.setFrom_nullProto",
+    ],
+    deps = [":corejs_fresh_receiver"],
+)
+
+assert_no_deps(
+    name = "corejs_fresh_receiver_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_fresh_receiver"],
+)
+
+lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_allocation_shape",
+        ":corejs_fresh_receiver",
         ":corejs_ready_completion",
         ":corejs_scope_kernel",
     ],

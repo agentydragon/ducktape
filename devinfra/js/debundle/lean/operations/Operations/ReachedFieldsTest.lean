@@ -180,7 +180,81 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
+private def memberAcrossArray : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
+      "const DEFAULT = FONT.code; export { DEFAULT, SIZES };"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.machine _) _ := next.layout.proof
+    | throw (IO.userError "expected an exact saved machine proof for the member read")
+
 public def main : IO Unit := do
+  let reader := "const table = { first: 'one', second: 'two' }; " ++
+    "class Reader { static mode() { return 'reader'; } read() { return table.second; } } "
+  let rows := "report(1); const rows = [[table.first], [table.second]]; export { rows }; "
+  insertion (reader ++ "class Child extends Reader { constructor() { super(); } } " ++
+    "report(0); class OtherChild extends Reader {} " ++ rows ++ "export { Child, OtherChild };") [0,6]
+  insertion (reader ++ "class FieldReader { value = table.second; } report(0); " ++
+    "class Child extends FieldReader {} class OtherChild extends Reader {} " ++ rows ++
+    "const values = [new Child().value, new OtherChild().read()]; export { values };") [0,7]
+  let factory := "function makeAction(guard, read) { function run() { return guard() ? read() : null; } " ++
+    "return { guard, run, readLater: () => read() }; } "
+  insertion (factory ++ "const table = { first: 'one', second: 'two' }; " ++
+    "const action = makeAction(() => true, () => table.second); report(0); " ++
+    "const rows = [[table.first], [table.second]]; const value = action.run(); export { rows, value };") [1,4]
+  insertion (factory ++ "const left = { text: 'left' }; const right = { text: 'right' }; " ++
+    "const action = makeAction(() => left.text, () => right.text); report(0); " ++
+    "const leftRows = [[left.text]]; const rightRows = [[right.text]]; const value = action.run(); " ++
+    "export { leftRows, rightRows, value };") [1,2,5,6]
+  insertion ("function describe() { return table.large; } const table = { small: 's', large: 'l' }; " ++
+    "const seen = new Set([table.small, table.large]); const chosen = [[table.large]]; " ++
+    "export { chosen };") [1,3]
+  insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
+    "record('start'); const label = 'area'; function describe() { return label; } " ++
+    "var events; function record(event) { events = (events || '') + event; } " ++
+    "export { describe, area, events };") [4,5]
+  insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
+    "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
+    "export { Kind };") [2] [.objectPrototypeOwnAbsent "first", .objectPrototypeOwnAbsent "second", .ecmascript]
+  insertion ("hook('before'); var Kind = (e => (e[e.low = 0] = 'low', e[e.high = 4.5] = 'high', e))" ++
+    "(Kind || {}); export { Kind };") [1]
+    [.objectPrototypeOwnAbsent "low", .objectPrototypeOwnAbsent "0", .objectPrototypeOwnAbsent "high",
+      .objectPrototypeOwnAbsent "4.5", .ecmascript]
+  insertion ("export const events = []; function hook(...args) { events.push(args); } " ++
+    "hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [3,4] [.nativeArrayIteration]
+  insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
+  insertion ("const table = { first: '__proto__', second: 'two' }; " ++
+    "const index = { [table.first]: 'first', [table.second]: 'second' }; report(0); " ++
+    "const rows = [[table.first],[table.second]]; export { index, rows };") [0,3]
+  insertion ("const table = { first: 'one', second: 'two' }; " ++
+    "class Reader { read() { return table.second; } } report(0); " ++
+    "const rows = [[table.first],[table.second]]; export { Reader, rows };") [0,3]
+  insertion ("const read = () => value; const keys = new WeakSet([]); " ++
+    "const sample = () => value; const value = 7; export { read, sample };") [2,3] [.ecmascript]
+  insertion ("console.log('before'); var observer = n => helper(n); var alias = observer; " ++
+    "console.log('between'); var helper = n => n * 2; export { alias, helper };") [4]
+  insertion ("report(0); const table = [{ id: 'first', items: ['a', 'b'] }]; " ++
+    "const describe = row => row.id + ':' + row.items.length; " ++
+    "class Point { constructor(x) { this.x = x; } double() { return new Point(this.x * 2); } } " ++
+    "export { table, describe, Point };") [1,2,3]
+  memberAcrossArray
+  insertion ("console.log('before'); var observer = n => helper(n); var unrelated = () => 3; " ++
+    "console.log('between'); var helper = n => n * 2; export { observer, unrelated, helper };") [4]
+  insertion ("class Reader { make() { return new Item(); } } " ++
+    "!(function () { globalThis.seen = 'prologue'; })(); class Item { value = 17; } " ++
+    "export { Reader, Item };") [0,2]
+  insertion ("const reader = n => helper(n); !(function () { globalThis.seen = 'prologue'; })(); " ++
+    "const helper = n => n + 7; export { reader, helper };") [0,2]
+  insertion ("const names = ['alpha', 'beta']; const prefix = 'item'; class Catalog { " ++
+    "static [prefix + 'Count'] = names.length; *[Symbol.iterator]() { yield names; } } " ++
+    "const empty = {}; export { Catalog, empty, names };") [0,3]
+  insertion ("report(0); const left = { label: 'start' }; const right = { label: 'end' }; " ++
+    "const unused = 0; const chosen = [[left.label, right.label]]; export { chosen };") [1,2,4]
   insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
     "var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes };") [0,1,3]
   insertion ("report('props'); var font = { virgil: 1, excalifont: 5 }, rough = { artist: 1 }, " ++
@@ -208,6 +282,18 @@ public def main : IO Unit := do
   insertion "const marker = ':'; class Missing extends Error {} console.log(marker, Missing);" [1]
   insertion ("const first = 'a'; const second = 'b'; " ++
     "var Kind = (e => (e.enumMember = 'label', e))(Kind || {}); console.log(first, second, Kind);") [2]
+  insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
+    "const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
+    "export { table };") [1]
+  for kind in ["const", "var"] do
+    insertion ("const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
+      "!(function () { globalThis.seen = 'prologue'; })(); " ++
+      kind ++ " describe = (row) => row.id + ':' + row.items.length; export { describe, table };") [0,2]
+  insertion ("console.log('before'); const label = ({ __proto__: null }.enumMember = 'label'); " ++
+    "export { label };") [1]
+  for arg in ["{ __proto__: null }","Kind || { __proto__: null }"] do
+    insertion ("console.log('before'); var Kind = (e => (e.enumMember = 'label', e))(" ++
+      arg ++ "); console.log(Object.hasOwn(Kind, 'enumMember')); export { Kind };") [1]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]

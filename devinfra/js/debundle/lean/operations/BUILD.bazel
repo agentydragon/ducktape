@@ -4664,11 +4664,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_array_argument",
+    testonly = False,
+    srcs = ["Operations/MachineArrayArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_path_array",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_array_argument_axioms_test",
+    modules = ["Operations.MachineArrayArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineArrayArgument.reduce",
+        "EsmSplit.Approaches.Operations.MachineArrayArgument.frame",
+    ],
+    deps = [":operations_machine_array_argument"],
+)
+
+lean_library(
     name = "operations_machine_path_array",
     testonly = False,
     srcs = ["Operations/MachinePathArray.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_dense_spread",
         ":operations_machine_object",
         ":operations_machine_projection",
         ":operations_ordered_execution",
@@ -4706,6 +4728,121 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_enum_declaration",
+    testonly = False,
+    srcs = ["Operations/MachineEnumDeclaration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer",
+        "//devinfra/js/debundle/lean:corejs_machine_enum_body",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_enum_declaration_axioms_test",
+    modules = ["Operations.MachineEnumDeclaration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.completes",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.localAction",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.reduce",
+    ],
+    deps = [":operations_machine_enum_declaration"],
+)
+
+lean_library(
+    name = "operations_machine_fresh_enum",
+    testonly = False,
+    srcs = ["Operations/MachineFreshEnum.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_null_receiver",
+        "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_fresh_enum_axioms_test",
+    modules = ["Operations.MachineFreshEnum"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineFreshEnum.body",
+        "EsmSplit.Approaches.Operations.MachineFreshEnum.invoke",
+        "EsmSplit.Approaches.Operations.MachineFreshEnum.evaluates",
+        "EsmSplit.Approaches.Operations.MachineFreshEnum.replay",
+        "EsmSplit.Approaches.Operations.MachineFreshEnum.plan?",
+    ],
+    deps = [":operations_machine_fresh_enum"],
+)
+
+lean_library(
+    name = "operations_machine_null_receiver",
+    testonly = False,
+    srcs = ["Operations/MachineNullReceiver.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_nested_array",
+        "//devinfra/js/debundle/lean:corejs_allocation_shape",
+        "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_fresh_receiver",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_null_receiver_axioms_test",
+    modules = ["Operations.MachineNullReceiver"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.literalStep",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.assignment",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.replay",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.plan?",
+    ],
+    deps = [":operations_machine_null_receiver"],
+)
+
+lean_library(
+    name = "operations_machine_derived",
+    testonly = False,
+    srcs = ["Operations/MachineDerived.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_nested_array",
+        "//devinfra/js/debundle/lean:corejs_class_parent_lookup",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_derived_axioms_test",
+    modules = ["Operations.MachineDerived"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDerived.parent?",
+        "EsmSplit.Approaches.Operations.MachineDerived.buildWorld",
+        "EsmSplit.Approaches.Operations.MachineDerived.localBuild",
+        "EsmSplit.Approaches.Operations.MachineDerived.plan?",
+    ],
+    deps = [":operations_machine_derived"],
+)
+
+lean_library(
+    name = "operations_machine_factory",
+    testonly = False,
+    srcs = ["Operations/MachineFactory.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_nested_array",
+        "//devinfra/js/debundle/lean:corejs_factory_scope",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_factory_axioms_test",
+    modules = ["Operations.MachineFactory"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineFactory.plan?"],
+    deps = [":operations_machine_factory"],
+)
+
+lean_library(
     name = "operations_machine_nested_array",
     testonly = False,
     srcs = ["Operations/MachineNestedArray.lean"],
@@ -4720,6 +4857,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineNestedArray.cons",
         "EsmSplit.Approaches.Operations.MachineNestedArray.array",
         "EsmSplit.Approaches.Operations.MachineNestedArray.elements?",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.record",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.fields?",
         "EsmSplit.Approaches.Operations.MachineNestedArray.plan?",
     ],
     deps = [":operations_machine_nested_array"],
@@ -5946,11 +6085,17 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_host_rotation",
+        ":operations_machine_array_argument",
         ":operations_machine_base_class",
         ":operations_machine_collection",
+        ":operations_machine_derived",
         ":operations_machine_division",
+        ":operations_machine_enum_declaration",
+        ":operations_machine_factory",
         ":operations_machine_freeze",
+        ":operations_machine_fresh_enum",
         ":operations_machine_nested_array",
+        ":operations_machine_null_receiver",
         ":operations_machine_path_array",
         ":operations_machine_path_record",
         ":operations_machine_schedule",

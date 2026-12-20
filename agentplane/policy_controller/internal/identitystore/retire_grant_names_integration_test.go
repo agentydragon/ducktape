@@ -54,9 +54,7 @@ func TestRetireGrantNames(t *testing.T) {
 	if err != nil || before.Revision != records[1].Revision {
 		t.Fatalf("migration 25 changed mixed grant: %+v, %v", before, err)
 	}
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 26)
 	for _, original := range records {
 		got, err := store.Policy(ctx, original.Kind, original.Name)
 		if err != nil {
@@ -78,5 +76,50 @@ func TestRetireGrantNames(t *testing.T) {
 		if string(got.Object) != want {
 			t.Fatalf("%s: got %s, want %s", original.Name, got.Object, want)
 		}
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	pruned, err := store.Policy(ctx, Binding, "mixed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`{"metadata":{"labels":{"agentplane.allegedly.works/identity-uid":%[1]q}},"spec":{"expiresAt":"2030-12-01T00:00:00Z","policySetRefs":[{"uid":%[2]q}],"subject":{"identity":{"uid":%[1]q}}},"status":{"opaque":1.00}}`, owner.UID, set.UID)
+	if string(pruned.Object) != want || pruned.Revision != before.Revision+3 {
+		t.Fatalf("unexpected pruned grant: %+v, %s", pruned, pruned.Object)
+	}
+}
+
+func TestRetireSessionTargetNames(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 27)
+	store := &Store{db: db}
+	owner, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeSet := func(name string, pin uuid.UUID) PolicyRecord {
+		obj := fmt.Sprintf(`{"spec":{"rules":[{"targetIdentity":{"name":"agent","uid":%q},"type":"session_access"}]},"status":{"opaque":1.00}}`, pin)
+		return PolicyRecord{Kind: Set, Name: name, UID: uuid.New(), Object: json.RawMessage(obj)}
+	}
+	valid, stale := makeSet("current", owner.UID), makeSet("stale", uuid.New())
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error {
+		if err := tx.Insert(&valid); err != nil {
+			return err
+		}
+		return tx.Insert(&stale)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	migratetest.UpTo(t, db, schema, 28)
+	got, err := store.Policy(ctx, Set, valid.Name)
+	want := fmt.Sprintf(`{"spec":{"rules":[{"targetIdentity":{"uid":%q},"type":"session_access"}]},"status":{"opaque":1.00}}`, owner.UID)
+	if err != nil || string(got.Object) != want || got.Revision <= valid.Revision {
+		t.Fatalf("verified target: %s, %v", got.Object, err)
+	}
+	got, err = store.Policy(ctx, Set, stale.Name)
+	if err != nil || string(got.Object) != string(stale.Object) || got.Revision != stale.Revision {
+		t.Fatalf("stale target: %s, %v", got.Object, err)
 	}
 }

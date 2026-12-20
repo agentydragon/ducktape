@@ -16,42 +16,19 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const runnerGatewayTLSSettings = `runner_gateway_tls:
-  ca_file: /run/agentplane/workload-trust/ca.crt
-  server_uri: spiffe://agentplane/session-dispatcher
-  cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
-  key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
-  client_uri: spiffe://agentplane/sandbox-controller
-`
-
-const settingsWithoutPolicyService = `namespace: agentplane
-metrics_bind_address: ":9090"
-health_probe_bind_address: ":9091"
-runner_gateway_target: "environments.{namespace}.svc:8082"
-identity_claims:
-  disabled: {}
-runner_security:
-  mtls:
-    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
-    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
-    ca_file: /run/agentplane/workload-trust/ca.crt
-` + runnerGatewayTLSSettings
-
-const (
-	recordStoreSettings = "record_store:\n  database_max_connections: 4\n"
-	testDatabaseURL     = "postgres://test-user:never-print-this@test-postgres/environments"
-)
-
-var (
-	settingsWithoutRecordStore = settingsWithoutPolicyService + policyServiceSettings
-	validSettings              = settingsWithoutRecordStore + recordStoreSettings
-)
-
-// settingsFile writes content as the settings file, and supplies the database URL a deployment's Secret holds.
-func settingsFile(t *testing.T, content string) string {
-	t.Helper()
-	t.Setenv(databaseURLEnv, testDatabaseURL)
-	return configtest.WriteSettings(t, content)
+// Harness lists are ListValues, which protovalidate-py cannot inspect, so Go checks them.
+func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
+	for name, harness := range map[string]string{
+		"unknown model": "HARNESS_CLAUDE: [model-a, model-b]",
+		"non-string":    "HARNESS_CLAUDE: [model-a, 7]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, validSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
+			if _, err := LoadConfig(); err == nil {
+				t.Fatal("accepted a harness listing no configured model")
+			}
+		})
+	}
 }
 
 func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
@@ -203,8 +180,6 @@ const environmentServiceSettings = `environment_service:
       - spiffe_id: spiffe://agentplane/actions
     methods: [/agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
-
-var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxControllerURI)
 
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:

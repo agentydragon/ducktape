@@ -712,6 +712,7 @@ def add_backend_services(
     orchestration_caller = actions.orchestration_callers(env)
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
+    environment_database_url = Database.ENVIRONMENTS.url(chart, namespace=env.namespace)
     runner_gateway_workload.add_service(chart, env)
     runner_gateway_workload.RunnerGateway(
         chart,
@@ -721,6 +722,7 @@ def add_backend_services(
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
+        environment_database_url=environment_database_url if env.embed_environment_controller else None,
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
         handoff_history_target=history_service.service(env.namespace).authority
         if include_history_and_notifications
@@ -761,7 +763,7 @@ def add_backend_services(
             delegate_to_actions=actions.environment_service_delegation_enabled(env),
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
-        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        database_url=environment_database_url,
         # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
         template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,
