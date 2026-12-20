@@ -117,6 +117,14 @@ type Server struct {
 	serving bool
 }
 
+// PolicyView is the read-only policy state used by both roles of a combined server.
+// Its owner starts the feeds before serving requests and drains them after both roles stop.
+type PolicyView struct {
+	Identities *identitycache.Cache
+	Rules      *reader.Index[access.Rule]
+	Health     *watchhealth.Health
+}
+
 // New validates settings and local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
@@ -124,7 +132,7 @@ type Server struct {
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
 	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner,
-	inspector requester.Inspector, records *recordstore.Store,
+	inspector requester.Inspector, records *recordstore.Store, shared *PolicyView,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
@@ -150,14 +158,22 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	policyHealth := watchhealth.New()
-	watches := reader.NewWatches(policyHealth)
-	policyWatches, err := reader.WatchPolicy(watches, policy, settings.GetPolicyNamespace(), identities)
-	if err != nil {
-		return nil, err
+	if shared != nil && (shared.Identities != identities || shared.Rules == nil || shared.Health == nil) {
+		return nil, errors.New("inconsistent shared EnvironmentService policy view")
 	}
-	rules := access.NewIndex()
-	reader.WatchRulesAndReport(policyWatches, rules, access.Ready)
+	var watches *reader.Watches
+	if shared == nil {
+		health := watchhealth.New()
+		watches = reader.NewWatches(health)
+		feeds, err := reader.WatchPolicy(watches, policy, settings.GetPolicyNamespace(), identities)
+		if err != nil {
+			return nil, err
+		}
+		rules := access.NewIndex()
+		reader.WatchRulesAndReport(feeds, rules, access.Ready)
+		shared = &PolicyView{Identities: identities, Rules: rules, Health: health}
+	}
+	policyHealth, rules := shared.Health, shared.Rules
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {
@@ -307,9 +323,11 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watchesDone := make(chan struct{})
-	go func() { defer close(watchesDone); s.watches.Run(ctx) }()
-	defer func() { <-watchesDone }()
+	if s.watches != nil {
+		watchesDone := make(chan struct{})
+		go func() { defer close(watchesDone); s.watches.Run(ctx) }()
+		defer func() { <-watchesDone }()
+	}
 	var proxyDone chan struct{}
 	var proxyErr error
 	if s.proxy != nil {

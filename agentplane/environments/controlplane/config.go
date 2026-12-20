@@ -28,6 +28,20 @@ type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
 	api         chan serving.API
+	shared      *PolicyView
+}
+
+// PolicyView contains process-owned read feeds, never the controller's RPC credentials.
+type PolicyView = serving.PolicyView
+
+// SharePolicy keeps standalone or differently scoped PolicyService peers independent.
+func (c *Config) SharePolicy(peer identitycache.Peer, namespace string, view *PolicyView) {
+	c.shared = nil
+	own := identitycache.PeerFromConfig(c.settings.GetPolicyService())
+	if own.Target == peer.Target && own.TLS.ServerURI == peer.TLS.ServerURI &&
+		own.TLS.CAFile == peer.TLS.CAFile && namespace == c.settings.GetEnvironmentService().GetPolicyNamespace() {
+		c.shared = view
+	}
 }
 
 // EnvironmentAPI is the management and lifecycle surface of the embedded controller.

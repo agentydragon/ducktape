@@ -193,7 +193,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	startReplica := func(records *recordstore.Store) *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil, records)
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil, records, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -550,7 +550,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
 	server, err := New(&environmentsconfig.EnvironmentService{
 		Rpc: rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
-	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -889,7 +889,7 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 			Readers:           []string{peertls.AppURI},
 			ControllerCallers: []string{peertls.SandboxControllerURI},
 		},
-	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), sandboxclaims.Disabled(), nil, rows)
+	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), sandboxclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

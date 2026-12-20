@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -54,13 +55,59 @@ func reportUnexpected(ctx context.Context, failed chan<- error, role string, err
 	failed <- fmt.Errorf("%s: %w", role, err)
 }
 
-func (c Config) ListenAndServe(ctx context.Context) error {
+type Policy struct {
+	client   policypb.PolicyServiceClient
+	view     env.PolicyView
+	sessions *reader.Index[sessionaccess.Rule]
+	send     *reader.Index[inboxaccess.Rule]
+}
+
+// StartPolicy starts one set of read feeds before the two services start.
+func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to PolicyService: %w", err)
+	}
+	s := c.settings
+	sessionRules := sessionaccess.NewIndex()
+	dispatchEnvironmentRules := access.NewIndex()
+	dispatchPolicyHealth := watchhealth.New()
+	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
+	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, s.GetPolicyNamespace(), identities)
+	if err != nil {
+		stopIdentities()
+		return nil, nil, fmt.Errorf("configure Dispatcher policy watches: %w", err)
+	}
+	reader.WatchRules(policyWatches, sessionRules)
+	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
+	dispatchSendRules := inboxaccess.NewRules()
+	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
+
+	state := &Policy{
+		client: policyClient, sessions: sessionRules, send: dispatchSendRules,
+		view: env.PolicyView{Identities: identities, Rules: dispatchEnvironmentRules, Health: dispatchPolicyHealth},
+	}
+	if c.environments != nil {
+		c.environments.SharePolicy(c.policyService(), s.GetPolicyNamespace(), &state.view)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); dispatchPolicyWatches.Run(ctx) }()
+	return state, func() {
+		dispatchPolicyHealth.MarkDraining()
+		cancel()
+		<-done
+		stopIdentities()
+	}, nil
+}
+
+func (c Config) ListenAndServe(ctx context.Context, state *Policy) error {
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("gRPC listener: %w", err)
 	}
 	defer rpcListener.Close()
-	return serve(ctx, c, rpcListener)
+	return serve(ctx, c, rpcListener, state)
 }
 
 // sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
@@ -71,7 +118,7 @@ var sendRulesReady = reader.Condition{
 }
 
 // serve uses the supplied shared gRPC listener.
-func serve(ctx context.Context, c Config, rpcListener net.Listener) error {
+func serve(ctx context.Context, c Config, rpcListener net.Listener, state *Policy) error {
 	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
@@ -86,11 +133,7 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener) error {
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
-	if err != nil {
-		return fmt.Errorf("connect to PolicyService: %w", err)
-	}
-	defer stopIdentities()
+	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
 	var api env.EnvironmentAPI
 	var environments interface {
@@ -156,21 +199,8 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener) error {
 
 	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: s.GetCentralSampler()}
 
-	// Dispatcher admission owns this policy view independently of the Environments process.
-	sessionRules := sessionaccess.NewIndex()
-	dispatchEnvironmentRules := access.NewIndex()
-	dispatchPolicyHealth := watchhealth.New()
-	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
-	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, s.GetPolicyNamespace(), identities)
-	if err != nil {
-		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
-	}
-	reader.WatchRules(policyWatches, sessionRules)
-	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
-	dispatchSendRules := inboxaccess.NewRules()
-	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
-	go dispatchPolicyWatches.Run(ctx)
-	defer dispatchPolicyHealth.MarkDraining()
+	sessionRules, dispatchSendRules := state.sessions, state.send
+	dispatchEnvironmentRules, dispatchPolicyHealth := state.view.Rules, state.view.Health
 	dispatchPolicyReady := func() error {
 		if !dispatchPolicyHealth.Available() {
 			return errors.New("Dispatcher environment policy state is unavailable")
