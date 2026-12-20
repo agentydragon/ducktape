@@ -279,13 +279,16 @@ theorem writeRows {s call row} (h : DependentWrite ps s call row)
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
-private structure Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) where
+private structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
   ticks : Nat
   next : State World.probe
   run : ∀ w d n, ticks ≤ n+2 → step (n+2) row (linkState w d s) = .ok .normal (linkState w d next)
   rows : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
-    SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
-      (Machine.runUnits (n+2) [row,call] (linkState w d s))
+    SameAt (Machine.runUnits (n+2) (calls ++ [row]) (linkState w d s))
+      (Machine.runUnits (n+2) (row :: calls) (linkState w d s))
+
+private abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :=
+  Advances ps s [call] row
 
 private def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
   decide (¬ keep x.addr.region)
@@ -320,17 +323,17 @@ private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat
   exact frame
 
 open MachinePrivateReset in
-private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
+private def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
-    Option (Advance ps s call row) := do
+    Option (Advances ps s calls row) := do
   have linked (w : World) (d : Display) (h : native = true) :
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let .isTrue ok := (inferInstance : Decidable (¬ keep (call.id+1) ∧ s.region = 0 ∧
-    accessOk s [] (visibleToCall keep) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
+  let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ accessOk s [] (visibleToCall keep) ∧
+    ∀ call ∈ calls, ¬ keep (call.id+1) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
     MachineScope.supported call.stmt)) | none
   let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
   return ⟨plan.ticks,plan.next,by
@@ -344,17 +347,21 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
     have run := (replay _ start (linked w d) _ enough).symm.trans (initialRun d)
     change step (n+2) row _ = _ at run
     rw [cons _ row, M.bind_apply, run]
-    have frames := fun {r} (h : keep r) => frameOutside safe.1 ok.1 ok.2.2.2.1 ok.2.2.2.2 h n w
+    have frames := fun u (mem : u ∈ calls) {r} (h : keep r) =>
+      frameOutside safe.1 (ok.2.2 u mem).1 (ok.2.2 u mem).2.1 (ok.2.2 u mem).2.2 h n w
+    have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
+      refine ⟨?_,fun _ _ h => h⟩
+      intro x allowed eq
+      exact (of_decide_eq_true allowed) (eq.symm ▸ safe.2)
     refine replayWindow (G := fun g => ¬ keep g)
       (H := fun t => MachinePathArray.PreservedOn keep s t ∧ (native → NativeArrayIteration t))
-      [call] loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
-      (frames safe.2).1 (accessOk_sound ok.2.2.1)
-      (by constructor <;> simp [linkState]) ok.2.1 ?_
+      calls loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
+      away (accessOk_sound ok.2.1)
+      (by constructor <;> simp [linkState]) ok.1 ?_
     · intro u mem z f t closed before ran
-      obtain rfl := List.mem_singleton.mp mem
       refine ⟨⟨?_⟩,?_⟩
       · intro r region
-        obtain ⟨_,runs,frame⟩ := frames region
+        obtain ⟨_,runs,frame⟩ := frames u mem region
         have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
         obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
         rw [done] at kept
@@ -362,7 +369,7 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
         have prev := before.1.kept r region
         exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
       intro enabled
-      obtain ⟨_,runs,frame⟩ := frames safe.2
+      obtain ⟨_,runs,frame⟩ := frames u mem safe.2
       have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
       obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
       rw [done] at kept
@@ -372,8 +379,15 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
         (kept.sealedProps arrayProto (Nat.zero_ne_add_one _) (by rw [seals.1]; simp))
         (kept.sealedProps arrayIteratorProto (Nat.zero_ne_add_one _) (by rw [seals.2]; simp))
     · intro u mem
-      obtain rfl := List.mem_singleton.mp mem
-      exact (frames safe.2).2⟩
+      exact (frames u mem safe.2).2⟩
+
+private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
+    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
+    (startNative : native → NativeArrayIteration s)
+    (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
+    Option (Advance ps s call row) :=
+  planWindow? ps s [call] row plan startNative promised
+
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
