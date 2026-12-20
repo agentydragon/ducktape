@@ -2882,7 +2882,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_identity",
-        ":operations_schedule_report",
+        ":operations_replay_execution",
+        ":operations_schedule_evidence",
     ],
 )
 
@@ -2893,6 +2894,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_diagnostics_refusal",
+        ":operations_replay_execution",
         ":operations_request_operation",
         "//devinfra/js/debundle/lean:corejs_strength",
     ],
@@ -2914,6 +2916,7 @@ lean_library(
     deps = [
         ":operations_graph_replay",
         ":operations_reference",
+        ":operations_reporting_refusal",
         "//devinfra/js/debundle/lean:corejs_host_promise",
     ],
 )
@@ -2951,6 +2954,24 @@ lean_library(
     srcs = ["Operations/Graph/SourceIndex.lean"],
     module_system = True,
     deps = [":operations_graph_input"],
+)
+
+lean_library(
+    name = "operations_replay_execution",
+    testonly = False,
+    srcs = ["Operations/Replay/Execution.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "operations_reporting_refusal",
+    testonly = False,
+    srcs = ["Operations/Reporting/Refusal.lean"],
+    module_system = True,
+    deps = [
+        ":operations_diagnostics_refusal",
+        ":operations_schedule_report",
+    ],
 )
 
 lean_library(
@@ -8241,6 +8262,7 @@ lean_library(
         ":operations_reference",
         ":operations_registration_config",
         ":operations_reporting_guarantee",
+        ":operations_reporting_refusal",
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
