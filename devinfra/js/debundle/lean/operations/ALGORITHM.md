@@ -1747,6 +1747,16 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
+For [Object.freeze](Operations/MachineFreeze.lean), resolve the promised
+method before evaluating the argument. Retain the receiver on the call
+stack and the address from the record allocation through the last field
+write. Check the actual freeze operation on this record, including the
+descriptor changes and the return of the original address. A non-root
+address lets the checker transport this write to every admitted world.
+The [controls](object_freeze_test.mjs) distinguish this case from an
+existing receiver, an effectful argument, a shadowed binding and a method
+that could have been replaced.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful

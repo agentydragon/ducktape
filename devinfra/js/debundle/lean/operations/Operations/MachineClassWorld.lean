@@ -15,7 +15,7 @@ theorem stringKey {a : JSString} {key : String} (hit : a.toString? = some key) :
   simp only [toStr, pure_bind, hit]
   rfl
 
-private theorem wi_nonProxy (w : World) (a : Addr) :
+theorem wi_nonProxy (w : World) (a : Addr) :
     WorldIndependent w display (getNonProxyObj a) (getNonProxyObj a) := by
   intro s
   simp only [getNonProxyObj, linkState, State.objAt]

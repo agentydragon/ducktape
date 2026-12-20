@@ -3,6 +3,7 @@ module
 public import Operations.HostRotation
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
+public import Operations.MachineFreeze
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.SuspendingEquivalence
@@ -317,9 +318,11 @@ private def localBudget? (s : State World.probe) : (u : LinkedUnit) →
 private def declaration? (work : Prepared p q) (ps : List HostPromise) (first : LinkedUnit) :
     Option (MachineCollection.Declaration ps work.pair.before.ready first) := do
   let ready := work.pair.before.ready
-  if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _)) then
+  if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
+      | .decl _ _ (.callMethod _ _ [.obj _]) then
     let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
-    let h ← MachineCollection.check? kept ready first
+    let h ← MachineCollection.check? kept ready first <|>
+      MachineCollection.publish? kept ready (MachineFreeze.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨budget,loc⟩ ← localBudget? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
