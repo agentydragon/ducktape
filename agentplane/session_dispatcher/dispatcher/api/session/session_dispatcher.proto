@@ -25,7 +25,9 @@ service SessionDispatcher {
   // asynchronously at the provider. A successful create can still be pending.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
   // Operator-only launch helper for the authored Thread trial.
-  rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {}
+  rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}/subscriptions:setupThread" body: "*"};
+  }
   // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions"};

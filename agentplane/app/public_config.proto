@@ -65,6 +65,8 @@ message FrontendConfig {
   LangfuseSearch langfuse_search = 2;
   // Headlamp links to a Sandbox's Kubernetes objects.
   Headlamp headlamp = 3;
+  // Offer new authored conversations. Existing links are independent.
+  bool authored_threads = 4;
 }
 
 // Grafana Tempo Explore target for sandbox and session trace searches.

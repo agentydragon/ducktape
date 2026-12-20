@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 )
@@ -98,6 +99,13 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			return fmt.Errorf("configure generated %s HTTP facade: %w", service.name, err)
 		}
 		*service.upstream = upstreamproxy.NewHandlerUpstream(handler)
+	}
+	if peer := s.GetThreadService(); peer != nil {
+		handler, err := facade.NewHandlerWithOptions(ctx, peer.GetTarget(), 20*time.Second, facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(peer.GetTls())}, threadspb.RegisterThreadServiceHandlerFromEndpoint)
+		if err != nil {
+			return fmt.Errorf("configure Threads facade: %w", err)
+		}
+		streams.ThreadsHTTP = upstreamproxy.NewHandlerUpstream(handler)
 	}
 	return nil
 }

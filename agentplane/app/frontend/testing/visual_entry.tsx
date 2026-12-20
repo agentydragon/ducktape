@@ -1480,6 +1480,7 @@ const MCP_UNKNOWN_GROUPS: ActionGroup[] = [
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
 type Flag =
+  | "authoredThreads"
   | "routeGroups"
   | "centralSamplerEnabled"
   | "claudePaused"
@@ -1637,6 +1638,7 @@ routes.push(
     /^\/upstream\/app-config\/v1\/frontend-config$/,
     () => ({
       frontendConfig: {
+        authoredThreads: flags.has("authoredThreads"),
         traceSearch: {
           grafanaBaseUrl: "https://grafana.test.invalid",
           tempoDatasourceUid: "tempo-test",
@@ -2804,6 +2806,47 @@ routes.unshift(
         unavailable
       );
     },
+  ],
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)$/,
+    (match) => ({ session: { sessionId: match[1], status: { activity: { observed: { sessionId: match[1] } } } } }),
+  ],
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/subscriptions$/,
+    () => ({
+      subscriptions: flags.has("authoredThreads")
+        ? [{ source: { threads: { threadId: "demo" } }, accepted: true }]
+        : [],
+    }),
+  ],
+  [
+    "GET",
+    /^\/upstream\/threads\/v1\/threads$/,
+    () => ({ threads: [{ threadId: "demo", agent: { name: "public-coder" } }] }),
+  ],
+  [
+    "GET",
+    /^\/upstream\/threads\/v1\/threads\/demo$/,
+    () => ({
+      thread: { threadId: "demo", agent: { name: "public-coder" } },
+      messages: [
+        {
+          messageId: "second",
+          position: "2",
+          revision: "1",
+          agent: { name: "public-coder" },
+          body: "The spike starts at the database restart. I’m checking the writers.",
+        },
+        { messageId: "first", position: "1", revision: "2", body: "Compare the last **two days** of WAL growth." },
+      ],
+    }),
+  ],
+  [
+    "GET",
+    /^\/upstream\/threads\/v1\/threads\/demo\/messages\/first$/,
+    () => ({ message: { messageId: "first", revision: "1", body: "Compare the last day of WAL growth." } }),
   ],
   [
     "GET",

@@ -34,7 +34,12 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
+from agentplane.history_service.testing.go_service import (
+    GoHistoryService,
+    go_history_service,
+    migrate_history_database,
+    wait_for_history_session,
+)
 from agentplane.identity.auth import delegation_pb2
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import (
@@ -820,7 +825,13 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         for child in (native, central):
             expected: list[str] = []
             inputs: list[str] = []
+            # Dispatcher creation can return before History records the child. Until then
+            # read_turns can return a coverage error with no cursor, even with zero turns.
+            async with asyncio.timeout(15):
+                await wait_for_history_session(stack.history.reader, child)
             page = await succeeded("history", "read_turns", session_id=child, count=10)
+            assert "error" not in page, page
+            assert "through_cursor" in page, page
             assert page["turns"] == []
             for _ in range(2 if child == native else 1):
                 child_input = f"Return child marker {uuid4()}."
