@@ -555,7 +555,11 @@ func (s *Service) describe(
 	generation := object.Spec.WakeGeneration
 	if !deleting(object) {
 		var err error
-		eligibility, generation, err = s.lifecycle.Eligibility(ctx, target)
+		if caller.localSessions {
+			eligibility, generation, err = s.lifecycle.InventoryEligibility(ctx, target, lifecycle.ServiceWakeCaller{SPIFFEID: caller.service.SPIFFEID})
+		} else {
+			eligibility, generation, err = s.lifecycle.Eligibility(ctx, target)
+		}
 		if caller.isIdentity() {
 			// Self-read is implied even when policy watches cannot currently authorize a mutation.
 			if err != nil && status.Code(err) != codes.Unavailable {
