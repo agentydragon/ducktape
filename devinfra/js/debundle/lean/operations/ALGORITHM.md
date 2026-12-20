@@ -2303,6 +2303,15 @@ the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
 
+For `field(Bounds, key, value)`, a machine frame that protects the binding
+of `Bounds` cannot grant the call access to the whole lexical scope.
+[Save the first operand](Operations/MachineArgumentFrame.lean) after
+reading the callee. At eight steps or more the residual machine keeps
+the precise remaining budget, both saved values, and only the free names
+of the remaining arguments. A failing callee lookup still raises its own
+error. Access to the class object permits property updates; access to
+the outer cell through a closure or a later operand fails this frame.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

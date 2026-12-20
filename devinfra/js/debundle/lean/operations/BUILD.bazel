@@ -13721,3 +13721,24 @@ lean_proof_test(
     ],
     deps = [":operations_machine_fuel_boundary"],
 )
+
+lean_library(
+    name = "operations_machine_argument_frame",
+    testonly = False,
+    srcs = ["Operations/MachineArgumentFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_read_argument",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_argument_frame_axioms_test",
+    modules = ["Operations.MachineArgumentFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadArgument.effect_frame",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.statement_effect",
+    ],
+    deps = [":operations_machine_argument_frame"],
+)
