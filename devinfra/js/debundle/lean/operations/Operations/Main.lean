@@ -576,24 +576,59 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     chunks := raw.chunks
   }
 
+/-- Inline policies and empty priorities alone are no-ops on untouched
+dependencies. Every loaded module and import row requires resolution. -/
+private def declaredChunks (tree : AuthoredSpec.Tree) : List String :=
+  (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
+    tree.config.routingChunks.toList ++ [tree.config.mainChunkId]).eraseDups
+
+private def moduleSpec (m : AuthoredSpec.TreeModule) : SelectorCandidates.ModuleSpec :=
+  { path := m.path, canonicalPath := some m.canonicalPath, spec := m.contents }
+
+private def modulesFor (tree : AuthoredSpec.Tree) (chunk : String) : Array SelectorCandidates.ModuleSpec :=
+  (tree.modules.toList.filterMap fun m =>
+    if m.chunk == chunk then some (moduleSpec m) else none).toArray
+
 /-- Couple the original declaration to the result certified from that exact
 input, including the helper expansion and the final residual ownership. -/
-private structure CertifiedChunk (files : GraphInput) where
+private structure CertifiedChunk (loaded : AuthoredSpec.Tree) (files : GraphInput) where
   file : String
   spec : SelectorCandidates.ChunkProgram
+  modules : spec.modules = modulesFor loaded spec.chunk
+  imports : spec.chunkImports = (loaded.config.chunkImports.find? (·.1 == spec.chunk)).map (·.2)
+  priority : spec.importOrder = ((loaded.config.importOrder.find? (·.1 == spec.chunk)).map (·.2)).getD #[]
+  routing : spec.mode = (Std.HashMap.ofList loaded.config.unassignedMode.toList).getD spec.chunk .inlineInEntry
   origin : SelectorResolution.WithOrigins files file spec
 
-private def CertifiedChunk.declaration {files} (c : CertifiedChunk files) : SelectorRealization.Declaration :=
+private def CertifiedChunk.declaration {loaded files} (c : CertifiedChunk loaded files) : SelectorRealization.Declaration :=
   ⟨c.file, c.spec, !c.origin.checked.remaining.isEmpty⟩
+
+/-- Each original module (including all its selectors, annotations and
+imports) occurs intact in the input to the certified resolver. -/
+private theorem modulesConsumed {files loaded} {sources : List (CertifiedChunk loaded files)}
+    (consumed : sources.map (·.spec.chunk) = declaredChunks loaded)
+    (m : AuthoredSpec.TreeModule) (present : m ∈ loaded.modules.toList) :
+    ∃ c ∈ sources, c.spec.chunk = m.chunk ∧ moduleSpec m ∈ c.spec.modules.toList := by
+  have mem : m.chunk ∈ sources.map (·.spec.chunk) := by
+    rw [consumed, declaredChunks, List.mem_eraseDups]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨m, present, rfl⟩)))
+  obtain ⟨c, found, chunk⟩ := List.mem_map.mp mem
+  refine ⟨c, found, chunk, ?_⟩
+  rw [c.modules, chunk, modulesFor, List.toList_toArray]
+  exact List.mem_filterMap.mpr ⟨m, present, by simp⟩
 
 /-- One publication contract for the staged files, their decoder and any callback. -/
 private structure AuthoredPublication
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (guarantees : ReportSink) (sources : List (CertifiedChunk files)) (bindings : List Resolved.ChunkModule)
+    (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
+    (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
+  consumed : sources.map (·.spec.chunk) = declaredChunks loaded
+  modules : ∀ m ∈ loaded.modules.toList,
+    ∃ c ∈ sources, c.spec.chunk = m.chunk ∧ moduleSpec m ∈ c.spec.modules.toList
   inventory : SelectorRealization.ExactFiles (sources.map (·.origin.checked)) tree
   requests : ∃ rows, SelectorRealization.declaredRequests (sources.map CertifiedChunk.declaration) bindings = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
@@ -605,16 +640,19 @@ private structure AuthoredPublication
 private def verifyAuthored {ps entry}
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (guarantees : ReportSink) (sources : List (CertifiedChunk files)) (bindings : List Resolved.ChunkModule)
+    (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
+    (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (initialized : GraphState.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees plan.names.state →
-      Except String (PLift (AuthoredPublication guarantees sources bindings plan tree actual ∧
+      Except String (PLift (AuthoredPublication guarantees loaded sources bindings plan tree actual ∧
         plan.names.state.Readback guarantees.placementOnly actual))) := do
   let authored := sources.map (·.origin.checked)
+  let .isTrue consumed := (inferInstance : Decidable (sources.map (·.spec.chunk) = declaredChunks loaded)) |
+    throw (IO.userError "certified chunks differ from the authored roster")
   let inputs := sources.map CertifiedChunk.declaration
   let names := plan.names
   let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
@@ -645,7 +683,7 @@ private def verifyAuthored {ps entry}
     let ⟨verified⟩ ← if full : files.standIns = [] then
         pure (PLift.up ((staged.files full).readback report.matched))
       else names.state.checkReadback read report.matched
-    return ⟨⟨inventory, resolved.emitted requests, staged, by
+    return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged, by
       intro config selected
       obtain ⟨route, certified, full, pinned⟩ := permitted config selected
       obtain ⟨v, shared⟩ := report.registered config selected
@@ -653,7 +691,8 @@ private def verifyAuthored {ps entry}
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (sources : List (CertifiedChunk files))
+    (root out work : System.FilePath) (files : GraphInput) (loaded : AuthoredSpec.Tree)
+    (sources : List (CertifiedChunk loaded files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
@@ -684,11 +723,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
-    let verify ← verifyAuthored guarantees sources chunkModules layout plan initResult.property
+    let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
-      (AuthoredPublication guarantees sources chunkModules plan) verify
+      (AuthoredPublication guarantees loaded sources chunkModules plan) verify
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
@@ -735,8 +774,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     for owner in owners do
       unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
-  let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
-    tree.config.routingChunks.toList ++ [tree.config.mainChunkId]).eraseDups
+  let sources := declaredChunks tree
   unless Resolved.ChunkModule.lookup chunkModules tree.config.mainChunkId == some name do
     throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
   let boundSources ← sources.mapM fun chunk => do
@@ -752,19 +790,13 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     | .error failure =>
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
-  let mut certified : List (CertifiedChunk files) := []
+  let mut certified : List (CertifiedChunk tree files) := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
-    let modules := tree.modules.filterMap fun module =>
-      if module.chunk == chunk then some ({
-        path := module.path
-        canonicalPath := some module.canonicalPath
-        spec := module.contents
-      } : SelectorCandidates.ModuleSpec)
-      else none
+    let modules := modulesFor tree chunk
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
@@ -780,8 +812,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
-    certified := ⟨file, input, origin⟩ :: certified
-  applyResolved promises name root out work files certified.reverse chunkModules
+    certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
+  applyResolved promises name root out work files tree certified.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
