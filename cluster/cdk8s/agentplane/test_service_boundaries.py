@@ -81,7 +81,8 @@ def test_only_management_replicas_receive_record_database_credentials(staging_ma
                 entry.get("valueFrom", {}).get("secretKeyRef", {}).get("name") for entry in container.get("env", [])
             )
             secrets.update(source.get("secretRef", {}).get("name") for source in container.get("envFrom", []))
-        if Database.ENVIRONMENTS.secret_name in secrets:
+        assert Database.ENVIRONMENTS.secret_name not in secrets
+        if Database.SESSION_DISPATCHER.secret_name in secrets:
             consumers.add(deployment["metadata"]["name"])
     assert consumers == {runner_gateway.NAME}
 

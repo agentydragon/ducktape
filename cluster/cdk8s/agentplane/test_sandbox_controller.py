@@ -125,14 +125,14 @@ def test_controller_uses_its_mounted_service_certificate(
     assert not listener.HasField("client_ca_file")
 
 
-def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
+def test_controller_uses_the_retained_sessions_database(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
     url = one(entry for entry in container["env"] if entry["name"] == sandbox_controller.DATABASE_URL_ENV)
     ref = url["valueFrom"]["secretKeyRef"]
     credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
-    database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
+    database = find_resource(staging_manifests, "Database", "session-dispatcher", namespace=namespace)["spec"]
     uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
     assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
     assert database["databaseReclaimPolicy"] == "retain"

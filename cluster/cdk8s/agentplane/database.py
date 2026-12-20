@@ -133,7 +133,15 @@ class Db(Construct):
                 )
             )
             for database in databases:
-                grant_job(self, cluster=cluster, database=database, tables=props.database_reader[database])
+                grant_job(
+                    self,
+                    cluster=cluster,
+                    database=database,
+                    tables=() if database == Database.ENVIRONMENTS else props.database_reader[database],
+                    records=props.database_reader[Database.ENVIRONMENTS]
+                    if database == Database.SESSION_DISPATCHER
+                    else (),
+                )
         if props.http_body_monitor:
             _role_credentials(
                 self,
@@ -261,7 +269,8 @@ class Db(Construct):
                 # hold the Sandbox records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS}
+                    if role
+                    in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS, Database.SESSION_DISPATCHER}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

@@ -256,7 +256,10 @@ class RunnerGateway(Construct):
                 )
                 RoleBinding(api, "binding", metadata=meta, role=role).add_subjects(account)
             sessions_workload.container.env.add_variable(
-                sandbox_controller.DATABASE_URL_ENV, Database.ENVIRONMENTS.url(api, namespace=namespace)
+                sandbox_controller.DATABASE_URL_ENV,
+                (Database.SESSION_DISPATCHER if env.embed_environment_controller else Database.ENVIRONMENTS).url(
+                    api, namespace=namespace
+                ),
             )
             sandbox_controller.mount_settings(
                 api,
