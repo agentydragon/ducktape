@@ -35,6 +35,16 @@ func (s *Manager) Eligibility(ctx context.Context, target *lifecycle.Target) (*e
 	return s.policy.Eligibility(ctx, target)
 }
 
+// InventoryEligibility evaluates a local service reader without operator authority.
+func (s *Manager) InventoryEligibility(ctx context.Context, target *lifecycle.Target, reader lifecycle.ServiceWakeCaller) (*environmentlifecyclepb.ResumeEligibility, int64, error) {
+	view, err := s.policy.ReadTarget(ctx, target)
+	if err != nil {
+		return nil, 0, err
+	}
+	eligibility, err := s.policy.EligibilityFor(ctx, view, reader, false)
+	return eligibility, view.Spec.WakeGeneration, err
+}
+
 func (s *Manager) AssessAutomaticWake(ctx context.Context, target *lifecycle.Target, caller lifecycle.WakeCaller) (*environmentlifecyclepb.WakeAssessment, error) {
 	return s.policy.AssessAutomaticWake(ctx, target, caller)
 }

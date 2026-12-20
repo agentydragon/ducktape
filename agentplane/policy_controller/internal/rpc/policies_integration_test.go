@@ -139,8 +139,8 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	check := func(set *policypb.PolicySet, want string) {
 		t.Helper()
-		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity().GetUid(); got != want {
-			t.Fatalf("bound UID = %q, want %q", got, want)
+		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want || got.GetName() != "" {
+			t.Fatalf("bound Identity = %v, want only UID %q", got, want)
 		}
 	}
 	check(created.GetPolicySet(), uid)
@@ -150,16 +150,13 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	replacement := create()
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
 	spec.Rules[0].Operations = []string{"resume"}
-	changed, err := f.provider.UpdatePolicySet(ctx, update)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(changed.GetPolicySet(), uid)
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "name-only edit cannot adopt the replacement", err, codes.FailedPrecondition)
 	bound.Uid = uid
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "stale explicit target", err, codes.NotFound)
 	bound.Uid = replacement
-	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	changed, err := f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,11 +443,20 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
 	wantCode(t, "empty role sets", err, codes.InvalidArgument)
 
+	_, err = f.provider.CreateServiceAccountGrant(ctx, request)
+	wantCode(t, "missing role set", err, codes.NotFound)
+	role, err := f.provider.CreateKubernetesRoleSet(ctx, &policypb.CreateKubernetesRoleSetRequest{
+		Name: "read", IdempotencyKey: "role-set",
+		Spec: &resourcepb.KubernetesRoleSetSpec{Rules: []*resourcepb.KubernetesRule{{Type: "cluster_role_binding", ClusterRole: "read"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, err := f.provider.CreateServiceAccountGrant(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "read" || refs[0].Uid != uuid.Nil.String() {
+	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "" || refs[0].Uid != role.GetRecord().GetIdentity().GetUid() {
 		t.Fatalf("direct role refs: %v", refs)
 	}
 	uid := created.GetRecord().GetIdentity().GetUid()

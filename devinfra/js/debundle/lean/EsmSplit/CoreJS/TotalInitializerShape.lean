@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.ObjectModel
 
 @[expose] public section
 
@@ -100,6 +101,18 @@ def totalMembers : List ClassMember → Bool
       totalMembers ms
   | _ :: _ => false
 end
+
+/-- A value `ToPropertyKey` converts to a string key: a primitive other than
+a symbol or a string with an isolated surrogate. -/
+def Val.keyable : Val → Bool
+  | .undef | .null | .bool _ | .num _ => true
+  | .str s => s.toString?.isSome
+  | _ => false
+
+/-- An initializer whose value is `keyable`: a primitive literal other than a
+string with an isolated surrogate, or literal arithmetic. -/
+def Expr.keyLiteral (e : Expr) : Bool :=
+  e.isLiteral && e.keyTotal || e.literalArithmetic
 
 end CoreJS
 

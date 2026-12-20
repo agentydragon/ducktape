@@ -3,6 +3,7 @@ package identitystore
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
@@ -122,4 +123,39 @@ func TestRetireSessionTargetNames(t *testing.T) {
 	if err != nil || string(got.Object) != string(stale.Object) || got.Revision != stale.Revision {
 		t.Fatalf("stale target: %s, %v", got.Object, err)
 	}
+}
+
+func TestRetireRoleSetNames(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 28)
+	store := &Store{db: db}
+	set := PolicyRecord{Kind: RoleSet, Name: "read", UID: uuid.New(), Object: json.RawMessage(`{}`)}
+	doc := func(first string) string {
+		return fmt.Sprintf(`{"spec":{"roleSetRefs":[{%s"uid":%q},{"name":"wrong","uid":%q},{"name":"deleted","uid":%q}]},"status":{"opaque":1.00}}`, first, set.UID, set.UID, firstUID)
+	}
+	grant := PolicyRecord{Kind: Grant, Name: "grant", UID: uuid.New(), Object: json.RawMessage(doc(`"name":"read",`))}
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error {
+		if err := tx.Insert(&set); err != nil {
+			return err
+		}
+		return tx.Insert(&grant)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	migratetest.UpTo(t, db, schema, 30)
+	got, err := store.Policy(ctx, Grant, grant.Name)
+	if err != nil || got.Revision <= grant.Revision || string(got.Object) != doc("") {
+		t.Fatalf("role grant: %s, %v", got.Object, err)
+	}
+	migratetest.UpTo(t, db, schema, 31)
+	const update = `UPDATE policy_object SET object=$2 WHERE uid=$1`
+	statusUpdate := strings.Replace(doc(""), `"opaque":1.00`, `"revoked":true`, 1)
+	postgres.Exec(t, db, update, grant.UID, strings.Replace(statusUpdate, `"roleSetRefs":`, `"roleSetRefs": `, 1))
+	const insert = `INSERT INTO policy_object (kind, name, uid, revision, object)
+		VALUES ('ServiceAccountGrant', 'new', $1, 1, $2)`
+	constraintViolation(t, exec(t, db, insert, uuid.New(), doc("")), "23514")
+	constraintViolation(t, exec(t, db, update, grant.UID, doc(`"name":"read",`)), "23514")
+	constraintViolation(t, exec(t, db, update, grant.UID, `{"spec":{"roleSetRefs":[]}}`), "23514")
+	postgres.Exec(t, db, update, grant.UID, fmt.Sprintf(`{"spec":{"roleSetRefs":[{"uid":%q}]}}`, set.UID))
 }

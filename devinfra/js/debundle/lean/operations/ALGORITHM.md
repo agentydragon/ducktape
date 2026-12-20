@@ -104,6 +104,14 @@ whole environment in the frame that will write the reply.
 [The suspension control](Operations/MachineScopeStatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
+The graph and [retry](../RetrierPendingTest.lean)
+fixtures resolve exports through [the linker](../EsmSplit/CoreJS/CheckedLink.lean)
+and compare the cells reached by the machine. Scope and initializer
+controls call [the unit matcher](../EsmSplit/CoreJS/UnitMatch.lean)
+and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [move test](Operations/MoveTest.lean)
+checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
+`new Map()` before and after mutation in the machine trace.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
@@ -260,7 +268,7 @@ bare edges in their authored slots. Moving the last reader of `first` to
 `third` can still require the entry to request `first` before `second`;
 [transitive reachability](retained_requests_test.mjs) won't ensure that.
 
-Preserve an explicit row per importer, including [`.declared []`](Operations/Graph.lean).
+Preserve an explicit row per importer, including [`.declared []`](Operations/Request/Operation.lean).
 Both module `imports` and `chunk_imports` accept an explicit empty list.
 Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
@@ -1552,6 +1560,14 @@ refuses both orders at operation 3. Key first exposes units 0 and 1.
 Table first exposes 2 and 3. Each input has its own primary diagnostic
 and neither publishes files.
 
+To explain exposure of a moved region, [walk the linked heap](../EsmSplit/CoreJS/WindowEnvelope.lean)
+from the prefix and crossed units' captures and allocations, handed
+objects and global records. Keep the first path into the region,
+including the capturing binding and the unit that owns it.
+[The exposure controls](effect_exchange_test.mjs) check the reported
+path. This traversal needs no execution; proving a move still requires
+checking the proposed set of reachable records.
+
 **Promise domain.** [CommonValidator.Result](Operations/CommonValidator.lean)
 requires exactness for every promise list and checkpoints in every world.
 Moving `const key = true` ahead of a read of `Object.defineProperty`
@@ -1721,7 +1737,7 @@ The [rotation check](Operations/RotationObservation.lean) compares the
 target scopes with the reordered source rows and checks the common suffix.
 Every completed run can be replayed above the budget for both declarations.
 This gives `upToStop` through the job drain. The scheduler checks the export
-cells and uses this proof before trying the linked pivot evaluator. It
+cells and uses this proof before trying the batch checker. It
 retains the original exact-exchange failure and startup script.
 
 For a [mixed record](Operations/MachineObject.lean), use the reached
@@ -2004,6 +2020,15 @@ Compose those moves before checking the common suffix. The
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
+Before projecting an exchange, [match each original unit](../EsmSplit/CoreJS/UnitMatch.lean)
+by ID, statement and scope, including the linked cell for every free name.
+The [record rotation test](Operations/RecordRotationTest.lean) accepts
+reordering the original field read but rejects redirecting its import to
+a second object with the same label. Comparing the projected strings
+alone would miss the change. The [dense copy proof](Operations/DenseDecision.lean)
+compares both reached arrays directly. [Redirecting the copy](Operations/DenseRedirectTest.lean)
+can succeed when both produce the same elements under native iteration.
+
 [MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
 The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 `upToStop` and retains the failed exact crossing for diagnostics. Its
@@ -2011,7 +2036,7 @@ machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
 
 For a [literal insertion](Operations/MachineLiteralScript.lean), check
-the script and both linked prefixes before trying the linked pivot rule.
+the script and both linked prefixes before trying a batch of insertions.
 Lift the comparison across the common suffix and check the initial machine
 transition on the full schedules. Store this family alongside the script
 in either direction. The verdict still gives `upToStop` and the diagnostic
@@ -2023,11 +2048,12 @@ variant that exposes the temporal dead zone at six ticks.
 family whenever one was checked, including at weaker reported levels.
 Otherwise the checker requires a machine observation at the reported
 level. For example, a script moving a private declaration past a throw
-must account for the thrown value and any visible effects. The structural
-check still selects a candidate and explains its refusals. Success there
-without a matching machine proof now refuses the exchange. For an unresolved import, a private
+must account for the thrown value and any visible effects. After exact exchange fails, compare the installed
+schedules using the machine. Check exports and the link boundary before
+saving an observation. Use the structural checks only to diagnose an
+unproved exchange. For an unresolved import, a private
 throw or the supported WeakMap exchange, check a single swap at the
-start of the schedule before trying the linked pivot rule. Compare
+start of the schedule before trying a batch of insertions. Compare
 the actual target rows and their captures, the suffix and export cells.
 This matters even when the machine cannot reach the suffix. Store the
 resulting observation with the verdict. [Preview](Operations/PreviewReceipt.lean) can reuse
@@ -2394,6 +2420,28 @@ If a hoisted reader observes a destination such as `saved` in
 reached after initializing `make`. Protect these observers together
 with the source and destination during replay. Calling the reader
 between the two declarations breaks the isolation check.
+
+A read-only call can move ahead of a snapshot even if the recursive
+selector previously refused it. On [the capture fixture](corpus_captures_test.mjs),
+the machine checks order `01423` and the native import returns the
+same four values. A call that writes the captured binding still fails.
+On refusal, compare the full linked schedules, including inert rows.
+Check the displaced declaration's eager reads, keys and heap access.
+For a later declaration in a group, include a closure advanced earlier
+when reporting who can observe its cell.
+
+The [own-field check](stable_member_read_test.mjs) can now move a
+record and its read together even when the field is a fresh object
+or closure. The machine reads the actual property value at the
+reached store. Check that mutating it through one export is visible
+through the other. An accessor or custom prototype still blocks this
+proof. For [duplicate data properties](effect_exchange_test.mjs), the
+last definition wins even when it allocates an array.
+
+The [Set argument test](../model/PrimitiveSetTest.lean) checks the
+machine budget directly. A single string argument exhausts five ticks
+and returns the value list at six. An await in the first argument
+suspends with both the remaining arguments and the pending constructor.
 
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only

@@ -353,7 +353,8 @@ class SandboxController(Construct):
                     egress=[environments.egress()],
                 )
         if self.env.embed_environment_controller:
-            embedded = replace(environments, pods=runner_gateway.sessions_service(namespace).pods)
+            shared = runner_gateway.sessions_service(namespace)
+            embedded = replace(environments, pods=shared.pods)
             callers = [
                 *environment_callers,
                 environment_sandbox.pods(namespace),
@@ -366,7 +367,7 @@ class SandboxController(Construct):
                     name,
                     metadata=ApiObjectMetadata(name=name, namespace=namespace),
                     endpoint_selector=caller.selector,
-                    egress=[embedded.egress()],
+                    egress=[embedded.egress(), shared.egress()],
                 )
             if self.crossplane_provider_agentplane is not None:
                 callers.append(self.crossplane_provider_agentplane)
@@ -375,7 +376,7 @@ class SandboxController(Construct):
                 "embedded-api",
                 metadata=ApiObjectMetadata(name="embedded-api", namespace=namespace),
                 endpoint_selector=embedded.pods.selector,
-                ingress=[caller.admit(embedded.pod_port) for caller in callers],
+                ingress=[caller.admit(port) for caller in callers for port in (embedded.pod_port, shared.pod_port)],
             )
             runtime = environment_sandbox.pods(namespace)
             port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT

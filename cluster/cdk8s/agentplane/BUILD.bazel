@@ -871,7 +871,6 @@ py_library(
     visibility = ["//agentplane/system_tests/deployment:__pkg__"],
     deps = [
         ":egress",
-        ":environment_service",
         ":github_observer",
         ":history_service",
         ":policy_controller",
@@ -2134,7 +2133,11 @@ py_test(
 py_library(
     name = "environment_service",
     srcs = ["environment_service.py"],
-    deps = ["//cluster/cdk8s:service_ref"],
+    deps = [
+        ":runner_gateway",
+        "//agentplane/net/peertls:config",
+        "//cluster/cdk8s:service_ref",
+    ],
 )
 
 py_library(

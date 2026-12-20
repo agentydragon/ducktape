@@ -11,6 +11,7 @@ import {
   previewMove,
   refuseSchedule,
   stageMove,
+  stageConsumer,
   strictRefusal,
 } from "./check_move.mjs";
 
@@ -164,8 +165,6 @@ const refused = {
   "a write between the record and the read": "var sizes = { small: 1, large: 2 }; sizes.large = 3;",
   // `large` would come from `Object.prototype`, which the host may change.
   "a missing key": "var sizes = { small: 1 };",
-  // The nested record is a fresh object, which no stand-in reproduces.
-  "a non-primitive field": "var sizes = { large: { inner: 2 } };",
 };
 
 for (const [name, record] of Object.entries(refused)) {
@@ -206,13 +205,35 @@ test("refuse a missing property read under an unrelated prototype-key promise", 
   refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "object-prototype-own-absent:other"]);
 });
 
+for (const [field, access] of [
+  ["{ inner: 2 }", "api.chosen.inner"],
+  ["() => 2", "api.chosen()"],
+]) {
+  test(`preserve the identity of a fresh own field: ${field}`, () => {
+    for (const flags of [[], ["--host-promise", "object-prototype-own-absent:large"]]) {
+      const source = `report(0); var sizes = { small: 1, large: ${field} }; ${read} export { sizes };`;
+      const { entry, emitted } = previewMove(source, [1, 2], movedLeaf, { level: "up-to-stop", stop: "report" }, flags);
+      for (const file of [entry, emitted]) {
+        const consumer = stageConsumer(
+          file,
+          `
+          export const same = api.sizes.large === api.chosen;
+          export const value = ${access};
+          api.chosen.extra = 7;
+          export const extra = api.sizes.large.extra;
+        `
+        );
+        assert.deepEqual(observeModule(consumer, host), {
+          output: "[0]\n",
+          exports: { same: true, value: 2, extra: 7 },
+        });
+      }
+    }
+  });
+}
+
 test("a prototype-key promise cannot hide an own field or a custom prototype", () => {
-  for (const fields of [
-    "small: 1, get large() { throw 1; }",
-    "small: 1, large: () => 2",
-    "small: 1, large: { inner: 2 }",
-    "small: 1, __proto__: { get large() { throw 1; } }",
-  ]) {
+  for (const fields of ["small: 1, get large() { throw 1; }", "small: 1, __proto__: { get large() { throw 1; } }"]) {
     const source = `report(0); var sizes = { ${fields} }; ${read}`;
     refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "object-prototype-own-absent:large"]);
   }

@@ -347,7 +347,7 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
 	sandbox.Spec.Identity.UID = target.UID
 	recordstoretesting.Record(t, objects.db, sandbox)
-	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
+	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{UID: sandbox.UID}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testSandboxUID, 4)
 

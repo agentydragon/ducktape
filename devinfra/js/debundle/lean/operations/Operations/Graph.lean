@@ -1,5 +1,6 @@
 module
 
+public import Operations.Request.Operation
 public import Operations.Schedule
 public import Operations.ScheduleReport
 public import Operations.Move
@@ -75,35 +76,6 @@ def graphUnitsToFileOrdinals (base : GraphUnitId) (unitCount : Nat)
     let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) base unitCount
       | throw s!"graph unit {id} is outside module base {base.toNat} and its {unitCount} source units"
     return (ordinal, stmt)
-
-/-- A normal batch may exchange units when the checker proves the exchange.
-A batch requesting the current order requires declared edges
-and also checks the exact startup sequence against the preceding layout. -/
-inductive BatchOrder where
-  | checked
-  | preserve
-  deriving DecidableEq
-
-/-- One entry of an operation log. A batch applies its moves, in order, as one
-checked transition: only the layout after its last move is checked. Its
-`imports` declare the import lists of modules that exist before it
-(`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`). -/
-inductive Operation where
-  | move (m : MoveOperation)
-  | rename (r : RenameOperation)
-  | batch (moves : List MoveOperation) (imports : List (String × List String)) (order : BatchOrder := .checked)
-
-/-- The current modules an operation names, in order. -/
-def Operation.modules : Operation → List String
-  | .move m => [m.source]
-  | .rename r => [r.module]
-  | .batch moves _ _ => moves.map (·.source)
-
-/-- The modules an operation creates. -/
-def Operation.targets : Operation → List String
-  | .move m => [m.target]
-  | .rename _ => []
-  | .batch moves _ _ => moves.map (·.target)
 
 /-- A binding that stays in original module `module` while modules split from
 the graph read it, so `module` would have to export it to them: a back edge
@@ -1988,12 +1960,6 @@ theorem GraphState.rename_checked {state next : GraphState} {facts : GraphModule
   cases accepted
   simp only [checked, together]
   rw [modules_set (by assumption)]
-
-/-- The moves an operation makes. -/
-def Operation.moveOps : Operation → List MoveOperation
-  | .move m => [m]
-  | .batch moves _ _ => moves
-  | .rename _ => []
 
 private def GraphState.Advances (state next : GraphState) (moves : List MoveOperation) : Prop :=
   (state.Installed → next.Installed) ∧ next.layout.moves = state.layout.moves ++ moves ∧
