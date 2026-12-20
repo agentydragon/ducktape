@@ -4,8 +4,10 @@ public import Operations.HostRotation
 public import Operations.MachineArrayArgument
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
+public import Operations.MachineDerived
 public import Operations.MachineDivision
 public import Operations.MachineEnumDeclaration
+public import Operations.MachineFactory
 public import Operations.MachineFreeze
 public import Operations.MachineFreshEnum
 public import Operations.MachineNestedArray
@@ -278,13 +280,16 @@ theorem writeRows {s call row} (h : DependentWrite ps s call row)
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
-private structure Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) where
+private structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
   ticks : Nat
   next : State World.probe
   run : ∀ w d n, ticks ≤ n+2 → step (n+2) row (linkState w d s) = .ok .normal (linkState w d next)
   rows : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
-    SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
-      (Machine.runUnits (n+2) [row,call] (linkState w d s))
+    SameAt (Machine.runUnits (n+2) (calls ++ [row]) (linkState w d s))
+      (Machine.runUnits (n+2) (row :: calls) (linkState w d s))
+
+private abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :=
+  Advances ps s [call] row
 
 private def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
   decide (¬ keep x.addr.region)
@@ -319,17 +324,17 @@ private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat
   exact frame
 
 open MachinePrivateReset in
-private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
+private def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
-    Option (Advance ps s call row) := do
+    Option (Advances ps s calls row) := do
   have linked (w : World) (d : Display) (h : native = true) :
       NativeArrayIteration (linkState w d s) := by
     obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
     exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
-  let .isTrue ok := (inferInstance : Decidable (¬ keep (call.id+1) ∧ s.region = 0 ∧
-    accessOk s [] (visibleToCall keep) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
+  let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ accessOk s [] (visibleToCall keep) ∧
+    ∀ call ∈ calls, ¬ keep (call.id+1) ∧ (call.env.capture call.stmt.free).nodes.all (visibleToCall keep) ∧
     MachineScope.supported call.stmt)) | none
   let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
   return ⟨plan.ticks,plan.next,by
@@ -343,17 +348,21 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
     have run := (replay _ start (linked w d) _ enough).symm.trans (initialRun d)
     change step (n+2) row _ = _ at run
     rw [cons _ row, M.bind_apply, run]
-    have frames := fun {r} (h : keep r) => frameOutside safe.1 ok.1 ok.2.2.2.1 ok.2.2.2.2 h n w
+    have frames := fun u (mem : u ∈ calls) {r} (h : keep r) =>
+      frameOutside safe.1 (ok.2.2 u mem).1 (ok.2.2 u mem).2.1 (ok.2.2 u mem).2.2 h n w
+    have away : Away (row.id+1) (fun _ => False) (fun x => visibleToCall keep x = true) := by
+      refine ⟨?_,fun _ _ h => h⟩
+      intro x allowed eq
+      exact (of_decide_eq_true allowed) (eq.symm ▸ safe.2)
     refine replayWindow (G := fun g => ¬ keep g)
       (H := fun t => MachinePathArray.PreservedOn keep s t ∧ (native → NativeArrayIteration t))
-      [call] loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
-      (frames safe.2).1 (accessOk_sound ok.2.2.1)
-      (by constructor <;> simp [linkState]) ok.2.1 ?_
+      calls loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
+      away (accessOk_sound ok.2.1)
+      (by constructor <;> simp [linkState]) ok.1 ?_
     · intro u mem z f t closed before ran
-      obtain rfl := List.mem_singleton.mp mem
       refine ⟨⟨?_⟩,?_⟩
       · intro r region
-        obtain ⟨_,runs,frame⟩ := frames region
+        obtain ⟨_,runs,frame⟩ := frames u mem region
         have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
         obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
         rw [done] at kept
@@ -361,7 +370,7 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
         have prev := before.1.kept r region
         exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
       intro enabled
-      obtain ⟨_,runs,frame⟩ := frames safe.2
+      obtain ⟨_,runs,frame⟩ := frames u mem safe.2
       have kept := frame.preserves _ (closed.withRegion (u.id+1)) runs
       obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
       rw [done] at kept
@@ -371,8 +380,15 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
         (kept.sealedProps arrayProto (Nat.zero_ne_add_one _) (by rw [seals.1]; simp))
         (kept.sealedProps arrayIteratorProto (Nat.zero_ne_add_one _) (by rw [seals.2]; simp))
     · intro u mem
-      obtain rfl := List.mem_singleton.mp mem
-      exact (frames safe.2).2⟩
+      exact (frames u mem safe.2).2⟩
+
+private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
+    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
+    (startNative : native → NativeArrayIteration s)
+    (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
+    Option (Advance ps s call row) :=
+  planWindow? ps s [call] row plan startNative promised
+
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
@@ -447,7 +463,7 @@ private def advance? (ps : List HostPromise) (s : State World.probe) (call row :
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
       MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row <|>
-      MachineFreshEnum.plan? call.id s row then
+      MachineFreshEnum.plan? call.id s row <|> MachineDerived.plan? call.id s row then
     if let some moved := planAdvance? ps s call row plan (by simp) (by simp) then return moved
   let protectedRegions := (row.id+1) :: (row.env.capture row.stmt.free).nodes.map (·.addr.region)
   if let some plan := MachinePathArray.planOn? false (· ∈ protectedRegions) s row then
@@ -819,7 +835,8 @@ private def complete? (s : State World.probe) : (us : List LinkedUnit) → Optio
         change step (n+2) u _ = _ at run
         rw [cons, M.bind_apply, run]
         exact tail.run w d n (by omega)⟩
-    let b ← MachineNestedArray.plan? (u.id+1) s u
+    let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u <|>
+      MachineDerived.plan? (u.id+1) s u
     let tail ← complete? b.next us
     return ⟨max b.ticks tail.threshold,tail.next,by
       intro w d n enough
@@ -839,6 +856,60 @@ private def reordered? (ps : List HostPromise) (s : State World.probe) (us vs : 
     rw [left.run w d n (by omega),right.run w d n (by omega),same]
     exact .refl _⟩⟩
 
+private def pull? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit)
+    (call : LinkedUnit) (middle tail : List LinkedUnit) :
+    Option (Rotation ps s (pre ++ ((call :: middle) ++ tail)) ((pre ++ middle) ++ (call :: tail))) := do
+  let setup ← complete? s pre
+  let ⟨cost,⟨cross⟩⟩ ← series? ps call setup.next middle
+  return ⟨max setup.threshold cost,⟨by
+    intro w hw d n enough
+    rw [List.append_assoc pre middle,MachineExchange.append _ pre,MachineExchange.append _ pre]
+    have run := setup.run w d n (by omega)
+    simp only [M.bind_apply,run]
+    have step := (cross w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) tail)
+    rw [MachineExchange.append _ (call :: middle)]
+    rw [show middle ++ call :: tail = (middle ++ [call]) ++ tail by simp,
+      MachineExchange.append _ (middle ++ [call])]
+    exact step⟩⟩
+
+/-- Normalize both orders around the first report. A derived class can
+only be pulled forward if the parent's prototype remains an own data
+property. Compare the remaining read across both reports together. -/
+private def between? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let some row := xs.getLast? | none
+  guard (row.stmt matches .decl _ _ (.arr _))
+  let front := xs.takeWhile fun u => !(u.stmt matches .expr _)
+  let other := ys.take (front.length+1)
+  let call :: rest := xs.drop front.length | none
+  let middle := rest.takeWhile fun u => u.stmt matches .decl _ _ (.derived ..)
+  guard (!middle.isEmpty)
+  let last :: [_] := rest.drop middle.length | none
+  let calls := [call,last]
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (front ++ ((call :: middle) ++ [last,row])) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (other ++ ((call :: middle) ++ [last])) ys).toOption
+  let s := work.pair.before.ready
+  let ⟨a,⟨first⟩⟩ ← pull? ps s front call middle [last,row]
+  let ⟨b,⟨second⟩⟩ ← pull? ps s other call middle [last]
+  let early ← complete? s (front ++ middle)
+  let late ← complete? s (other ++ middle)
+  let plan ← MachineNestedArray.planOn? (fun g => peerRegion calls g ≠ true) early.next row
+  let moved ← planWindow? ps early.next calls row plan (by simp) (by simp)
+  let ⟨same⟩ ← StateMatch.probe moved.next late.next
+  return ⟨max (max a b) (max early.threshold (max late.threshold moved.ticks)),⟨by
+    intro w hw d n enough
+    rw [← left.runs w n,← right.runs w n]
+    apply (first w hw d n (by omega)).trans
+    refine SameAt.trans ?_ (second w hw d n (by omega)).symm
+    rw [MachineExchange.append _ (front ++ middle),MachineExchange.append _ (other ++ middle)]
+    have one := early.run w d n (by omega)
+    have two := late.run w d n (by omega)
+    have step := moved.rows w hw d n (by omega)
+    have run := moved.run w d n (by omega)
+    rw [cons _ row,M.bind_apply,run,same] at step
+    simp only [M.bind_apply,one,two]
+    exact step⟩⟩
+
 /-- Run a retained declaration before the call. Once the reader has
 crossed the call, delay this declaration past the reader. -/
 private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : List LinkedUnit) :
@@ -848,7 +919,7 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
   let ⟨left⟩ ← (MachineExchange.checkOrdered ((pre ++ [keep]) ++ (call :: rows)) work.left).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ ((rows ++ [keep]) ++ [call])) work.right).toOption
   let start ← MachinePrefix.prefixBudget? work.pair.before.ready pre
-  let full ← MachinePrefix.prefixBudget? work.pair.before.ready (pre ++ [keep])
+  let full ← complete? work.pair.before.ready (pre ++ [keep])
   let ⟨first,⟨across⟩⟩ ← series? ps call full.next rows
   let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep] <|>
     reordered? ps start.next (rows ++ [keep]) ([keep] ++ rows)
@@ -862,7 +933,7 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
         (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (call :: rows)) (linkState w d work.pair.before.ready))
         (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (rows ++ [call])) (linkState w d work.pair.before.ready)) := by
       rw [MachineExchange.append _ (pre ++ [keep]), MachineExchange.append _ (pre ++ [keep])]
-      have run := (full.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+      have run := full.run w d n (by omega)
       simp only [M.bind_apply, run]
       exact across w hw d n (by omega)
     apply one.trans
@@ -876,6 +947,7 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
 call alone or with its private suppliers. Recheck the call at each store. -/
 def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  if let some h := between? work ps then return h
   if let some h := spaced? work ps then return h
   let pre := ((work.left.zip work.right).takeWhile (fun (a,b) => a.id == b.id)).map Prod.fst
   if let some hit := retainedPath? work ps pre then return hit
