@@ -16,6 +16,18 @@ captured names; neither the evaluator nor the machine runs to establish them. -/
 
 namespace CoreJS.LinkedBehavior
 
+/-- Bindings the initializer reads outside its own region, with the names
+as resolved in the pivot's scope. -/
+@[expose] def foreignReadBindings : LinkedUnit → List RegionBinding
+  | (id, .decl _ _ e, env) =>
+    e.readsNow.filterMap fun name => do
+      let addr ← env.vars.lookup name
+      if addr.region = id + 1 then none else some ⟨name, addr⟩
+  | _ => []
+
+@[expose] def foreignReads (pivot : LinkedUnit) : List Addr :=
+  (foreignReadBindings pivot).map (·.addr)
+
 /-- `u` is an allocation-only declaration of the binding at `c`. -/
 @[expose] def declaresCell (c : Addr) (u : LinkedUnit) : Bool :=
   match u.stmt with

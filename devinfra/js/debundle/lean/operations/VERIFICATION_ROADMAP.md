@@ -141,7 +141,7 @@ and the throw, captured callback, TDZ and array budget controls with
 unresolved import, differing stopped cells, normal completion on either
 side and changed export name. Audit the two witnesses with
 `private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
-Other schedule dependencies still reach `Eval`. Run
+Check the whole CLI import graph with `operations_main_no_eval_test`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
 `legacy_holds_axioms_test` for the saved machine guarantees and
 the first-tick condition in `OrderedPlacement.holds`.
@@ -294,10 +294,11 @@ family directly; the verified swap suffices for the historical test audit.
 The CLI fixture supplies the request order, imports the emitted module and
 calls its exported reader. Calling that reader eagerly instead must refuse.
 
-Arithmetic and dense placement still have depth-indexed rows. Stable-read
-replay and linked pivots can still supply an evaluator guarantee without an
-all-budget machine certificate. Retire each only when its replacement covers
-the same public cells, admitted worlds and observations at the claimed strength.
+Run `preferred_stage_test` to compare the inspected pair with the
+actual selected graph. In `corpus_captures_test`, compare all four
+exported values after the read-only call moves ahead of its snapshot.
+Keep both writer refusals and the captured-region diagnostics in
+`capture_group_test`.
 
 For [one arithmetic row](Operations/ArithmeticFrame.lean), run
 `arithmetic_frame_test` and `arithmetic_frame_axioms_test`. Check that

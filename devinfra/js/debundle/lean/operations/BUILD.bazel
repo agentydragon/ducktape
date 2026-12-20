@@ -2817,11 +2817,13 @@ lean_library(
         ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
         "//devinfra/js/debundle/lean:corejs_linked_schedule_difference",
+        "//devinfra/js/debundle/lean:corejs_local_pivot_shape",
         "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
+        "//devinfra/js/debundle/lean:corejs_pivot_inputs",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_window_envelope",
     ],
 )
 
@@ -8080,6 +8082,12 @@ lean_library(
     srcs = ["Operations/RuntimeGuardTest.lean"],
     meta_deps = [":operations_main"],
     module_system = True,
+)
+
+assert_no_deps(
+    name = "operations_main_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 build_test(
