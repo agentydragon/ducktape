@@ -174,8 +174,9 @@ across these consumers:
   reports `previewMachineGuarantee` for the physically checked pair at
   the strength proved, including the [WeakMap](Operations/WeakMapMachine.lean)
   and [unresolved import](Operations/ProjectedStop.lean) observations.
-  Each accepted exchange now carries machine evidence. Remove the
-  recursive pivot selection and preserve the reasons for refusing moves.
+  Each accepted exchange now carries machine evidence. The CLI selects
+  exchanges without the recursive evaluator. Retire its remaining proof
+  and test dependencies.
   A bare script supplies no such receipt. Generalize the private
   throw check to reached prefixes without treating weaker claims as strict startup.
 - **S · Startup and diagnostics.** [Startup](Operations/MachineTrace.lean)

@@ -21,7 +21,9 @@ public import Operations.ScheduleEvidence
 public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.LinkedPivotCertificate
+public import EsmSplit.CoreJS.WindowEnvelope
+public import EsmSplit.CoreJS.LocalPivotShape
+public import EsmSplit.CoreJS.PivotInputs
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
@@ -431,9 +433,46 @@ private def captureConflict? (source candidate : List LinkedUnit) : Option Nat :
       return some id
   return none
 
-private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
-    (rows : OrderedMachine.ScheduleRows pair) : LinkedRows pair.before pair.after :=
-  ⟨rows.before.full, rows.after.full, rows.before.all_eq, rows.after.all_eq⟩
+/-- Explain the first displaced declaration on the authored rows. A
+diagnostic never provides evidence for accepting an exchange. -/
+private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (before after : List LinkedUnit) : StructuralRefusal := Id.run do
+  let fallback := StructuralRefusal.unclassified "no machine proof for the requested change in initialization order"
+  let k := (before.zip after).takeWhile (fun (x,y) => x.id == y.id) |>.length
+  let some target := after[k]? | return fallback
+  let some move := PreparedUnit.selectPivot? (PreparedUnit.ofUnits (before.drop k)) target.id none |
+    return .unclassified s!"unit {target.id} is missing from the remaining linked schedule"
+  let pivot := move.pivot.unit
+  let pre := PreparedUnit.ofUnits (before.take k)
+  if (localPivotShape? ps pivot).isNone && !ownedAllocDecl pivot then
+    return .coded (.nonLocalAllocation pivot.id) s!"unit {pivot.id} is not a local allocating declaration"
+  unless (foreignReads pivot).all (cellReady ready (before.take k)) do
+    return .unclassified s!"unit {pivot.id} may read a binding before its initialization (TDZ)"
+  unless keysReady ready (before.take k) pivot do
+    return .unclassified s!"unit {pivot.id} reads a computed key that may not hold a primitive"
+  match checkPivot ready incoming pre move.crossed pivot with
+  | .error why =>
+    if why.reasonCode.isSome then return why
+    if let .error exposed := windowEnvelope ready pre move.crossed pivot (fun _ => false) then
+      return exposed
+  | .ok _ => pure ()
+  for read in foreignReadBindings pivot do
+    let r := read.addr.region
+    let subject := ProtectedRegion.readBinding pivot.id read
+    let binding := s!"the binding of unit {r-1} that unit {pivot.id} reads"
+    if let some (u,access) := firstMovedRegionAccess? r [] move.crossed then
+      return .region ⟨subject,.windowScope u access⟩ s!"crossed unit {u.id} may write {binding}"
+    if let some (u,access) := firstMovedRegionAccess? r (pre.filter (·.unit.id+1 != r)) [] then
+      return .region ⟨subject,.windowScope u access⟩ s!"unit {u.id} may let crossed code write {binding}"
+  -- A closure and its captured declaration can advance together.
+  -- The first row may be private while the later one is not.
+  for u in (after.drop (k+1)).takeWhile (fun u => !move.crossed.any (·.unit.id == u.id)) do
+    if let some next := PreparedUnit.selectPivot? move.suffix u.id none then
+      let crossed := move.crossed ++ next.crossed
+      if let some (offender,access) := firstMovedRegionAccess? (u.id+1) (pre ++ [move.pivot]) crossed then
+        return .region ⟨movedRegionSubject u,.windowScope offender access⟩
+          (movedRegionAccessReason u.id (some offender))
+  return .unclassified s!"unit {pivot.id} may not complete ahead of crossed units: {fallback.reason}"
 
 /-- Compare dense spreads on the linked declarations at their reached stores. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
@@ -560,36 +599,26 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         if let .ok ⟨_, _, exported⟩ := checkLinkBoundary pair rows then
           return .exchanged allowed (.ordinary ⟨.upToStop, exported, .observation same⟩)
             (some firstFailure) (.script work.get (.generated plan))
-    match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
-        (initial := initial) (rows := fullSchedules rows) with
-    | .ok ⟨strength, exports, _⟩ =>
-      let allOutcomesFailure := if strength == .allOutcomes then none else some firstFailure
-      let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
-        let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
-        return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
-      let route : ExchangePlan promises source candidate := Id.run do
-        if strength == .allOutcomes then return planFor promises work.get plan boundary
-        -- The pivot's evaluator proof need not cover every outcome. An empty
-        -- object still has an exact machine budget: compare the two actual
-        -- prefixes (including the allocated heaps) independently of that proof.
-        if work.get.left.any (fun u => u.stmt matches .decl .const _ (.obj [])) then
-          if let some saved := boundary then
-            if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
-              return .machine checked
-        return .script work.get (.generated plan)
-      if strength == .upToStop then
-        if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
-          return .exchanged allowed (.ordinary ⟨.upToStop,exports,.observation same⟩)
-            allOutcomesFailure (.script work.get (.generated plan))
+    if let .ok ⟨empty,_,exports⟩ := checkLinkBoundary pair rows then
+      let boundary : PLift (MachineFamily.Boundary pair) := ⟨exports,empty⟩
+      let route := planFor promises work.get plan (some boundary)
       if let some checked := route.checkedFor? pair then
-        return .exchanged allowed (.ordinary ⟨strength,exports,.machine checked.down⟩) allOutcomesFailure route
-      if let some checked := scriptObservation? strength pair route then
-        return .exchanged allowed (.ordinary ⟨strength,exports,.observation checked.down⟩) allOutcomesFailure route
-      let why := "no machine proof for the requested change in initialization order"
-      throw (located refusal.units s!"{exact}; {why}" why exact)
-    | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
-        (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
-        (StructuralRefusal.linkedScheduleDifference? pivot))
+        return .exchanged allowed (.ordinary ⟨.allOutcomes,exports,.machine checked.down⟩) none route
+      if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
+        return .exchanged allowed (.ordinary ⟨.upToStop,exports,.observation same⟩)
+          (some firstFailure) (.script work.get (.generated plan))
+      if let some checked := scriptObservation? .endings pair route then
+        return .exchanged allowed (.ordinary ⟨.endings,exports,.observation checked.down⟩)
+          (some firstFailure) route
+    if !exportsMatchFrom pair.before pair.after then
+      if let .ok a := EntryExports.resolve source.entry pair.before.linked then
+        if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
+          let why := EntryExports.mismatch a b
+          throw (located refusal.units s!"{exact}; {why}" why exact)
+    let pivot := pivotFailure promises pair.before.ready incoming before after
+    throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
+      (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
+      (StructuralRefusal.linkedScheduleDifference? pivot))
 
 /-- A capture crossing a possible write cannot use the startup identity as
 evidence. Other proofs of the same schedules remain available, e.g. when the

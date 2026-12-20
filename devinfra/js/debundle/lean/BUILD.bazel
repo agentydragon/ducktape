@@ -3429,6 +3429,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_fragment",
+        ":corejs_object_model",
     ],
 )
 
@@ -5131,12 +5132,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_pivot_inputs",
+    srcs = ["EsmSplit/CoreJS/PivotInputs.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_pivot_structure",
+        ":corejs_total_initializer_shape",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_init",
     srcs = ["EsmSplit/CoreJS/LinkedPivotInit.lean"],
     module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_linked_pivot_structure",
+        ":corejs_pivot_inputs",
         ":corejs_quiet_ahead",
         ":corejs_ready_completion",
     ],
