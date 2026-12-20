@@ -154,10 +154,35 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   simp only [enter,map_eq_pure_bind,guarded,attempt,M.bind_apply,hit]
   exact read (n+1) (.objectDone a :: k)
 
+def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ r ≠ peer+1)
+    (reg : s.region = r) (made : makeFunc env f f.display s = .ok v u) (inside : u.region = r) :
+    Replay peer r s (.expr env (.func f)) (.val v) := by
+  let write := fun w => (makeFunc env f f.display >>= fun _ => pure () : M w Unit)
+  refine ⟨1,u,inside,write,fun w => (local_makeFunc env f).bind' fun _ => local_pure _,?_,?_⟩
+  · intro w d
+    simp only [write,M.bind_apply,makeFunc_from_probe made w d]
+    rfl
+  intro w d t holds region
+  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away reg (local_makeFunc env f)
+    (makeFunc_from_probe made w d) holds region
+  refine ⟨z,?_,kept,ok,?_⟩
+  · simp only [write,M.bind_apply,done]
+    rfl
+  intro n k
+  change ((Next.over k <$> guarded (do give (.val (← makeFunc env f)))) >>= Machine.run n) t = _
+  simp only [map_eq_pure_bind,guarded,attempt,M.bind_apply,done]
+  rfl
+
 mutual
 def element? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
     (s : State World.probe) (reg : s.region = r) :
     (e : Expr) → Option ((v : Val) × Replay peer r s (.expr env e) (.val v))
+  | .func f => do
+    match made : makeFunc env f f.display s with
+    | .ok v t =>
+      let .isTrue inside := (inferInstance : Decidable (t.region = r)) | none
+      return ⟨v,closure away reg made inside⟩
+    | _ => none
   | .arr es => do
     let ⟨vs,args⟩ ← elements? peer r env away s reg es
     match made : alloc (arrayObject vs) args.next with
