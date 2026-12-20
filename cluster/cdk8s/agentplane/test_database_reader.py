@@ -51,14 +51,19 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
         yield owner, reader
 
 
-def test_shadow_access(staging_manifests: list[dict[str, Any]]) -> None:
+def test_retired_record_database_access(staging_manifests: list[dict[str, Any]]) -> None:
     cluster = find_resource(staging_manifests, "Cluster", "postgres")
-    login = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == SHADOW_ROLE)
-    assert not login.get("login")
-    assert "passwordSecret" not in login
-    job = find_resource(staging_manifests, "Job", "database-reader-grants-environments-environment-shadow")
+    for name in (SHADOW_ROLE, Database.ENVIRONMENTS):
+        login = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == name)
+        assert not login.get("login")
+        assert "passwordSecret" not in login
+    assert not any(
+        doc["metadata"]["name"] in {Database.ENVIRONMENTS.secret_name, "database-reader-grants-environments"}
+        for doc in staging_manifests
+    )
+    job = find_resource(staging_manifests, "Job", "database-reader-grants-session-dispatcher")
     script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
-    assert grant_sql((), role=SHADOW_ROLE) in script
+    assert grant_sql(READER_TABLES[Database.ENVIRONMENTS], schema="environment_records") in script
     assert not any(doc["metadata"]["name"] == "environment-shadow" for doc in staging_manifests)
 
 

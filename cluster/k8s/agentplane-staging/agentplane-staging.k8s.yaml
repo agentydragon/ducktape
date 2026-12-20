@@ -353,46 +353,6 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: postgres-environments-generator
-  namespace: agentplane-staging
-spec:
-  allowRepeat: true
-  digits: 8
-  length: 40
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: postgres-environments
-  namespace: agentplane-staging
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: postgres-environments-generator
-  refreshInterval: 8760h
-  target:
-    name: postgres-environments
-    template:
-      data:
-        dbname: environments
-        host: postgres-rw.agentplane-staging.svc
-        password: "{{ .password }}"
-        port: "5432"
-        uri: postgresql://environments:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/environments
-        username: environments
-      metadata:
-        labels:
-          cnpg.io/reload: "true"
-      type: kubernetes.io/basic-auth
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
   name: postgres-electric-generator
   namespace: agentplane-staging
 spec:
@@ -457,128 +417,6 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: database-reader-grants
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  annotations:
-    description: Reconciles environment_shadow's reviewed table grants on environments.
-    kustomize.toolkit.fluxcd.io/force: enabled
-  name: database-reader-grants-environments-environment-shadow
-  namespace: agentplane-staging
-spec:
-  activeDeadlineSeconds: 1800
-  backoffLimit: 0
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: database-reader-grants
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - args:
-            - |
-              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
-              BEGIN;
-              SET LOCAL search_path = pg_catalog;
-              SET LOCAL standard_conforming_strings = on;
-              REVOKE USAGE ON SCHEMA public FROM environment_shadow;
-              DO $grants$
-              DECLARE
-                  allowed constant name[] := ARRAY[]::name[];
-                  relation_name name;
-              BEGIN
-                  FOREACH relation_name IN ARRAY allowed LOOP
-                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
-                      IF NOT EXISTS (
-                          SELECT 1 FROM pg_class
-                          WHERE oid = to_regclass(format('public.%I', relation_name))
-                            AND relowner = current_user::regrole
-                            AND relkind IN ('r', 'p')
-                      ) THEN
-                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
-                      END IF;
-                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO environment_shadow', relation_name);
-                  END LOOP;
-                  FOR relation_name IN
-                      SELECT relname FROM pg_class
-                      WHERE relnamespace = 'public'::regnamespace
-                        AND relowner = current_user::regrole
-                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
-                        AND relname <> ALL(allowed)
-                        AND EXISTS (
-                            SELECT 1 FROM aclexplode(relacl)
-                            WHERE grantee = 'environment_shadow'::regrole AND privilege_type = 'SELECT'
-                        )
-                  LOOP
-                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM environment_shadow', relation_name);
-                  END LOOP;
-              END
-              $grants$;
-              COMMIT;
-              SQL
-              do
-                sleep 5
-              done
-          command:
-            - /bin/bash
-            - -c
-          env:
-            - name: PGHOST
-              value: postgres-rw.agentplane-staging.svc
-            - name: PGPORT
-              value: "5432"
-            - name: PGDATABASE
-              value: environments
-            - name: PGUSER
-              value: environments
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-environments
-            - name: PGCONNECT_TIMEOUT
-              value: "5"
-            - name: PGOPTIONS
-              value: -c statement_timeout=30s -c lock_timeout=5s
-            - name: PGSSLMODE
-              value: verify-full
-            - name: PGSSLROOTCERT
-              value: /etc/postgres-tls/ca.crt
-          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
-          name: psql
-          resources:
-            limits:
-              memory: 128Mi
-            requests:
-              cpu: 10m
-              memory: 32Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            readOnlyRootFilesystem: true
-          terminationMessagePolicy: FallbackToLogsOnError
-          volumeMounts:
-            - mountPath: /etc/postgres-tls
-              name: ca
-              readOnly: true
-      nodeSelector:
-        topology.kubernetes.io/zone: hil-ovh
-      restartPolicy: Never
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 26
-        seccompProfile:
-          type: RuntimeDefault
-      volumes:
-        - name: ca
-          secret:
-            items:
-              - key: ca.crt
-                path: ca.crt
-            secretName: postgres-ca
 ---
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
@@ -1755,128 +1593,6 @@ spec:
                 path: ca.crt
             secretName: postgres-ca
 ---
-apiVersion: batch/v1
-kind: Job
-metadata:
-  annotations:
-    description: Reconciles agentplane_reader's reviewed table grants on environments.
-    kustomize.toolkit.fluxcd.io/force: enabled
-  name: database-reader-grants-environments
-  namespace: agentplane-staging
-spec:
-  activeDeadlineSeconds: 1800
-  backoffLimit: 0
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: database-reader-grants
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - args:
-            - |
-              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
-              BEGIN;
-              SET LOCAL search_path = pg_catalog;
-              SET LOCAL standard_conforming_strings = on;
-              REVOKE USAGE ON SCHEMA public FROM agentplane_reader;
-              DO $grants$
-              DECLARE
-                  allowed constant name[] := ARRAY[]::name[];
-                  relation_name name;
-              BEGIN
-                  FOREACH relation_name IN ARRAY allowed LOOP
-                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
-                      IF NOT EXISTS (
-                          SELECT 1 FROM pg_class
-                          WHERE oid = to_regclass(format('public.%I', relation_name))
-                            AND relowner = current_user::regrole
-                            AND relkind IN ('r', 'p')
-                      ) THEN
-                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
-                      END IF;
-                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
-                  END LOOP;
-                  FOR relation_name IN
-                      SELECT relname FROM pg_class
-                      WHERE relnamespace = 'public'::regnamespace
-                        AND relowner = current_user::regrole
-                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
-                        AND relname <> ALL(allowed)
-                        AND EXISTS (
-                            SELECT 1 FROM aclexplode(relacl)
-                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
-                        )
-                  LOOP
-                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
-                  END LOOP;
-              END
-              $grants$;
-              COMMIT;
-              SQL
-              do
-                sleep 5
-              done
-          command:
-            - /bin/bash
-            - -c
-          env:
-            - name: PGHOST
-              value: postgres-rw.agentplane-staging.svc
-            - name: PGPORT
-              value: "5432"
-            - name: PGDATABASE
-              value: environments
-            - name: PGUSER
-              value: environments
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-environments
-            - name: PGCONNECT_TIMEOUT
-              value: "5"
-            - name: PGOPTIONS
-              value: -c statement_timeout=30s -c lock_timeout=5s
-            - name: PGSSLMODE
-              value: verify-full
-            - name: PGSSLROOTCERT
-              value: /etc/postgres-tls/ca.crt
-          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
-          name: psql
-          resources:
-            limits:
-              memory: 128Mi
-            requests:
-              cpu: 10m
-              memory: 32Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            readOnlyRootFilesystem: true
-          terminationMessagePolicy: FallbackToLogsOnError
-          volumeMounts:
-            - mountPath: /etc/postgres-tls
-              name: ca
-              readOnly: true
-      nodeSelector:
-        topology.kubernetes.io/zone: hil-ovh
-      restartPolicy: Never
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 26
-        seccompProfile:
-          type: RuntimeDefault
-      volumes:
-        - name: ca
-          secret:
-            items:
-              - key: ca.crt
-                path: ca.crt
-            secretName: postgres-ca
----
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -2148,11 +1864,6 @@ spec:
           name: postgres-policy
       - ensure: present
         login: true
-        name: environments
-        passwordSecret:
-          name: postgres-environments
-      - ensure: present
-        login: true
         name: electric
         passwordSecret:
           name: postgres-electric
@@ -2160,6 +1871,9 @@ spec:
       - ensure: present
         login: false
         name: environment_shadow
+      - ensure: present
+        login: false
+        name: environments
       - ensure: present
         login: true
         name: agentplane_reader
@@ -2327,21 +2041,6 @@ spec:
       name: pg_stat_statements
   name: policy
   owner: policy
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: environments
-  namespace: agentplane-staging
-spec:
-  cluster:
-    name: postgres
-  databaseReclaimPolicy: retain
-  extensions:
-    - ensure: present
-      name: pg_stat_statements
-  name: environments
-  owner: environments
 ---
 apiVersion: v1
 kind: ServiceAccount
