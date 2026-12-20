@@ -2828,11 +2828,19 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_request_operation",
+    testonly = False,
+    srcs = ["Operations/Request/Operation.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
     module_system = True,
     deps = [
+        ":operations_request_operation",
         "//devinfra/js/debundle/lean:corejs_fragment",
         "//devinfra/js/debundle/lean:corejs_module_location",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
@@ -2849,6 +2857,7 @@ lean_library(
     srcs = ["Operations/Rename.lean"],
     module_system = True,
     deps = [
+        ":operations_request_operation",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:estree_class_self",
         "//devinfra/js/debundle/lean:estree_emit",
@@ -2959,6 +2968,7 @@ lean_library(
         ":operations_placement_intent",
         ":operations_public_exports",
         ":operations_rename",
+        ":operations_request_operation",
         ":operations_schedule",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
@@ -8014,8 +8024,8 @@ lean_library(
     srcs = ["Operations/OperationLog.lean"],
     module_system = True,
     deps = [
-        ":operations_graph",
         ":operations_request_fields",
+        ":operations_request_operation",
     ],
 )
 
@@ -13784,4 +13794,14 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostRotation.advance",
     ],
     deps = [":operations_machine_batch"],
+)
+
+assert_no_deps(
+    name = "operation_log_no_checker_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_graph$",
+        "//devinfra/js/debundle/lean/operations:operations_schedule$",
+        "//devinfra/js/debundle/lean:corejs_.*",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_operation_log"],
 )

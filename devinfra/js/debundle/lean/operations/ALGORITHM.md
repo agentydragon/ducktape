@@ -268,7 +268,7 @@ bare edges in their authored slots. Moving the last reader of `first` to
 `third` can still require the entry to request `first` before `second`;
 [transitive reachability](retained_requests_test.mjs) won't ensure that.
 
-Preserve an explicit row per importer, including [`.declared []`](Operations/Graph.lean).
+Preserve an explicit row per importer, including [`.declared []`](Operations/Request/Operation.lean).
 Both module `imports` and `chunk_imports` accept an explicit empty list.
 Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
