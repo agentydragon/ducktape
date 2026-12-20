@@ -16,7 +16,6 @@ import {
   Text,
   UnstyledButton,
 } from "@mantine/core";
-import type { ModelOption } from "../../../sandboxes/runtimeconfig/catalog_pb";
 import type { LangfuseSearch, TraceSearch } from "../../public_config_pb";
 import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
@@ -29,7 +28,7 @@ import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
-import { harnessLabel, modelsForHarness } from "./model_catalog";
+import { harnessLabel, modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
@@ -315,10 +314,10 @@ function ConversationBody({
         ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
         : null;
   const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
-  const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
-  const effortOptions = modelOptions.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
+  const effortOptions = picker.models.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
@@ -328,9 +327,7 @@ function ConversationBody({
       : !history.caughtUp
         ? "Catching up…"
         : "Model";
-  const modelData = modelOptions.map((option) => ({ value: option.model, label: option.displayName }));
-  const modelLabel =
-    modelData.find((option) => option.value === appliedModel)?.label ?? appliedModel ?? modelPlaceholder;
+  const modelLabel = appliedModel ? (picker.labels.get(appliedModel) ?? appliedModel) : modelPlaceholder;
   const modelSettings = (inDialog: boolean): JSX.Element => (
     <>
       <Select
@@ -338,7 +335,10 @@ function ConversationBody({
         label={inDialog ? "Model" : undefined}
         className={inDialog ? undefined : "agentplane-composer-model"}
         comboboxProps={inDialog ? { zIndex: 210 } : undefined}
-        data={modelData}
+        w={picker.renderOption && !inDialog ? 280 : undefined}
+        title={modelLabel}
+        data={picker.data}
+        renderOption={picker.renderOption}
         value={appliedModel}
         placeholder={modelPlaceholder}
         disabled={!canSend}
@@ -363,13 +363,13 @@ function ConversationBody({
   useEffect(() => {
     // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
-      setModelOptions([]);
+      setPicker(modelPicker(null, Harness.UNSPECIFIED));
       return;
     }
     let active = true;
     void listModels().then(
       (catalog) => {
-        if (active) setModelOptions(modelsForHarness(catalog, harness));
+        if (active) setPicker(modelPicker(catalog, harness));
       },
       (reason: unknown) => {
         if (active) setModelError(displayableError(reason));

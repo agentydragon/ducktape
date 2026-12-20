@@ -29,8 +29,8 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	if err := environmentsTLS.ValidateCaller(peertls.RuntimeProxyURI); err != nil {
 		return settings{}, fmt.Errorf("environments_tls: %w", err)
 	}
-	if environmentsTLS.ServerURI != peertls.SandboxControllerURI {
-		return settings{}, fmt.Errorf("environments_tls.server_uri must be %q", peertls.SandboxControllerURI)
+	if environmentsTLS.ServerURI != peertls.SandboxControllerURI && environmentsTLS.ServerURI != peertls.SessionDispatcherURI {
+		return settings{}, fmt.Errorf("environments_tls.server_uri must be %q or %q", peertls.SandboxControllerURI, peertls.SessionDispatcherURI)
 	}
 	runnerSecurity := peertls.SecurityFromConfig(config.GetRunnerSecurity())
 	if err := runnerSecurity.Validate(); err != nil {
