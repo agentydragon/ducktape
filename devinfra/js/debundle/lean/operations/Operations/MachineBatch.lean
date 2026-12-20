@@ -97,6 +97,28 @@ private def hiddenMove? (s : State World.probe) (root : s.region = 0)
     rw [List.append_assoc (units pre ++ units peers),List.singleton_append] at moved
     exact moved⟩
 
+private def tree? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) :
+    (row : LinkedUnit) → Option (MachinePathArray.PlanOn keep s row)
+  | (id,.decl kind x e,env) => do
+    let .isTrue own := (inferInstance : Decidable (keep (id+1))) | none
+    let some ⟨_,tree⟩ := MachineNestedArray.element? keep (id+1) env ⟨Nat.succ_ne_zero _,own⟩
+      {s with region := id+1} rfl e | none
+    MachineNestedArray.publish? kind x tree
+  | _ => none
+
+private def replay? (ps : List HostPromise) (s : State World.probe) (pre peers : List PreparedUnit)
+    (row : LinkedUnit) (keep : Nat → Prop) [DecidablePred keep] :
+    Option (Move ps s pre peers row) := do
+  let plan ← tree? keep s row
+  let a ← planWindow? ps s (units pre ++ units peers) row plan (by simp) (by simp)
+  let b ← planWindow? ps s (units pre) row plan (by simp) (by simp)
+  return ⟨max a.ticks b.ticks,by
+    intro w hw d n enough tail
+    have late := (a.rows w hw d n (by omega)).append tail
+    have early := (b.rows w hw d n (by omega)).append (units peers ++ tail)
+    simp only [List.append_assoc,List.cons_append,List.nil_append] at late early ⊢
+    exact late.trans early.symm⟩
+
 private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (root : s.region = 0) (incoming : Thunk (Option (IncomingRegions s)))
     (pre peers : List PreparedUnit) (row : LinkedUnit)
@@ -104,7 +126,7 @@ private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     Option (Move ps s pre peers row) := do
   if fixed : peers = [] then
     return ⟨0,by subst peers; simp [units,SameAt.refl]⟩
-  let h ← declaration? work ps s row
+  let some h := declaration? work ps s row | replay? ps s pre peers row (· = row.id+1)
   let some ⟨outside⟩ := outsideAccess? s incoming (row.id+1) | hiddenMove? s root pre peers row h
   let .isTrue ok := (inferInstance : Decidable ((pre ++ peers).all (unitEnvOk (row.id+1)) = true)) | none
   return ⟨h.ticks,fun w hw d n enough tail => advance h root outside pre peers ok scope tail hw d n enough⟩
@@ -145,6 +167,48 @@ private def groupMove? (check : One ps s) (pre peers : List PreparedUnit) :
       simp only [units,List.map_append,List.map_cons,List.map_nil,List.append_assoc,
         List.cons_append,List.nil_append] at first next ⊢
       exact first.trans next⟩
+
+private def withInputs? (check : One ps s) (left inputs right peers : List PreparedUnit)
+    (row : PreparedUnit) (scope : Scoped ((left ++ inputs ++ right) ++ peers ++ [row])) :
+    Option (Move ps s (left ++ inputs ++ right) peers row.unit) := do
+  let move ← groupMove? check [] left inputs (by
+    intro v hv
+    apply scope
+    simp only [List.nil_append,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at hv ⊢
+    grind only)
+  let start ← complete? s (units inputs)
+  let keep := fun r => r = row.unit.id+1 ∨ r ∈ inputs.map (fun i => i.unit.id+1)
+  let swap ← replay? ps start.next (left ++ right) peers row.unit keep
+  return ⟨max move.ticks (max start.threshold swap.ticks),by
+    intro w hw d n enough tail
+    have a := move.runs w hw d n (by omega) (units right ++ units peers ++ row.unit :: tail)
+    have b := swap.runs w hw d n (by omega) tail
+    have c := move.runs w hw d n (by omega) (units right ++ row.unit :: (units peers ++ tail))
+    have ran := start.run w d n (by omega)
+    simp only [units,List.map_append,List.map_nil,List.append_assoc,List.nil_append,List.cons_append] at a b c ran ⊢
+    refine a.trans (SameAt.trans ?_ c.symm)
+    conv => lhs; rw [MachineExchange.append]
+    conv => rhs; rw [MachineExchange.append]
+    simp only [M.bind_apply,ran]
+    exact b⟩
+
+/-- Only project a consecutive run of earlier declarations. Neither
+the free names nor their inferred owners are evidence. -/
+private def inputs? (check : One ps s) : One ps s := fun pre peers row scope => do
+  let .decl .. := row.unit.stmt | none
+  let ids := (row.nodes.get.map (·.addr.region)).filter (· != row.unit.id+1)
+  guard (!ids.isEmpty)
+  let input := fun u : PreparedUnit => ids.contains (u.unit.id+1)
+  let left := pre.takeWhile (!input ·)
+  let rest := pre.dropWhile (!input ·)
+  let inputs := rest.takeWhile input
+  guard (!inputs.isEmpty)
+  let right := rest.dropWhile input
+  have eq : pre = left ++ inputs ++ right := by
+    rw [List.append_assoc,List.takeWhile_append_dropWhile]
+    exact (List.takeWhile_append_dropWhile (p := fun x => !input x) (l := pre)).symm
+  let h ← withInputs? check left inputs right peers row (by rw [eq] at scope; exact scope)
+  return (by rw [eq]; exact h)
 
 private def inPrefix? (check : One ps s)
     (left observers right peers : List PreparedUnit)
@@ -258,7 +322,8 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
       · exact .inr (.inr (.inr h))
     let direct : One ps s := fun pre peers row h =>
       move? work ps s root incoming pre peers row.unit (fun u mem => h u (List.mem_append_left _ mem))
-    let checked ← checkMove direct 2 pre move.crossed move.pivot (by
+    let usingInputs : One ps s := fun a b x h => direct a b x h <|> inputs? direct a b x h
+    let checked ← checkMove usingInputs 2 pre move.crossed move.pivot (by
       intro u mem
       apply scope
       rw [move.split]
