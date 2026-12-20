@@ -2996,6 +2996,28 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_plan",
+    testonly = False,
+    srcs = ["Operations/Graph/Plan.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_identity",
+        ":operations_graph_module",
+        ":operations_import_providers",
+        ":operations_literal_writer_route",
+        ":operations_move",
+        ":operations_rename",
+        ":operations_request_operation",
+        "//devinfra/js/debundle/lean:corejs_module_input",
+        "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_split_program",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:file_plan",
+    ],
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
@@ -3116,8 +3138,8 @@ lean_library(
         ":operations_graph_identity",
         ":operations_graph_input",
         ":operations_graph_module",
+        ":operations_graph_plan",
         ":operations_graph_replay",
-        ":operations_import_providers",
         ":operations_literal_writer_route",
         ":operations_move",
         ":operations_placement_intent",
@@ -3134,7 +3156,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_split_program",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean:file_plan",
     ],
 )
 
