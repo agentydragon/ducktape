@@ -410,7 +410,7 @@ class Actions(Construct):
                     environment_service=(
                         _peer(
                             environment_service_endpoint,
-                            SANDBOX_CONTROLLER_URI,
+                            SESSION_DISPATCHER_URI if env.embed_environment_controller else SANDBOX_CONTROLLER_URI,
                             _DELEGATED_PEER_TIMEOUT_SECONDS
                             if environment_service_delegation_enabled(env)
                             else _PEER_TIMEOUT_SECONDS,

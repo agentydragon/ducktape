@@ -16,7 +16,7 @@ from constructs import Construct
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -58,11 +58,13 @@ def history_grpc(namespace: str) -> Route:
     )
 
 
-def environments_grpc(namespace: str) -> Route:
+def environments_grpc(namespace: str, *, embedded: bool) -> Route:
     return Route(
         "environments",
-        environment_service.environments_service(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=SANDBOX_CONTROLLER_URI)),
+        environment_service.peer(namespace, embedded=embedded),
+        RouteTransport(
+            tls_connect=RouteTransport.TlsConnect(server_uri=environment_service.server_uri(embedded=embedded))
+        ),
         ("/agentplane.environments.v1.EnvironmentService/",),
     )
 
@@ -81,13 +83,13 @@ def telemetry_route() -> Route:
     )
 
 
-def runner_routes(namespace: str) -> tuple[Route, ...]:
+def runner_routes(namespace: str, *, embedded: bool) -> tuple[Route, ...]:
     return (
         telemetry_route(),
         egress_rules(namespace),
         model_config(namespace),
         history_grpc(namespace),
-        environments_grpc(namespace),
+        environments_grpc(namespace, embedded=embedded),
     )
 
 
@@ -113,9 +115,9 @@ class PlatformRouteFences(Construct):
     """`clients` may reach each route's service directly: egress on them and ingress on the service.
     Cilium unions these with each side's own policy."""
 
-    def __init__(self, scope: Construct, id: str, *, namespace: str, clients: Pods) -> None:
+    def __init__(self, scope: Construct, id: str, *, namespace: str, embedded: bool, clients: Pods) -> None:
         super().__init__(scope, id)
-        fenced_routes = runner_routes(namespace)
+        fenced_routes = runner_routes(namespace, embedded=embedded)
         NetworkPolicy(
             self,
             "clients",

@@ -265,8 +265,9 @@ Also here:
 - Workload HTTP routes carry only the upstream authority and exact service URI. Their destination
   TLS uses the same Sandbox SVID and CA configured on `proxy.transport`; the central proxy sees an
   authenticated CONNECT and does not terminate the service TLS connection or assert a caller.
-- The shared local platform listener routes `EnvironmentService` methods to `environments:8082`
-  through central CONNECT, presenting the Sandbox SVID and verifying the Controller SVID. Managed
+- The shared local platform listener routes `EnvironmentService` methods through central CONNECT,
+  presenting the Sandbox SVID. Embedded deployments verify the Session Dispatcher SVID on
+  `sessions:8080`; standalone fixtures verify the Controller SVID on `environments:8082`. Managed
   CLIs receive `AGENTPLANE_ENVIRONMENTS_URL` separately from their Sessions URL. Relay routes
   load at startup. ConfigMap updates can change the mounted file while an existing process
   continues to use its launch-time settings.
