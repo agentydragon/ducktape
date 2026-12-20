@@ -1002,7 +1002,10 @@ lean_library(
     name = "corejs_undefined_call",
     srcs = ["EsmSplit/CoreJS/UndefinedCall.lean"],
     module_system = True,
-    deps = [":corejs_scope"],
+    deps = [
+        ":corejs_machine_expression",
+        ":corejs_suspending_fuel",
+    ],
 )
 
 lean_proof_test(

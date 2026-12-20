@@ -142,6 +142,15 @@ but a different sum and a nested call fail this check. The machine
 [controls](Operations/HostExchangeTest.lean) exercise the exchange
 independently of recursive call and suffix proofs.
 
+The [undefined call guard](../EsmSplit/CoreJS/UndefinedCall.lean)
+checks a binding call with ordinary variable arguments. With an active
+heap region, the machine takes four transitions per argument and ten
+more to enter the binding statement, read the callee, dispatch and unwind
+the type error. A leading local declaration adds five transitions.
+[The field test](Operations/FieldHelperTest.lean) checks the installed
+method and its live `lookup` binding. An argument getter can run before
+the type error, so the guard rejects it.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
