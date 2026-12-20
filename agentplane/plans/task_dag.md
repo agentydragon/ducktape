@@ -4675,9 +4675,6 @@ the log. Verify the History Service and Electric reconnect with no data movement
 Staging completed the [management, controller and database handoffs](control_plane_rollout.md).
 Preserve the continuity gates for changes to the combined deployment.
 
-- **CP_RETIRE** (ready): remove shadow comparisons and migration-only entry points.
-  Replace the API-only handoff fixture before retiring that deployment mode. Keep tests
-  for controller succession and adoption of existing workloads.
 - **CP_WAKE** (ready): #26823 serializes budget reservation with teardown. Move wake
   admission behind an in-process interface and commit the debit with the generation
   change. Race deletion and duplicate requests; verify authorization and one debit

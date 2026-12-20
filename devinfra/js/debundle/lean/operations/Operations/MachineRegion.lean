@@ -280,11 +280,30 @@ theorem Operand.record {ps : List PropDef} (fields : Fields w r R env ps) :
     | zero => exact local_outOfFuel
     | succ m => exact cont m (.obj a)
 
+/-- Class keys run in the class's inner environment. -/
+def MemberOperands (w : World) (r : Nat) (R : Addr → Prop) : List ClassMember → Prop
+  | [] => True
+  | .method _ e _ :: ms | .getter _ e _ :: ms | .setter _ e _ :: ms | .field _ e _ :: ms =>
+    (∀ env, Operand w r R env e) ∧ MemberOperands w r R ms
+  | .staticBlock _ :: _ => False
+
+theorem literalMembers {ms : List ClassMember} (plain : literalClassMembers ms = true) :
+    MemberOperands w r R ms := by
+  induction ms with
+  | nil => exact True.intro
+  | cons m ms ih =>
+    cases m with
+    | staticBlock => simp [literalClassMembers] at plain
+    | method st key f | getter st key f | setter st key f | field st key f =>
+      cases key <;> simp only [literalClassMembers, Bool.false_eq_true] at plain
+      rename_i name
+      exact ⟨fun _ => Operand.literal (v := .str name) rfl, ih plain⟩
+
 /-- [ClassElementEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classelementevaluation).
-A literal name is converted to a key, then a method or accessor is installed
+A local expression is converted to a key, then a method or accessor is installed
 on the fresh home object. Field keys are collected in source order. -/
 theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
-    (env : Env) {ms : List ClassMember} (plain : literalClassMembers ms = true)
+    (env : Env) {ms : List ClassMember} (plain : MemberOperands w r R ms)
     (h : Uncaught w k) (cont : ∀ n keys, Local r R (Machine.run n (.ret (.keys keys), k) : M w Ret))
     (n : Nat) : Local r R (Machine.run n (.members env proto c ms, k) : M w Ret) := by
   induction ms generalizing k n with
@@ -293,7 +312,7 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
     | zero => exact local_outOfFuel
     | succ n => exact cont n []
   | cons m ms ih =>
-    have tail (ok : literalClassMembers ms = true) (field : Option (Bool × PropertyKey)) (i : Nat) :
+    have tail (ok : MemberOperands w r R ms) (field : Option (Bool × PropertyKey)) (i : Nat) :
         Local r R (Machine.run i (.members env proto c ms, .membersCons field :: k) : M w Ret) := by
       refine ih ok (h.cons _ (fun _ _ => rfl)) ?_ i
       intro j keys
@@ -301,23 +320,27 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
       | zero => exact local_outOfFuel
       | succ j => exact cont j (field.toList ++ keys)
     cases m with
-    | staticBlock => simp [literalClassMembers] at plain
+    | staticBlock => exact False.elim plain
     | method st key f | getter st key f | setter st key f | field st key f =>
-      cases key <;> simp only [literalClassMembers, Bool.false_eq_true] at plain
-      rename_i name
-      match n with
-      | 0 | 1 | 2 => exact local_outOfFuel
-      | n+3 =>
-        refine advanceBind (n := n) (m := toKey (.str name)) h (local_lift _) ?_
-        intro key _
-        first
-        | exact tail plain (some (st, key)) n
-        | have own : (if st then c else proto).region = r := by cases st <;> assumption
-          refine advanceBind (n := n) h ?_ ?_
-          · unfold defineMethod
-            refine (local_makeClassMethod env (if st then c else proto) key _ f).bind' ?_
-            exact fun _ => local_defineOwn own key _
-          exact fun _ _ => tail plain none n
+      obtain ⟨operand,plain⟩ := plain
+      cases n with
+      | zero => exact local_outOfFuel
+      | succ n =>
+        refine operand env (h.cons _ (fun _ _ => rfl)) ?_ n
+        intro j value
+        cases j with
+        | zero => exact local_outOfFuel
+        | succ n =>
+          refine advanceBind (n := n) (m := toKey value) h (local_lift _) ?_
+          intro key _
+          first
+          | exact tail plain (some (st, key)) n
+          | have own : (if st then c else proto).region = r := by cases st <;> assumption
+            refine advanceBind (n := n) h ?_ ?_
+            · unfold defineMethod
+              refine (local_makeClassMethod env (if st then c else proto) key _ f).bind' ?_
+              exact fun _ => local_defineOwn own key _
+            exact fun _ _ => tail plain none n
 
 def simpleStatic : ClassMember → Bool
   | .field true _ init => init.literalValue?.isSome
@@ -352,10 +375,10 @@ private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Na
             all_goals cases n <;> first | exact local_outOfFuel | exact local_pure _
 
 /-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
-for base classes with string keys and primitive static field values.
+for base classes with local keys and primitive static field values.
 Member bodies and instance field initializers are stored, not executed. -/
-theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
+theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
+    {ms : List ClassMember} (plain : MemberOperands w r R ms) (safe : ms.all simpleStatic = true) :
     Operand w r R env (.cls name self ctor ms) := by
   intro k h cont n
   cases n with
@@ -395,6 +418,11 @@ theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
           exact own.trans region
         · exact local_pure _
       · exact (staticFields ctorOwn _ i safe keys).bind' fun _ => local_pure _
+
+theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
+    {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
+    Operand w r R env (.cls name self ctor ms) :=
+  Operand.baseClassWith name self ctor (literalMembers plain) safe
 
 theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (kind : DeclKind) (n : Nat) :

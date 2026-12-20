@@ -27,7 +27,7 @@ def main() -> None:
         runtime: SandboxRuntime = SandboxRuntime.POD,
         backend: Backend = Backend.LOCAL_MODEL,
         include_app: bool,
-        embedded_api: bool = False,
+        embedded_controller: bool = False,
         include_mcp_edge: bool = False,
         include_central_sampler: bool = False,
         guest_root_host_disk: bool = False,
@@ -37,7 +37,7 @@ def main() -> None:
             runtime=runtime,
             backend=backend,
             include_app=include_app,
-            embedded_api=embedded_api,
+            embedded_controller=embedded_controller,
             include_mcp_edge=include_mcp_edge,
             include_central_sampler=include_central_sampler,
             guest_root_host_disk=guest_root_host_disk,
@@ -50,7 +50,7 @@ def main() -> None:
     render("vm_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=True)
     render("real_model_manifests.json", backend=Backend.PUBLIC_LITELLM, include_app=True, include_mcp_edge=True)
     render("pod_native_manifests.json", include_app=False)
-    render("dispatcher_manifests.json", include_app=False, embedded_api=True)
+    render("dispatcher_manifests.json", include_app=False, embedded_controller=True)
     render("vm_native_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=False)
     render(
         "vm_native_host_root_manifests.json",

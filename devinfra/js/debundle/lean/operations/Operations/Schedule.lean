@@ -101,6 +101,7 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   if let some hit := HostRotation.captured? work ps then return hit
   if let some hit := HostRotation.method? work ps then return hit
+  if let some hit := HostRotation.enumWindow? work ps then return hit
   if let some hit := HostRotation.window? work ps then return hit
   if let some hit := HostRotation.group? work ps then return hit
   if let some hit := HostRotation.computed? work ps then return hit
@@ -280,6 +281,14 @@ private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) 
   | .decl .const _ _, .expr _ =>
     let ⟨rev⟩ ← MachineLiteralScript.preparedLeft? ready vs us (some steps.reverse)
     return ⟨fun w hw d n => (rev w hw d n).symm⟩
+  | .decl .const .., .decl .const _ (.call (.var f) []) =>
+    let callee ← SharedPrefix.returnCallee? ready later.env f
+    guard callee.body.literalValue?.isSome
+    let ⟨same⟩ ← MachinePrefix.compare? ready us vs false
+    return ⟨fun w _ d n => same w d (n+2)⟩
+  | .decl .., .decl _ _ (.get ..) | .decl _ _ (.get ..), .decl .. =>
+    let ⟨same⟩ ← MachinePrefix.compare? ready us vs false
+    return ⟨fun w _ d n => same w d (n+2)⟩
   | _, _ => none
 
 /-- Both placement rules have resolved public cells. Exact exchanges also

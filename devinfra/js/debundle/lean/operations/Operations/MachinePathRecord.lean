@@ -12,19 +12,19 @@ variable {w : World} {r peer : Nat} {s u : State World.probe} {t : State w}
 
 /-- Transport one local write, keeping the private state relation for
 the next field's binding and property reads. -/
-theorem advance {α : Type} {m : M w α} {v : α} (d : Display)
-    (away : r ≠ 0 ∧ r ≠ peer+1) (own : s.region = r)
+theorem advance {keep : Nat → Prop} {α : Type} {m : M w α} {v : α} (d : Display)
+    (away : keep r) (own : s.region = r)
     (loc : Local r (fun _ => False) m)
     (hit : m (linkState w d s) = .ok v (linkState w d u))
-    (before : Preserved peer s t) (reg : t.region = r) :
-    ∃ z, m t = .ok v z ∧ Preserved peer u z ∧ z.region = r ∧ u.region = r := by
-  have eq := before.kept r away.1 away.2
+    (before : PreservedOn keep s t) (reg : t.region = r) :
+    ∃ z, m t = .ok v z ∧ PreservedOn keep u z ∧ z.region = r ∧ u.region = r := by
+  have eq := before.kept r away
   have sees : Sees r (fun _ => False) (linkState w d s) t :=
     ⟨own,reg,eq.2.symm,eq.1.symm,by simp⟩
   obtain ⟨heap,cells,wrote,ran⟩ := loc _ _ _ _ sees hit
   refine ⟨_,ran,?_,reg,?_⟩
   · constructor
-    intro i nz ne
+    intro i keptRegion
     change _ = (linkState w d u).cells[i]? ∧ _ = (linkState w d u).heap[i]?
     rw [wrote]
     by_cases same : r = i
@@ -32,7 +32,7 @@ theorem advance {α : Type} {m : M w α} {v : α} (d : Display)
       have kept := sees.put heap cells
       exact ⟨kept.cells.symm,kept.heap.symm⟩
     simp only [State.put,set!_getElem?,same,↓reduceIte]
-    exact before.kept i nz ne
+    exact before.kept i keptRegion
   · change (linkState w d u).region = r
     rw [wrote]
     exact own
@@ -48,16 +48,16 @@ theorem localFill {a : Addr} (own : a.region = r) (fields : List (String × Val)
   | cons field _ ih =>
     exact (local_defineOwn own (.str field.1) _).bind' fun _ => ih
 
-structure Input (peer : Nat) (s : State World.probe) (env : Env) (e : Expr) where
+structure Input (keep : Nat → Prop) (s : State World.probe) (env : Env) (e : Expr) where
   cost : Nat
   value : Val
-  read : ∀ {w} (t : State w), Preserved peer s t → Reads t env e cost value
+  read : ∀ {w} (t : State w), PreservedOn keep s t → Reads t env e cost value
 
-def input? (peer : Nat) (s : State World.probe) (env : Env) (e : Expr) : Option (Input peer s env e) := do
+def input? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (e : Expr) : Option (Input keep s env e) := do
   if let some ⟨v,hit⟩ := e.literalValue?.attach then
     return ⟨1,v,fun _ _ => Reads.literal hit⟩
-  let path ← MachineProjection.path? (Private peer) s env e
-  let .isTrue safe := (inferInstance : Decidable (Private peer path.root)) | none
+  let path ← MachineProjection.path? (fun a => keep a.region) s env e
+  let .isTrue safe := (inferInstance : Decidable (keep path.root.region)) | none
   return ⟨pathExtra e+1,path.value,fun t h => path.replay t (h.cells path.root safe) h.heap⟩
 
 structure Fields (peer : Nat) (s : State World.probe) (a : Addr) (env : Env) (ps : List PropDef) where
@@ -75,7 +75,7 @@ def fields? (peer : Nat) (s : State World.probe) (a : Addr) (env : Env)
   | [] => some ⟨[],0,s,fun _ _ => rfl,fun _ _ t _ _ => ⟨t,rfl,fun _ _ => rfl⟩⟩
   | .init (.str text) rhs :: ps => do
     let ⟨key,decoded⟩ ← text.toString?.attach
-    let v ← input? peer s env rhs
+    let v ← input? (privateRegion peer) s env rhs
     match made : createData a (.str key) v.value s with
     | .ok () mid =>
       let .isTrue nextReg := (inferInstance : Decidable (mid.region = a.region)) | none
@@ -159,7 +159,7 @@ def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Pl
           rw [CoreJS.inRegion_result]
           simp only [LinkedUnit.id,publish,M.bind_apply,linked,fields.run w d,written w d]
           rfl
-        · intro z holds fuel enough
+        · intro z holds _ fuel enough
           obtain ⟨n,rfl⟩ : ∃ n, fuel = n+5+fields.cost+2 := ⟨fuel-(fields.cost+7),by omega⟩
           have same := reduce fields kind x (t := {z with region := id+1}) away
             (alloc_region made).symm made ⟨holds.kept⟩ (alloc_region made).symm n

@@ -193,8 +193,8 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-1"}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "policy-set-1"}},
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-1"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-1"}},
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved binding = %v, want %v", got, want)
@@ -252,12 +252,22 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 		t.Fatalf("Always: %v, %v", got, err)
 	}
 	delete(cr.Spec.ReferencePolicies.PolicySets, "one")
+	got, err = bindingDesired(ctx, service, cr, want)
+	if err != nil || !proto.Equal(got, want) {
+		t.Fatalf("switch to IfNotPresent lost the observed set: %v, %v", got, err)
+	}
+	cr.Status.PolicySetNames = nil
 	if _, err := bindingDesired(ctx, service, cr, want); err == nil {
 		t.Fatal("switch to IfNotPresent adopted a replacement set")
 	}
 	cr.Spec.ReferencePolicies.PolicySets["one"] = always
 	cr.Spec.ReferencePolicies.Identity = nil
 	service.identities["agent"] = "successor"
+	got, err = bindingDesired(ctx, service, cr, want)
+	if err != nil || got.Subject.Identity.Uid != "i" {
+		t.Fatalf("switch to IfNotPresent lost the observed Identity: %v, %v", got, err)
+	}
+	cr.Status.IdentityNames = nil
 	if _, err := bindingDesired(ctx, service, cr, want); err == nil {
 		t.Fatal("switch to IfNotPresent adopted a replacement Identity")
 	}
@@ -290,7 +300,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-old"}},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "set-old"}},
 	}
-	got, err := bindingDesired(ctx, &referenceService{}, cr, previous)
+	got, err := bindingDesired(ctx, &referenceService{identities: map[string]string{"agent": "identity-explicit"}, policySets: map[string]string{"access": "set-explicit"}}, cr, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +330,7 @@ func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 		PolicySets: []string{"access", "write", "access"},
 	}}}
 	got, err := bindingDesired(context.Background(), service, cr, nil)
-	want := []*resourcepb.SetReference{{Name: "access", Uid: "set-access"}, {Name: "write", Uid: "set-write"}, {Name: "access", Uid: "set-access"}}
+	want := []*resourcepb.SetReference{{Uid: "set-access"}, {Uid: "set-write"}, {Uid: "set-access"}}
 	if err != nil || len(got.GetPolicySetRefs()) != len(want) {
 		t.Fatalf("resolved references = %v, %v", got.GetPolicySetRefs(), err)
 	}
@@ -354,6 +364,7 @@ func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 		}
 	}
 	cr.Spec.ForProvider.PolicySetRefs = []policyapi.SetReference{{Name: "access", UID: "explicit"}}
+	service.policySets["access"] = "explicit"
 	got, err := bindingDesired(ctx, service, cr, &resourcepb.PolicyBindingSpec{})
 	if err != nil || got.GetPolicySetRefs()[0].GetUid() != "explicit" {
 		t.Fatalf("explicit repair = %v, %v", got, err)
