@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
@@ -252,28 +251,4 @@ func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, e
 		return "", apierrors.NewNotFound(sandboxResource, uid)
 	}
 	return name, err
-}
-
-// SnapshotReader exposes only Environment reads, without migrations or listeners.
-type SnapshotReader interface {
-	List(context.Context, string, string, int64) ([]sandboxapi.Sandbox, string, error)
-	TemplateByUID(context.Context, string) (Template, error)
-	Close() error
-}
-
-// OpenSnapshotReader uses one connection for sequential scans. The database
-// role should also have only SELECT on the tables used by the observer.
-func OpenSnapshotReader(ctx context.Context, databaseURL string) (SnapshotReader, error) {
-	u, err := url.Parse(postgres.DriverURL(databaseURL))
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
-		return nil, errors.New("shadow requires a PostgreSQL URL")
-	}
-	q := u.Query()
-	q.Set("default_transaction_read_only", "on")
-	u.RawQuery = q.Encode()
-	db, err := postgres.Open(ctx, u.String(), 1, 1)
-	if err != nil {
-		return nil, fmt.Errorf("open shadow database: %w", err)
-	}
-	return &Store{db: db, typedAssignments: true}, nil
 }

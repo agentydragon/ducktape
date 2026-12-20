@@ -3,11 +3,9 @@ package sandboxcontroller
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestReplacementRequiresStorageCheck(t *testing.T) {
@@ -53,36 +51,5 @@ func TestPodTransitionWaitsForVMIAndPreservesDisks(t *testing.T) {
 	got := decideWorkload(sb, w, true, nil, testTemplate("worker"), true)
 	if got.action != keepWorkload || got.status == nil || got.status.reason != "VolumeLayoutMismatch" {
 		t.Fatalf("transition would discard VM disks: %+v", got)
-	}
-}
-
-func TestShadowFlagsStalePinsBeforeReplacement(t *testing.T) {
-	sb := &sandboxapi.Sandbox{}
-	sb.Name, sb.Namespace, sb.UID = "worker", "test", "owner"
-	sb.Spec.Running = true
-	pod := &corev1.Pod{}
-	pod.Name, pod.Namespace, pod.UID = sb.Name, sb.Namespace, "live"
-	pod.Labels = map[string]string{reference.SandboxUIDLabel: "owner"}
-	reader := fake.NewClientBuilder().WithObjects(pod).Build()
-	template := testTemplate("worker")
-	sb.Spec.TemplateUID = template.UID.String()
-	templates := testTemplates{template.Name: *template}
-	check := func(want string) {
-		t.Helper()
-		got, err := ShadowWorkload(t.Context(), reader, templates, sb, false)
-		if err != nil || got.Action != want {
-			t.Fatalf("want %s, got %+v, %v", want, got, err)
-		}
-	}
-	check("keep")
-	sb.Status.Incarnation = &sandboxapi.Incarnation{UID: "previous"}
-	check("review-incarnation")
-	sb.Status.Incarnation.UID = "live"
-	sealed := "live"
-	sb.Status.QuiescedIncarnation = &sealed
-	check("replace")
-	sb.Status.Volumes = &sandboxapi.SandboxVolumes{State: &sandboxapi.StateBinding{Name: "missing", UID: "pin"}}
-	if _, err := ShadowWorkload(t.Context(), reader, templates, sb, false); err == nil {
-		t.Fatal("missing pinned PVC counted as a successful observation")
 	}
 }

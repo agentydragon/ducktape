@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "config.go",
         "run.go",
-        "shadow.go",
         "writer.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/controlplane",

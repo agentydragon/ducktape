@@ -21,17 +21,12 @@ message Settings {
   bool embed_environment_api_only = 35;
   option (buf.validate.message).cel = {
     id: "settings.environment_api_only"
-    message: "choose one of environment_shadow, embed_environment_api_only or embed_environments"
-    expression: "!this.embed_environment_api_only || (!this.embed_environments && !has(this.environment_shadow))"
+    message: "embed_environment_api_only cannot run alongside embed_environments"
+    expression: "!this.embed_environment_api_only || !this.embed_environments"
   };
 
-  // Compare workload intent with live Kubernetes resources without taking ownership.
-  EnvironmentShadow environment_shadow = 34;
-  option (buf.validate.message).cel = {
-    id: "settings.environment_shadow"
-    message: "environment_shadow cannot run alongside embed_environments"
-    expression: "!has(this.environment_shadow) || !this.embed_environments"
-  };
+  reserved 34;
+  reserved environment_shadow;
 
   reserved 32;
   reserved runtime_gateway_default;
@@ -208,21 +203,4 @@ message CentralSampler {
   // Retired bearer caller credential.
   reserved 2;
   reserved token_file;
-}
-
-message EnvironmentShadow {
-  google.protobuf.Duration interval = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration.gte = {seconds: 1}
-  ];
-  int32 page_size = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).int32.gt = 0
-  ];
-}
-
-// Standalone canaries have no Dispatcher credentials or serving settings.
-message ShadowCanary {
-  string sandbox_namespace = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  EnvironmentShadow scan = 2 [(buf.validate.field).required = true];
 }

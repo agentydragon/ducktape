@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
-	"github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
@@ -60,13 +58,7 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
-	if shadow := c.settings.GetEnvironmentShadow(); shadow != nil {
-		return runTogether(ctx, func(ctx context.Context) error {
-			return listenAndServe(ctx, c)
-		}, func(ctx context.Context) error {
-			return controlplane.Shadow(ctx, c.settings.GetSandboxNamespace(), shadow.GetInterval().AsDuration(), shadow.GetPageSize())
-		})
-	}
+
 	if c.environments == nil {
 		return listenAndServe(ctx, c)
 	}
@@ -329,20 +321,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.
 // Its return value preserves the command's configuration and runtime exit codes.
 func Main(ctx context.Context, args []string) int {
-	// The isolated observer never initializes Dispatcher storage or listeners.
-	if len(args) == 1 && args[0] == "--environment-shadow-only" {
-		settings, err := loadShadowCanary()
-		if err != nil {
-			slog.Error("load shadow settings", "error", err)
-			return 2
-		}
-		scan := settings.GetScan()
-		if err := controlplane.Shadow(ctx, settings.GetSandboxNamespace(), scan.GetInterval().AsDuration(), scan.GetPageSize()); err != nil {
-			slog.Error("Environment shadow failed", "error", err)
-			return 1
-		}
-		return 0
-	}
 	return servicecmd.Command[config]{
 		Name: "Runner Gateway", TelemetryName: "runner-gateway",
 		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
