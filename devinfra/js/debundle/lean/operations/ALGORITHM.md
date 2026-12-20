@@ -131,6 +131,17 @@ empty display. Both runs must finish or stop at the given bound.
 order and rejects two exhausted runs. Publication still requires
 [completed machine startup](Operations/InitializerOutput.lean).
 
+The [private suffix test](../PrivateFrameTest.lean) checks the captured
+bindings of each linked statement via `unitEnvOk`. The
+[private prefix test](../PrivatePrefixTest.lean) compares the reached
+callee, argument, state and suffix at dispatch. For a numeric argument,
+[compare the reached results](Operations/MachinePrivateNumeric.lean)
+at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
+but a different sum and a nested call fail this check. The machine
+[writer proof](Operations/HostExchangeWriter.lean) and its
+[controls](Operations/HostExchangeTest.lean) exercise the exchange
+independently of recursive call and suffix proofs.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
