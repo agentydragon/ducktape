@@ -21,23 +21,21 @@ variable {initial : GraphState} {existing : List String} {input : GraphInput}
     {tree : Readback} {actual : Except String Program} {output : Program}
     {w : World} {d : Display} {fuel : Nat}
 
-/-- Replay only accepted edits, with collision claims from *all* attempts.
-A refused request can still block a second claimant of the same name. -/
-def replay (start : GraphState) (facts : Facts) (rows : List Decision) :=
-  (retainedEdits rows).foldlM (rename facts (renameClaims (rows.map Prod.fst))) start
+/-- Replay exactly the requested edits, using the complete set of claims. -/
+def replay (start : GraphState) (facts : Facts) (edits : List Rename) :=
+  edits.foldlM (rename facts (renameClaims edits)) start
 
-/-- Accepted, refused and disabled renames all use the actual decision log.
-The spelling at every retained owner comes from this same subset. -/
 theorem retained (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
-    replay run.state scan plan.rows = .ok plan.names.state ∧
+    replay run.state scan (requests enabled run.moves) = .ok plan.names.state ∧
     ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
-      RoutedAs scan (spelling (retainedEdits plan.rows)) initial plan.names.state m u := by
-  rw [← staged.retained]
-  refine ⟨?_, (staged.decoded full).2.2⟩
-  unfold replay
-  rw [staged.attempted, ← staged.retained]
-  exact plan.names.ran
+      RoutedAs scan (spelling (requests enabled run.moves)) initial plan.names.state m u := by
+  have routes := (staged.decoded full).2.2
+  rw [staged.retained] at routes
+  refine ⟨?_, routes⟩
+  have ran := plan.names.ran
+  rw [staged.retained] at ran
+  exact ran
 
 def Public {p : Program} (l : CheckedLink p w d) (entry current send : String) (ids : Cells) : Prop :=
   ∃ rows, EntryExports.resolve entry l.linked = .ok rows ∧ (rows.map Prod.fst).Nodup ∧
@@ -144,13 +142,13 @@ theorem Snapshot.reads (v : Snapshot s d ids lexical slot) : v.Observations := b
 
 /-- Match the actual function key against a unique authored declaration
 and its physical scope. Derive the observed name from the decision log,
-including the case where this pin's requested rename was refused. -/
+including when renames are disabled. -/
 def checkPin (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) (v : Snapshot s plan.names.state.startupDisplay ids lexical slot)
     (source : { x // x ∈ sources }) (pin : { x // x ∈ SelectorResolution.pins source.val.modules })
     (move : { x // x ∈ run.moves }) :
     Except String (PLift (
-      let shown := spelling (retainedEdits plan.rows) move.val (pin.val.binding, pin.val.readable)
+      let shown := spelling (requests enabled run.moves) move.val (pin.val.binding, pin.val.readable)
       v.key.spelling = pin.val.binding ∧
       (∃ i, (SelectorResolution.declarations input source.val.chunk.file).getD pin.val.binding [] = [i] ∧
         initial.locateUnit (.ofNat v.key.unit) = some (source.val.chunk.file, .ofNat i) ∧
@@ -199,7 +197,7 @@ theorem checkpoint (files : Installed sources run plan tree actual output)
     {error} (source : MachineCheckpoint.Reached
       (beforeJobs w plan.names.state.startupDisplay fuel initial.installed) error)
     (v : Snapshot source.paused plan.names.state.startupDisplay ids lexical slot) :
-    replay run.state scan plan.rows = .ok plan.names.state ∧
+    replay run.state scan (requests enabled run.moves) = .ok plan.names.state ∧
     Public r original.name current send ids ∧ v.Observations ∧
     beforeJobs w plan.names.state.startupDisplay fuel output =
       MachineCheckpoint.ending error source.paused source.paused ∧

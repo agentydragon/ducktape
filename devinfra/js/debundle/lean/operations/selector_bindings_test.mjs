@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-test("the surviving rename keeps the registered writer and its public live binding", async () => {
+test("the callback rename keeps the registered writer and its public live binding", async () => {
   const fixture = path.join(import.meta.dirname, "fixtures/d1_denial");
   const out = process.env.TEST_TMPDIR;
   execFileSync(process.env.SELECTOR_BINDINGS, [fixture, out], { stdio: "inherit" });

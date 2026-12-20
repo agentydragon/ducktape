@@ -107,10 +107,8 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let path := root / "modules" / "input"
   let values ← AuthoredSpec.readModule (path / "values.yaml")
   let cell ← AuthoredSpec.readModule (path / "cell.yaml")
-  -- Both number claims must fail. Keep the callback rename in its own owner.
-  let collision := { values with members := values.members.map fun m => { m with name := some "number" } }
   let modules : Array SelectorCandidates.ModuleSpec :=
-    #[{ path := "values", spec := collision }, { path := "cell", spec := cell }]
+    #[{ path := "values", spec := values }, { path := "cell", spec := cell }]
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
@@ -122,11 +120,18 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))
   let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   unless run.moves.map (·.operation.units) == [[0, 2], [1, 3]] do throw (IO.userError "wrong owner groups")
-  if (planEdits run facts true false).isOk then throw (IO.userError "strict collision accepted")
-  let plan ← IO.ofExcept ((planEdits run facts true true).mapError (·.2.reason))
-  let [(_, some _), (_, some _), (edit, none)] := plan.rows | throw (IO.userError "wrong decisions")
+  let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
+  let [edit] := plan.names.kept.toList | throw (IO.userError "wrong rename batch")
+  -- A valid callback rename precedes two competing claims. The first
+  -- collision must reject the entire batch, including the valid prefix.
+  let claim (binding : String) : Resolved.Rename :=
+    { edit with owner := "values", operation := { edit.operation with module := "main/values.mjs", binding, to := "number" } }
+  let batch := [edit, claim "grant", claim "deny"]
+  let .error (2, why) := applyEdits (unchanged run.state facts (renameClaims batch)) batch
+    | throw (IO.userError "expected collision at the second rename")
+  let .duplicateName := why.category | throw (IO.userError why.reason)
   unless edit.operation.binding == "receive" && edit.operation.to == "deliver" do
-    throw (IO.userError "wrong survivor")
+    throw (IO.userError "wrong callback rename")
   let final := plan.names.state
   let parts ← final.checked.parts.mapM fun part => do
     let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩

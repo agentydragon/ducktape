@@ -40,8 +40,7 @@ abbrev Facts := GraphModule → RenameFacts
   distinct claims request
   state.rename facts request.operation
 
-/-- The retained rename log uses the same per-chunk cache and collision
-claims as the attempt, even when one of the other claimants was refused. -/
+/-- Replay the entire rename prefix with the collision claims for the full batch. -/
 structure Names (start : GraphState) (facts : Facts) (claims : RenameClaims) where
   kept : Array Rename
   state : GraphState
@@ -66,52 +65,26 @@ def Names.push (names : Names start facts claims) (request : Rename) :
       · contradiction
       · exact (GraphState.rename_checked accepted).trans names.unchanged⟩
 
-/-- A decision concerns the entire authored request, including its owner.
-A refused edit must fail at the current prefix and cannot advance it. -/
-abbrev Decision := Rename × Option RenameRefusal
-
-inductive Decided : Names start facts claims → List Rename → List Decision → Names start facts claims → Prop
-  | done (n) : Decided n [] [] n
-  | accepted {n next final r rs ds} :
-      n.push r = .ok next → Decided next rs ds final → Decided n (r :: rs) ((r, none) :: ds) final
-  | refused {n final r rs ds why} :
-      n.push r = .error why → Decided n rs ds final → Decided n (r :: rs) ((r, some why) :: ds) final
-
-structure Decisions (beginning : Names start facts claims) (requests : List Rename) where
+/-- Success certifies the entire suffix in order. A refusal carries only
+its one-based position and reason, never a publishable prefix. -/
+structure BatchEdits (beginning : Names start facts claims) (requests : List Rename) where
   names : Names start facts claims
-  rows : List Decision
-  evidence : Decided beginning requests rows names
+  complete : names.kept.toList = beginning.kept.toList ++ requests
 
-/-- Run the rename checker once, retaining both the proof and the CLI rows.
-The claims parameter is fixed throughout, even after a refusal. -/
-def decideEdits (keepGoing : Bool) (n : Names start facts claims) :
-    (rs : List Rename) → Except (Nat × RenameRefusal) (Decisions n rs)
-  | [] => .ok ⟨n, [], .done n⟩
+def applyEdits (n : Names start facts claims) :
+    (rs : List Rename) → Except (Nat × RenameRefusal) (BatchEdits n rs)
+  | [] => .ok ⟨n, by simp⟩
   | r :: rs =>
     match step : n.push r with
+    | .error why => .error (1, why)
     | .ok next => do
-      let tail ← (decideEdits keepGoing next rs).mapError fun (i, why) => (i + 1, why)
-      return ⟨tail.names, (r, none) :: tail.rows, .accepted step tail.evidence⟩
-    | .error why => do
-      unless keepGoing do throw (1, why)
-      let tail ← (decideEdits keepGoing n rs).mapError fun (i, why) => (i + 1, why)
-      return ⟨tail.names, (r, some why) :: tail.rows, .refused step tail.evidence⟩
-
-def retainedEdits (rows : List Decision) : List Rename :=
-  rows.filterMap fun (r, why) => if why.isNone then some r else none
-
-theorem Decided.exact {n final : Names start facts claims} {rs ds} (proof : Decided n rs ds final) :
-    ds.map Prod.fst = rs ∧ final.kept.toList = n.kept.toList ++ retainedEdits ds := by
-  induction proof with
-  | done => simp [retainedEdits]
-  | @accepted n next final r rs ds ok _ ih =>
-    have pushed : next.kept = n.kept.push r := by
-      unfold Names.push at ok
-      split at ok
-      · contradiction
-      · cases ok; rfl
-    simp [ih.1, ih.2, pushed, retainedEdits]
-  | refused _ _ ih => simp [ih.1, ih.2, retainedEdits]
+      let tail ← (applyEdits next rs).mapError fun (i, why) => (i + 1, why)
+      have pushed : next.kept = n.kept.push r := by
+        unfold Names.push at step
+        split at step
+        · contradiction
+        · cases step; rfl
+      return ⟨tail.names, by simp [tail.complete, pushed]⟩
 
 /-- Project the resolver's original rows in accepted owner order. Conversion
 can regroup or refuse owners, but cannot choose the source, route or ordinals
