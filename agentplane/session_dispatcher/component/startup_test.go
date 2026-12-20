@@ -1,4 +1,4 @@
-package controlplane
+package component
 
 import (
 	"testing"

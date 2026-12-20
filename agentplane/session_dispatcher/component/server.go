@@ -1,4 +1,4 @@
-package controlplane
+package component
 
 import (
 	"context"
@@ -28,17 +28,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/sandboxinventory"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -58,40 +54,7 @@ func reportUnexpected(ctx context.Context, failed chan<- error, role string, err
 	failed <- fmt.Errorf("%s: %w", role, err)
 }
 
-func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
-		return err
-	}
-
-	if c.environments == nil {
-		return listenAndServe(ctx, c)
-	}
-	serve := func(ctx context.Context) error { return c.environments.RunEmbedded(ctx, c.databaseURL) }
-	return runTogether(ctx, func(ctx context.Context) error {
-		return listenAndServe(ctx, c)
-	}, serve)
-}
-
-// Neither service can outlive its sibling. Join both before closing telemetry.
-func runTogether(ctx context.Context, sessions, environments func(context.Context) error) error {
-	group, ctx := errgroup.WithContext(ctx)
-	start := func(name string, run func(context.Context) error) {
-		group.Go(func() error {
-			if err := run(ctx); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-			if ctx.Err() == nil {
-				return fmt.Errorf("%s stopped unexpectedly", name)
-			}
-			return nil
-		})
-	}
-	start("Sessions", sessions)
-	start("Environments", environments)
-	return group.Wait()
-}
-
-func listenAndServe(ctx context.Context, c config) error {
+func (c Config) ListenAndServe(ctx context.Context) error {
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("gRPC listener: %w", err)
@@ -108,7 +71,7 @@ var sendRulesReady = reader.Condition{
 }
 
 // serve uses the supplied shared gRPC listener.
-func serve(ctx context.Context, c config, rpcListener net.Listener) error {
+func serve(ctx context.Context, c Config, rpcListener net.Listener) error {
 	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
@@ -367,14 +330,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.
 // Its return value preserves the command's configuration and runtime exit codes.
-func Main(ctx context.Context, args []string) int {
-	return servicecmd.Command[config]{
-		Name: "Control Plane", TelemetryName: "runner-gateway",
-		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
-		Load: loadConfig, Run: run,
-	}.Execute(ctx, args)
-}
-
 // The inventory must complete its first snapshot before delivery can
 // start. Hold only Dispatcher methods closed through that bootstrap window.
 func startupOptions(ready <-chan struct{}) []grpc.ServerOption {

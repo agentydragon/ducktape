@@ -49,12 +49,7 @@ func (c Config) SharesDatabase(sessions string) bool {
 // RunEmbedded requires a published schema when using the Sessions database.
 func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
 	if c.SharesDatabase(sessions) {
-		db, err := postgres.Open(ctx, sessions, 1, 0)
-		if err != nil {
-			return err
-		}
-		defer db.Close()
-		raw, err := recordstore.PublishedURL(ctx, db, sessions)
+		raw, err := publishedDatabase(ctx, sessions)
 		if err != nil {
 			return err
 		}
@@ -64,6 +59,15 @@ func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
 		c.databaseURL = raw
 	}
 	return c.run(ctx, "sessions")
+}
+
+func publishedDatabase(ctx context.Context, sessions string) (string, error) {
+	db, err := postgres.Open(ctx, sessions, 1, 0)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	return recordstore.PublishedURL(ctx, db, sessions)
 }
 
 func (c Config) run(ctx context.Context, fleet string) error {

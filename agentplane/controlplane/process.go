@@ -1,0 +1,52 @@
+// Package controlplane owns process startup and coordinated shutdown.
+package controlplane
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/component"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
+	"golang.org/x/sync/errgroup"
+)
+
+func run(ctx context.Context, c component.Config) error {
+	if err := migrate.Run(ctx, c.DatabaseURL(), migrations.Up); err != nil {
+		return err
+	}
+
+	if c.Environments() == nil {
+		return c.ListenAndServe(ctx)
+	}
+	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, c.DatabaseURL()) }
+	return runTogether(ctx, c.ListenAndServe, serve)
+}
+
+// Neither service can outlive its sibling. Join both before closing telemetry.
+func runTogether(ctx context.Context, sessions, environments func(context.Context) error) error {
+	group, ctx := errgroup.WithContext(ctx)
+	start := func(name string, run func(context.Context) error) {
+		group.Go(func() error {
+			if err := run(ctx); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if ctx.Err() == nil {
+				return fmt.Errorf("%s stopped unexpectedly", name)
+			}
+			return nil
+		})
+	}
+	start("Sessions", sessions)
+	start("Environments", environments)
+	return group.Wait()
+}
+
+func Main(ctx context.Context, args []string) int {
+	return servicecmd.Command[component.Config]{
+		Name: "Control Plane", TelemetryName: "runner-gateway",
+		DatabaseURLEnv: component.DatabaseURLEnv, Up: migrations.Up,
+		Load: component.LoadConfig, Run: run,
+	}.Execute(ctx, args)
+}
