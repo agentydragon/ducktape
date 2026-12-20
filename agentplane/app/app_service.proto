@@ -113,8 +113,8 @@ service AppService {
 }
 
 message ListModelsRequest {
-  // Older open tabs require the original flat ProtoJSON shape and qualified labels.
-  bool include_route_groups = 1;
+  reserved 1;
+  reserved "include_route_groups";
 }
 
 message RouteGrouping {
@@ -124,7 +124,7 @@ message RouteGrouping {
 message ListModelsResponse {
   repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
-  // Explicit presence keeps the field off the wire for strict pre-grouping clients.
+  // Absent for catalogs without route groups.
   optional RouteGrouping grouping = 3;
 }
 
