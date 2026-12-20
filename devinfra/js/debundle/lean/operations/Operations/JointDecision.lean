@@ -18,9 +18,13 @@ def exact? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (JointPlacement.Saved (fun _ => True) work ⊕
       JointPlacement.Saved (HostPromise.Worlds ps) work) := do
-  if let some saved := Compose.check? work boundary then return .inl saved
-  guard (!ps.isEmpty)
-  return .inr (← Compose.checkFor? ps (fun _ hw => hw) work boundary)
+  let ⟨used, ⟨runs⟩⟩ ← Compose.inferRuns? ps work.pair.before.ready work.left work.right
+  if h : used = true then
+    return .inr (← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary
+      (fun w hw d n => runs w (fun _ => hw) d (n+2)))
+  else
+    return .inl (← JointPlacement.finishMachineFor (fun _ => True) work boundary
+      (fun w _ d n => runs w (fun required => (h required).elim) d (n+2)))
 
 end EsmSplit.Approaches.Operations.JointDecision
 

@@ -419,3 +419,8 @@ directions on the construction audit corpus and with the promise removed.
 `property_read_test`, `installed_property_read_test` and
 `operations_machine_projection_test` compare effective promises at the
 live binding, including filtered observations and changed suffixes.
+
+`record_prefix_test` checks that offering `.ecmascript` leaves the pure
+permutations unconditional. `record_rotation_test` checks that a `Math.PI`
+read requires the host premise. `joint_decision_axioms_test` audits the
+combined proof.

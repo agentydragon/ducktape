@@ -163,12 +163,11 @@ public def main : IO Unit := do
     ⟨"entry", [⟨"entry", [], xs, [("angle","angle"),("threshold","threshold")]⟩]⟩
   let pair ← IO.ofExcept (checkProbePair (numbers [spacing,angle,threshold]) (numbers [angle,threshold,spacing]))
   let rows := OrderedMachine.scheduleRows pair
-  let row := Compose.step? (worlds := HostPromise.Worlds [.ecmascript]) [.ecmascript] (fun _ hw => hw)
-  let some source := MachinePrefix.prefixBudgetFor? row pair.before.ready rows.before.units
-    | throw (IO.userError "initialized spacing did not supply a number")
-  if (MachinePrefix.prefixBudgetFor? row pair.before.ready rows.after.units).isSome then
+  let some ⟨true,source⟩ := Compose.prefix? [.ecmascript] pair.before.ready rows.before.units
+    | throw (IO.userError "initialized spacing did not supply a number or missed Math premise")
+  if (Compose.prefix? [.ecmascript] pair.before.ready rows.after.units).isSome then
     throw (IO.userError "read spacing in the temporal dead zone")
-  have _ := source.run 12 w admitted []
+  have _ := source.run 12 w (fun _ => admitted) []
   let start := linkState w [] pair.before.ready
   let .throw (.error .reference _) _ := Machine.runUnits 12 rows.after.units start
     | throw (IO.userError "candidate did not stop on its uninitialized supplier")

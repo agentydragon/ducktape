@@ -92,7 +92,8 @@ public def main : IO Unit := do
         for (p,q) in [(program choices,program order),(program order,program choices)] do
           let pair ← IO.ofExcept (checkProbePair p q)
           let rows := OrderedMachine.scheduleRows pair
-          let hit := Compose.compare? pair.before.ready rows.before.units rows.after.units
+          let hit := Compose.inferRuns? [.ecmascript] pair.before.ready rows.before.units rows.after.units
+          if hit.any (·.fst) then throw (IO.userError "unrelated promises restricted pure arithmetic")
           unless hit.isSome == safe do throw (IO.userError s!"wrong mixed permutation {ids}")
           if safe && ids != [0,1,2,3] then
             let accepted ← IO.ofExcept (checkLinkedMove [] pair true)
