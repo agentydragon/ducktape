@@ -22,6 +22,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     central_sampler_workload,
+    control_plane_workload,
     database,
     docs,
     egress,
@@ -39,7 +40,6 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mcp_edge,
     runner_gateway,
-    runner_gateway_workload,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
@@ -143,7 +143,7 @@ def environment_chart(
         if actions.history_service_delegation_enabled(env)
         else None
     )
-    runner_gateway_workload.add_service(chart, env)
+    control_plane_workload.add_service(chart, env)
     history_service.HistoryService(
         chart,
         "history-service",

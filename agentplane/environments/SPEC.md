@@ -24,7 +24,7 @@ dependency: a configured wake executor reserves its own automatic-wake budget be
 `WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
 that budget and sends the RPC; Environments authorizes the requester and applies the guarded update.
 
-The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
+The embedded listener uses `spiffe://agentplane/session-dispatcher`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
 require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
@@ -385,7 +385,7 @@ use the separate [Runtime Gateway](runtimegateway/SPEC.md).
 ## Runtime lifecycle calls
 
 The controller uses the historically named `runner_gateway_target` to call the stable
-`environments:8082` Service while sealing a Sandbox with `EnvironmentRuntime.Quiesce` or performing suspend
+`sessions:8080` Service while sealing a Sandbox with `EnvironmentRuntime.Quiesce` or performing suspend
 admission. It supplies the environment UID and incarnation UID; the receiving Environments replica
 routes the request to its own Runtime connection. No per-Sandbox control Service is created.
 Every Environments replica maintains an independent Runtime watch, fenced by Sandbox UID, the

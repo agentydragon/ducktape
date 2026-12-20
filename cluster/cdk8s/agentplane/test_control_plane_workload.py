@@ -26,12 +26,12 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s.agentplane import (
     actions,
     app,
+    control_plane_workload,
     egress,
     environment_sandbox,
     github_observer,
     mounted_settings,
     runner_gateway,
-    runner_gateway_workload,
     sandbox_controller,
     staging,
 )
@@ -52,7 +52,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     assert PurePosixPath("/etc/agentplane-runtime-canary") not in mounts
 
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
-    assert env.keys() <= {runner_gateway_workload.CONFIG_FILE_ENV, runner_gateway_workload.DATABASE_URL_ENV}
+    assert env.keys() <= {control_plane_workload.CONFIG_FILE_ENV, control_plane_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
     assert settings["runner_control_target_template"].startswith("runtime-gateway.")
 
@@ -191,7 +191,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
 
 def test_dispatcher_subscription_limits(scratch_app: App) -> None:
     env = staging.ENV
-    chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
+    chart = control_plane_workload.serving_chart(scratch_app, env=env)
     config = one(
         node
         for node in chart.node.find_all()
@@ -223,7 +223,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             threads=None,
         ),
     )
-    chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
+    chart = control_plane_workload.serving_chart(scratch_app, env=env)
     config = one(
         node
         for node in chart.node.find_all()

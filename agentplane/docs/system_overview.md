@@ -14,10 +14,10 @@ closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
 Environments serves EnvironmentService and the [lifecycle proxy](#environment-control-and-native-sessions)
-at `environments:8082`. The elected Sandbox Controller
+at `sessions:8080`. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
-leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
-database's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
+leader-election Lease. EnvironmentService answers Get, List and Watch from the `environment_records`
+schema's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
 behind them use uncached Kubernetes reads. The Runtime proxy routes from the same rows, with Pods and
 VMs from its own informers. EnvironmentService applies exact service roles. It always resolves caller workload credentials
 through PolicyService using the Sandbox Controller SVID scoped to its own namespace. Native
@@ -31,11 +31,10 @@ assignments from Environments and authenticates the assigned Runtime boots local
 
 Managed Sandbox CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
 EnvironmentService route presents the Sandbox SVID through central CONNECT to
-`environments:8082`. Managed Session calls use the separately configured
+`sessions:8080`. Managed Session calls use the separately configured
 `AGENTPLANE_SESSIONS_URL` through central CONNECT to `sessions:8080`.
 
-Clients verify `spiffe://agentplane/session-dispatcher` for Sessions and
-`spiffe://agentplane/sandbox-controller` for Environments. OpenTelemetry retains the service names
+Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
 `runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The controller's metrics scrape targets the
 `environments` Service on port `8080`.
 
@@ -125,7 +124,7 @@ flowchart LR
     httpsGateway -->|API, auth and streams| app
     app -->|App SVID mTLS: health and aggregate journal storage measurement| sampler
     app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
-    app -->|App SVID mTLS via environments:8082: EnvironmentService, diagnostics and health| sandboxctl
+    app -->|App SVID mTLS via sessions:8080: EnvironmentService, diagnostics and health| sandboxctl
     app -->|App SVID: operator posts and reads| threads
     actions -->|Actions SVID: delegated Identity| threads
     app -->|service SVID mTLS: History reads| hs
@@ -137,7 +136,7 @@ flowchart LR
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
-    actions -->|environments:8082; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
+    actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
     app --> electric
@@ -164,11 +163,11 @@ flowchart LR
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
-    policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
+    policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
     policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
-    xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
+    xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via sessions:8080| sandboxctl
     sandboxctl -->|optional Prometheus instant queries for Sandbox resources| resource_metrics[Prometheus-compatible metrics endpoint]
     sandboxctl --> k8s
     sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
@@ -204,7 +203,7 @@ flowchart LR
     guest_agent -.->|guide HTTP via relay| relay
     egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
-    egress -.->|opaque Sandbox SVID TLS: EnvironmentService via environments:8082| sandboxctl
+    egress -.->|opaque Sandbox SVID TLS: EnvironmentService via sessions:8080| sandboxctl
     runner -.->|OTLP/gRPC telemetry route| sidecar
     sidecar -->|OTLP/gRPC| alloy
     guest -.->|OTLP/gRPC telemetry route| relay
@@ -343,7 +342,7 @@ flowchart LR
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
-    actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
+    actions -->|sessions:8080; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
@@ -363,7 +362,7 @@ flowchart LR
     sidecar -.->|mTLS proxy hop and CONNECT| egress
     relay -.->|mTLS proxy hop and CONNECT| egress
     egress -.->|Opaque Runner SVID TLS to sessions:8080| rpc
-    egress -.->|Sandbox SVID TLS to environments:8082| sandboxctl
+    egress -.->|Sandbox SVID TLS to sessions:8080| sandboxctl
     rpc -->|Method-authorized Session calls| dispatcher
 ```
 
@@ -435,8 +434,8 @@ flowchart LR
     actions[Action service] -->|sessions:8080; direct service mTLS: orchestration Dispatcher role| dispatcher[Dispatcher / Sessions role]
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
     actions -->|service mTLS: direct orchestration reads or typed Identity envelope| history[History]
-    actions -->|environments:8082; direct service mTLS: orchestration launcher and reader roles| environments
-    actions -->|environments:8082; service mTLS + typed Identity envelope: session delegation| environments
+    actions -->|sessions:8080; direct service mTLS: orchestration launcher and reader roles| environments
+    actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| environments
     dispatcher -->|HarnessHost| gateway[Runtime Gateway]
     controller[Sandbox Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
     sampler[Central sampler service] -->|Executor| gateway
@@ -930,6 +929,6 @@ a pinned image before configuration grants it to Actions; caller activation foll
 
 ```mermaid
 flowchart LR
-    actions[Actions] -->|environments:8082; service SVID plus typed Action delegation| env[EnvironmentService]
+    actions[Actions] -->|sessions:8080; service SVID plus typed Action delegation| env[EnvironmentService]
     env -->|effective Identity resume grant and token| lifecycle[Guarded lifecycle update]
 ```

@@ -73,6 +73,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler,
     command_sandbox,
+    control_plane_workload,
     egress,
     electric,
     environment_firecracker,
@@ -84,7 +85,6 @@ from cluster.cdk8s.agentplane import (
     mcp_edge,
     policy_controller,
     policy_controller_rbac,
-    runner_gateway_workload,
     staging_config,
     workload_certificate_admission,
     workload_tls,
@@ -1503,7 +1503,7 @@ def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return runner_gateway_workload.serving_chart(app, env=env)
+    return control_plane_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:
