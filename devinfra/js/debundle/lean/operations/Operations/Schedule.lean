@@ -550,16 +550,17 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     else ExchangeScript.planFor rows.before.units rows.after.units
   -- List-based fallbacks share a single expansion if one actually asks.
   let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
-  -- Comparing the reached values can hide a redirected import.
-  -- Match the unprojected source binding of each reordered row first.
-  if allowInitializerSwap && !work.get.sameOrder then
+  -- A projected exchange can hide a redirected receiver. Only the dense
+  -- proof compares the two actual spread operands independently.
+  let changed := Thunk.mk fun _ =>
     let unmatched := unmatchedUnitIds work.get.left work.get.right
-    if let some row := work.get.right.find? (fun u => unmatched.contains u.id) then
-      throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
+    work.get.right.find? (fun u => unmatched.contains u.id)
   let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
     if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
+      if let some row := changed.get then
+        throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
       return ← checkExactExchange promises work.get compact plan swap.1
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
   match attempt with
@@ -588,6 +589,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if let some machine := checkDenseWork? promises work.get plan then
       return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports,
         .machine ⟨machine.sameExports, fun w _ => machine.before w⟩⟩) none (.machine machine)
+    if !work.get.sameOrder && changed.get.isSome then
+      throw (located refusal.units exact exact exact)
     let firstFailure : Thunk AllOutcomesFailure := Thunk.mk fun _ =>
       AllOutcomesFailure.ofExchange refusal (locateScheduleUnit source candidate before after)
         (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)

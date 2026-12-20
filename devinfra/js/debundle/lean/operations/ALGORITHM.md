@@ -2012,12 +2012,14 @@ Compose those moves before checking the common suffix. The
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
-Before exchanging rows, [match each original unit](../EsmSplit/CoreJS/UnitMatch.lean)
+Before projecting an exchange, [match each original unit](../EsmSplit/CoreJS/UnitMatch.lean)
 by ID, statement and scope, including the linked cell for every free name.
 The [record rotation test](Operations/RecordRotationTest.lean) accepts
 reordering the original field read but rejects redirecting its import to
 a second object with the same label. Comparing the projected strings
-alone would miss the change.
+alone would miss the change. The [dense copy proof](Operations/DenseDecision.lean)
+compares both reached arrays directly. [Redirecting the copy](Operations/DenseRedirectTest.lean)
+can succeed when both produce the same elements under native iteration.
 
 [MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
 The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
