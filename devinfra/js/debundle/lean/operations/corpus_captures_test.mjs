@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import path from "node:path";
+import { observeModule } from "../TestSupport/observe_module.mjs";
 import { runSpec } from "./cli_fixture.mjs";
 
 const fixture = "captures_replacement";
@@ -74,9 +76,46 @@ test("advancing a read-only call before its snapshot preserves both live values"
   }
 });
 
-for (const entry of ["write.mjs", "entry.mjs"]) {
+const indirect = ["getter.mjs", "callback.mjs", "coercion.mjs"];
+for (const entry of indirect) {
+  const reason = entry === "coercion.mjs" ? "an object is converted to a primitive" : undefined;
+  for (const config of ["config.yaml", "safe.yaml"]) {
+    const preview =
+      config === "safe.yaml" ? { level: "up-to-stop", reason } : reason && { level: "all-outcomes", reason };
+    test(`${entry}: ${preview ? "preview" : "certify"} the ${config} split with one indirect write`, async () => {
+      const result = runSpec("captures_startup", { ...startup, entry, config, preview });
+      for (const api of [await import(result.entry), await result.importOutput()]) {
+        assert.deepEqual({ ...api }, { snapshot: 0, calls: 1, marker: 1, answer: 42 });
+      }
+      if (config === "config.yaml") {
+        // Load the writer before the entry in a fresh realm to witness the refused order.
+        const early = observeModule(path.join(result.out, entry), path.join(result.out, "main/result.mjs"));
+        assert.deepEqual(early.exports, { snapshot: 1, calls: 1, marker: 1, answer: 42 });
+      }
+    });
+  }
+}
+
+for (const entry of ["write.mjs", "entry.mjs", ...indirect]) {
   test(`advancing the call in ${entry} before the snapshot would change the snapshot to 1`, () => {
     const { verdict } = runSpec("captures_startup", { ...startup, entry, config: "unsafe.yaml", expected: 1 });
     assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
+
+test("a callback replaces Object.defineProperty before the capture", () => {
+  const { entry, out } = runSpec("captures_intrinsic", {
+    ...startup,
+    preview: { level: "all-outcomes", reason: "an object is written to a property of host value %Object%" },
+  });
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file).exports, { result: 7, same: true });
+  }
+  const early = observeModule(path.join(out, "entry.mjs"), path.join(out, "main/capture.mjs"));
+  assert.deepEqual(early.exports, { result: {}, same: false });
+});
+
+test("capturing Object.defineProperty before the callback would save the native method", () => {
+  const { verdict } = runSpec("captures_intrinsic", { ...startup, config: "early.yaml", expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});

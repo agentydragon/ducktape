@@ -2058,9 +2058,10 @@ filegroup(
 [
     js_test(
         name = "corpus_" + group + "_test",
-        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]) + (
-            [":operations_graph_realization_test_runner"] if group == "exports" else []
-        ),
+        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]) + {
+            "captures": ["//devinfra/js/debundle/lean:observe_module"],
+            "exports": [":operations_graph_realization_test_runner"],
+        }.get(group, []),
         entry_point = "corpus_" + group + "_test.mjs",
         env = _PARSE_ENV | (
             {"GRAPH_REALIZATION": "$(rootpath :operations_graph_realization_test_runner)"} if group == "exports" else {}

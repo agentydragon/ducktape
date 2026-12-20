@@ -6,3 +6,6 @@ extra.mjs
 write.mjs
 identity.mjs
 capture.mjs
+getter.mjs
+callback.mjs
+coercion.mjs

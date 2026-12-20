@@ -60,3 +60,31 @@ profiles. These numbers are measurements on Linux remote executors, not timing
 thresholds or assertions that a particular refusal must persist.
 [ECMAScript and stock-profile runs](https://app.buildbuddy.io/invocation/a23ace0a-c04a-48f8-8288-e15d389032af);
 [CLI-default runs](https://app.buildbuddy.io/invocation/60996e9b-23a3-4c4e-a8e8-341ea89f77c4).
+
+## Machine CLI: scan bindings on demand
+
+The [authored CLI](../../operations/Operations/Main.lean) used to walk every
+chunk's AST to collect rename facts, including when renaming was disabled.
+It now shares one lazy scan per chunk, forced by the first rename that
+needs the facts. The complete Zod split disables renaming. Marked and
+Acorn exercise the enabled path.
+
+| Entry  | Median wall ms, before → after | Median peak RSS KiB, before → after |
+| ------ | -----------------------------: | ----------------------------------: |
+| Marked |                      239 → 227 |                     79,888 → 79,840 |
+| Acorn  |                      330 → 324 |                     81,980 → 81,720 |
+| Zod    |                  1,273 → 1,306 |                   118,412 → 117,424 |
+
+Compare the [eager](https://app.buildbuddy.io/invocation/45cef9c6-9a09-41a6-9a73-0da7dce67240)
+and [lazy](https://app.buildbuddy.io/invocation/6c9672c6-6061-4821-87ab-a1e1b58b2063)
+runs. Use the stock flags of `operations_marked_test`, `acorn_split_test`
+and `zod_split_test`. Wrap only the CLI launch in `runSplit` with the
+per-process measurement above. Use six fresh output paths per entry,
+discard the first run, and compare stdout across repetitions. The
+ordinary consumer runs on the final split. The small differences between
+remote runs do not establish a wall-time improvement.
+
+[Stage timings](https://app.buildbuddy.io/invocation/e9c3ea68-a980-4ee7-af5f-87b154b15a8a)
+on the eager Zod path separate reread parsing (133–137 ms after warm-up)
+from ESTree comparison (29–35 ms). These costs are distinct from decoding
+the physical output and checking it against the planned graph.

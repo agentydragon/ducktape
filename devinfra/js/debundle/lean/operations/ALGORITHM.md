@@ -229,7 +229,13 @@ the starting lookup and state, and to the exercise to transfer the source's
 successful result and final state. The proof runs no extra clients.
 
 From that source success, `sharedSteps` recovers the held reader and the
-sequence of successful checks. The state where `write(2)` returns 2 feeds
+distinct live and snapshot addresses. `count` and `alias` resolve to the same
+address. At each step, `Reading` shows that a fresh lookup is strictly equal
+to the retained reader. Calling it returns the value of both live exports
+(0 → 2 → 5 → 9), while the snapshot stays at 0. All three export reads
+preserve the state returned by the call.
+
+The state where `write(2)` returns 2 feeds
 the next check. Each `writeThenThrow` (5, then 9) throws 7, and its exact
 exceptional state feeds the corresponding check. The first of those checks
 finishes where the second throwing call starts. The fixture still runs the
@@ -2351,6 +2357,32 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+The authored CLI shares a deferred rename scan per chunk. A placement
+with renaming off needs no such scan. [Measurements](../integration/library_splits/PLAIN_COST.md#machine-cli-scan-bindings-on-demand)
+cover both modes on full entries. Recheck binding witnesses, rename
+readback and the physical output with `binding_rename_witnesses_test`,
+`operations_rename_readback_test` and `corpus_emission_test`.
+
+[Refusal diagnostics](README.md#certified-startup) preserve evidence from
+both checks. A failed schedule proof can coexist with a public export
+mismatch. On this path [the graph checker](Operations/Graph.lean)
+compares resolved binding lists while collecting back edges. It only
+reports a mismatch when both resolutions succeed and the lists differ
+up to permutation. A strict startup refusal reports the first failed
+gate, with separate labels for machine fuel and both timers.
+
+[Indirect writes](corpus_captures_test.mjs) can occur in an accessor's
+`[[Get]]`, a callback's `Call` or `ToPropertyKey`. Running the result module
+first changes the snapshot from 0 to 1 in Node. Running the capture module
+before a callback replaces `Object.defineProperty` saves the native method.
+The checker refuses these orders. Crossing an unrelated marker also lacks
+an all-outcomes proof for these initializers. Key conversion and writing
+the built-in stop the reference run even in source order.
+
+The [counter proof](#after-drain) now exposes the observations implied by
+a successful source exercise. Each `ThrowRead` uses the successor of the
+raw throw. Rolling back either write would break the next `Reading`.
 
 The recursive evaluator and depth-indexed schedule proofs have been
 removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked

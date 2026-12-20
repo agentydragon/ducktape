@@ -60,6 +60,11 @@ _TEST262_SUITES = {
     "test262_catch_throw_test": [
         "test/language/statements/try/S12.14_A18_T6.js",
         "test/language/statements/try/S12.14_A9_T1.js",
+        "test/language/statements/try/completion-values-fn-finally-abrupt.js",
+        "test/language/statements/try/completion-values-fn-finally-normal.js",
+        "test/language/statements/try/completion-values-fn-finally-return.js",
+        "test/language/statements/try/optional-catch-binding-finally.js",
+        "test/language/statements/try/optional-catch-binding.js",
         "test/language/statements/try/optional-catch-binding-throws.js",
     ],
     "test262_error_basics_test": [
@@ -96,8 +101,11 @@ _TEST262_SUITES = {
     ],
 }
 
-# This pinned failure is exercised separately. No suite accepts an unsupported case.
-_TEST262_CONTROL = "test/built-ins/Proxy/set/target-property-is-not-configurable-not-writable-not-equal-to-v.js"
+# Exercise pinned failures separately. No passing suite accepts an unsupported case.
+_TEST262_CONTROLS = [
+    "test/built-ins/Proxy/set/target-property-is-not-configurable-not-writable-not-equal-to-v.js",
+    "test/language/statements/try/optional-catch-binding-lexical.js",
+]
 
 write_file(
     name = "test262_manifest",
@@ -113,9 +121,9 @@ write_file(
         for case in cases
     ] + [{
         "suite": "test262_inventory_test",
-        "id": _TEST262_CONTROL,
+        "id": case,
         "expect": "unsupported",
-    }])],
+    } for case in _TEST262_CONTROLS])],
 )
 
 _TEST262_COMMON_DATA = [
@@ -173,12 +181,11 @@ _TEST262_SUITE_ENV = _TEST262_COMMON_ENV | _TEST262_MANIFEST_ENV | {
 
 js_test(
     name = "test262_inventory_test",
-    args = ["$(rootpath @test262//:%s)" % _TEST262_CONTROL],
+    args = ["$(rootpath @test262//:%s)" % case for case in _TEST262_CONTROLS],
     copy_data_to_bin = False,
     data = _TEST262_SUITE_DATA + [
         ":test262_inventory",
-        "@test262//:" + _TEST262_CONTROL,
-    ],
+    ] + ["@test262//:" + case for case in _TEST262_CONTROLS],
     entry_point = "test262_inventory_test.mjs",
     env = _TEST262_SUITE_ENV | {"TEST262_QUERY": "$(rootpath :test262_inventory)"},
 )

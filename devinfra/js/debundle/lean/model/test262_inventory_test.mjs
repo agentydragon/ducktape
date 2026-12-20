@@ -9,7 +9,7 @@ const rows = query();
 const required = rows.filter(({ expect }) => expect === "pass");
 // Preserve the reviewed baseline while allowing additional suites and cases.
 assert(new Set(required.map(({ suite }) => suite)).size >= 7);
-assert(required.length >= 54);
+assert(required.length >= 59);
 assert.deepEqual(query("--prefix", "test/unselected/"), []);
 assert.throws(() => inventory("missing_suite"), /unknown Test262 suite/);
 
@@ -29,19 +29,29 @@ for (const changed of [swapped, files.slice(1), [...files, files[0]]]) {
   );
 }
 
-// The unsupported control goes through the same fail-closed runner.
 // A parser refusal, a mismatch or newly supported execution must fail this check.
-const [control] = query("--suite", "test262_inventory_test");
-assert.equal(control.expect, "unsupported");
-assert.throws(() => runTest262Conformance(control.suite, process.argv.slice(2)), /unsupported: CoreJS stopped/);
+const controls = query("--suite", "test262_inventory_test");
+assert.equal(controls.length, 2);
+assert.throws(() => runTest262Conformance("test262_inventory_test", process.argv.slice(2)), AggregateError);
 const results = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "test262.jsonl");
-const report = JSON.parse(readFileSync(results, "utf8"));
-assert.equal(report.id, control.id);
-assert.equal(report.suite, control.suite);
-assert.equal(report.outcome, "unsupported");
-assert.equal(report.result.end, "unknown");
-assert.equal(report.result.world, "");
+const reports = readFileSync(results, "utf8")
+  .trim()
+  .split("\n")
+  .map((row) => JSON.parse(row));
+assert.equal(reports.length, controls.length);
+for (const row of controls) {
+  assert.equal(row.expect, "unsupported");
+  const observed = reports.find(({ id }) => id === row.id);
+  assert.equal(observed.suite, row.suite);
+  assert.equal(observed.outcome, "unsupported");
+  assert.equal(observed.result.end, "unknown");
+  assert.equal(observed.result.world, "");
+}
+const control = controls.find(({ id }) => id.startsWith("test/built-ins/Proxy/"));
+const report = reports.find(({ id }) => id === control.id);
 assert.match(report.result.detail, /property of an engine error/);
+const lexical = reports.find(({ id }) => id.endsWith("/optional-catch-binding-lexical.js"));
+assert.equal(lexical.result.detail, "unsupported host reference y");
 
 // The query can join a partial run without mistaking intent for an observation.
 const partial = query("--results", results, "--prefix", "test/built-ins/Proxy/");

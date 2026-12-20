@@ -12,9 +12,11 @@ controls to rerun. Check it before redoing an exchange or deleting a proof.
 retires recursive depth. Translate all consumers and delete the evaluator,
 order guesses, retries and duplicate proofs. The CLI still has the gaps below.
 
-**2. Prove the [held reader's observations](#after-startup-a-stateful-caller).**
-The live counter links each write and catch to the next check. Derive the
-values and identities that those checks still test at runtime.
+**2. Test the [held reader's observations](#after-startup-a-stateful-caller).**
+The live counter proof exposes identities and values after each write
+and throw. Check indirect writes against Node as well: the
+[capture controls](corpus_captures_test.mjs) exercise getters, callbacks,
+key conversion and a writable built-in.
 
 Freeze whole statements, owners, names, exports and every importer's
 ordered requests, including `[]`. The author resolves conflicts. Preserve
@@ -239,9 +241,11 @@ links. It traces one retained reader through the initial check, the check
 after `write(2)` returns 2 and the checks after both throws of 7. The check
 after writing 5 supplies the starting state for the write of 9.
 
-**Next proof.** Extract the reader's identity and return values, the alias
-addresses and live values, and the stale snapshot from these successful
-checks. They remain guards inside the exercise.
+The [proof](Operations/LiveThrowFixture.lean) exposes the shared address
+of `count` and `alias` and the distinct address of `snapshot`. Each
+`Reading` identifies the held reader by strict equality and gives its
+result, both live values and the stale 0. The premise is a successful
+source exercise. The runner checks that premise on the concrete fixture.
 
 ### Exit criteria
 

@@ -2,7 +2,7 @@ module
 
 public import Operations.ScalarTree
 public import Operations.StartupTransfer
-import Operations.MachineClient
+public import Operations.MachineClient
 
 namespace EsmSplit.Approaches.Operations.LiveThrowFixture
 
@@ -72,23 +72,108 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
               pair.before.forWorld World.probe d, target.symm ▸ pair.after.forWorld World.probe d⟩
 
 private abbrev Lookup := Name → Option Addr
-private abbrev Heap := State World.probe
 
 private def readerAt (ns : Lookup) : M World.probe Val := do
   let some count := ns "count" | unknown "missing count"
   let some snapshot := ns "snapshot" | unknown "missing snapshot"
-  unless ns "alias" == some count && count != snapshot do unknown "wrong alias or snapshot address"
-  MachineClient.read ns "read"
+  if ns "alias" = some count ∧ count ≠ snapshot then MachineClient.read ns "read"
+  else unknown "wrong alias or snapshot address"
+
+private def expect (ns : Lookup) (step name : String) (n : Float) : M World.probe Unit := do
+  let value ← MachineClient.read ns name
+  if value == .num n then pure () else unknown s!"{step}: expected {name} = {n}"
 
 private def check (ns : Lookup) (reader : Val) (step : String) (n : Float) : M World.probe Unit := do
-  unless ← lift (strictEq (← MachineClient.read ns "read") reader World.probe.hostObject) do
-    unknown s!"{step}: read changed identity"
-  unless (← Machine.call 128 reader .undef []) == .num n do
-    unknown s!"{step}: read() did not return {n}"
-  for name in ["count", "alias", "snapshot"] do
-    let expected := if name == "snapshot" then 0 else n
-    unless (← MachineClient.read ns name) == .num expected do
-      unknown s!"{step}: expected {name} = {expected}"
+  let current ← MachineClient.read ns "read"
+  if ← lift (strictEq current reader World.probe.hostObject) then
+    let answer ← Machine.call 128 reader .undef []
+    if answer == .num n then
+      expect ns step "count" n
+      expect ns step "alias" n
+      expect ns step "snapshot" 0
+    else unknown s!"{step}: read() did not return {n}"
+  else unknown s!"{step}: read changed identity"
+
+private theorem read_same {ns name s t v} (h : MachineClient.read ns name (w := World.probe) s = .ok v t) :
+    t = s := by
+  cases address : ns name with
+  | none => simp [MachineClient.read, address, unknown] at h
+  | some a =>
+    simp only [MachineClient.read, address] at h
+    cases hb : s.cellAt a with
+    | none => simp [readCell, M.bind_apply, getState, hb, throwErr, throwVal] at h
+    | some b =>
+      obtain ⟨value, mutableFlag⟩ := b
+      cases value <;> simp [readCell, M.bind_apply, getState, hb, pure, throwErr, throwVal] at h
+      exact h.2.symm
+
+private theorem readerAt_ok {ns s reader t} (ok : readerAt ns s = .ok reader t) :
+    ∃ count snapshot, ns "count" = some count ∧ ns "alias" = some count ∧
+      ns "snapshot" = some snapshot ∧ count ≠ snapshot ∧
+      MachineClient.read ns "read" s = .ok reader s ∧ t = s := by
+  cases live : ns "count" with
+  | none => simp [readerAt, live, unknown] at ok
+  | some count =>
+    cases stale : ns "snapshot" with
+    | none => simp [readerAt, live, stale, unknown] at ok
+    | some snapshot =>
+      simp only [readerAt, live, stale] at ok
+      split at ok
+      next addresses =>
+        have same := read_same ok
+        subst t
+        exact ⟨count, snapshot, rfl, addresses.1, rfl, addresses.2, ok, rfl⟩
+      next => cases ok
+
+private theorem expect_ok {ns step name n s t} (ok : expect ns step name n s = .ok () t) :
+    MachineClient.read ns name s = .ok (.num n) s ∧ t = s := by
+  unfold expect at ok
+  obtain ⟨v, mid, read, branch⟩ := bind_ok ok
+  have same := read_same read
+  subst mid
+  split at branch
+  next eq => simp only [beq_iff_eq] at eq; subst v; cases branch; exact ⟨read, rfl⟩
+  next => cases branch
+
+/-- A fresh export lookup identifies the retained reader by JavaScript strict
+equality. Read all three bindings in the state returned by that call. -/
+@[expose] public def Reading (ns : Name → Option Addr) (reader : Val) (n : Float)
+    (s t : State World.probe) : Prop :=
+  ∃ current, MachineClient.read ns "read" s = .ok current s ∧
+    strictEq current reader World.probe.hostObject = .ok true ∧
+    Machine.call 128 reader .undef [] s = .ok (.num n) t ∧
+    MachineClient.read ns "count" t = .ok (.num n) t ∧
+    MachineClient.read ns "alias" t = .ok (.num n) t ∧
+    MachineClient.read ns "snapshot" t = .ok (.num 0) t
+
+private theorem reading {ns reader step n s t} (ok : check ns reader step n s = .ok () t) :
+    Reading ns reader n s t := by
+  unfold check at ok
+  obtain ⟨current, mid, read, compare⟩ := bind_ok ok
+  have state := read_same read
+  subst mid
+  obtain ⟨same, next, identity, guarded⟩ := bind_ok compare
+  cases test : strictEq current reader World.probe.hostObject with
+  | error reason => cases reason <;> simp [test, lift, throwErr, throwVal, unknown] at identity
+  | ok flag =>
+    simp only [test, lift] at identity
+    cases identity
+    cases same with
+    | false => cases guarded
+    | true =>
+      simp only [ite_true] at guarded
+      obtain ⟨v, afterCall, call, result⟩ := bind_ok guarded
+      split at result
+      next value =>
+        simp only [beq_iff_eq] at value
+        subst v
+        obtain ⟨_, first, count, tail⟩ := bind_ok result
+        obtain ⟨_, second, alias, snapshot⟩ := bind_ok tail
+        obtain ⟨c, rfl⟩ := expect_ok count
+        obtain ⟨a, rfl⟩ := expect_ok alias
+        obtain ⟨stale, rfl⟩ := expect_ok snapshot
+        exact ⟨current, read, test, call, c, a, stale⟩
+      next => cases result
 
 private def writer (ns : Lookup) (n : Float) : M World.probe Val :=
   MachineClient.invoke ns "writeThenThrow" 128 .undef [.num n]
@@ -100,7 +185,7 @@ private def afterThrow (ns : Lookup) (reader : Val) (n : Float) : M World.probe 
   if caught == .num 7 then check ns reader s!"writeThenThrow({n})" n
   else unknown s!"writeThenThrow({n}) did not throw 7"
 
-private def exercise (ns : Lookup) : M World.probe Unit := do
+public def exercise (ns : Name → Option Addr) : M World.probe Unit := do
   let reader ← readerAt ns
   check ns reader "initial" 0
   let written ← MachineClient.invoke ns "write" 128 .undef [.num 2]
@@ -111,9 +196,10 @@ private def exercise (ns : Lookup) : M World.probe Unit := do
   else unknown "write(2) did not return 2"
 
 /-- The very state returned by the raw throw feeds the retained reader and live-cell checks. -/
-private def ThrowRead (ns : Lookup) (reader : Val) (n : Float) (s finish : Heap) : Prop :=
-  ∃ t, writer ns n s = .throw (.num 7) t ∧
-    check ns reader s!"writeThenThrow({n})" n t = .ok () finish
+@[expose] public def ThrowRead (ns : Name → Option Addr) (reader : Val) (n : Float)
+    (s finish : State World.probe) : Prop :=
+  ∃ t, MachineClient.invoke ns "writeThenThrow" 128 .undef [.num n] s = .throw (.num 7) t ∧
+    Reading ns reader n t finish
 
 private theorem throwRead_of_ok {ns reader n s finish} (ok : afterThrow ns reader n s = .ok () finish) :
     ThrowRead ns reader n s finish := by
@@ -121,17 +207,20 @@ private theorem throwRead_of_ok {ns reader n s finish} (ok : afterThrow ns reade
   | throw e t =>
     by_cases seven : e = .num 7
     · subst e
-      refine ⟨t, raw, ?_⟩
+      refine ⟨t, raw, reading (step := s!"writeThenThrow({n})") ?_⟩
       simpa [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, Val.engineError, pure] using ok
     · cases user : e.engineError <;>
       simp [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, user, seven, unknown, throwVal, pure] at ok
   | _ => simp [afterThrow, MachineClient.catchUser, M.bind_apply, attempt, raw, unknown] at ok
 
-private def Steps (ns : Lookup) (s finish : Heap) : Prop :=
-  ∃ reader held initial written checked five,
-    readerAt ns s = .ok reader held ∧ check ns reader "initial" 0 held = .ok () initial ∧
+/-- One reader and one pair of distinct live and snapshot cells throughout the exercise. -/
+@[expose] public def Steps (ns : Name → Option Addr) (s finish : State World.probe) : Prop :=
+  ∃ count snapshot reader initial written checked five,
+    ns "count" = some count ∧ ns "alias" = some count ∧
+    ns "snapshot" = some snapshot ∧ count ≠ snapshot ∧
+    MachineClient.read ns "read" s = .ok reader s ∧ Reading ns reader 0 s initial ∧
     MachineClient.invoke ns "write" 128 .undef [.num 2] initial = .ok (.num 2) written ∧
-    check ns reader "write(2)" 2 written = .ok () checked ∧
+    Reading ns reader 2 written checked ∧
     ThrowRead ns reader 5 checked five ∧ ThrowRead ns reader 9 five finish
 
 private theorem steps_of_ok {ns s finish} (ok : exercise ns s = .ok () finish) : Steps ns s finish := by
@@ -145,13 +234,14 @@ private theorem steps_of_ok {ns s finish} (ok : exercise ns s = .ok () finish) :
     subst v
     obtain ⟨_, checked, c, ok⟩ := bind_ok ok
     obtain ⟨_, five, f, n⟩ := bind_ok ok
-    exact ⟨reader, held, initial, written, checked, five, h, i, w, c, throwRead_of_ok f, throwRead_of_ok n⟩
+    obtain ⟨count, snapshot, live, alias, stale, distinct, read, rfl⟩ := readerAt_ok h
+    exact ⟨count, snapshot, reader, initial, written, checked, five, live, alias, stale, distinct,
+      read, reading i, w, reading c, throwRead_of_ok f, throwRead_of_ok n⟩
   next => cases ok
 
-/-- Keep the exercise and its step witnesses private while exposing the audited claim.
-The two pure results identify the common namespace and drained state without running
+/-- The two pure results identify the common namespace and drained state without running
 another client at test time. -/
-public def SharedProgress (disk : Disk) (owner : Name) (rows : EntryExports.Bindings) : Prop :=
+@[expose] public def SharedProgress (disk : Disk) (owner : Name) (rows : EntryExports.Bindings) : Prop :=
   ∀ finish, MachineClient.run disk.before owner referenceFuel exercise = .ok () finish →
     MachineClient.run disk.after owner referenceFuel exercise = .ok () finish ∧
     ∃ s, MachineClient.run disk.before owner referenceFuel pure = .ok (fun name => rows.lookup name) s ∧
