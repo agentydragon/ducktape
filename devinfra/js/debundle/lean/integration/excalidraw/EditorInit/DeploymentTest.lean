@@ -1,6 +1,6 @@
 module
 
-import Operations.Deployment
+import Operations.Deployment.Basic
 
 public section
 

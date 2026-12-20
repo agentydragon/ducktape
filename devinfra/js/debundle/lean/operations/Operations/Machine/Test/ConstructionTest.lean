@@ -1,7 +1,7 @@
 module
 
 import Operations.Graph
-import Operations.StartupTransfer
+import Operations.Startup.Transfer
 import Operations.Machine.RegExp
 import Operations.Machine.Exchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup

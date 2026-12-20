@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Exchange
 public import Operations.Machine.Object
 public import Operations.Machine.Region
-public import Operations.OrderedExecution
+public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.MachineCallIsolation
 

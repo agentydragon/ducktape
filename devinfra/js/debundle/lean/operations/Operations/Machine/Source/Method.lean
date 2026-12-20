@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Sites
-public import Operations.SourceMethod
+public import Operations.Source.Method
 
 @[expose] public section
 

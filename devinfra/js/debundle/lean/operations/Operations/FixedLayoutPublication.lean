@@ -1,8 +1,8 @@
 module
 
 public import Operations.FixedLayoutContract
-public import Operations.GraphRealization
-public import Operations.GraphTrace
+public import Operations.Graph.Realization
+public import Operations.Graph.Trace
 
 public section
 

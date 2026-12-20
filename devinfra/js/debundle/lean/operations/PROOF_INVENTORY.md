@@ -195,7 +195,7 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
 - **Q0. Linked prefixes.** [The shared image laws](ENGINEERING_LOG.md#2026-12-17-retiring-corejsschedule)
   cover successful endpoints, including a pivot across an invariant
   block. Keep the separate normal, throw and stop proofs in the linked
-  pivot audit. [DispatchBudgetTest](Operations/DispatchBudgetTest.lean)
+  pivot audit. [DispatchBudgetTest](Operations/Test/DispatchBudgetTest.lean)
   checks that two otherwise identical requests can expose different
   budgets to a handler.
 - **Q1. Exceptions.** [Guarded steps](ENGINEERING_LOG.md#2026-12-17-unwinding-a-machine-step)

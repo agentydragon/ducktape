@@ -3,9 +3,9 @@ module
 public import EditorInit.RegistrationProbe
 public import EditorInit.Page
 public import EsmSplit.CoreJS.Run
-public import Operations.Deployment
+public import Operations.Deployment.Basic
 public import Operations.Discover
-public import Operations.GraphTrace
+public import Operations.Graph.Trace
 public import Operations.Reference
 
 public section

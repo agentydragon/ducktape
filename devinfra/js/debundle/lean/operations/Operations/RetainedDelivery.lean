@@ -1,6 +1,6 @@
 module
 
-public import Operations.CallbackBinding
+public import Operations.Callback.Binding
 public import EsmSplit.CoreJS.VisibleCallback
 
 @[expose] public section

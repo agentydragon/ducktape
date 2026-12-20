@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.StatementSummary
 public import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.Split
-public import Operations.OrderedPlacement
+public import Operations.Ordered.Placement
 
 @[expose] public section
 

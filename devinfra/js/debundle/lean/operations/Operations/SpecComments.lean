@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.ESTree.Print
-public import Operations.SelectorResolution
+public import Operations.Selector.Resolution
 
 public section
 

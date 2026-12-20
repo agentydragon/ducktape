@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Region
-public import Operations.SourceAllocation
+public import Operations.Source.Allocation
 
 @[expose] public section
 

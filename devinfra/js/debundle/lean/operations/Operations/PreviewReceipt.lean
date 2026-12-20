@@ -1,7 +1,7 @@
 module
 
-public import Operations.GraphTrace
-public import Operations.StartupTransfer
+public import Operations.Graph.Trace
+public import Operations.Startup.Transfer
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section

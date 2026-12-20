@@ -1,6 +1,6 @@
 module
 
-import Operations.StartupTransfer
+import Operations.Startup.Transfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

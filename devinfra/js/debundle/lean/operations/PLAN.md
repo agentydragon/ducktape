@@ -39,20 +39,20 @@ each original module's public cells. Separately transfer a witnessed
 normal startup. No recursive fuel comparison remains a goal.
 
 **Strict files.** Ordered and reordered layouts must both carry the
-[all-budget machine proof](Operations/StartupTransfer.lean) through
-[reinstallation](Operations/GraphTrace.lean). A bounded startup check
+[all-budget machine proof](Operations/Startup/Transfer.lean) through
+[reinstallation](Operations/Graph/Trace.lean). A bounded startup check
 alone can still serve an AST-only client.
 The [moved-write proof](Operations/Machine/FuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
 The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
 a primitive throw past a fresh literal declaration. Exact exchanges and the
-[callback prefix audit](Operations/ExchangeCutAudit.lean) now use machine
+[callback prefix audit](Operations/Exchange/CutAudit.lean) now use machine
 runs at equal budgets. A weaker observation can justify a preview even
 when it cannot justify certified startup.
 
 For an admitted `Object.defineProperty` capture moved across two scalar
-declarations, the [property test](Operations/PropertyReadTest.lean) now checks
+declarations, the [property test](Operations/Test/PropertyReadTest.lean) now checks
 both authored rotations and obtains the installed machine family. The
 [constructor test](Operations/Machine/Test/ConstructionTest.lean) covers
 `const item = /tag/; const aux = new RegExp("x");` in the installed graph.
@@ -69,14 +69,14 @@ allocations, redundant private resets and protected constant calls in
 the same traversal as literal and alias writes. The [exchange fixtures](Operations/Machine/Test/ExchangeTest.lean)
 require the installed machine family after suspension.
 
-The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
-machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
+The [scalar reorder](Operations/Scalar/Test/StartupTest.lean) uses saved
+machine evidence. At fuel one, the [ordered checker](Operations/Ordered/Execution.lean)
 can prove exhaustion separately for each full schedule. For a leading
 block, loop initializer or `for…of` binding it checks scope entry in
 the statement's region at the linked probe state. Success exhausts the
 tick before the body, initializer or source expression runs.
 
-The [caught allocation control](Operations/CaughtAllocationTest.lean)
+The [caught allocation control](Operations/Test/CaughtAllocationTest.lean)
 checks a local call moving past a record and a read of its nested field.
 The [linked exchange](Operations/LinkedExchange.lean) compares both
 machine budgets at each crossing. Keep the rethrow control: the same
@@ -124,8 +124,8 @@ refutes exact machine equality for this order. The four-file spec puts
 
 **Stable reads.** Establish the reached receiver, own descriptor and
 prefix effects on both sides of each crossing. Reuse [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
-and [record proofs](Operations/ReachedRecord.lean). Keep the
-[wrong-address control](Operations/RecordRotationTest.lean) and
+and [record proofs](Operations/Reached/Record.lean). Keep the
+[wrong-address control](Operations/Test/RecordRotationTest.lean) and
 [budget control](../ProjectionBudgetTest.lean). A folded expression may
 finish under a budget that stops the original expression.
 
@@ -139,7 +139,7 @@ states. Share full-row alignment, live lookup and checkpoint proofs
 across these consumers:
 
 - **O · Ordered.** Use the [ordered family](Operations/Machine/BeforeJobs.lean)
-  on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
+  on both full schedules. [Display transfer](Operations/Display/Transfer.lean)
   and [missed replies](Operations/Machine/MissedReplyCheck.lean) now use machine
   checkpoints. [Layout proofs](Operations/LegacyHolds.lean) use the saved
   machine evidence for ordered moves. Keep first-tick refusals and check
@@ -149,7 +149,7 @@ across these consumers:
   reads, writes, captures and abrupt exits. The [preview receipt](Operations/PreviewReceipt.lean)
   reports `previewMachineGuarantee` for the physically checked pair at
   the strength proved, including the [WeakMap](Operations/WeakMapMachine.lean)
-  and [unresolved import](Operations/ProjectedStop.lean) observations.
+  and [unresolved import](Operations/Projected/Stop.lean) observations.
   Each accepted exchange now carries machine evidence. The recursive
   evaluator and its proof and test dependencies have been removed.
   A bare script supplies no such receipt. Generalize the private
@@ -164,12 +164,12 @@ across these consumers:
   checking those pairs again. See the [CLI contract](README.md) for the
   distinction between refused and untested crossings.
 
-**A · Shared artifacts.** [ScalarTree](Operations/ScalarTree.lean) and
-[production](Operations/Main.lean) now share [graph output](Operations/GraphOutput.lean)
+**A · Shared artifacts.** [ScalarTree](Operations/Scalar/Tree.lean) and
+[production](Operations/Main.lean) now share [graph output](Operations/Graph/Output.lean)
 and `certifyOutput`. Production passes one verified decode through
-[`SelectorRealization.stage`](Operations/SelectorRealization.lean) and
+[`SelectorRealization.stage`](Operations/Selector/Realization.lean) and
 `GraphRealization.checkSites`. The fixture still calls
-[`GraphRealization.check`](Operations/GraphRealization.lean) in its own
+[`GraphRealization.check`](Operations/Graph/Realization.lean) in its own
 callback. Exercise the production path through writer accounting,
 selector and deployment checks and reinstallation in both.
 
@@ -181,7 +181,7 @@ publication on any missing evidence.
 
 <a id="stage-d"></a>
 
-**D · Guard the migration.** Keep the [runtime guard](Operations/RuntimeGuardTest.lean)
+**D · Guard the migration.** Keep the [runtime guard](Operations/Test/RuntimeGuardTest.lean)
 and proof audits. The remaining simplification concerns how the
 [schedule checker](Operations/Schedule.lean) selects evidence for fixed rows.
 It must preserve the original refusal and all promised observations.
@@ -192,18 +192,18 @@ on the same revision. A helper unused by production does not close a gap.
 
 ## After startup: a stateful caller
 
-**Held reader · One checked client.** The [live counter](Operations/LiveThrowFixture.lean)
+**Held reader · One checked client.** The [live counter](Operations/Test/Fixtures/LiveThrowFixture.lean)
 uses the [published family](ALGORITHM.md#after-drain) on the reinstalled
 program to transfer witnessed normal startup through the drain.
 [MachineClient.installed](Operations/Machine/Client.lean) equates
 the whole exercise on both links, including its final state on success.
 It also applies to a chosen prefix, but equality alone permits two stops.
 
-The [Lean runner](Operations/GraphRealizationTest.lean) requires both
+The [Lean runner](Operations/Graph/Test/RealizationTest.lean) requires both
 executions to succeed. The [Node test](corpus_exports_test.mjs) repeats
 the checks on source and emitted files. The held reader keeps its identity
 and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
-Both throwing calls must throw 7. The [single-alias control](Operations/OrderedPublicationTest.lean)
+Both throwing calls must throw 7. The [single-alias control](Operations/Ordered/Test/PublicationTest.lean)
 separately checks thrown object identity.
 
 **L → W → T → B · Linked states.** Given one successful source exercise,
@@ -212,7 +212,7 @@ links. It traces one retained reader through the initial check, the check
 after `write(2)` returns 2 and the checks after both throws of 7. The check
 after writing 5 supplies the starting state for the write of 9.
 
-The [proof](Operations/LiveThrowFixture.lean) exposes the shared address
+The [proof](Operations/Test/Fixtures/LiveThrowFixture.lean) exposes the shared address
 of `count` and `alias` and the distinct address of `snapshot`. Each
 `Reading` identifies the held reader by strict equality and gives its
 result, both live values and the stale 0. The premise is a successful

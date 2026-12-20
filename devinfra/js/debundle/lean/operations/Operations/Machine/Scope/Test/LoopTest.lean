@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.Scope.Check
-import Operations.StartupTransfer
+import Operations.Startup.Transfer
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

@@ -1,7 +1,7 @@
 module
 
-public import Operations.ExchangeCut
-public import Operations.InteractiveCall
+public import Operations.Exchange.Cut
+public import Operations.Interactive.Call
 public import Operations.Machine.DirectCall
 
 @[expose] public section

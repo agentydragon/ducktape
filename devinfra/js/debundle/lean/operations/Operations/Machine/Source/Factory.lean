@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.CallBoundary
-public import Operations.SourceLinkOrigin
+public import Operations.Source.LinkOrigin
 
 @[expose] public section
 

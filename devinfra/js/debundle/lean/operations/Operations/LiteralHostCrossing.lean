@@ -1,6 +1,6 @@
 module
 
-public import Operations.HostStopCrossing
+public import Operations.Host.StopCrossing
 public import Operations.Machine.Checkpoint
 
 public section

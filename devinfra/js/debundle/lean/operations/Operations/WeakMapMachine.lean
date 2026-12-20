@@ -3,7 +3,7 @@ module
 import EsmSplit.CoreJS.MachineArgumentFrame
 import Operations.Machine.CallBoundary
 public import Operations.Machine.Segments
-import Operations.ReachedRecord
+import Operations.Reached.Record
 import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.SuspendingEquivalence

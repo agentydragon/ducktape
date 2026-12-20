@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.LiteralScript
-import Operations.ExchangeTransfer
+import Operations.Exchange.Transfer
 import Operations.PreviewReceipt
 import Operations.Schedule
 

@@ -1,6 +1,6 @@
 module
 
-public import Operations.ScalarFrames
+public import Operations.Scalar.Frames
 
 @[expose] public section
 

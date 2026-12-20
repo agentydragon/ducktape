@@ -3,7 +3,7 @@ module
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Projection
 public import Operations.Machine.Object
-public import Operations.OrderedExecution
+public import Operations.Ordered.Execution
 
 public section
 

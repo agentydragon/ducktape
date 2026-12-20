@@ -1,6 +1,6 @@
 module
 
-public import Operations.GraphTrace
+public import Operations.Graph.Trace
 
 @[expose] public section
 

@@ -4826,11 +4826,11 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "Operations.Machine.Outer.ExportReads",
-        "Operations.DeploymentStartup",
+        "Operations.Deployment.Startup",
         "Operations.Graph",
         "Operations.LegacyHolds",
         "Operations.Machine.ExportRead",
-        "Operations.GraphTrace",
+        "Operations.Graph.Trace",
         "Operations.Reference",
         "Operations.Rename",
         "Operations.UnitTrace",

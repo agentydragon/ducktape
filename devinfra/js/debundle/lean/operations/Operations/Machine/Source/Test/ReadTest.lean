@@ -2,8 +2,8 @@ module
 
 import Operations.Machine.Source.CallFrame
 import Operations.Machine.Source.Read
-import Operations.SourceLinkOrigin
-import Operations.SourceMethod
+import Operations.Source.LinkOrigin
+import Operations.Source.Method
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

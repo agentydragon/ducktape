@@ -1,6 +1,6 @@
 module
 
-import Operations.StartupTransfer
+import Operations.Startup.Transfer
 import Operations.SuspendExchange
 import NativeJs.Input
 

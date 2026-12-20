@@ -2,7 +2,7 @@ module
 
 public import Operations.StageChoice
 import Operations.PreferredBranchProof
-import all Operations.GraphTrace
+import all Operations.Graph.Trace
 
 namespace EsmSplit.Approaches.Operations.StageChoice
 

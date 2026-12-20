@@ -1,10 +1,10 @@
 module
 
 import all EsmSplit.ModuleFiles
-import Operations.OperationLog
+import Operations.Request.Parse
 import Operations.PreparedReadback
 import Operations.Machine.BeforeJobs
-import Operations.ScalarTree
+import Operations.Scalar.Tree
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations ModuleFiles
 

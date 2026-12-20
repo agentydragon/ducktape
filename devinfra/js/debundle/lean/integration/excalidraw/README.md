@@ -207,7 +207,7 @@ including visibility of the initialized binding, still apply.
 ### Synchronous editor page
 
 `EditorInit.page` uses a fixed Window environment and the
-[Operations startup inputs](../../operations/Operations/Deployment.lean)
+[Operations startup inputs](../../operations/Operations/Deployment/Basic.lean)
 for clock readings, random draws, number formatting and sort order.
 The page test runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)

@@ -1,6 +1,6 @@
 module
 
-public import Operations.ArithmeticCuts
+public import Operations.Arithmetic.Cuts
 
 @[expose] public section
 

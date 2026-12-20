@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime
-public import Operations.Deployment
+public import Operations.Deployment.Basic
 
 public section
 
