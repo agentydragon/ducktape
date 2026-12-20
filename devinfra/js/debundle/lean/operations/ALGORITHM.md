@@ -2358,6 +2358,12 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The authored CLI shares a deferred rename scan per chunk. A placement
+with renaming off needs no such scan. [Measurements](../integration/library_splits/PLAIN_COST.md#machine-cli-scan-bindings-on-demand)
+cover both modes on full entries. Recheck binding witnesses, rename
+readback and the physical output with `binding_rename_witnesses_test`,
+`operations_rename_readback_test` and `corpus_emission_test`.
+
 [Refusal diagnostics](README.md#certified-startup) preserve evidence from
 both checks. A failed schedule proof can coexist with a public export
 mismatch. On this path [the graph checker](Operations/Graph.lean)

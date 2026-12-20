@@ -770,13 +770,14 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
   let init := initResult.val
-  -- Every rename names a chunk's binding, so scan each chunk once.
-  let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
-    fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
+  -- Scan only chunks reached by a rename, sharing one scan across all edits to that chunk.
+  let chunkFacts : Std.HashMap String (Thunk RenameFacts) := Std.HashMap.ofList <| files.files.toList.filterMap
+    fun (file, _, _) => if chunks.any (·.file == file.name) then
+        some (file.name, Thunk.mk fun _ => RenameFacts.ofNodes file.nodes)
       else none
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
-    | some facts => facts
+    | some facts => facts.get
     | none => RenameFacts.ofNodes file.nodes
   let publish
       (run : SelectorReadback.Selection init existing)
