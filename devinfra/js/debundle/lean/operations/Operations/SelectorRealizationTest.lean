@@ -102,7 +102,7 @@ private def suite (root : System.FilePath) : IO Unit := do
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
       let layout ← IO.ofExcept (Resolved.complete [chunk] [])
-      let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [(entry, spec)] [] layout)
+      let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] layout)
       let ⟨read⟩ ← IO.ofExcept (checkRequests layout tree)
       have _ := declared.emitted read
       -- The two equal constants commute. Only the exact request order
@@ -111,7 +111,7 @@ private def suite (root : System.FilePath) : IO Unit := do
           [.module "left", .module "right", .module "extra"]] : List (List Resolved.ImportEntry)) do
         let changed := { chunk with placement := { placement with chunkImports := some row } }
         let other ← IO.ofExcept (Resolved.complete [changed] [])
-        if (checkDeclarations [(entry, spec)] [] other).isOk then
+        if (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] other).isOk then
           throw (IO.userError "resolver changed the authored requests")
         if (checkRequests other tree).isOk then
           throw (IO.userError "accepted a different authored entry row")

@@ -49,12 +49,17 @@ def checkRequests (layout : CompleteLayout) (tree : Readback) :
 
 /-- Keep the inputs from before selector resolution. Reconstruct graph paths
 from parsed declarations without consulting placements or planned moves. -/
-abbrev Declarations := List (String × SelectorCandidates.ChunkProgram)
+structure Declaration where
+  file : String
+  spec : SelectorCandidates.ChunkProgram
+  hasRemaining : Bool
+
+abbrev Declarations := List Declaration
 
 def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
     Except String (List (String × List String)) := do
   let mut rows := #[]
-  for (file, spec) in inputs do
+  for ⟨file, spec, hasRemaining⟩ in inputs do
     let path : AuthoredSpec.DeclaredImport → Except String String
       | .module owner => pure (moduleTarget file spec.chunk owner)
       | .chunk id => do
@@ -67,6 +72,11 @@ def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
     rows := rows.push (file, ← entry.toList.mapM path)
     for m in spec.modules do
       let owner ← AuthoredSpec.canonicalModulePath m.path
+      -- A declaration without claims produces no file. A catchall can
+      -- still receive units even when it has no explicit selectors.
+      if m.spec.members.isEmpty && m.spec.sourceMatches.isEmpty &&
+          (!hasRemaining || spec.mode.catchall != some owner) && (m.spec.imports.getD #[]).isEmpty then
+        continue
       let some imports := m.spec.imports | throw s!"{spec.chunk}::{owner}: missing imports"
       rows := rows.push (moduleTarget file spec.chunk owner, ← imports.toList.mapM path)
   return rows.toList

@@ -775,10 +775,10 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
-    inputs := (file, input) :: inputs
     let (modules, resolved, matched) ← fromSelector (SelectorResolution.resolveWithHelpers files file input)
     let checked ← IO.ofExcept (SelectorResolution.certify files modules
       { chunk, file, placement := resolved } matched)
+    inputs := ⟨file, input, !checked.remaining.isEmpty⟩ :: inputs
     authored := authored ++ [checked]
   applyResolved promises name root out work files authored inputs.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
