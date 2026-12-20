@@ -34,9 +34,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -396,7 +396,7 @@ class Actions(Construct):
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,
                     github_observer=_peer(
-                        github_observer.service(env.namespace), NOTIFICATIONS_URI, _PEER_TIMEOUT_SECONDS
+                        github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS
                     ),
                     session_dispatcher=dispatcher_peer,
                     history_service=history_peer,

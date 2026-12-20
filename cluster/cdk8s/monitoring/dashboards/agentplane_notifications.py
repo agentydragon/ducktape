@@ -4,7 +4,7 @@ from grafana_foundation_sdk.models import dashboard
 
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
-_JOB = 'job="agentplane/notifications"'
+_JOB = 'job="agentplane/github-observer"'
 _GITHUB = "agentplane_notifications_github"
 _WEBHOOK = f"{_GITHUB}_webhook"
 _QUEUE = f"{_GITHUB}_receipt_queue"
@@ -334,7 +334,7 @@ def build_dashboard() -> dashboard.Dashboard:
         (f"max by (resource) ({_PR_REFRESH_WITHOUT_SUCCESS}{{{_JOB}}})", "{{resource}}"),
     )
     provider = "agentplane_notification_provider"
-    jobs = 'job=~"agentplane/(actions|notifications)"'
+    jobs = 'job=~"agentplane/(actions|github-observer)"'
     ready = f"{provider}_watch_ready{{{jobs}}}"
     result.chart(
         37,

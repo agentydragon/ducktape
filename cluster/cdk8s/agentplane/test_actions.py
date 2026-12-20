@@ -20,9 +20,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -298,7 +298,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert certificate["spec"]["uris"] == [ACTIONS_URI]
     for peer_name, server_uri, target in [
-        ("github_observer", NOTIFICATIONS_URI, github_observer.service(namespace).authority),
+        ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
         ("session_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("history_service", HISTORY_SERVICE_URI, history.authority),

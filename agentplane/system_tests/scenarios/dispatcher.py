@@ -725,7 +725,7 @@ async def _wakes_only_opted_in_sandbox(
     crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
 ) -> None:
     deployments: dict[str, object] = {}
-    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "notifications"):
+    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "github-observer"):
         deployment = json.loads(await cluster.kubectl("get", "deployment", name, "-o", "json"))
         assert deployment["status"].get("readyReplicas") == deployment["spec"]["replicas"], f"{name} is not Ready"
         deployments[name] = {
@@ -742,7 +742,7 @@ async def _wakes_only_opted_in_sandbox(
     gateway_settings = yaml.safe_load(gateway_config["data"]["settings.yaml"])
     expected_dispatcher_callers = {
         "spiffe://agentplane/app",
-        "spiffe://agentplane/notifications",
+        "spiffe://agentplane/github-observer",
         "spiffe://agentplane/actions",
     }
     assert set(gateway_settings["dispatcher_service_callers"]) == expected_dispatcher_callers
@@ -845,11 +845,11 @@ async def _wakes_only_opted_in_sandbox(
         evidence["initial_incarnation"] = initial_incarnation
         # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
         notification_authentication, notification_pod, notification_pod_uid = await service_caller(
-            cluster, "notifications", certificate_secret="notifications-workload-tls"
+            cluster, "github-observer", certificate_secret="github-observer-workload-tls"
         )
         evidence["caller_pods"] = {
             "app": {"name": app_pod, "uid": app_pod_uid},
-            "notifications": {"name": notification_pod, "uid": notification_pod_uid},
+            "github-observer": {"name": notification_pod, "uid": notification_pod_uid},
         }
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         server_credentials = app_authentication.channel_credentials

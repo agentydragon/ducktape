@@ -55,7 +55,7 @@ def _samples() -> str:
     for operation, scale in [("github.ingest", 50), ("subscription.source_status", 100)]:
         series(
             "agentplane_notifications_transactions_total",
-            f'job="agentplane/notifications",operation="{operation}",outcome="committed"',
+            f'job="agentplane/github-observer",operation="{operation}",outcome="committed"',
             scale,
             counter=True,
         )

@@ -81,9 +81,9 @@ from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -792,7 +792,7 @@ def add_backend_services(
     if include_history_and_notifications:
         github_observer.GitHubObserver(
             chart,
-            "notifications",
+            "github-observer",
             env,
             database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
             dispatcher=runner_gateway.sessions_service(NAMESPACE),
@@ -1094,7 +1094,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             GATEWAY_SESSIONS_URI: {NAMESPACE},
             HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
-            NOTIFICATIONS_URI: {NAMESPACE},
+            GITHUB_OBSERVER_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},
         },
         database_url=Database.POLICY.url(chart, namespace=env.namespace),

@@ -22,10 +22,10 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -201,7 +201,7 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     assert all(name.startswith("mcp-edge") or name == "postgres-mcp-edge" for _, name in removed)
     find_resource(pod.objects, "Deployment", "app")
     find_resource(pod.objects, "Deployment", "actions")
-    find_resource(pod.objects, "Deployment", "notifications")
+    find_resource(pod.objects, "Deployment", "github-observer")
     _, bootstrap = _postgres_bootstrap(pod.objects)
     assert "CREATE ROLE app " in bootstrap
     assert "CREATE ROLE mcp_edge " not in bootstrap
@@ -221,7 +221,7 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
 def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_POD_PLATFORM_FIXTURE_RLOCATION")
     full = _read_fixture(runfiles, "K3S_POD_NATIVE_FIXTURE_RLOCATION")
-    receivers = {"history-service", "notifications"}
+    receivers = {"history-service", "github-observer"}
     for kind in ("Deployment", "Service"):
         platform_names = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == kind}
         full_names = {doc["metadata"]["name"] for doc in full.objects if doc["kind"] == kind}
@@ -353,7 +353,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     actions_settings = mounted_settings.actions(docs)
     assert actions_settings["connection_delegation_service"] == MCP_EDGE_URI
     assert actions_settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
-    for workload in ("actions", "notifications", "history-service", "sessions", "llm-ingress"):
+    for workload in ("actions", "github-observer", "history-service", "sessions", "llm-ingress"):
         pod = find_resource(docs, "Deployment", workload)["spec"]["template"]["spec"]
         container = pod["containers"][0]
         probes = (
@@ -425,7 +425,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert egress_config["admin_grpc_service_callers"] == ["spiffe://agentplane/app"]
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert proxy_env["PGSSLMODE"]["value"] == "disable"
-    for workload in ("history-service", "notifications"):
+    for workload in ("history-service", "github-observer"):
         pod_spec = find_resource(docs, "Deployment", workload)["spec"]["template"]["spec"]
         for container in pod_spec["containers"]:
             sslmode = {entry["name"]: entry.get("value") for entry in container.get("env", [])}.get("PGSSLMODE")
@@ -494,7 +494,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     notifications = mounted_settings.notifications(docs)
     assert "resolve_workloads_via_policy_service" not in notifications
     assert not any(
-        obj["kind"] in {"Role", "RoleBinding"} and obj["metadata"]["name"] == "notifications" for obj in docs
+        obj["kind"] in {"Role", "RoleBinding"} and obj["metadata"]["name"] == "github-observer" for obj in docs
     )
     assert notifications["session_dispatcher"]["target"] == endpoint
     assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
@@ -627,7 +627,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         GATEWAY_SESSIONS_URI: {"namespaces": [NAMESPACE]},
         HISTORY_SERVICE_URI: {"namespaces": [NAMESPACE]},
         LLM_INGRESS_URI: {"namespaces": [NAMESPACE]},
-        NOTIFICATIONS_URI: {"namespaces": [NAMESPACE]},
+        GITHUB_OBSERVER_URI: {"namespaces": [NAMESPACE]},
         SANDBOX_CONTROLLER_URI: {"namespaces": [NAMESPACE]},
     }
     policy = find_resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
@@ -964,7 +964,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert fixture.browser_services == []
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
-    assert {"sessions", "history-service", "notifications"} <= deployments
+    assert {"sessions", "history-service", "github-observer"} <= deployments
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments
     assert not any(doc["metadata"]["name"] in {"postgres-app", "agentplane-oidc", "app-config"} for doc in docs)
@@ -986,8 +986,8 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    notifications_certificate = find_resource(docs, "Certificate", "notifications-workload")["spec"]
-    assert notifications_certificate["uris"] == ["spiffe://agentplane/notifications"]
+    notifications_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
+    assert notifications_certificate["uris"] == ["spiffe://agentplane/github-observer"]
     assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])

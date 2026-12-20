@@ -269,11 +269,6 @@
       "test": "//agentplane/github_observer/...",
       "registries": ["gitlab"]
     },
-    "agentplane-notification-service": {
-      "target": "//agentplane/github_observer:service_image",
-      "test": "//agentplane/github_observer/...",
-      "registries": ["gitlab"]
-    },
     "tf-runner": {
       "target": "//cluster/tf_runner:image",
       "test": "//cluster/tf_runner/..."

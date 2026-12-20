@@ -34,7 +34,7 @@ def _samples() -> str:
     lines: list[str] = []
     totals: Counter[tuple[str, str]] = Counter()
 
-    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "notifications") -> None:
+    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "github-observer") -> None:
         if not gauge:
             totals[metric, labels] += value
             value = totals[metric, labels]
@@ -56,7 +56,7 @@ def _samples() -> str:
         pressure = round(
             30 * math.exp(-(((i - 42) / 8) ** 2)) + 48 * math.exp(-(((i - 97) / 12) ** 2)) + 8 * (1 + math.sin(i / 6))
         )
-        for provider, job in (("actions", "actions"), ("github", "notifications")):
+        for provider, job in (("actions", "actions"), ("github", "github-observer")):
             labels = f',provider="{provider}"'
             prefix = "agentplane_notification_provider_"
             sample(prefix + "watch_ready", int(pressure < 54), labels, gauge=True, job=job)

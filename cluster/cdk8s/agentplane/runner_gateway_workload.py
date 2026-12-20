@@ -30,8 +30,8 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -185,7 +185,7 @@ class RunnerGateway(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
-        dispatcher_service_callers = {APP_URI, NOTIFICATIONS_URI}
+        dispatcher_service_callers = {APP_URI, GITHUB_OBSERVER_URI}
         if ServiceAccountRef(
             namespace=namespace, name=actions.NAME
         ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):

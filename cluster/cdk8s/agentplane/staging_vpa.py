@@ -25,7 +25,7 @@ _WORKLOADS = (
     ("history-service", "history-service", 128, 256),
     ("llm-ingress", "ingress", 128, 160),
     ("mcp-edge", "mcp-edge", 128, 160),
-    ("notifications", "notifications", 128, 160),
+    ("github-observer", "github-observer", 128, 160),
     ("policy-controller", "policy-controller", 64, 112),
     ("sessions", "sessions", 256, 320),
 )

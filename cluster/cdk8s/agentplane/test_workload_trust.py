@@ -22,10 +22,10 @@ from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -258,12 +258,12 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 
 
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
-    _, mounts = _service_container(staging_manifests, "notifications")
+    _, mounts = _service_container(staging_manifests, "github-observer")
     settings = mounted_settings.notifications(staging_manifests)
     tls = settings["session_dispatcher"]["tls"]
     assert tls["server_uri"] == SESSION_DISPATCHER_URI
-    assert tls["client_uri"] == NOTIFICATIONS_URI
-    _assert_mounted_tls(staging_manifests, mounts, tls, NOTIFICATIONS_URI)
+    assert tls["client_uri"] == GITHUB_OBSERVER_URI
+    _assert_mounted_tls(staging_manifests, mounts, tls, GITHUB_OBSERVER_URI)
 
 
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:
@@ -375,7 +375,7 @@ def test_service_svids_are_mounted_with_client_and_server_usage(staging_manifest
         HISTORY_SERVICE_URI,
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
-        NOTIFICATIONS_URI,
+        GITHUB_OBSERVER_URI,
         POLICY_CONTROLLER_URI,
         SANDBOX_CONTROLLER_URI,
         SESSION_DISPATCHER_URI,
