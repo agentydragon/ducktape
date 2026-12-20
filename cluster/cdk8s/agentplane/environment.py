@@ -305,6 +305,7 @@ class Environment:
     # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
+    threads: bool = False
     notifications_github: GitHubAppProps | None = None
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.

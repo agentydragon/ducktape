@@ -21,6 +21,7 @@ class Database(StrEnum):
     EGRESS = "egress"
     MCP_EDGE = "mcp_edge"
     NOTIFICATIONS = "notifications"
+    THREADS = "threads"
     HISTORY = "sandbox_service"  # Persisted History data lives under this legacy name.
     SESSION_DISPATCHER = "session_dispatcher"
     CENTRAL_SAMPLER = "central_sampler"
