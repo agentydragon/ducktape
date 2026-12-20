@@ -19,7 +19,11 @@ staging reports the four declarations Ready and Synced. Native `WorkloadCredenti
 
 ## Kubernetes coupling that remains
 
-Checked on `devel` `66655f31ed`, the [staging manifest](../../cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml) and the live staging API.
+The [combined control plane](service_and_storage_boundaries.md#which-deployment-routes-a-session)
+now hosts the Kubernetes controller inside Sessions. Sharing PostgreSQL removed the
+database handoff boundary; reconciliation still needs Kubernetes clients and a Lease.
+
+Historical inventory checked on `devel` `66655f31ed`, the [staging manifest](../../cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml) and the live staging API.
 
 | Coupling                      | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

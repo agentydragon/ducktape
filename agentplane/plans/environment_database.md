@@ -1,5 +1,7 @@
 # Moving Environment records to Sessions
 
+## Migration prerequisites (historical)
+
 Freeze schema changes throughout the move. The inventory check requires Goose 17
 and accounts for all Environment tables: templates and reservations (including
 binary keys), Sandbox JSON, revisions and Identity pins, typed Runtime assignments,

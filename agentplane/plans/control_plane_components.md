@@ -1,5 +1,9 @@
 # Control plane components and interfaces
 
+**Implementation status.** Staging has the deployment and database split below.
+Dispatcher still uses EnvironmentService gRPC for inventory and wake. The in-process
+interfaces and atomic admission described here are design targets.
+
 **Target architecture.** Keep Session delivery, placement, Environment lifecycle and storage
 reservations in one control plane. Give the Runtime gateway its own deployment and drain
 schedule. Use ordinary Go calls inside the control plane. A backend describes what a

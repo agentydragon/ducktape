@@ -98,6 +98,15 @@ delivery Kustomization owns the serving workload and waits for the environment r
 Ready. Each Sessions process initializes its schema before serving. The binary and migrations
 share one image; schema changes remain compatible with old replicas during rolling updates.
 
+Staging routes both the `sessions` and `environments` Services to these replicas.
+Each serves both APIs; one elected controller reconciles workloads. Runtime Gateway
+deploys separately and watches assignments through EnvironmentService.
+
+The Sessions database holds Dispatcher tables in `public` and Environment tables in
+`environment_records`. Each schema has its own [migration lock and ledger](../plans/environment_database.md).
+Embedded startup requires the published Environment schema. Check both API endpoints
+and controller leadership when verifying a rollout.
+
 ### Schema changes
 
 1. **Additions.** A new Pod migrates before its Sessions process starts, while old Pods may still

@@ -27,8 +27,8 @@ The operator listed these directions without ranking them.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
   PolicyService stores Identities, policy sets, bindings and
   [workload registrations](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
-  in PostgreSQL, and Sandbox records are Environments database rows (since 2026-12-05). The
-  [control plane rollout](control_plane_rollout.md) plans their later move.
+  in PostgreSQL. Sandbox records now share the Sessions database in the
+  [published Environment schema](environment_database.md).
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Test selection has a concrete experiment.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -42,13 +42,10 @@ Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispa
 The longer-term goal remains reliable long-running agents, including independently addressable
 child Sessions. See the [release decisions](#release-decisions) before dispatch.
 
-Today [three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session) have
-separate duties. Sessions owns admission, delivery and automatic wake. Environments owns Sandbox
-lifecycle and binding authority. The Runtime Gateway serves HarnessHost, Executor and
-controller lifecycle calls and streams ongoing observations.
-The [target deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
-combines dispatch, management and Kubernetes reconciliation while separating Runtime access.
-It does not require completing that migration before independent harness recovery work.
+[Sessions and Runtime Gateway](service_and_storage_boundaries.md#which-deployment-routes-a-session)
+deploy separately. Sessions hosts dispatch, Environment management and the elected
+Kubernetes controller. Runtime Gateway serves HarnessHost, Executor and controller
+lifecycle calls and streams observations. Harness recovery can proceed independently.
 
 **Quality bar for every selected outcome:** sound domain models, clear ownership/lifetimes and
 maintainability are acceptance criteria. Review the affected domain contract before implementing
@@ -632,7 +629,7 @@ emission on observed grant loss or stale required policy state.
 
 **Conditional on `SESSION_ACCESS_GROUPING_DESIGN` selecting a Sandbox-scoped record.** #11835
 records Sandbox UID, but does not decide access grouping for independent Sessions. Sandboxes are now
-Environments database rows, so History would read tags through EnvironmentService rather than the
+Environment records, so History would read tags through EnvironmentService rather than the
 Kubernetes watch below. The historical [design](sandbox_tags.md#historys-record-of-a-sandbox) would add a set-typed `spec.historyTags` to `Sandbox`
 in the same change, since History is its only reader; app presets supply a launch's initial history tags.
 The Role granting History `get`, `list` and `watch` on Sandboxes lands first, then the code. History
@@ -850,7 +847,7 @@ list contract.
 ### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and publication
 
 **Deferred decision; operator, 2026-10-31.** The first release can reuse existing environments
-without exposing creation/templates. Templates live in the Environments database, written from
+without exposing creation/templates. Templates live in the Environment schema, written from
 Git-authored `EnvironmentTemplate` declarations (operator, 2026-12-04 and 05). Still open: who
 publishes the backend's full configurations, how templates and app/deployment launch
 defaults become one coherent catalogue, and how revisions/snapshots are retained. No app dependency or new mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
@@ -4675,27 +4672,23 @@ the log. Verify the History Service and Electric reconnect with no data movement
 
 ### Control plane migration
 
-Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for its own
-mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
-rehearsal can overlap; the order below is for transferring authority. Staging ConfigMaps
-and Service selectors on 2026-12-19 show the embedded API enabled with management traffic
-still routed to standalone Environments.
+Staging completed the [management, controller and database handoffs](control_plane_rollout.md).
+Preserve the continuity gates for changes to the combined deployment.
 
-| Outcome             | State / prerequisite                       | Exit evidence                                                                                                          |
-| ------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `CP_BACKEND`        | Backend interfaces extracted               | [Steps 6–9](control_plane_components.md#implementation-order): verify parity before transferring writes                |
-| `CP_READINGS`       | Host attribution extracted                 | Preserve batch Mimir and guest readings during management handoff                                                      |
-| `CP_OBSERVATIONS`   | Migration comparisons retired              | Controller still binds the workload; verify fenced observer succession before transfer                                 |
-| `CP_GATEWAY`        | Lifecycle forwarding configured            | [Verify drains and observation handoff](control_plane_rollout.md#2-extract-the-runtime-gateway), including leader loss |
-| `CP_PREPARE`        | Shadow and API-only deployments configured | Admission tests and read-only comparisons pass; both TLS listeners gate readiness                                      |
-| `CP_MANAGEMENT`     | After `CP_GATEWAY` and `CP_PREPARE`        | Management traffic reaches Sessions; wake, authorization and watch reconnects work on existing stores                  |
-| `CP_RECONCILIATION` | After `CP_MANAGEMENT`                      | Fence the old writer; one elected reconciler adopts workloads without replacement                                      |
-| `CP_DATABASE`       | Switch after `CP_RECONCILIATION`           | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                  |
-| `CP_RETIRE`         | After `CP_DATABASE`                        | Restore verified and unused compatibility paths retired                                                                |
+- **CP_RETIRE** (ready): remove shadow comparisons and migration-only entry points.
+  Replace the API-only handoff fixture before retiring that deployment mode. Keep tests
+  for controller succession and adoption of existing workloads.
+- **CP_WAKE** (ready): #26823 serializes budget reservation with teardown. Move wake
+  admission behind an in-process interface and commit the debit with the generation
+  change. Race deletion and duplicate requests; verify authorization and one debit
+  per admitted generation. Keep external calls outside the transaction.
+- **CP_DATABASE_RETENTION** (operator decision): keep the frozen source inaccessible
+  until retention and restore requirements are settled. Physical deletion needs a
+  separate decision and does not block code cleanup.
 
 ### Existing Go layout work
 
-The [original pair](../docs/adr_two_binaries.md), Sessions and Environments, now runs alongside Runtime Gateway. The
+Sessions now hosts both components of the [original pair](../docs/adr_two_binaries.md). The
 [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) holds the
 evidence and line-level steps for every track below; its stages are ordered by certainty. Stages 1,
 2 and 4 are done. The Nov 22 [published plan](https://github.com/agentydragon/ducktape/blob/gh-pages/agentplane-organization/go-plan.json)
