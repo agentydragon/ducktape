@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -374,5 +375,34 @@ func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
 	}
 	if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "shared_listener_only") {
 		t.Fatalf("standalone server needs a listener: %v", err)
+	}
+}
+
+func TestSharedPolicyScope(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+catalogSettings))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := identitycache.PeerFromConfig(cfg.settings.GetPolicyService())
+	peer.TLS.ClientURI = peertls.SessionsURI
+	ns := cfg.settings.GetEnvironmentService().GetPolicyNamespace()
+	for _, field := range []string{"same", "namespace", "target", "authority", "trust"} {
+		c, other, namespace := cfg, peer, ns
+		switch field {
+		case "namespace":
+			namespace += "2"
+		case "target":
+			other.Target += "2"
+		case "authority":
+			other.TLS.ServerURI = peertls.AppURI
+		case "trust":
+			other.TLS.CAFile += "2"
+		}
+		view := &PolicyView{}
+		c.SharePolicy(other, namespace, view)
+		if (c.shared == view) != (field == "same") {
+			t.Errorf("incorrect sharing for %s", field)
+		}
 	}
 }

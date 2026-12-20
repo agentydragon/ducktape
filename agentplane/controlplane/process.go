@@ -17,11 +17,17 @@ func run(ctx context.Context, c component.Config) error {
 		return err
 	}
 
+	state, stop, err := c.StartPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	sessions := func(ctx context.Context) error { return c.ListenAndServe(ctx, state) }
 	if c.Environments() == nil {
-		return c.ListenAndServe(ctx)
+		return sessions(ctx)
 	}
 	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, c.DatabaseURL()) }
-	return runTogether(ctx, c.ListenAndServe, serve)
+	return runTogether(ctx, sessions, serve)
 }
 
 // Neither service can outlive its sibling. Join both before closing telemetry.

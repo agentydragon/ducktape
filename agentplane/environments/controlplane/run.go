@@ -32,6 +32,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -68,6 +69,19 @@ func publishedDatabase(ctx context.Context, sessions string) (string, error) {
 	}
 	defer db.Close()
 	return recordstore.PublishedURL(ctx, db, sessions)
+}
+
+func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient, *identitycache.Cache, func(), error) {
+	peer := identitycache.PeerFromConfig(c.settings.GetPolicyService())
+	if c.shared == nil {
+		return identitycache.Connect(ctx, peer, identitycache.StandardGrace)
+	}
+	// Workload resolution, claims and writes still use the controller SVID.
+	conn, err := peer.Dial()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return policypb.NewPolicyServiceClient(conn), c.shared.Identities, func() { _ = conn.Close() }, nil
 }
 
 func (c Config) run(ctx context.Context, fleet string) error {
@@ -130,7 +144,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	if err != nil {
 		return err
 	}
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(s.GetPolicyService()), identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := c.connectPolicy(ctx)
 	if err != nil {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
@@ -204,7 +218,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	ready := healthz.Ping
 	if s.EnvironmentService != nil {
 		server, err := serving.New(
-			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records,
+			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
 		)
 		if err != nil {
 			return err

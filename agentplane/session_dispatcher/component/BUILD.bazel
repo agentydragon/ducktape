@@ -25,6 +25,7 @@ go_library(
         "//agentplane/policy/inboxaccess",
         "//agentplane/policy/reader",
         "//agentplane/policy/sessionaccess",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",
         "//agentplane/postgres/wakeups",
