@@ -13,7 +13,10 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 
 pkg_tar(
     name = "binary_layer",
-    srcs = ["//agentplane/session_dispatcher/cmd:sessions"],
+    srcs = [
+        "//agentplane/environments/recordmove",
+        "//agentplane/session_dispatcher/cmd:sessions",
+    ],
     package_dir = "/usr/local/bin",
 )
 
