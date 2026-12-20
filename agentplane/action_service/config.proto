@@ -69,8 +69,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.environment_service"
-    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller"
-    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri == 'spiffe://agentplane/sandbox-controller' && has(this.environment_service.tls.client_uri)"
+    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller or spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher'] && has(this.environment_service.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
     id: "settings.session_service_dispatcher"

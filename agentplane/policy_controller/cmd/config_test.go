@@ -87,11 +87,12 @@ func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *t
 		peer map[string]any
 		ok   bool
 	}{
-		"Environments":        {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
-		"another server":      {environmentServicePeer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
-		"another client SVID": {environmentServicePeer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
-		"no request timeout":  {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
-		"absent":              {nil, false},
+		"combined control plane": {environmentServicePeer(peertls.SessionDispatcherURI, peertls.PolicyControllerURI, 5), true},
+		"Environments":           {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
+		"another server":         {environmentServicePeer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
+		"another client SVID":    {environmentServicePeer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
+		"no request timeout":     {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+		"absent":                 {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
