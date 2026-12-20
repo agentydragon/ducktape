@@ -1144,6 +1144,11 @@ the intervening units, or permission to publish the staged layout.
 
 ## Publication
 
+Strict physical outputs carry `CertifiedPublication` for the same staged tree and decoder result.
+Raw logs retain the initialized graph and replay the accepted subsequence before checking physical
+sites. The selector path adds roster, request and spelling proofs. An opaque preview cannot
+supply the full realization witness. See the [proof map](../PROOF_MAP.md).
+
 [`OutputLayout.publish`](Operations/Application/Publish.lean) checks host
 import depth and runs the caller's readback proof before publication.
 

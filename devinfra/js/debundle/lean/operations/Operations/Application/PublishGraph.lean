@@ -16,6 +16,16 @@ open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
 
+/-- Strict publication ties the physical sites, baseline public cells and
+all-budget agreement to one staged readback, including deployment replay. -/
+structure CertifiedPublication (input : GraphInput) (initial final : GraphState)
+    (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+  full : input.standIns = []
+  decoded : actual = GraphRealization.decode input final tree
+  realized : GraphRealization.Realized input initial final accepted tree
+  exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
+  startup : final.PublishedStartup actual
+
 /-- The AST route has no files to reread. A physical result must retain
 the readback of the same checked graph, including for a deployment replay. -/
 inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Json → Prop where
@@ -24,14 +34,15 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
       StartupEntry context false graph.val.checked.program context.normalStartup
   | staged (graph : ReportedGraph context) (selected : context.deployment.startup? = none)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (read : ∃ files, graph.val.PublishedStartup (output.val.decode keys emptyMap files)) :
+      (read : ∃ files input initial ops tree,
+        CertifiedPublication input initial graph.val ops tree (output.val.decode keys emptyMap files)) :
       StartupEntry context true output.val.program context.normalStartup
   | replay (graph : ReportedGraph context) {d : WindowDeployment} (selected : context.deployment.startup? = some d)
       (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
         graph.val.templates graph.val.startupDisplay)
       (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
       (both : ∃ files, let actual := output.val.decode keys emptyMap files
-        graph.val.PublishedStartup actual ∧ startup.Verified actual) :
+        (∃ input initial ops tree, CertifiedPublication input initial graph.val ops tree actual) ∧ startup.Verified actual) :
       StartupEntry context true output.val.program (startup.report (output.val.decode keys emptyMap) (by
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
@@ -52,18 +63,23 @@ structure Completion (context : CheckContext) (physical : Bool) where
 installed layout passed the publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Option NativeJs.ResolvedProgram := none)
-    (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop := fun _ _ => True)
+    (initial : GraphState) (accepted : List Operation)
+    (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
       (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink.toCheckContext checked.val →
-      Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)) := by
-        exact fun _ _ read _ report => do
-          let ⟨verified⟩ ← GraphState.checkReadback _ read report.matched
-          return ⟨trivial, verified⟩)
+      Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)))
+    (physical : ∀ tree actual, selection tree actual → input.standIns = [] →
+      GraphRealization.Realized input initial checked.val accepted tree ∧
+      PreservesPublicExports initial.before.modules initial.installed checked.val.layout.installed)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
       checked.val.Readback false actual → delivery v actual := by intros; trivial)
     (comments : SpecComments.Comments := {}) : IO (Completion sink.toCheckContext true) := do
+  let ⟨complete⟩ ← show IO (PLift (sink.placementOnly = false → input.standIns = [])) from do
+    if full : input.standIns = [] then return ⟨fun _ => full⟩
+    if preview : sink.placementOnly then return ⟨by simp [preview]⟩
+    throw (IO.userError "certified publication requires fully lowered input")
   let state := checked.val
   let report := checked.property
   let ⟨family⟩ ← IO.ofExcept report.forFiles.get
@@ -78,7 +94,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
       IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
-        state.Readback sink.placementOnly actual ∧ post actual) ×
+        (sink.placementOnly = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink.toCheckContext true layout.program level }) := do
     let ⟨both⟩ ← layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => ((state.Readback sink.placementOnly actual ∧ post actual) ∧ previewPost actual) ∧ selection tree actual)
@@ -97,8 +113,12 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
       else none
     else none
     return (⟨by
-      obtain ⟨tree, _, ⟨evidence, _⟩, _⟩ := both
-      exact ⟨layout.restoredFiles tree, evidence⟩⟩, preview)
+      obtain ⟨tree, _, ⟨⟨read, verified⟩, _⟩, agreed⟩ := both
+      refine ⟨layout.restoredFiles tree, ?_, verified⟩
+      intro strict
+      obtain ⟨realized, exports⟩ := physical _ _ agreed (complete strict)
+      exact ⟨tree, complete strict, read.decoded.trans realized.decoded.symm, realized, exports,
+        (strict ▸ read).publishStartup (family strict)⟩⟩, preview)
   match selectedDeployment : sink.deployment.startup? with
   | some d =>
     have deploymentIsWindow : sink.deployment = .window d :=
@@ -114,7 +134,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
         exact ⟨files, verified⟩),
         .replay checked selectedDeployment startup output absentKeys emptyMap (by
           obtain ⟨files, read, verified⟩ := published
-          exact ⟨files, (strict ▸ read).publishStartup (family strict), verified⟩)⟩⟩
+          exact ⟨files, ⟨input, initial, accepted, read strict⟩, verified⟩)⟩⟩
   | none =>
     let post := fun actual => sink.placementOnly = false → ∀ config, sink.callback = some config →
       config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
@@ -125,7 +145,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     return ⟨layout.program, preview, fun strict =>
       ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
         obtain ⟨files, read, _⟩ := published
-        exact ⟨files, (strict ▸ read).publishStartup (family strict)⟩)⟩⟩
+        exact ⟨files, input, initial, accepted, read strict⟩)⟩⟩
 
 end EsmSplit.Approaches.Operations
 

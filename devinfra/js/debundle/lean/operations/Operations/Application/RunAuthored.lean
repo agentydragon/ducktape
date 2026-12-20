@@ -210,7 +210,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
+      init (SelectorReadback.operations run.steps.toList)
       (AuthoredPublication guarantees.toCheckContext loaded sources chunkModules plan) verify
+      (fun _ _ publication full => by
+        obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
+        exact ⟨evidence.physical, evidence.exports⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with

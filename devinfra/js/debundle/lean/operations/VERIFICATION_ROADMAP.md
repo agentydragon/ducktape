@@ -361,6 +361,10 @@ entry too would change its value to 15. Reject that layout.
 
 ## Recheck after a change
 
+For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
+`operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
+`certified_startup_test`. See the [proof map](../PROOF_MAP.md).
+
 For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
 `GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
 keep decoding independent of graph execution and CoreJS. Replay and export
