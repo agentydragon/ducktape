@@ -10,6 +10,7 @@ import {
   resumeSandbox,
   suspendEnvironment,
   deleteEnvironment,
+  deleteVolume,
   getEnvironmentIdentityRecord,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
@@ -17,6 +18,16 @@ import {
 } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("deletes only the requested retained volume by UID", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({}));
+  vi.stubGlobal("fetch", fetchMock);
+  await deleteVolume("98f6fba0-f271-4533-a721-b15667023ab1");
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    "/upstream/environments/v1/volumes/98f6fba0-f271-4533-a721-b15667023ab1",
+    { method: "DELETE" }
+  );
+});
 
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
