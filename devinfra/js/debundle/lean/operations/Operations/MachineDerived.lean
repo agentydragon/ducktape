@@ -1,0 +1,120 @@
+module
+
+public import Operations.MachineNestedArray
+public import EsmSplit.CoreJS.ClassParentLookup
+
+public section
+
+namespace EsmSplit.Approaches.Operations.MachineDerived
+
+open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachinePathArray MachineNestedArray
+
+variable {w : World} {peer r : Nat} {s : State World.probe} {env : Env}
+
+abbrev Constructor := Option (List Stmt × SuperCall × Func)
+
+/-- Check the parent's own data property in the state reached after the
+child's class-name scope has been established. -/
+structure Parent (peer : Nat) (s : State World.probe) (env : Env) (x : Name) where
+  base : Addr
+  proto : Addr
+  live : ∀ {w} (t : State w), Preserved peer s t →
+    readVar env x t = .ok (.obj base) t ∧
+    ∀ call : Call w, classParents call (.obj base) t = .ok (base, some proto) t
+
+def parent? (peer : Nat) (s : State World.probe) (env : Env) (x : Name) :
+    Option (Parent peer s env x) := do
+  let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
+  let .isTrue safe := (inferInstance : Decidable (Private peer cell)) | none
+  match atCell : s.cellAt cell with
+  | some ⟨some (.obj a),_⟩ =>
+    let .isTrue away := (inferInstance : Decidable (Private peer a)) | none
+    let ⟨o,found⟩ ← (s.objAt a).attach
+    match code : o.code, own : o.props.lookup (PropertyKey.str "prototype") with
+    | some (.closure f _ _), some (.data (.obj p) _ _ _) =>
+      let .isTrue ok := (inferInstance : Decidable (o.proxy = none ∧ f.kind = .classCtor)) | none
+      return ⟨a,p,by
+        intro w t holds
+        constructor
+        · simp [readVar,bound,getState,M.bind_apply,holds.cells cell safe,atCell]; rfl
+        exact fun call => classParents_ownPrototype call ((holds.heap a away).trans found) ok.1 code ok.2 own⟩
+    | _, _ => none
+  | _ => none
+
+def build (env : Env) (name : DisplayName) (self : Bool) (ctor : Constructor) (a p : Addr) : M w Val := do
+  let (_,c,_) ← derivedClassStart env name (a,some p) ctor
+  initSelf env self name.spelling (.obj c)
+  return .obj c
+
+theorem buildWorld (w : World) (d : Display) (env : Env) (name : DisplayName) (self : Bool)
+    (ctor : Constructor) (a p : Addr) :
+    WorldIndependent w d (build env name self ctor a p) (build env name self ctor a p) := by
+  simp only [build,derivedClassStart,bind_assoc,pure_bind]
+  apply (wi_alloc w _).bind
+  intro proto
+  apply (wi_alloc w _).bind
+  intro c
+  apply (wi_initializeObj w _ _).bind
+  intro _
+  exact (wi_initSelf w _ _ _ _).bind fun _ => wi_pure _ _
+
+theorem localBuild (name : DisplayName) (self : Bool) (ctor : Constructor) (a p : Addr)
+    (own : self → ∀ c, env.vars.lookup name.spelling = some c → c.region = r) :
+    Local r (fun _ => False) (build env name self ctor a p : M w Val) := by
+  simp only [build,derivedClassStart,bind_assoc,pure_bind]
+  refine (local_alloc _).bind fun proto ⟨s,t,reg,hit⟩ => ?_
+  have home := (alloc_region hit).trans reg
+  refine (local_alloc _).bind' fun c => (local_initializeObj home _).bind' fun _ => ?_
+  refine Local.bind' ?_ fun _ => local_pure _
+  unfold initSelf
+  split
+  · exact local_initVar (own ‹_›) _
+  · exact local_pure _
+
+theorem reduce {x : Name} (name : DisplayName) (self : Bool) (ctor : Constructor)
+    {t u z : State w} {inner : Env} {a p : Addr} {v : Val}
+    (entered : selfScope env self name.spelling t = .ok inner u)
+    (live : readVar inner x u = .ok (.obj a) u)
+    (lookup : ∀ call : Call w, classParents call (.obj a) u = .ok (a,some p) u)
+    (made : build inner name self ctor a p u = .ok v z) (n : Nat) (k : List Frame) :
+    Machine.run (n+5) (.expr env (.derived name self (.var x) [] ctor),k) t =
+      Machine.run n (.ret (.val v),k) z := by
+  unfold build at made
+  rw [M.bind_apply] at made
+  cases start : derivedClassStart inner name (a,some p) ctor u with
+  | ok tuple mid =>
+    obtain ⟨proto,c,closed⟩ := tuple
+    rw [start] at made
+    change (initSelf inner self name.spelling (.obj c) >>= fun _ => pure (Val.obj c)) mid = _ at made
+    rw [M.bind_apply] at made
+    cases done : initSelf inner self name.spelling (.obj c) mid with
+    | ok _ last =>
+      rw [done] at made
+      cases made
+      change ((Next.over k <$> guarded (do
+        let scope ← selfScope env self name.spelling
+        pure (.expr scope (.var x), [.derivedParent scope name self [] ctor]))) >>= Machine.run (n+4)) t = _
+      simp only [map_eq_pure_bind,guarded,attempt,M.bind_apply,entered]
+      change Machine.run (n+4) (.expr inner (.var x),.derivedParent inner name self [] ctor :: k) u = _
+      rw [Evaluates.named live _ (n+3)]
+      change ((Next.over k <$> guarded (do
+        let parents ← classParents (Machine.call (n+2)) (.obj a)
+        let (pr,b,e) ← derivedClassStart inner name parents ctor
+        pure (.members inner pr b [], [.derivedMembers inner name self [] ctor b e]))) >>= Machine.run (n+2)) u = _
+      simp only [map_eq_pure_bind,guarded,attempt,M.bind_apply,lookup,start]
+      change ((Next.over k <$> guarded (do
+        give (.val (← derivedClassFinish (hooks w n).expr inner name self [] ctor c closed [])))) >>=
+        Machine.run n) mid = _
+      have finish : derivedClassFinish (hooks w n).expr inner name self [] ctor c closed [] mid =
+          .ok (.obj c) z := by
+        change (pure () >>= fun _ => (initSelf inner self name.spelling (.obj c) >>= fun _ =>
+          pure () >>= fun _ => pure (Val.obj c)) : M w Val) mid = _
+        simp only [pure_bind]
+        simp only [M.bind_apply,done]
+        rfl
+      simp only [map_eq_pure_bind,guarded,attempt,M.bind_apply,finish]
+      rfl
+    | _ => rw [done] at made; cases made
+  | _ => rw [start] at made; cases made
+
+end EsmSplit.Approaches.Operations.MachineDerived

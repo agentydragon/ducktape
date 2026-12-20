@@ -4801,6 +4801,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_derived",
+    testonly = False,
+    srcs = ["Operations/MachineDerived.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_nested_array",
+        "//devinfra/js/debundle/lean:corejs_class_parent_lookup",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_derived_axioms_test",
+    modules = ["Operations.MachineDerived"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDerived.parent?",
+        "EsmSplit.Approaches.Operations.MachineDerived.buildWorld",
+        "EsmSplit.Approaches.Operations.MachineDerived.localBuild",
+        "EsmSplit.Approaches.Operations.MachineDerived.reduce",
+    ],
+    deps = [":operations_machine_derived"],
+)
+
+lean_library(
     name = "operations_machine_factory",
     testonly = False,
     srcs = ["Operations/MachineFactory.lean"],
