@@ -112,6 +112,14 @@ func syncTable(ctx context.Context, src, dst *sql.Tx, table string) error {
 	incoming := "SELECT body FROM pg_temp.incoming"
 	missing := incoming + " EXCEPT ALL " + current
 	extra := current + " EXCEPT ALL " + incoming
+	if table == "environment_volume" {
+		// Unlike assignments, pins deliberately restrict parent deletion.
+		// Restore affected pins from the same snapshot in the next pass.
+		if _, err := dst.ExecContext(ctx, `DELETE FROM environment_volume_kubernetes_claim
+			WHERE volume_uid IN (SELECT uid FROM environment_volume t WHERE t::text COLLATE "C" IN (`+extra+"))"); err != nil {
+			return err
+		}
+	}
 	if _, err := dst.ExecContext(ctx, "DELETE FROM "+table+" t WHERE t::text COLLATE \"C\" IN ("+extra+")"); err != nil {
 		return err
 	}
