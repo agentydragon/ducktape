@@ -868,3 +868,12 @@ func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
 		CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile), CaFile: proto.String(certificate.CAFile),
 	}}}
 }
+
+func TestSharedAPIRejectsOverlappingAdmissionRules(t *testing.T) {
+	const method = environmentpb.EnvironmentService_ListEnvironments_FullMethodName
+	api := API{methods: auth.Methods{method: {}, "/other": {}}}
+	dst := auth.Methods{method: {}}
+	if err := api.AddMethods(dst); err == nil || len(dst) != 1 {
+		t.Fatalf("overlap must fail before changing the listener: %v, %d rules", err, len(dst))
+	}
+}
