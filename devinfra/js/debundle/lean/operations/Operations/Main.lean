@@ -205,7 +205,7 @@ def main (args : List String) : IO UInt32 := do
           emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
-        let ⟨(graph, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        let ⟨_, graph, _, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
         return ⟨graph.val.checked.program, none, fun strict =>
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
       | some path => do
