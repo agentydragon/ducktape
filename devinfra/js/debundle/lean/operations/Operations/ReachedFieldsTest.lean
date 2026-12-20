@@ -183,6 +183,10 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
 public def main : IO Unit := do
   insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
     "var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes };") [0,1,3]
+  insertion ("report(0); var sizes = { small: 1, large: 2 }; " ++
+    "var chosen = { pick: sizes.large, label: 'large' }; export { chosen };") [1,2]
+  insertion ("report(0); const sizes = { small: 1, large: 2 }; " ++
+    "const chosen = { pick: sizes.small, pick: sizes.large }; export { chosen };") [1,2]
   insertion ("report(0); const catalog = { active: { label: 'ready' } }; " ++
     "const labels = [catalog.active.label]; export { labels };") [1,2]
   insertion ("report(0); var sizes = { small: 1, large: 2 }; " ++

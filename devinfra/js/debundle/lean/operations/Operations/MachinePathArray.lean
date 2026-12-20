@@ -15,8 +15,17 @@ variable {w : World} {s : State World.probe} {env : Env}
 abbrev Private (peer : Nat) (a : Addr) := a.region ≠ 0 ∧ a.region ≠ peer+1
 
 structure Preserved (peer : Nat) (s : State World.probe) (t : State w) : Prop where
-  cells : ∀ a, Private peer a → t.cellAt a = s.cellAt a
-  heap : ∀ a, Private peer a → t.objAt a = s.objAt a
+  kept : ∀ r, r ≠ 0 → r ≠ peer+1 → t.cells[r]? = s.cells[r]? ∧ t.heap[r]? = s.heap[r]?
+
+theorem Preserved.cells {peer} {t : State w} (h : Preserved peer s t) (a : Addr)
+    (ok : Private peer a) : t.cellAt a = s.cellAt a := by
+  unfold State.cellAt
+  rw [(h.kept a.region ok.1 ok.2).1]
+
+theorem Preserved.heap {peer} {t : State w} (h : Preserved peer s t) (a : Addr)
+    (ok : Private peer a) : t.objAt a = s.objAt a := by
+  unfold State.objAt
+  rw [(h.kept a.region ok.1 ok.2).2]
 
 structure Arguments (peer : Nat) (s : State World.probe) (env : Env) (es : List Expr) where
   values : List Val
@@ -72,13 +81,10 @@ theorem localPublish {x : Name} {r : Nat} (kind : DeclKind) (vs : List Val)
 structure Plan (peer : Nat) (s : State World.probe) (u : LinkedUnit) where
   ticks : Nat
   next : State World.probe
-  kind : DeclKind
-  name : Name
-  values : List Val
-  own : ∀ w, Local (u.id+1) (fun _ => False) (publish u.env kind name values : M w Flow)
-  run : ∀ w d, CoreJS.inRegion u.id (publish u.env kind name values : M w Flow) (linkState w d s) = .ok .normal (linkState w d next)
-  replay : ∀ w (t : State w), Preserved peer s t → ∀ n, ticks ≤ n →
-    CoreJS.inRegion u.id (publish u.env kind name values : M w Flow) t = CoreJS.inRegion u.id (Machine.execStmt n u.env u.stmt) t
+  proof : ∀ w, ∃ act : M w Flow, Local (u.id+1) (fun _ => False) act ∧
+    (∀ d, CoreJS.inRegion u.id act (linkState w d s) = .ok .normal (linkState w d next)) ∧
+    (∀ (t : State w), Preserved peer s t → ∀ n, ticks ≤ n →
+      CoreJS.inRegion u.id act t = CoreJS.inRegion u.id (Machine.execStmt n u.env u.stmt) t)
 
 def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
   | (id,.decl kind x (.arr es),env) => do
@@ -89,22 +95,23 @@ def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Pl
     match made : alloc (arrayObject args.values) {s with region := id+1} with
     | .ok a t =>
       let ⟨_,written⟩ ← MachineObject.publish? t kind env x dest (.obj a) bound
-      return ⟨args.frames+7,{t.assign dest (.obj a) with region := 0},kind,x,args.values,
-        fun _ => localPublish kind _ (by
-          intro c eq
+      return ⟨args.frames+7,{t.assign dest (.obj a) with region := 0},by
+        intro w
+        refine ⟨publish env kind x args.values, localPublish kind _ ?_, ?_, ?_⟩
+        · intro c eq
           rw [bound] at eq
           cases eq
-          exact own),by
-          intro w d
+          exact own
+        · intro d
           have linked := wi_alloc (display := d) w (arrayObject args.values) {s with region := id+1}
           rw [made, transportResult] at linked
           change alloc _ {linkState w d s with region := id+1} = .ok a (linkState w d t) at linked
           rw [CoreJS.inRegion_result]
           simp only [LinkedUnit.id, publish, M.bind_apply, linked, written w d]
-          rfl,by
-          intro w z holds fuel enough
+          rfl
+        · intro z holds fuel enough
           obtain ⟨n,rfl⟩ : ∃ n, fuel = n+4+args.frames+1+2 := ⟨fuel-(args.frames+7),by omega⟩
-          have same := reduce args kind x (t := {z with region := id+1}) ⟨holds.cells,holds.heap⟩ n
+          have same := reduce args kind x (t := {z with region := id+1}) ⟨holds.kept⟩ n
           simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same]⟩
     | _ => none
   | _ => none

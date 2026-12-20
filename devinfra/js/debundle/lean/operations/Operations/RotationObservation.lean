@@ -5,6 +5,7 @@ public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineFreeze
 public import Operations.MachinePathArray
+public import Operations.MachinePathRecord
 public import Operations.MachineSchedule
 public import Operations.MachineSymbol
 public import EsmSplit.CoreJS.HostWriteFilter
@@ -446,37 +447,43 @@ private def pathRows? (s : State World.probe) (call row : LinkedUnit) :
     Option ((ticks : Nat) × PLift (∀ w d n, ticks ≤ n+2 →
       SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
         (Machine.runUnits (n+2) [row,call] (linkState w d s)))) := do
-  let plan ← MachinePathArray.plan? call.id s row
+  let plan ← MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
     accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
     MachineScope.supported call.stmt)) | none
   return ⟨plan.ticks,⟨by
     intro w d n enough
     have start : MachinePathArray.Preserved call.id s (linkState w d s) :=
-      ⟨fun _ _ => rfl,fun _ _ => rfl⟩
-    have run := (plan.replay w _ start _ enough).symm.trans (plan.run w d)
+      ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩
+    obtain ⟨act,loc,initialRun,replay⟩ := plan.proof w
+    have run := (replay _ start _ enough).symm.trans (initialRun d)
     change step (n+2) row _ = _ at run
     rw [cons _ row, M.bind_apply, run]
     refine replayWindow (G := Region call) (H := MachinePathArray.Preserved call.id s)
-      [call] (plan.own w) run start (fun z h => plan.replay w z h _ enough) ?_
+      [call] loc run start (fun z h => replay z h _ enough) ?_
       (withinAway (Nat.succ_ne_zero _) ok.1) (accessOk_sound ok.2.2.1)
       (by constructor <;> simp [linkState]) ok.2.1 ?_
     · intro u mem z f t closed before ran
       obtain rfl := List.mem_singleton.mp mem
-      have kept (a : Addr) (safe : MachinePathArray.Private u.id a) :=
-        keptPrivateFromAccess safe.1 (Ne.symm safe.2) closed ok.2.2.2.1 ok.2.2.2.2 n ran
-      exact ⟨fun a ha => ((kept a ha).cells a rfl).trans (before.cells a ha),
-        fun a ha => ((kept a ha).objects a rfl).trans (before.heap a ha)⟩
+      constructor
+      intro r nz other
+      have frame := privateFrame (w := w) nz (Ne.symm other) ok.2.2.2.1 ok.2.2.2.2 n
+      have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨Ne.symm other,Or.inr rfl⟩
+      obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+      rw [done] at kept
+      change Preserves r _ _ mid at kept
+      have prev := before.kept r nz other
+      exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
     · intro u mem
       obtain rfl := List.mem_singleton.mp mem
       exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n⟩⟩⟩
 
 /-- First cross the record, then use its private data paths in the
 state with the record already published. -/
-def pathArray? (work : Prepared p q) (ps : List HostPromise) :
+def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   let [call,first,row] := work.left | none
-  guard (row.stmt matches .decl _ _ (.arr _))
+  guard (row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _))
   let h ← crossing? work.pair.before.ready call first
   let ⟨ticks,⟨rows⟩⟩ ← pathRows? h.supplier.mid call row
   let ⟨left⟩ ← (MachineExchange.checkOrdered [call,first,row] work.left).toOption

@@ -1758,6 +1758,15 @@ same values in either order. A throw or stop uses the existing visible
 exit comparison. The [certificate tests](Operations/ReachedFieldsTest.lean)
 cover both the two-hop read and a pair of reads in a var initializer.
 
+For [records reading private fields](Operations/MachinePathRecord.lean),
+allocate the record before checking its values. For each string key,
+evaluate the literal or private data path, then run the own data property
+definition. Transport each successful write to the corresponding state
+after the call. Agreement on private regions holds again at that point,
+so the next field sees the actual earlier writes. In
+`{ pick: sizes.small, pick: sizes.large }`, the second definition
+replaces the first. Publish the record only after the last field.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
