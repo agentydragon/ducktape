@@ -443,3 +443,25 @@ func TestSuspendedBySaysWhoStoppedTheSandbox(t *testing.T) {
 		t.Fatalf("suspendedBy = %v, mode = %s after the resume, want none and Running", got.Status.SuspendedBy, got.Status.OperatingMode)
 	}
 }
+
+func TestIdleProbePublishesDrainAndAttemptTogether(t *testing.T) {
+	r, _ := runningWithRuntime(t)
+	sb := getSandbox(t, r)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.1.2.3"},
+	}
+	w := workload{pod: pod, runtimeIncarnationPublished: true}
+	w.pod.Name = sb.Name
+	w.pod.UID = "uid-pod"
+	snap := RuntimeSnapshot{Target: runtimeTarget(sb, w.pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
+	if err := r.recordQuiesce(t.Context(), sb, w, "uid-pod", snap); err != nil {
+		t.Fatal(err)
+	}
+	stored := getSandbox(t, r)
+	a := stored.Status.RuntimeAssignment
+	if a == nil || a.Admission != sandboxapi.RuntimeDraining || a.AcceptedBootID != "boot" ||
+		stored.Status.QuiesceAttempt == nil || !sandboxRunning(stored) {
+		t.Fatalf("idle probe did not publish a conditional drain: %+v", a)
+	}
+}
