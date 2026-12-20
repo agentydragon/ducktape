@@ -3,6 +3,7 @@ module
 public import Operations.HostRotation
 public import Operations.MachineBaseClass
 public import Operations.MachineSchedule
+public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 public section
@@ -408,6 +409,28 @@ def captured? (work : Prepared p q) (ps : List HostPromise) :
       simp only [outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
       exact allowed.2
     · constructor <;> simp [linkState]⟩
+
+/-- Compare the actual schedules for an ambient method read. Restrict
+the host contract to observations consistent with writes in the source. -/
+def method? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  match left : work.left with
+  | [peer,row] =>
+    guard (row.stmt matches .decl .var _ (.get (.prim (.globalRef _) []) (.str _)))
+    let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
+    let h ← methodWrite? kept work.pair.before.ready peer row
+    let ⟨right⟩ ← (MachineExchange.checkOrdered [row,peer] work.right).toOption
+    let ⟨sched⟩ ← work.suffix.get.toOption
+    return ⟨by
+      apply equivalentAt (k := h.ticks)
+      intro w hw d n enough
+      apply scheduleSame sched
+      rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
+      have early := h.step w (admit w hw) d n (by omega)
+      change step (n+2) row _ = _ at early
+      rw [cons _ row,M.bind_apply,early]
+      exact writeRows h w (admit w hw) d n (by omega) []⟩
+  | _ => none
 
 /-- Compare the target's actual linked scopes with the proposed rotation.
 A matching list of row IDs alone is insufficient. -/

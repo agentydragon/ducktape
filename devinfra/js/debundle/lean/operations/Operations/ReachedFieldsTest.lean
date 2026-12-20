@@ -170,17 +170,19 @@ private def series : IO Unit := do
 
 /-- The executable checks the actual chosen certificate. A legacy
 fallback returning the same public level would not pass this test. -/
-private def insertion (source : String) (ids : List Nat) : IO Unit := do
+private def insertion (source : String) (ids : List Nat) (ps : List HostPromise := []) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
   let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  for ps in [[HostPromise.ecmascript],[HostPromise.intrinsic .mathMin]] do
+    insertion "!(function () { console.log('prologue'); })(); var MIN = Math.min; export { MIN };" [1] ps
   insertion "hook('x'); const tag = 'y'; export { tag };" [1]
   insertion ("const events = {}; function record(value) { events.firstEvent = value; } " ++
     "record('x'); const tag = 'y'; export { events, tag };") [3]

@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.ClassAliasWindow
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -1268,43 +1269,6 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       (fun w hw display n hn => left keep w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
       (fun w hw display n hn => right keep w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
       stops middle
-
-/-- A top-level property store or deletion has an explicit receiver. Computed keys
-can overwrite any property for that receiver. -/
-private def propertyMutation? : Expr → Option (Expr × Expr)
-  | .assign (.member base key) _ | .assignOp (.member base key) _ _
-  | .assignLogical (.member base key) _ _ | .update (.member base key) _ _
-  | .delete base key => some (base, key)
-  | _ => none
-
-/-- Source writes cannot justify a stable property snapshot. Track direct bindings
-and aliases by linked cell, independently of their spelling in different modules. -/
-private def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
-  let refs := (HostPromise.premisesFor promises).refs
-  if refs.isEmpty then return []
-  let mut aliases : Std.HashMap Addr String := {}
-  let mut written : List HostRef := []
-  for u in units do
-    let receiver (base : Expr) : Option String := do
-      match base with
-      | .prim (.globalRef name) [] =>
-        let .identity id ← refs.lookup (.binding name) | none
-        return id
-      | .var name => aliases.get? (← u.env.vars.lookup name)
-      | _ => none
-    let some e := (match u.stmt with
-      | .expr e | .decl _ _ e => some e
-      | _ => none) | continue
-    if let .decl _ name _ := u.stmt then
-      if let some id := receiver e then
-        if let some cell := u.env.vars.lookup name then aliases := aliases.insert cell id
-    if let some (base, key) := propertyMutation? e then
-      if let some id := receiver base then
-        let known := match key with | .str text => text.toString? | _ => none
-        for (r, _) in refs do
-          if let .property owner k := r then
-            if owner == id && known.all (· == k) then written := written.insert r
-  return written
 
 /-- Check schedules from two existing links. Operations can reuse the source's
 incoming-region index across candidates and the initial-state comparison for
