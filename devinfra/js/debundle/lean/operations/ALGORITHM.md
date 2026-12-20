@@ -131,6 +131,17 @@ empty display. Both runs must finish or stop at the given bound.
 order and rejects two exhausted runs. Publication still requires
 [completed machine startup](Operations/InitializerOutput.lean).
 
+The [private suffix test](../PrivateFrameTest.lean) checks the captured
+bindings of each linked statement via `unitEnvOk`. The
+[private prefix test](../PrivatePrefixTest.lean) compares the reached
+callee, argument, state and suffix at dispatch. For a numeric argument,
+[compare the reached results](Operations/MachinePrivateNumeric.lean)
+at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
+but a different sum and a nested call fail this check. The machine
+[writer proof](Operations/HostExchangeWriter.lean) and its
+[controls](Operations/HostExchangeTest.lean) exercise the exchange
+independently of recursive call and suffix proofs.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
@@ -238,6 +249,13 @@ specialized startup world both return normally at 2542. Neither control repairs 
 failed equation or shows a discrepancy in native JavaScript.
 
 ## Representation
+
+[Graph identities](Operations/Graph/Identity.lean) distinguish local ordinals
+from flattened IDs. [Module intake](Operations/Graph/Module.lean) reserves
+dynamic targets before planning. [Replay](Operations/Graph/Replay.lean)
+proves that skipping refusals produces the same result as applying the
+accepted subsequence. The graph-specific preservation proofs instantiate
+this result with `GraphState.apply`.
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
 checked facts for the next. Suggested records are logical proof inputs,

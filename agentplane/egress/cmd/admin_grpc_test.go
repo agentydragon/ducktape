@@ -371,7 +371,7 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name, UID: testAgent.UID}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: testAgent.UID}},
 			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})

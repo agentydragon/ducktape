@@ -4152,36 +4152,15 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_checked_queue"],
 )
 
-lean_library(
-    name = "corejs_private_frame",
-    srcs = ["EsmSplit/CoreJS/PrivateFrame.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_evaluator_frame",
-        ":corejs_private_replay",
-        ":corejs_scope",
-    ],
-)
-
 executable_test(
     name = "corejs_private_frame_test",
     src = "PrivateFrameTest.lean",
     module_system = True,
     deps = [
         ":corejs_link_world",
+        ":corejs_linked_pivot_structure",
         ":corejs_machine",
-        ":corejs_private_frame",
     ],
-)
-
-lean_proof_test(
-    name = "corejs_private_frame_axioms_test",
-    modules = ["EsmSplit.CoreJS.PrivateFrame"],
-    required_theorems = [
-        "CoreJS.PrivateFrame.publicCell",
-        "CoreJS.PrivateFrame.suffix",
-    ],
-    deps = [":corejs_private_frame"],
 )
 
 lean_library(
@@ -4252,30 +4231,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/CallIsolation.lean"],
     module_system = True,
     deps = [":corejs_heap_access"],
-)
-
-lean_library(
-    name = "corejs_private_call",
-    srcs = ["EsmSplit/CoreJS/PrivateCall.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_call_isolation",
-        ":corejs_cell_footprint",
-        ":corejs_evaluator_frame",
-        ":corejs_open_call",
-        ":corejs_private_frame",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_private_call_axioms_test",
-    modules = ["EsmSplit.CoreJS.PrivateCall"],
-    required_theorems = [
-        "CoreJS.HoistedFunctionLink.PrivateCall.nonterminal",
-        "CoreJS.HoistedFunctionLink.PrivateCall.replies",
-        "CoreJS.HoistedFunctionLink.PrivateCall.terminal",
-    ],
-    deps = [":corejs_private_call"],
 )
 
 lean_library(
@@ -5662,56 +5617,16 @@ lean_proof_test(
     deps = [":corejs_open_call"],
 )
 
-lean_library(
-    name = "corejs_private_chain",
-    srcs = ["EsmSplit/CoreJS/PrivateChain.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_private_call",
-        ":corejs_private_prefix",
-        ":corejs_private_root",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_private_chain_axioms_test",
-    modules = ["EsmSplit.CoreJS.PrivateChain"],
-    required_theorems = [
-        "CoreJS.HoistedFunctionLink.PrivateChain.Checked.exports",
-        "CoreJS.HoistedFunctionLink.PrivateChain.Checked.graph",
-        "CoreJS.HoistedFunctionLink.PrivateChain.runs",
-    ],
-    deps = [":corejs_private_chain"],
-)
-
-lean_library(
-    name = "corejs_private_prefix",
-    srcs = ["EsmSplit/CoreJS/PrivatePrefix.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_equal_arguments",
-        ":corejs_reachability",
-    ],
-)
-
 executable_test(
     name = "corejs_private_prefix_test",
     src = "PrivatePrefixTest.lean",
     module_system = True,
     deps = [
         ":corejs_machine",
-        ":corejs_private_prefix",
+        "//devinfra/js/debundle/lean/operations:operations_machine_direct_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_private",
+        "//devinfra/js/debundle/lean/operations:operations_machine_private_numeric",
     ],
-)
-
-lean_proof_test(
-    name = "corejs_private_prefix_axioms_test",
-    modules = ["EsmSplit.CoreJS.PrivatePrefix"],
-    required_theorems = [
-        "CoreJS.HoistedFunctionLink.PrivatePrefix.Evidence.pair",
-        "CoreJS.HoistedFunctionLink.PrivatePrefix.reaches",
-    ],
-    deps = [":corejs_private_prefix"],
 )
 
 lean_library(
