@@ -24,7 +24,9 @@ and a separate [time budget](operations/Operations/ExecutionBudget.lean) per pha
    new source of selections. [Input](operations/Operations/Graph/Input.lean)
    completes lowering before [SourceIndex](operations/Operations/Graph/SourceIndex.lean)
    assigns interval starts for the placement pass.
-3. [Replay](operations/Operations/Replay/Execution.lean) numbers failures and
+3. [File planning](operations/Operations/Graph/Plan.lean) constructs module
+   assignments and proves that standalone and batch moves preserve each
+   part's source. [Replay](operations/Operations/Replay/Execution.lean) numbers failures and
    proves the accepted subsequence replays. [Reporting](operations/Operations/Reporting/Refusal.lean)
    renders the checker-specific evidence.
    [GraphState.apply](operations/Operations/Graph.lean) checks transitions.
