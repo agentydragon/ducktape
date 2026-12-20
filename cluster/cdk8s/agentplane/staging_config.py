@@ -263,12 +263,12 @@ def config(
     ssd_sandbox.title = "Public coder / ducktape / SSD"
     ssd_sandbox.template = ssd_sandbox_template
     threads = cfg.sandbox_preset_list.add()
-    threads.CopyFrom(public_coder)
+    threads.CopyFrom(sandbox)
     threads.name = "public-coder-threads"
     threads.title = "Public coder / Threads"
     threads.thread_preset = "public-coder-threads"
     messenger = cfg.thread_presets[threads.thread_preset]
-    messenger.CopyFrom(cfg.thread_presets[public_coder.thread_preset])
+    messenger.CopyFrom(thread)
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
     messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
