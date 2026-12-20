@@ -9,16 +9,16 @@ some checks. Do not treat its stop counts or individual stop causes as current.
 ## Current guarantee
 
 The [specification](../../SPEC.md#acceptance) describes the guarantee and its
-limits. `Preserves` relates normal outcomes and throws; if neither program
-finishes or throws, it places no constraint on their preceding effects.
-[`preserves_of_noVerdict`](GuaranteeAudit/Vacuity.lean) proves that limitation
-and `:vacuity_axioms_test` audits the proof.
+limits. The [machine relation](../../EsmSplit/CoreJS/SuspendingEquivalence.lean)
+at `endings` compares normal results and user throws. If both programs
+stop or exhaust every budget, it places no constraint on their preceding
+effects. [`preserves_of_noVerdict`](GuaranteeAudit/Vacuity.lean) proves
+that limitation and `:vacuity_axioms_test` audits the proof.
 
-The verdict also records a move's strength: `all-outcomes` equates runs at
-every bound, `up-to-stop` combines `Preserves` with `StopEquivalent`, and
-`endings` provides `Preserves` alone. `StopEquivalent` compares observable
-output, host state and handed heap at a stop; no behavior after that stop is
-claimed. The CLI's [reference run](../../operations/README.md#reference-run)
+`all-outcomes` equates the machine results at every budget. `up-to-stop`
+also compares stops in addition to the observations at `endings`. The
+stop observation includes output, host state, handed objects, queued
+jobs and their retained heap. The CLI's [reference run](../../operations/README.md#reference-run)
 reports its stop and per-move coverage. It is a diagnostic run, not a proof
 that all worlds run the same prefix. For the faithful stand-in interpretation
 and coverage limits, see the specification.

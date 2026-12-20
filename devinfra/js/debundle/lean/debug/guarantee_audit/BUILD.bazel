@@ -7,7 +7,7 @@ lean_library(
     name = "vacuity",
     srcs = ["GuaranteeAudit/Vacuity.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
+    deps = ["//devinfra/js/debundle/lean:corejs_suspending_equivalence"],
 )
 
 lean_proof_test(

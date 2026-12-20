@@ -2356,6 +2356,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The [guarantee audit](../debug/guarantee_audit/README.md) compares
+machine runs. A missing import and an infinite loop agree on normal
+results and user throws. Only the import reaches a stop. A missing
+binding and a user throw of the same message have different exits.
+The [reachability examples](../ReachabilityExamples.lean) exercise the
+machine call and construction functions, including reuse of a handed
+object through two bindings.
+
 [Padding a sparse schedule](../SparseMetadataPaddingTest.lean) with a
 trailing empty block preserves the live address of `x` but adds a heap
 region. At two machine ticks the declaration finishes and the block
