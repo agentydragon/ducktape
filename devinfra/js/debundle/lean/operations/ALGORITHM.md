@@ -2139,6 +2139,17 @@ The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+For [subclasses between two calls](nested_member_read_test.mjs),
+resolve the parent after creating the child's name binding. The
+[heritage check](Operations/MachineDerived.lean) requires an ordinary
+class constructor with its own data `prototype` holding an object.
+Run the intervening class declarations before the first call in both
+orders, checking that the call cannot reach the parent or children.
+Compare the array of field reads across both calls together. Each
+call must preserve the source table, the resulting array stays private
+and the calls keep their order. Deferred fields on a parent run only
+when an instance is initialized.
+
 For [linked factories that store callbacks](nested_member_read_test.mjs),
 resolve the callee binding before evaluating the arguments and check the
 function object at dispatch. The [machine proof](Operations/MachineFactory.lean)

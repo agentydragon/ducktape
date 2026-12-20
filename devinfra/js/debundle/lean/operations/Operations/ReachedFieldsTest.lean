@@ -192,6 +192,14 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  let reader := "const table = { first: 'one', second: 'two' }; " ++
+    "class Reader { static mode() { return 'reader'; } read() { return table.second; } } "
+  let rows := "report(1); const rows = [[table.first], [table.second]]; export { rows }; "
+  insertion (reader ++ "class Child extends Reader { constructor() { super(); } } " ++
+    "report(0); class OtherChild extends Reader {} " ++ rows ++ "export { Child, OtherChild };") [0,6]
+  insertion (reader ++ "class FieldReader { value = table.second; } report(0); " ++
+    "class Child extends FieldReader {} class OtherChild extends Reader {} " ++ rows ++
+    "const values = [new Child().value, new OtherChild().read()]; export { values };") [0,7]
   let factory := "function makeAction(guard, read) { function run() { return guard() ? read() : null; } " ++
     "return { guard, run, readLater: () => read() }; } "
   insertion (factory ++ "const table = { first: 'one', second: 'two' }; " ++
