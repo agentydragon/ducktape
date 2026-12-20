@@ -1,40 +1,42 @@
 module
 
-public import Operations.ScheduleReport
-public import Operations.Deployment
-public import Operations.DeploymentRequest
-public import Operations.DeploymentStartup
-public import Operations.StartupTransfer
-public import Operations.Discover
-public import Operations.Graph
-public import Operations.GraphOutput
-public import Operations.PreviewReceipt
-public import Operations.GraphRealization
-public import Operations.GraphTrace
-public import Operations.FrameMap
-public import Operations.SpecComments
-public import Operations.FreshGlobal
-public import Operations.Move
-public import Operations.NodeVm
-public import Operations.OperationLog
-public import Operations.OrderedDelivery
-public import Operations.Receipt
-public import Operations.Reference
-public import Operations.RegistrationConfig
-public import Operations.Resolved
-public import Operations.SelectorCandidates
-public import Operations.SelectorCoverage
-public import Operations.SelectorOutput
-public import Operations.SelectorReadback
-public import Operations.SelectorRealization
-public import Operations.SelectorResolution
-public import Operations.SelectorSpecTree
-public import Operations.UnitTrace
-public import Hash.Sha256.Fast
-public import Hash.Sha256.Hex
-public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.ESTreeUnits
-public import EsmSplit.ModuleFiles
+import Operations.Reporting.Guarantee
+import Operations.Cli.Args
+import Operations.ScheduleReport
+import Operations.Deployment
+import Operations.DeploymentRequest
+import Operations.DeploymentStartup
+import Operations.StartupTransfer
+import Operations.Discover
+import Operations.Graph
+import Operations.GraphOutput
+import Operations.PreviewReceipt
+import Operations.GraphRealization
+import Operations.GraphTrace
+import Operations.FrameMap
+import Operations.SpecComments
+import Operations.FreshGlobal
+import Operations.Move
+import Operations.NodeVm
+import Operations.OperationLog
+import Operations.OrderedDelivery
+import Operations.Receipt
+import Operations.Reference
+import Operations.RegistrationConfig
+import Operations.Resolved
+import Operations.SelectorCandidates
+import Operations.SelectorCoverage
+import Operations.SelectorOutput
+import Operations.SelectorReadback
+import Operations.SelectorRealization
+import Operations.SelectorResolution
+import Operations.SelectorSpecTree
+import Operations.UnitTrace
+import Hash.Sha256.Fast
+import Hash.Sha256.Hex
+import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.ESTreeUnits
+import EsmSplit.ModuleFiles
 
 public section
 
@@ -43,9 +45,6 @@ open EsmSplit.ModuleFiles
 open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
-
-private def verdict (status : String) (fields : List (String × Json)) : Json :=
-  Json.mkObj (("status", .str status) :: fields)
 
 /-- The module name of a dependency-free input at path `name`: its first operation's module.
 An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
@@ -62,38 +61,6 @@ private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α 
   | .error refused => do
     refusal.set (some refused)
     throw (IO.userError (toString refused))
-
-/-- Pair the levels of the accepted operations with their numbers. -/
-private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
-  (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
-
-/-- What an accepted move or batch proved, and how much of it the reference run covers. -/
-private structure Proved where
-  operation : Nat
-  strength : Strength
-  coverage : Coverage
-
-private def Proved.toJson (p : Proved) : Json :=
-  Json.mkObj [("operation", Lean.toJson p.operation), ("level", .str p.strength.label),
-    ("coverage", .str p.coverage.label)]
-
-/-- The verdict's guarantee report: each accepted move or batch, and the reference run. -/
-private structure Report where
-  strength : Strength
-  proved : List Proved
-  reference : Json
-  startupBlocker : Option String := none
-  allOutcomesFailure : Option AllOutcomesFailure := none
-
-/-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps original display w fuel)
-    (strength : Strength) (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat)
-    (levels : List (Nat × Level)) (world : String) : Report :=
-  { strength, proved := levels.map fun (operation, strength, moves) =>
-      let linked := moves.flatMap ids
-      let complete := linked.length == (moves.map (·.units.length)).sum
-      { operation, strength, coverage := if complete then run.coverage linked else .unknown }
-    reference := run.toJson locate world }
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
 private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : List Nat :=
@@ -570,36 +537,6 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
     (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
     (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
 
-/-- A refusal: the operation's number (from 1), its request, why it was
-refused and, for a batch, the implicated moves. -/
-private def refusalJson (refused : LogRefusal) (request : Json) : Json :=
-  Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++ refused.refusal.fields)
-
-/-- Validated authored-spec options. -/
-private structure ResolvedArgs where
-  config : String
-  modulesRoot : String
-  modulesManifest : Option System.FilePath := none
-  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
-  chunks : Array String := #[]
-
-/-- Raw command-line options before the input mode has been validated. -/
-private structure RawResolvedArgs where
-  specConfig : Option String := none
-  modulesRoot : Option String := none
-  modulesManifest : Option System.FilePath := none
-  chunks : Array String := #[]
-
-private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
-  let some config := raw.specConfig | throw "expected --spec-config"
-  let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
-  pure {
-    config
-    modulesRoot
-    modulesManifest := raw.modulesManifest
-    chunks := raw.chunks
-  }
-
 /-- Inline policies and empty priorities alone are no-ops on untouched
 dependencies. Every loaded module and import row requires resolution. -/
 private def declaredChunks (tree : AuthoredSpec.Tree) : List String :=
@@ -875,113 +812,6 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   applyResolved promises name root out work files tree certified.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
-
-private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
-  | "--sequential" :: _ | "--exclude" :: _ => throw "authored specs require one complete batch; edit the spec instead"
-  | "--spec-config" :: file :: rest => do
-    if acc.specConfig.isSome then throw "--spec-config can be specified only once"
-    resolvedArgs { acc with specConfig := some file } rest
-  | "--modules-root" :: dir :: rest => do
-    if acc.modulesRoot.isSome then throw "--modules-root can be specified only once"
-    resolvedArgs { acc with modulesRoot := some dir } rest
-  | "--modules-manifest" :: file :: rest => do
-    if acc.modulesManifest.isSome then throw "--modules-manifest can be specified only once"
-    resolvedArgs { acc with modulesManifest := some file } rest
-  | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
-  | rest => pure (acc, rest)
-
-private def usage : String :=
-  "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
-    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
-    "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
-      "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
-      "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
-
-/-- The verdict field listing every host promise in force: the given ones and what they imply. -/
-private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
-  .arr (a.entries.map fun (p, impliedBy) =>
-    Json.mkObj [("id", .str p.id), ("text", .str p.text),
-      ("impliedBy", match impliedBy with | some id => .str id | none => .null)]).toArray
-
-/-- Leading flags. -/
-private structure Flags where
-  placementOnly : Bool := false
-  frameMap : Bool := false
-  reportExchanges : Bool := false
-  standIns : Bool := true
-  keepGoing : Bool := false
-  /-- `--renames=on|off`, for authored selector inputs. -/
-  renames : Option Bool := none
-  host : CoreJS.HostPromises := {}
-  deployment : Option System.FilePath := none
-  freshGlobals : List String := []
-  absentGlobals : List String := []
-  errorRealm : Option CoreJS.ErrorRealmSnapshot := none
-  allowCompilation : Bool := false
-  callback : Option System.FilePath := none
-  /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
-  emptyMap : Bool := false
-  /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
-  maxImportDepth : Option Nat := none
-  /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
-  referenceBudgetMs : UInt32 := 20000
-
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
-`--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
-private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
-  | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
-  | "--frame-map" :: rest => flags { acc with frameMap := true } rest
-  | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
-  | "--lower-all" :: rest => flags { acc with standIns := false } rest
-  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
-  | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
-  | "--renames=on" :: rest => flags { acc with renames := some true } rest
-  | "--renames=off" :: rest => flags { acc with renames := some false } rest
-  | "--host-promise" :: id :: rest => do
-    flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
-  | "--reference-string-compilation" :: rest => do
-    if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
-    flags { acc with allowCompilation := true } rest
-  | "--reference-absent-global" :: name :: rest => do
-    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
-    if acc.absentGlobals.contains name then throw "duplicate absent global name"
-    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
-  | "--reference-fresh-global" :: key :: rest => do
-    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
-    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
-    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
-  | "--reference-error-realm" :: name :: rest => do
-    if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
-    let snapshot ← match name with
-      | "node" => pure CoreJS.ErrorRealmSnapshot.node
-      | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
-      | _ => throw "expected --reference-error-realm node or standard"
-    flags { acc with errorRealm := some snapshot } rest
-  | "--callback-registration" :: file :: rest => do
-    if acc.callback.isSome then throw "--callback-registration can be specified only once"
-    flags { acc with callback := some file } rest
-  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
-  | "--deployment" :: file :: rest => do
-    if acc.deployment.isSome then throw "--deployment can be specified only once"
-    flags { acc with deployment := some file } rest
-  | ["--deployment"] => throw "expected --deployment FILE.json"
-  | "--max-import-depth" :: n :: rest => do
-    let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
-    flags { acc with maxImportDepth := some limit } rest
-  | "--reference-budget-ms" :: n :: rest => do
-    let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
-    if h : ms < UInt32.size then
-      flags { acc with referenceBudgetMs := UInt32.ofNatLT ms h } rest
-    else
-      throw s!"--reference-budget-ms exceeds {UInt32.size - 1}: {n}"
-  | arg :: rest =>
-    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
-    else pure (acc, arg :: rest)
-  | [] => pure (acc, [])
 
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when every operation is accepted, 2 when `--keep-going`

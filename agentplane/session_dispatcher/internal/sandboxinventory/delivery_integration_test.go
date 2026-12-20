@@ -116,7 +116,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	sandbox := records.Seed(t, sandboxName,
 		servicetest.SeedSpec{Template: "test-template", Identity: identity, Running: true})
 	records.SetReadiness(t, sandboxName, metav1.Condition{Status: metav1.ConditionTrue, Reason: "TestReady"})
-	catalog, err := New(servicetest.Sessions(t, namespace, objects, policy, records, nil), namespace, policy.View())
+	catalog, err := NewSource(servicetest.NewControlPlane(t, namespace, objects, policy, records, nil).Sessions, namespace, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

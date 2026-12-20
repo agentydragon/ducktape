@@ -3,6 +3,9 @@ package dispatcher
 import (
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -54,7 +57,15 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if tc.broker {
 				wakeServiceCallers = []string{peertls.ActionsURI}
 			}
-			environment := servicetest.Sessions(t, namespace, objects, policy, records, wakeServiceCallers)
+			plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, wakeServiceCallers)
+			environment := plane.Sessions
+			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: sandbox.GetUid(), ExpectedWakeGeneration: generation, Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("App executing a wake: %v", err)
+			}
+			before, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.GetUid()})
+			if err != nil || before.GetActions().GetWakeGeneration() != generation {
+				t.Fatalf("after denied wake: %v %v", before, err)
+			}
 			manager, err := wake.NewManager(environment, namespace, queueStore)
 			if err != nil {
 				t.Fatal(err)

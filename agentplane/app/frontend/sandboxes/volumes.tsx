@@ -1,14 +1,23 @@
-import { Anchor, Button, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { Volume } from "../../../environments/v1/environment_service_pb";
+import type { CreateVolumeRequest, Volume } from "../../../environments/v1/environment_service_pb";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
-import { listVolumes } from "./client";
+import { deleteVolume, listVolumes } from "./client";
 import { formatBytes } from "./resources";
 
 function volumeAvailable(v: Volume): boolean {
   return !v.environmentUid && !v.deleting && !!v.claimUid && ["Pending", "Bound"].includes(v.backingState);
+}
+
+// A lost or absent claim can still be retired. A replacement belongs to someone else.
+// DeleteVolume may need an explicit retry after Kubernetes starts removing the claim.
+function canDeleteVolume(v: Volume): boolean {
+  if (!v.request?.uid || v.environmentUid || !v.claimUid) return false;
+  return (
+    ["Pending", "Bound", "Lost", "Missing"].includes(v.backingState) || (v.deleting && v.backingState === "Terminating")
+  );
 }
 
 export function useVolumes(): {
@@ -72,7 +81,14 @@ function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
   );
 }
 
-function VolumeTable({ items, onPick }: { items: Volume[]; onPick?: (uid: string) => void }): JSX.Element {
+function VolumeTable({
+  items,
+  onPick,
+  onDelete,
+}: { items: Volume[] } & (
+  | { onPick: (uid: string) => void; onDelete?: never }
+  | { onPick?: never; onDelete: (request: CreateVolumeRequest) => void }
+)): JSX.Element {
   const [query, setQuery] = useState("");
   const visible = items.filter((v) =>
     [
@@ -105,6 +121,7 @@ function VolumeTable({ items, onPick }: { items: Volume[]; onPick?: (uid: string
               <Table.Tr>
                 {onPick ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
                 <Table.Th>Volume ID</Table.Th>
+                {onDelete && <Table.Th>Actions</Table.Th>}
                 <Table.Th ta="right">Capacity</Table.Th>
                 {!onPick && <Table.Th>Attachment</Table.Th>}
                 <Table.Th>Storage class</Table.Th>
@@ -149,6 +166,21 @@ function VolumeTable({ items, onPick }: { items: Volume[]; onPick?: (uid: string
                         </Stack>
                       </details>
                     </Table.Td>
+                    {onDelete && (
+                      <Table.Td>
+                        {canDeleteVolume(v) && (
+                          <Button
+                            size="compact-xs"
+                            variant="light"
+                            color="red"
+                            aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${r.uid}`}
+                            onClick={() => onDelete(r)}
+                          >
+                            {v.deleting ? "Retry deletion" : "Delete"}
+                          </Button>
+                        )}
+                      </Table.Td>
+                    )}
                     <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
                       {formatBytes(r.capacityBytes)}
                     </Table.Td>
@@ -227,7 +259,26 @@ export function VolumePicker({
 }
 
 export function VolumesPage(): JSX.Element {
-  const { items, loading, listError } = useVolumes();
+  const { items, loading, listError, refresh } = useVolumes();
+  const [target, setTarget] = useState<CreateVolumeRequest | null>(null);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function confirmDelete(request: CreateVolumeRequest): Promise<void> {
+    setPending(true);
+    setFailure(null);
+    try {
+      await deleteVolume(request.uid);
+    } catch (error) {
+      setFailure(`Could not confirm deletion of volume ${request.uid}. ${displayableError(error)}`);
+    } finally {
+      setPending(false);
+      setTarget(null);
+      // Even a failed request can leave a claim terminating or reveal a new attachment.
+      refresh();
+    }
+  }
+
   return (
     <Stack>
       <TopbarTitle>
@@ -235,8 +286,55 @@ export function VolumesPage(): JSX.Element {
           Volumes
         </Title>
       </TopbarTitle>
-      <Text size="sm">These volumes survive sandbox deletion. Storage owned by a sandbox is not listed here.</Text>
-      {loading ? <Text role="status">Loading volumes…</Text> : (listError ?? <VolumeTable items={items} />)}
+      <Group justify="space-between">
+        <Text size="sm">These volumes survive sandbox deletion. Storage owned by a sandbox is not listed here.</Text>
+        <Button size="compact-sm" variant="default" onClick={refresh} disabled={loading || pending}>
+          Refresh
+        </Button>
+      </Group>
+      {failure && (
+        <Text role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
+          {failure}
+        </Text>
+      )}
+      {loading ? (
+        <Text role="status">Loading volumes…</Text>
+      ) : (
+        (listError ?? <VolumeTable items={items} onDelete={setTarget} />)
+      )}
+      {target && (
+        <Modal
+          opened
+          title="Delete retained volume?"
+          onClose={() => {
+            if (!pending) setTarget(null);
+          }}
+          withCloseButton={!pending}
+        >
+          <Stack>
+            <Text>
+              This permanently deletes the {target.purpose === "HarnessStore" ? "harness store" : "workspace"} volume
+              and its data. This cannot be undone.
+            </Text>
+            <Stack gap={4}>
+              <Text ff="monospace" size="sm" style={{ overflowWrap: "anywhere" }}>
+                {target.uid}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {formatBytes(target.capacityBytes)} · {target.storageClass} · {target.layout}
+              </Text>
+            </Stack>
+            <Group justify="flex-end">
+              <Button variant="default" disabled={pending} onClick={() => setTarget(null)} data-autofocus>
+                Cancel
+              </Button>
+              <Button color="red" loading={pending} onClick={() => void confirmDelete(target)}>
+                Delete volume
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
     </Stack>
   );
 }

@@ -328,6 +328,7 @@ func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 		// A valid bearer token can watch Environments, but resource reads require a browser session.
 		{http.MethodGet, "/upstream/environments/v1/volumes", http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments/v1/volumes", http.StatusForbidden},
+		{http.MethodDelete, "/upstream/environments/v1/volumes/volume-uid", http.StatusForbidden},
 		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:resources", http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments/v1/environments:batchGetResourceSummaries", http.StatusForbidden},
 	} {

@@ -64,6 +64,27 @@ and 4. Crossplane declarations can still specify names and lookup policy. Follow
 the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers
 and [check the stored references](README.md#uid-only-policybindings) afterward.
 
+### Where names still matter
+
+PolicyService accepts names in requests. The RPC writer encodes admitted Identity
+subjects and ordered set references as `storedPin` values with only a UUID. The
+wire types still carry names so admission can validate them and readers can reject
+unexpected named pins. A well-formed UID can become stale after a deletion.
+Readers skip that reference; a replacement needs a new pin.
+
+| Reference                                                        | Effect of reusing a name                                                                                                                                     |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PolicySet, KubernetesRoleSet, Identity subject or session target | No access transfers. A stored name invalidates the pin.                                                                                                      |
+| Sandbox in an inbox or Environment rule                          | The Sandbox UID must match. A supplied name is an additional constraint.                                                                                     |
+| Environment bound Identity                                       | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
+| Inbox tag or `allSandboxes`                                      | Membership is dynamic. A new Sandbox matching the selector is in scope.                                                                                      |
+| EgressCredential                                                 | Lookup uses the name and checks the UID. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.          |
+| Native ServiceAccount, Role, ClusterRole and namespace           | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding, even when the KubernetesRoleSet pin is unchanged.  |
+
+For the matching rules see [Environment access](../environments/access/policy.go),
+[inbox access](../policy/inboxaccess/policy.go), [session access](../policy/sessionaccess/policy.go)
+and [credential resolution](../egress/internal/policy/index.go).
+
 ## Grants
 
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,

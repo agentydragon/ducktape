@@ -4,47 +4,26 @@
 
 ## Current priorities
 
-**Restarting from `devel`?** The [December 19 handoff](plans/restart.md)
-lists the unmerged proof branches, exact commits, integration order and
-controls to rerun. Check it before redoing an exchange or deleting a proof.
+[The recursive evaluator is gone](https://github.com/agentydragon/ducktape/pull/26909).
+The [held counter proof](#after-startup-a-stateful-caller) exposes
+the reader's identity and observations after both throws. Keep their
+[regressions](VERIFICATION_ROADMAP.md#what-to-investigate-first) as gates.
+See the [dispatch queue](../../TODO.md#remaining-dispatch-order) for project
+priorities. Three proof tasks remain on the path to a caller guarantee:
 
-**1. One authored layout, one suspending machine.** The [contract](../SPEC.md#acceptance)
-retires recursive depth. Translate all consumers and delete the evaluator,
-order guesses, retries and duplicate proofs. The CLI still has the gaps below.
-
-**2. Test the [held reader's observations](#after-startup-a-stateful-caller).**
-The live counter proof exposes identities and values after each write
-and throw. Check indirect writes against Node as well: the
-[capture controls](corpus_captures_test.mjs) exercise getters, callbacks,
-key conversion and a writable built-in.
+1. **Share staged verification.** Feed one verified decode to the writer,
+   selector and reinstallation checks in the CLI and fixtures. Corrupt
+   each input and require refusal before promotion.
+2. **Check exchanges on the submitted rows.** Replace overlapping
+   attempts with one traversal that keeps the first failing pair and the
+   state at the crossing. Retain the weaker preview guarantees separately.
+3. **Connect a finite caller to publication.** Use the shared verification
+   path to check a specific client on the installed output. A startup
+   certificate alone does not justify advertising its later observations.
 
 Freeze whole statements, owners, names, exports and every importer's
 ordered requests, including `[]`. The author resolves conflicts. Preserve
 spelling and statement boundaries. No search, fallback or second mode.
-
-```mermaid
-flowchart TD
-  C[C: Machine contract] --> R[R: One authored graph]
-  C --> V[V: Shared machine laws]
-  V --> O[O: Ordered links]
-  V --> E[E: Exchanges and weaker observations]
-  V --> S[S: Startup and trace]
-  R --> A[A: Shared staged artifact]
-  R --> M[M: Use one checker in production and fixtures]
-  O --> M
-  E --> M
-  S --> M
-  A --> M
-  M --> D[D: Verify deletions]
-  S --> H[Held reader on reinstalled output]
-  A --> H
-  H --> L[L: Witness initial read]
-  L --> W[W: Link normal write to read]
-  W --> T[T: Link both writes to throws]
-  T --> B[B: Read from each caught state]
-  B --> P[Publish caller guarantee]
-  D --> P
-```
 
 The gates below apply to the same source, installed output, host premises
 and display. [ALGORITHM.md](ALGORITHM.md) states the obligations;
@@ -69,8 +48,8 @@ normal startup at reference fuel. Publication still requires checking the staged
 The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
 a primitive throw past a fresh literal declaration. Exact exchanges and the
 [callback prefix audit](Operations/ExchangeCutAudit.lean) now use machine
-runs at equal budgets. The weaker pivot paths still need their depth-indexed
-locality and completion arguments replaced.
+runs at equal budgets. A weaker observation can justify a preview even
+when it cannot justify certified startup.
 
 For an admitted `Object.defineProperty` capture moved across two scalar
 declarations, the [property test](Operations/PropertyReadTest.lean) now checks
@@ -143,17 +122,12 @@ observed and no files were published. A [different observation](ALGORITHM.md#aco
 refutes exact machine equality for this order. The four-file spec puts
 29 before 35 explicitly. The checker never needs to guess that edit.
 
-**Stable reads.** After a refusal on the original rows, the
-[linked checker](Operations/Schedule.lean) can still
-retry on projected schedules. It now collects [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
-once per linked order, restores unmatched substitutions on both sides
-and checks one projected pair. It no longer tries a direct receiver and
-then a factory receiver. To retire projection, prove the reached receiver,
-own descriptor and prefix effects on **both** sides of each crossing.
-The [record proof](Operations/ReachedRecord.lean) preserves earlier bindings
-through property writes. Keep the [wrong-address control](Operations/RecordRotationTest.lean)
-and the [machine budget controls](plans/stable_member_reads.md#risks).
-A host-call stop supplies no normal startup witness.
+**Stable reads.** Establish the reached receiver, own descriptor and
+prefix effects on both sides of each crossing. Reuse [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
+and [record proofs](Operations/ReachedRecord.lean). Keep the
+[wrong-address control](Operations/RecordRotationTest.lean) and
+[budget control](../ProjectionBudgetTest.lean). A folded expression may
+finish under a budget that stops the original expression.
 
 <a id="stage-v"></a>
 <a id="stage-s"></a>
@@ -201,19 +175,16 @@ selector and deployment checks and reinstallation in both.
 
 <a id="stage-m"></a>
 
-**M · Switch consumers.** The CLI, action and regressions must exercise
-the same validator and realization path. Replace the recursive results
-in graph, batch, registration, cut and saved schedule proofs. Keep
-independent native controls. Block publication on any missing evidence.
+**M · Switch consumers.** Use the same realization path in the CLI,
+Bazel action and fixtures. Keep independent native controls. Block
+publication on any missing evidence.
 
 <a id="stage-d"></a>
 
-**D · Delete and verify.** Remove the recursive runner, depth results,
-their imports and audits, duplicate proof projections, selection retries
-and fallback scripts. The [runtime guard](Operations/RuntimeGuardTest.lean)
-already handles absent runners and rejects calls into `Eval` from CLI
-`main`. Audit proof, build and executable paths outside that check,
-including tests and diagnostics.
+**D · Guard the migration.** Keep the [runtime guard](Operations/RuntimeGuardTest.lean)
+and proof audits. The remaining simplification concerns how the
+[schedule checker](Operations/Schedule.lean) selects evidence for fixed rows.
+It must preserve the original refusal and all promised observations.
 Require [positive and negative controls](VERIFICATION_ROADMAP.md#what-to-investigate-first)
 on the same revision. A helper unused by production does not close a gap.
 

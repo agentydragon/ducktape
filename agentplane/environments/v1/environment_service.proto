@@ -122,7 +122,9 @@ service EnvironmentService {
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
     option (google.api.http) = {get: "/v1/volumes"};
   }
-  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty);
+  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/volumes/{uid}"};
+  }
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
   rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);

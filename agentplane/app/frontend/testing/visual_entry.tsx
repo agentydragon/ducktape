@@ -1511,6 +1511,33 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable";
+const retainedVolumes = [
+  {
+    request: {
+      uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+      purpose: "Workspace",
+      storageClass: "hdd",
+      capacityBytes: "107374182400",
+      layout: "DirectoryTree",
+    },
+    claimUid: "claim-1",
+    backingState: "Bound",
+  },
+  {
+    request: {
+      uid: "de124a9d-f271-4533-a721-b15667023ab2",
+      purpose: "HarnessStore",
+      storageClass: "ssd",
+      capacityBytes: "10737418240",
+      layout: "DirectoryTree",
+    },
+    claimUid: "claim-2",
+    backingState: "Bound",
+    environmentName: "ready-sandbox",
+    environmentUid: "ready-sandbox-uid",
+  },
+];
+
 const flags = new Set<Flag>();
 
 function actionGroups(): ActionGroup[] {
@@ -1734,33 +1761,18 @@ routes.push(
     "GET",
     /^\/upstream\/environments\/v1\/volumes$/,
     () => ({
-      volumes: [
-        {
-          request: {
-            uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-            purpose: "Workspace",
-            storageClass: "hdd",
-            capacityBytes: "107374182400",
-            layout: "DirectoryTree",
-          },
-          claimUid: "claim-1",
-          backingState: "Bound",
-        },
-        {
-          request: {
-            uid: "de124a9d-f271-4533-a721-b15667023ab2",
-            purpose: "HarnessStore",
-            storageClass: "ssd",
-            capacityBytes: "10737418240",
-            layout: "DirectoryTree",
-          },
-          claimUid: "claim-2",
-          backingState: "Bound",
-          environmentName: "ready-sandbox",
-          environmentUid: "ready-sandbox-uid",
-        },
-      ],
+      volumes: retainedVolumes,
     }),
+  ],
+  [
+    "DELETE",
+    /^\/upstream\/environments\/v1\/volumes\/([0-9a-f-]+)$/,
+    (match) => {
+      const index = retainedVolumes.findIndex((v) => v.request.uid === match[1]);
+      if (index === -1 || retainedVolumes[index]!.environmentUid) return new Response(null, { status: 409 });
+      retainedVolumes.splice(index, 1);
+      return {};
+    },
   ],
   [
     "GET",
