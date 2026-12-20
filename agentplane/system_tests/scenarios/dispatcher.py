@@ -802,10 +802,47 @@ async def _wakes_only_opted_in_sandbox(
         )
         assert stopped.configuration.running
         assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
-        evidence["initial_incarnation"] = initial_incarnation
+        assert (await cluster.get_object("service", "environments"))["spec"]["selector"] == {
+            "app.kubernetes.io/name": WORKLOAD
+        }
+        with pytest.raises(grpc.aio.AioRpcError) as denied:
+            await environment.stub.WakeEnvironment(
+                environments_pb.WakeEnvironmentRequest(
+                    environment_uid=uid, expected_wake_generation=0, service_spiffe_id="spiffe://agentplane/app"
+                ),
+                timeout=10,
+            )
+        assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        assert (await environment.get_environment(target_handle)).actions.wake_generation == 0
+        (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
         )
+        credentials = app_authentication.channel_credentials
+        assert credentials is not None
+
+        async def snapshot(pod: dict[str, Any], generation: int) -> None:
+            async with EnvironmentServiceClient.connect(
+                f"{pod['status']['podIP']}:8082",
+                channel_credentials=credentials,
+                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+            ) as client:
+                watch = client.stub.WatchEnvironment(
+                    environments_pb.WatchEnvironmentRequest(environment_uid=uid), timeout=15
+                )
+                try:
+                    first = await watch.read()
+                    assert isinstance(first, environments_pb.WatchEnvironmentResponse)
+                    assert first.environment.uid == uid
+                    assert first.environment.actions.wake_generation == generation
+                finally:
+                    watch.cancel()
+
+        await snapshot(original, 0)
+        await cluster.kubectl("scale", "deployment/sessions", "--replicas=2")
+        replicas = await _wait_for_dispatcher_replicas(cluster, 2)
+        (peer,) = [p for p in replicas if p["metadata"]["uid"] != original["metadata"]["uid"]]
+        evidence["initial_incarnation"] = initial_incarnation
         # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
         notification_authentication, notification_pod, notification_pod_uid = await service_caller(
             cluster, "notifications", certificate_secret="notifications-workload-tls"
@@ -859,6 +896,8 @@ async def _wakes_only_opted_in_sandbox(
                     target_handle, lambda view: view.actions.wake_generation == 1, timeout_s=WAKE_SECONDS
                 )
                 assert waking.configuration.running
+                await snapshot(peer, 1)
+                assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
                 evidence["wake_generation"] = waking.actions.wake_generation
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
 
@@ -993,7 +1032,11 @@ async def _wakes_only_opted_in_sandbox(
                 await notification_channel.close()
     finally:
         failure = sys.exception()
-        await cleanup_without_masking(failure, lambda: cleanup(failure))
+        try:
+            await cleanup_without_masking(failure, lambda: cleanup(failure))
+        finally:
+            await cluster.kubectl("scale", "deployment/sessions", "--replicas=1")
+            await _wait_for_dispatcher_replicas(cluster, 1)
     evidence["cleanup_complete"] = True
     path.write_text(json.dumps(evidence, indent=2) + "\n")
 
