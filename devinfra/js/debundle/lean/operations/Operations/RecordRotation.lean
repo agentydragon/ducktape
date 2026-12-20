@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachinePrivateReset
 public import Operations.ReachedRecord
 public import Operations.JointPlacementMachine
 
@@ -43,21 +44,47 @@ def value? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (en
     let ⟨_,hit⟩ ← e.literalValue?.attach
     return ⟨_,_,⟨.literal hit⟩⟩
 
+/-- A host call may change other allocations, bindings, or the queue.
+For a read of an own data property we need just the original receiver
+binding and the object row. -/
+theorem readKeptField {w : World} {s : State World.probe} {t : State w}
+    {a : Addr} {env : Env} {root : Name} {key : String}
+    (f : ReachedRecord.Field s a env root key)
+    (binding : t.cellAt f.cell = s.cellAt f.cell) (receiver : t.objAt a = s.objAt a)
+    (id : Nat) :
+    Reads {t with region := id+1} env (.get (.var root) (.str (.text key))) 5 f.value := by
+  obtain ⟨mutable, live⟩ := f.binding
+  obtain ⟨o,wr,en,cfg,found,plain,prop⟩ := f.descriptor
+  apply Reads.member (x := .obj a) (i := 1)
+  · apply Reads.named
+    have l : ({t with region := id+1} : State w).cellAt f.cell = _ :=
+      binding.trans live
+    simp only [readVar, f.linked, M.bind_apply, getState, l]
+    rfl
+  · intro n
+    exact getProp_ownData _ (receiver.trans found) plain prop
+
+/-- The actual return of the framed statement supplies both parts of
+the kept-row premise. No target heap or property lookup is assumed. -/
+theorem readAfterStatement {w : World} {d : Display} {s : State World.probe} {t : State w}
+    {a : Addr} {env : Env} {root : Name} {key : String} {u : LinkedUnit} {flow : Flow}
+    (f : ReachedRecord.Field s a env root key) (own : f.cell.region = a.region)
+    (nz : a.region ≠ 0) (access : accessOk s [] (outsideRegion a.region))
+    (safe : MachinePrivateReset.safe a.region u) (n : Nat)
+    (ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t)
+    (id : Nat) :
+    Reads {t with region := id+1} env (.get (.var root) (.str (.text key))) 5 f.value := by
+  have kept := MachinePrivateReset.keptRow nz
+    (accessOk_outsideRegion (s := linkState w d s) access) safe n ran
+  exact readKeptField f (kept.cells f.cell own) (kept.objects a rfl) id
+
 theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (id : Nat) :
     Reads {linkState w d s with region := id+1} env e m v := by
   cases f with
   | literal hit => exact Reads.literal hit
   | host member direct => exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct
-  | @field root key addr _ f =>
-    obtain ⟨mutable, live⟩ := f.binding
-    obtain ⟨o,wr,en,cfg,found,plain,prop⟩ := f.descriptor
-    apply Reads.member (x := .obj addr) (i := 1)
-    · apply Reads.named
-      have l : ({linkState w d s with region := id+1} : State w).cellAt f.cell = _ := live
-      simp only [readVar, f.linked, M.bind_apply, getState, l]; rfl
-    · intro n
-      exact getProp_ownData _ found plain prop
+  | @field root key addr _ f => exact readKeptField (t := linkState w d s) f rfl rfl id
   | @scale x cell k n mutable bound live =>
     apply Reads.binary (Reads.literal (a := .num k) rfl) (Reads.named (v := .num n) ?_)
     · intro n; rfl

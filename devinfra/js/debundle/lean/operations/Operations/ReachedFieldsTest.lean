@@ -30,6 +30,25 @@ private def moved (source : String) : IO (Program × Program) := do
   have _normal := MachinePrivateReset.normalSwap safe (loc World.probe 18)
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
+  if first.stmt matches .decl _ _ (.obj _) then
+    let some ⟨mid,addr,_⟩ := ReachedRecord.build? pair.before.ready first
+      | throw (IO.userError "missing record after crossed statement")
+    let .decl _ _ (.get (.var owner) (.str (.text key))) := read.stmt
+      | throw (IO.userError "expected a direct property read")
+    let some field := ReachedRecord.field? mid addr read.env owner key
+      | throw (IO.userError "missing own field")
+    let .isTrue own := decEq field.cell.region addr.region
+      | throw (IO.userError "record escaped its binding region")
+    let .isFalse nz := decEq addr.region 0 | throw (IO.userError "record in root region")
+    let .isTrue access := decEq (accessOk mid [] (outsideRegion addr.region)) true
+      | throw (IO.userError "record is reachable outside its private region")
+    let .isTrue isolated := decEq (MachinePrivateReset.safe addr.region call) true
+      | throw (IO.userError "host call can reach the record")
+    have _after (w : World) (d : Display) (t : State w) (n : Nat) :=
+      RecordRotation.readAfterStatement (d := d) (flow := .normal) (t := t) field own nz access isolated n
+    let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
+    if MachinePrivateReset.safe addr.region capture then
+      throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 
 private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) : IO Unit := do

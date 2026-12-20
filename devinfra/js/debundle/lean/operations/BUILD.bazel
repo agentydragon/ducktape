@@ -5467,6 +5467,7 @@ lean_library(
     srcs = ["Operations/MachinePrivateReset.lean"],
     module_system = True,
     deps = [
+        ":operations_isolated_initializer",
         ":operations_machine_exchange",
         ":operations_machine_object",
         ":operations_machine_region",
@@ -5484,6 +5485,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivateReset.statementFrame",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.visiblePut",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.observePut",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.keptRow",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.normalSwap",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.nullaryShort",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.reached",
@@ -5771,6 +5773,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        ":operations_machine_private_reset",
         ":operations_reached_record",
     ],
 )
@@ -5778,7 +5781,11 @@ lean_library(
 lean_proof_test(
     name = "record_rotation_axioms_test",
     modules = ["Operations.RecordRotation"],
-    required_theorems = ["EsmSplit.Approaches.Operations.RecordRotation.Rows.machine"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RecordRotation.Rows.machine",
+        "EsmSplit.Approaches.Operations.RecordRotation.readKeptField",
+        "EsmSplit.Approaches.Operations.RecordRotation.readAfterStatement",
+    ],
     deps = [":operations_record_rotation"],
 )
 
