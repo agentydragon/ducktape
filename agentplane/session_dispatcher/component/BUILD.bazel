@@ -27,7 +27,6 @@ go_library(
         "//agentplane/policy/sessionaccess",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy/workloadclient/policyservice",
-        "//agentplane/postgres",
         "//agentplane/postgres/wakeups",
         "//agentplane/protosettings",
         "//agentplane/session_dispatcher:config_go_proto",

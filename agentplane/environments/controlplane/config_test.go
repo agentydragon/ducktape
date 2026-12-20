@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -375,6 +376,27 @@ func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
 	}
 	if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "shared_listener_only") {
 		t.Fatalf("standalone server needs a listener: %v", err)
+	}
+}
+
+func TestEmbeddedDatabaseDefault(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, validSettings))
+	const sessions = "postgres://test-postgres/sessions"
+	t.Setenv(databaseURLEnv, "")
+	if _, err := LoadEmbeddedConfig(sessions); err == nil {
+		t.Fatal("accepted an explicitly empty store URL")
+	}
+	if err := os.Unsetenv(databaseURLEnv); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadEmbeddedConfig(sessions)
+	if err != nil || !cfg.SharesDatabase(sessions) {
+		t.Fatalf("missing Sessions database default: %v", err)
+	}
+	t.Setenv(databaseURLEnv, "postgres://test-postgres/environments")
+	cfg, err = LoadEmbeddedConfig(sessions)
+	if err != nil || cfg.SharesDatabase(sessions) {
+		t.Fatalf("lost explicit separate store: %v", err)
 	}
 }
 
