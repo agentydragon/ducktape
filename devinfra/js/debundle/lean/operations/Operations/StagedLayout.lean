@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineStartup
+public import Operations.Machine.Startup
 
 public section
 

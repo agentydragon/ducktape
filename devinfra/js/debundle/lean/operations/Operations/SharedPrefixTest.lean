@@ -1,6 +1,6 @@
 module
 
-import Operations.MachinePrefix
+import Operations.Machine.Prefix
 import Operations.SuspendedPrefix
 
 public section

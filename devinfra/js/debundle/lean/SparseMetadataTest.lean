@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.SuspendingEquivalence
 public import EsmSplit.CoreJS.DeploymentPlacement
 public import EsmSplit.CoreJS.CheckedLink
-public import Operations.MachineScopeCheck
+public import Operations.Machine.Scope.Check
 
 @[expose] public section
 

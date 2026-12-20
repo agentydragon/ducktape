@@ -1,7 +1,7 @@
 module
 
 import Operations.StartupTransfer
-import Operations.MachineExchange
+import Operations.Machine.Exchange
 import Operations.GraphRealization
 import Operations.RetainedDelivery
 import Operations.RetainedAlias

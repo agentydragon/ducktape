@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineSites
+public import Operations.Machine.Sites
 public import EsmSplit.CoreJS.MachineCallIsolation
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.SuspendingFuel

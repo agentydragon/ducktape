@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineStringAppendPlacement
+import Operations.Machine.StringAppendPlacement
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

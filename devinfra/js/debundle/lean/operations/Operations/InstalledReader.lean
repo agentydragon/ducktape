@@ -1,8 +1,8 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.MachineCheckpoint
-public import Operations.MachineProjection
+public import Operations.Machine.Checkpoint
+public import Operations.Machine.Projection
 public import Operations.PublicIdentity
 public import EsmSplit.CoreJS.MachineJob
 import EsmSplit.CoreJS.MachineCall

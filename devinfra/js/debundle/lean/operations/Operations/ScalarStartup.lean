@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineStartupEvidence
+public import Operations.Machine.StartupEvidence
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 @[expose] public section

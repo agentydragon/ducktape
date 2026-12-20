@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.TerminalCall
-import Operations.MachineOuterRequests
+import Operations.Machine.Outer.Requests
 
 open EsmSplit.Approaches.Operations
 

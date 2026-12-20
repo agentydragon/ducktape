@@ -3,7 +3,7 @@ module
 public import Operations.CallbackBinding
 public import Operations.DisplayWriter
 public import Operations.HostIsolation
-public import Operations.MachineDirectCall
+public import Operations.Machine.DirectCall
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.BindingUpdate

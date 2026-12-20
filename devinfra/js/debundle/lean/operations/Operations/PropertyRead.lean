@@ -1,7 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
-public import Operations.MachineCapture
+public import Operations.Machine.Capture
 
 public section
 

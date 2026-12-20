@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineSchedule
+public import Operations.Machine.Schedule
 
 public section
 

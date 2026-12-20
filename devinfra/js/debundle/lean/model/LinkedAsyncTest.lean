@@ -5,7 +5,7 @@ public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.Machine
 public import Lean.Data.Json
-public import Operations.MachineScopeCheck
+public import Operations.Machine.Scope.Check
 
 public section
 

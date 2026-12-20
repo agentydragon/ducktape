@@ -1,22 +1,22 @@
 module
 
 public import Operations.HostRotation
-public import Operations.MachineArgumentFrame
-public import Operations.MachineArrayArgument
-public import Operations.MachineBaseClass
-public import Operations.MachineCollection
-public import Operations.MachineDerived
-public import Operations.MachineDivision
-public import Operations.MachineEnumDeclaration
-public import Operations.MachineFactory
-public import Operations.MachineFreeze
-public import Operations.MachineFreshEnum
-public import Operations.MachineNestedArray
-public import Operations.MachineNullReceiver
-public import Operations.MachinePathArray
-public import Operations.MachinePathRecord
-public import Operations.MachineSchedule
-public import Operations.MachineSymbol
+public import Operations.Machine.ArgumentFrame
+public import Operations.Machine.ArrayArgument
+public import Operations.Machine.BaseClass
+public import Operations.Machine.Collection
+public import Operations.Machine.Derived
+public import Operations.Machine.Division
+public import Operations.Machine.EnumDeclaration
+public import Operations.Machine.Factory
+public import Operations.Machine.Freeze
+public import Operations.Machine.FreshEnum
+public import Operations.Machine.NestedArray
+public import Operations.Machine.NullReceiver
+public import Operations.Machine.PathArray
+public import Operations.Machine.PathRecord
+public import Operations.Machine.Schedule
+public import Operations.Machine.Symbol
 public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.SuspendingEquivalence
 

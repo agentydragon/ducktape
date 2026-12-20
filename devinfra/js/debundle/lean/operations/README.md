@@ -73,7 +73,7 @@ does not publish files and keeps the reference-bound startup check.
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
-[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/MachineExchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
+[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/Machine/Exchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
 
 This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
@@ -870,7 +870,7 @@ effectful prologue, then the index object over both.
 
 A declaration reading a fixed-key path such as `o.k.j`, or Number arithmetic over bindings, can run
 ahead when Lean knows the value in both schedules
-([machine projection](Operations/MachineProjection.lean)):
+([machine projection](Operations/Machine/Projection.lean)):
 `o` holds a record literal with distinct static keys. Each lookup must resolve
 to its own data property, and the last lookup must return a primitive literal.
 Each intermediate property must hold a fresh record literal with distinct

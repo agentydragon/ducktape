@@ -2,8 +2,8 @@ module
 
 import EsmSplit.CoreJS.Machine
 import Operations.Discover
-import Operations.MachineReadArgument
-import Operations.MachineArgumentFrame
+import Operations.Machine.ReadArgument
+import Operations.Machine.ArgumentFrame
 import Operations.RotationObservation
 import EsmSplit.CoreJS.UndefinedCall
 

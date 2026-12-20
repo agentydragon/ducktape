@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachinePrefix
+public import Operations.Machine.Prefix
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.FunctionEntry
 import EsmSplit.CoreJS.MachineCall

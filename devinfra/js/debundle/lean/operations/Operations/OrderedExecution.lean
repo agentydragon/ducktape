@@ -1,7 +1,7 @@
 module
 
-public import Operations.MachineCheckpoint
-public import Operations.MachineScopeCheck
+public import Operations.Machine.Checkpoint
+public import Operations.Machine.Scope.Check
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.MachineExpression

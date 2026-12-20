@@ -2,8 +2,8 @@ module
 
 public import Operations.DisplayDerived
 public import Operations.GraphTrace
-public import Operations.MachineCheckpoint
-public import Operations.MachineSites
+public import Operations.Machine.Checkpoint
+public import Operations.Machine.Sites
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.ExternalCall
 public import Lean.Data.Json

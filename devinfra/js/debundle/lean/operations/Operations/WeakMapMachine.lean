@@ -1,8 +1,8 @@
 module
 
 import EsmSplit.CoreJS.MachineArgumentFrame
-import Operations.MachineCallBoundary
-public import Operations.MachineSegments
+import Operations.Machine.CallBoundary
+public import Operations.Machine.Segments
 import Operations.ReachedRecord
 import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.StateMatch

@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineArgumentSource
+import Operations.Machine.ArgumentSource
 import Operations.SourceInstallation
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit

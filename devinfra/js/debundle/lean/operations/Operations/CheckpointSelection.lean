@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCheckpoint
+public import Operations.Machine.Checkpoint
 
 @[expose] public section
 

@@ -2,7 +2,7 @@ module
 
 import Operations.DenseDecision
 import Operations.Graph
-import Operations.MachineFamily
+import Operations.Machine.Family
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

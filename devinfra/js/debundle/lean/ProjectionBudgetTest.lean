@@ -3,7 +3,7 @@ module
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.UnitMatch
-import Operations.MachineProjection
+import Operations.Machine.Projection
 
 open CoreJS CoreJS.LinkedBehavior
 

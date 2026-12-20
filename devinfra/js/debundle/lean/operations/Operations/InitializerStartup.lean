@@ -1,7 +1,7 @@
 module
 
 public import Operations.InitializerReadback
-public import Operations.MachineSites
+public import Operations.Machine.Sites
 public import Operations.NestedInitializer
 public import Operations.Reference
 public import EsmSplit.CoreJS.StateMatch

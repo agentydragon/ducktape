@@ -1,11 +1,11 @@
 module
 
-import Operations.MachineClient
+import Operations.Machine.Client
 import Operations.ScalarTree
 import Operations.StartupTransfer
-import Operations.MachinePublication
-import Operations.MachineReplyPrefix
-import Operations.MachineOuterPublication
+import Operations.Machine.Publication
+import Operations.Machine.ReplyPrefix
+import Operations.Machine.Outer.Publication
 import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 

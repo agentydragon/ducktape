@@ -3,12 +3,12 @@ module
 public import Operations.ConstantCallPlacement
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
-public import Operations.MachineRegExpDispatch
-public import Operations.MachineStringAppendPlacement
+public import Operations.Machine.RegExpDispatch
+public import Operations.Machine.StringAppendPlacement
 public import Operations.StaticSegment
 public import Operations.RecordScalar
 public import Operations.RecordRotation
-public import Operations.MachineCapture
+public import Operations.Machine.Capture
 public import Operations.ArithmeticPlacement
 public import Operations.PropertyRead
 

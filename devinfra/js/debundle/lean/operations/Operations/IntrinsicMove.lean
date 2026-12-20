@@ -2,10 +2,10 @@ module
 
 public import Operations.OrderedMachine
 public import Operations.GraphTrace
-public import Operations.MachineProjection
-public import Operations.MachineCheckpoint
-public import Operations.MachineExchange
-public import Operations.MachineSites
+public import Operations.Machine.Projection
+public import Operations.Machine.Checkpoint
+public import Operations.Machine.Exchange
+public import Operations.Machine.Sites
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.TerminalCall

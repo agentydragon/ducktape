@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineScope
+public import Operations.Machine.Scope.Basic
 
 @[expose] public section
 

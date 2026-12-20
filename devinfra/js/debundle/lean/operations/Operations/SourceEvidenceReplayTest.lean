@@ -1,9 +1,9 @@
 module
 
-import Operations.MachineSourceCalls
+import Operations.Machine.Source.Calls
 import Operations.SourceAllocation
 import Operations.SourceMethod
-import Operations.MachineSourceStartup
+import Operations.Machine.Source.Startup
 import Operations.SourceInstallation
 import Operations.SourceIsolation
 import EsmSplit.ESTreeEmit

@@ -1,7 +1,7 @@
 module
 
 import Operations.DecisionSequence
-import Operations.MachineFamily
+import Operations.Machine.Family
 import Operations.SelectorBindings
 import Operations.SelectorSpec
 import Hash.Sha256.Fast

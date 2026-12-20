@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineSegments
+public import Operations.Machine.Segments
 public import EsmSplit.CoreJS.CheckpointRoots
 import EsmSplit.CoreJS.StateMatch
 

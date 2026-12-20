@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineAdvance
+public import Operations.Machine.Advance
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section

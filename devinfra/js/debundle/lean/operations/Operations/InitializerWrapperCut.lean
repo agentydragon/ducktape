@@ -1,9 +1,9 @@
 module
 
 public import Operations.InitializerReadback
-public import Operations.MachineCallBoundary
-public import Operations.MachineInitializerWrapper
-import Operations.MachineScopeCheck
+public import Operations.Machine.CallBoundary
+public import Operations.Machine.InitializerWrapper
+import Operations.Machine.Scope.Check
 
 @[expose] public section
 

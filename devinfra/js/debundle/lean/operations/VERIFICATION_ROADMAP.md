@@ -185,7 +185,7 @@ alone could miss.
   `installed_exact_test` checks the reordered library and rejects an exposed
   internal export. Only graph construction in `CommonNext` still needs the
   evaluator row proof required by `MoveProof.behavioral`.
-  Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/MachineFuelBoundary.lean).
+  Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/Machine/FuelBoundary.lean).
   Check the different active schedules, equal results before and after draining at every
   budget, and normal startup at reference fuel. This proof does not exercise the file writer.
 
@@ -211,7 +211,7 @@ alone could miss.
   root, missing or extra listed source, or a swapped path with identical bytes. Check the
   [emitted exports](scalar_authored_test.mjs) in Node.
 
-- [Machine exchange](Operations/MachineExchangeTest.lean): run
+- [Machine exchange](Operations/Machine/Test/ExchangeTest.lean): run
   `machine_exchange_test` and `operations_machine_exchange_axioms_test`.
   Check the production schedule after a seed write and with two live
   sources. Refuse a truncated mixed script and a read before initialization.

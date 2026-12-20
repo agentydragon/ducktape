@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineOuter
+import Operations.Machine.Outer.Basic
 
 public section
 

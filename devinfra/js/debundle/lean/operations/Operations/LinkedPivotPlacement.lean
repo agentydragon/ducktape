@@ -1,9 +1,9 @@
 module
 
-public import Operations.MachineMixedReads
-public import Operations.MachineBaseClass
-public import Operations.MachineObject
-public import Operations.MachineSchedule
+public import Operations.Machine.MixedReads
+public import Operations.Machine.BaseClass
+public import Operations.Machine.Object
+public import Operations.Machine.Schedule
 public import EsmSplit.CoreJS.ExchangeScript
 
 public section

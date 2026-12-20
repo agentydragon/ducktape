@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineStringAppendPlacement
+import Operations.Machine.StringAppendPlacement
 import Operations.Schedule
 import Operations.StartupTransfer
 
