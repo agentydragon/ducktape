@@ -142,7 +142,7 @@ func testServiceCertificateAdmissionAndDelegation(t *testing.T, serviceOnly bool
 			expected := codes.Unavailable
 			switch kind {
 			case "wrong service":
-				presented = ca.Issue(t, peertls.NotificationsURI)
+				presented = ca.Issue(t, peertls.GitHubObserverURI)
 				expected = codes.PermissionDenied
 			case "untrusted issuer":
 				presented = transporttesting.NewCA(t).Issue(t, peertls.ActionsURI)
@@ -215,7 +215,7 @@ func TestServicesRequiresAnExactServiceCertificate(t *testing.T) {
 		{"exact service", rule, service, codes.OK},
 		{"empty allowlist", empty, service, codes.PermissionDenied},
 		{"zero rule", auth.Rule{}, service, codes.PermissionDenied},
-		{"other service", rule, servicePeerContext(t, peertls.NotificationsURI), codes.PermissionDenied},
+		{"other service", rule, servicePeerContext(t, peertls.GitHubObserverURI), codes.PermissionDenied},
 		{"workload SVID", rule, servicePeerContext(t, "spiffe://agentplane/fake-ns/fake-workload/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), codes.Unauthenticated},
 		{"missing certificate", rule, t.Context(), codes.Unauthenticated},
 		{"bearer only", rule, metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer test-token")), codes.Unauthenticated},
@@ -399,7 +399,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if _, err := auth.EffectiveCaller(admitted); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("delegated Identity became a ServiceAccount: %v", err)
 	}
-	if _, err := methods.AdmitContext(contextFor(peertls.NotificationsURI, envelope), method, time.Second); status.Code(err) != codes.PermissionDenied {
+	if _, err := methods.AdmitContext(contextFor(peertls.GitHubObserverURI, envelope), method, time.Second); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("untrusted actor = %v", err)
 	}
 	missing := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "test-missing-identity", Uid: "test-absent-uid"}}, Provenance: envelope.Provenance}

@@ -68,7 +68,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		workloads:   map[string]workloadid.ID{},
 	}
 	callers := map[string]string{
-		readerCertificate: peertls.NotificationsURI, secondReaderCertificate: peertls.AppURI,
+		readerCertificate: peertls.GitHubObserverURI, secondReaderCertificate: peertls.AppURI,
 		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI,
 	}
 	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", policyapi.PolicySetSpec{Rules: []policyapi.Rule{exactActions("fixture-unused", "none")}})

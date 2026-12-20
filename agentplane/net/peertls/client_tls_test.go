@@ -16,7 +16,7 @@ func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
 		peertls.RuntimeProxyURI,
 		peertls.EgressProxyURI,
 		peertls.HistoryIngressURI,
-		peertls.NotificationsURI,
+		peertls.GitHubObserverURI,
 		peertls.LLMIngressURI,
 		peertls.SessionDispatcherURI,
 		peertls.ActionsURI,
@@ -30,7 +30,7 @@ func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
 			}
 		})
 	}
-	for _, uri := range []string{"spiffe://agentplane/unknown", "spiffe://other/notifications", "https://agentplane/notifications"} {
+	for _, uri := range []string{"spiffe://agentplane/unknown", "spiffe://agentplane/notifications", "spiffe://other/notifications", "https://agentplane/notifications"} {
 		t.Run(uri, func(t *testing.T) {
 			if err := (peertls.ClientTLS{CAFile: "/test/ca.pem", ServerURI: uri}).Validate(); err == nil {
 				t.Fatal("Validate() accepted an unsupported service URI")
@@ -64,7 +64,7 @@ func TestClientTLSVerifiesServiceIdentityServerAuthAndRootsWithoutClientCertific
 	}
 
 	wrongIdentity := client
-	wrongIdentity.ServerURI = peertls.NotificationsURI
+	wrongIdentity.ServerURI = peertls.GitHubObserverURI
 	wrongIdentityTLS, err := wrongIdentity.TLSConfig()
 	if err != nil {
 		t.Fatal(err)

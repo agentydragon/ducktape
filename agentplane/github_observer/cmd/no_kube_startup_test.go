@@ -38,13 +38,13 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	ca := peertesting.NewCA(t)
 	policy := policyservice.NewWithWorkloadReader(
-		t, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
+		t, noKubeTestNamespace, peertls.GitHubObserverURI, peertls.GitHubObserverURI, []string{noKubeTestNamespace},
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-workload")
 	workloadURI := policy.RegisterStandingWorkload(t, identity, workloadid.ID{
 		Namespace: noKubeTestNamespace, Name: "no-kube-workload", CredentialID: "0123456789abcdef0123456789abcdef",
 	})
-	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
+	serving := ca.IssueWithUsage(t, peertls.GitHubObserverURI, x509.ExtKeyUsageServerAuth)
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
 	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
@@ -67,7 +67,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		}
 	}()
 
-	connection := ca.Connect(t, grpcListener.Addr().String(), workloadURI, peertls.NotificationsURI)
+	connection := ca.Connect(t, grpcListener.Addr().String(), workloadURI, peertls.GitHubObserverURI)
 
 	server.WaitServing(t, connection)
 }

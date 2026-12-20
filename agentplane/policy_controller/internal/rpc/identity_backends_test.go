@@ -94,14 +94,14 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, appURI, providerURI, peertls.NotificationsURI, peertls.EnvironmentsURI, peertls.SessionsURI, peertls.MCPEdgeURI)
+	}, appURI, providerURI, peertls.GitHubObserverURI, peertls.EnvironmentsURI, peertls.SessionsURI, peertls.MCPEdgeURI)
 	f := &backendFixture{store: records, owners: map[ClaimOwnerKind]policypb.PolicyServiceClient{}}
 	for uri, kind := range claimOwnerServices {
 		f.owners[kind] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
 	}
 	f.app = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, appURI))
 	f.provider = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, providerURI))
-	f.unlisted = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, peertls.NotificationsURI))
+	f.unlisted = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, peertls.GitHubObserverURI))
 	return f
 }
 

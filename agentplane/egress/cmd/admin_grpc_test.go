@@ -221,7 +221,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 		t.Fatalf("service certificate was combined with a bearer: %v", err)
 	}
 
-	unlisted := dial(t, serviceTLS(peertls.NotificationsURI))
+	unlisted := dial(t, serviceTLS(peertls.GitHubObserverURI))
 	if _, err := egressadminpb.NewEgressAdminClient(unlisted).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service peer called EgressAdmin: %v", err)
 	}

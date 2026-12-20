@@ -136,7 +136,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		},
 		{
 			"environment_service at another service",
-			svidPeer("environment_service", peertls.NotificationsURI, peertls.ActionsURI), "settings.environment_service",
+			svidPeer("environment_service", peertls.GitHubObserverURI, peertls.ActionsURI), "settings.environment_service",
 		},
 		{
 			"session_service_dispatcher at another service",

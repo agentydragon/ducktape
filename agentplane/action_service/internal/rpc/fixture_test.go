@@ -276,7 +276,7 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 	serverCredentials, svid := s.configureCertificates(t)
 	options := grpcgate.Options{
 		ErrorMapper: Failure,
-		SVID:        svid, Callers: index, ServiceReaders: []string{peertls.NotificationsURI, peertls.AppURI},
+		SVID:        svid, Callers: index, ServiceReaders: []string{peertls.GitHubObserverURI, peertls.AppURI},
 		Operators: operators,
 	}
 	if configure != nil {

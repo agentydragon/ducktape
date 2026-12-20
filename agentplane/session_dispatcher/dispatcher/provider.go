@@ -31,6 +31,10 @@ func ProviderMethods(providerServices auth.Rule) auth.Methods {
 	}
 }
 
+// githubAssignment is the durable mailbox_subscription.provider_spiffe_id
+// shared with existing watches. It is not a valid TLS identity.
+const githubAssignment = "spiffe://agentplane/notifications"
+
 func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, error) {
 	// Threads is admitted only by the provider policy, without general Dispatcher access.
 	if admitted, err := auth.Admitted(ctx); err == nil {
@@ -43,15 +47,17 @@ func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, erro
 		return store.ServiceCaller{}, err
 	}
 	service, ok := caller.(store.ServiceCaller)
-	// Keep existing assignments readable during rollout and rollback. Normalize
-	// only after transport authentication, before every assignment comparison.
-	if ok && service.SPIFFEID == peertls.GitHubObserverURI {
-		service.SPIFFEID = peertls.NotificationsURI
-	}
-	if !ok || (service.SPIFFEID != peertls.NotificationsURI && service.SPIFFEID != peertls.ActionsURI) {
+	if !ok {
 		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
 	}
-	return service, nil
+	switch service.SPIFFEID {
+	case peertls.GitHubObserverURI:
+		return store.ServiceCaller{SPIFFEID: githubAssignment}, nil
+	case peertls.ActionsURI:
+		return service, nil
+	default:
+		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
+	}
 }
 
 // Stored assignments fence decisions, discovery and delivery by the exact
@@ -59,8 +65,7 @@ func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, erro
 func authorizeProvider(caller store.ServiceCaller, provider string) error {
 	switch provider {
 	case "actions":
-		// Notifications may still serve watches assigned to it before handoff.
-		if caller.SPIFFEID != peertls.ActionsURI && caller.SPIFFEID != peertls.NotificationsURI {
+		if caller.SPIFFEID != peertls.ActionsURI {
 			return status.Error(codes.PermissionDenied, "wrong provider service")
 		}
 		return nil
@@ -70,7 +75,7 @@ func authorizeProvider(caller store.ServiceCaller, provider string) error {
 		}
 		return nil
 	case "github":
-		if caller.SPIFFEID != peertls.NotificationsURI {
+		if caller.SPIFFEID != githubAssignment {
 			return status.Error(codes.PermissionDenied, "wrong provider service")
 		}
 		return nil

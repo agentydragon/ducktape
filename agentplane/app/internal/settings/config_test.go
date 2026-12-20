@@ -164,7 +164,7 @@ func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {
 			"settings.session_dispatcher_caller",
 		},
 		"another caller's SVID": {
-			func(s map[string]any) { section(s, "session_dispatcher_tls")["client_uri"] = peertls.NotificationsURI },
+			func(s map[string]any) { section(s, "session_dispatcher_tls")["client_uri"] = peertls.GitHubObserverURI },
 			"settings.session_dispatcher_caller",
 		},
 		"another service": {
@@ -179,7 +179,7 @@ func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {
 		"facade presents another caller's SVID": {
 			func(s map[string]any) {
 				s["connection_service_tls"] = appSVIDTLS(peertls.MCPEdgeURI)
-				section(s, "connection_service_tls")["client_uri"] = peertls.NotificationsURI
+				section(s, "connection_service_tls")["client_uri"] = peertls.GitHubObserverURI
 			},
 			"settings.connection_service_peer",
 		},
@@ -206,13 +206,13 @@ func TestEnvironmentServiceRequiresExpectedPeerAndAppIdentity(t *testing.T) {
 		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
-				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.NotificationsURI)
+				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.GitHubObserverURI)
 			},
 			"environment_service.server_uri",
 		},
 		"wrong caller": {
 			func(s map[string]any) {
-				section(section(s, "environment_service"), "tls")["client_uri"] = peertls.NotificationsURI
+				section(section(s, "environment_service"), "tls")["client_uri"] = peertls.GitHubObserverURI
 			},
 			"environment_service.caller_svid",
 		},

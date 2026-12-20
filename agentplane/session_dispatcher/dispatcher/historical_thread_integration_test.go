@@ -24,7 +24,7 @@ import (
 func TestHistoricalThreadLifecycle(t *testing.T) {
 	queue, dsn := testStoreWithURL(t, 3)
 	service := sessionWatchService(queue, sessionWatchHub(t, dsn, "historical-threads"))
-	service.DispatcherServices = sets.New(peertls.AppURI, peertls.NotificationsURI)
+	service.DispatcherServices = sets.New(peertls.AppURI, peertls.GitHubObserverURI)
 	rule, err := auth.Services(service.DispatcherServices.UnsortedList())
 	if err != nil {
 		t.Fatal(err)
@@ -37,9 +37,9 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	}, peertls.AppURI, peertls.NotificationsURI)
+	}, peertls.AppURI, peertls.GitHubObserverURI)
 	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.AppURI))
-	other := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.NotificationsURI))
+	other := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.GitHubObserverURI))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	id := "00000000-0000-4000-8000-000000000001"

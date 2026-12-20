@@ -65,7 +65,7 @@ func TestForTestIsOneFixturePerTest(t *testing.T) {
 	if other := ForTest(t, testNamespace+"-other", peertls.SandboxControllerURI); other == first {
 		t.Fatal("ForTest shared a Fixture across namespaces")
 	}
-	if other := ForTest(t, testNamespace, peertls.NotificationsURI); other == first {
+	if other := ForTest(t, testNamespace, peertls.GitHubObserverURI); other == first {
 		t.Fatal("ForTest shared a Fixture across client URIs")
 	}
 	created := first.CreateIdentityAndWait(t, "for-test")

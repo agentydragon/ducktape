@@ -425,18 +425,18 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
-		c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+		c.settings.ServiceReaders = []string{peertls.GitHubObserverURI}
 		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
-	for _, actor := range []string{peertls.NotificationsURI, peertls.MCPEdgeURI} {
+	for _, actor := range []string{peertls.GitHubObserverURI, peertls.MCPEdgeURI} {
 		t.Run(actor, func(t *testing.T) {
 			conn := dialServiceAs(t, service.address, ca, actor)
 			client := action_servicepb.NewActionServiceClient(conn)
 			ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 			defer cancel()
 			_, err := client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
-			if actor == peertls.NotificationsURI {
+			if actor == peertls.GitHubObserverURI {
 				if err != nil {
 					t.Fatal(err)
 				}

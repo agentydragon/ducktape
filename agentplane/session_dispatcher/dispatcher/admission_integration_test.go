@@ -37,8 +37,8 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), session, "test-admission-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.NotificationsURI)}
-	rule, err := auth.Services([]string{peertls.AppURI, peertls.NotificationsURI})
+	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.GitHubObserverURI)}
+	rule, err := auth.Services([]string{peertls.AppURI, peertls.GitHubObserverURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +50,9 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	}, peertls.AppURI, peertls.NotificationsURI)
+	}, peertls.AppURI, peertls.GitHubObserverURI)
 	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
-	notifications := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.NotificationsURI))
+	notifications := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.GitHubObserverURI))
 	ctx := t.Context()
 	event := &dispatcherpb.AppendMailboxEventRequest{SessionId: session, Event: &dispatcherpb.MailboxEvent{Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("p")}}
 

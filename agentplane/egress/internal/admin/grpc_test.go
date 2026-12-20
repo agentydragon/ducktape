@@ -122,7 +122,7 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 	register := func(server *grpc.Server) {
 		egressadminpb.RegisterEgressAdminServer(server, egressadminpb.UnimplementedEgressAdminServer{})
 	}
-	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.NotificationsURI)
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.GitHubObserverURI)
 	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
 			// The stand-in servicer answers Unimplemented to a call the policy admitted.
@@ -134,7 +134,7 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 			}{
 				{"no certificate", "", context.Background(), codes.Unauthenticated},
 				{"bearer alone", "", metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer test-token"), codes.Unauthenticated},
-				{"service not allowed", peertls.NotificationsURI, context.Background(), codes.PermissionDenied},
+				{"service not allowed", peertls.GitHubObserverURI, context.Background(), codes.PermissionDenied},
 				{"allowed", peertls.AppURI, context.Background(), codes.Unimplemented},
 				{"certificate with bearer", peertls.AppURI, metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer test-token"), codes.Unauthenticated},
 			} {
