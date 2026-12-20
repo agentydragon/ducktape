@@ -6,6 +6,7 @@ public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineDivision
 public import Operations.MachineEnumDeclaration
+public import Operations.MachineFactory
 public import Operations.MachineFreeze
 public import Operations.MachineFreshEnum
 public import Operations.MachineNestedArray
@@ -819,7 +820,7 @@ private def complete? (s : State World.probe) : (us : List LinkedUnit) → Optio
         change step (n+2) u _ = _ at run
         rw [cons, M.bind_apply, run]
         exact tail.run w d n (by omega)⟩
-    let b ← MachineNestedArray.plan? (u.id+1) s u
+    let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u
     let tail ← complete? b.next us
     return ⟨max b.ticks tail.threshold,tail.next,by
       intro w d n enough
@@ -848,7 +849,7 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
   let ⟨left⟩ ← (MachineExchange.checkOrdered ((pre ++ [keep]) ++ (call :: rows)) work.left).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ ((rows ++ [keep]) ++ [call])) work.right).toOption
   let start ← MachinePrefix.prefixBudget? work.pair.before.ready pre
-  let full ← MachinePrefix.prefixBudget? work.pair.before.ready (pre ++ [keep])
+  let full ← complete? work.pair.before.ready (pre ++ [keep])
   let ⟨first,⟨across⟩⟩ ← series? ps call full.next rows
   let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep] <|>
     reordered? ps start.next (rows ++ [keep]) ([keep] ++ rows)
@@ -862,7 +863,7 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
         (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (call :: rows)) (linkState w d work.pair.before.ready))
         (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (rows ++ [call])) (linkState w d work.pair.before.ready)) := by
       rw [MachineExchange.append _ (pre ++ [keep]), MachineExchange.append _ (pre ++ [keep])]
-      have run := (full.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+      have run := full.run w d n (by omega)
       simp only [M.bind_apply, run]
       exact across w hw d n (by omega)
     apply one.trans

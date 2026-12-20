@@ -2139,6 +2139,16 @@ The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+For [linked factories that store callbacks](nested_member_read_test.mjs),
+resolve the callee binding before evaluating the arguments and check the
+function object at dispatch. The [machine proof](Operations/MachineFactory.lean)
+replays argument allocation, function entry and the allocation-only
+return. It charges for hoists but leaves their bodies for later calls.
+Move the field reads past the intervening report in the state reached by
+the factory. Then compare both orders around the factory, including
+the returned object and all captured cells. A factory that runs a
+callback while building its result does not pass this check.
+
 For [a constructor receiving an array of fields](nested_member_read_test.mjs),
 the [machine reduction](Operations/MachineArrayArgument.lean) resolves
 the global reference first. A returning lookup preserves the private

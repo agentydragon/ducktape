@@ -6067,6 +6067,7 @@ lean_library(
         ":operations_machine_collection",
         ":operations_machine_division",
         ":operations_machine_enum_declaration",
+        ":operations_machine_factory",
         ":operations_machine_freeze",
         ":operations_machine_fresh_enum",
         ":operations_machine_nested_array",
