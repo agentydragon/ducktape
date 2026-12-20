@@ -114,11 +114,3 @@ func (c config) durations() durations {
 		runnerRequestTimeout:      protosettings.DurationOr(s.GetRunnerRequestTimeout(), 10*time.Second),
 	}
 }
-
-func loadShadowCanary() (*dispatcherconfig.ShadowCanary, error) {
-	settings := &dispatcherconfig.ShadowCanary{}
-	if err := protosettings.Load(os.Getenv(settingPrefix+"CONFIG_FILE"), settings); err != nil {
-		return nil, protosettings.Redact("Environment shadow", err)
-	}
-	return settings, nil
-}

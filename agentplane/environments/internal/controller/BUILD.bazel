@@ -23,7 +23,6 @@ go_library(
         "runtime_credential_apply.go",
         "runtime_facts.go",
         "runtime_states.go",
-        "shadow.go",
         "state_volume.go",
         "teardown.go",
         "templates.go",
