@@ -1783,6 +1783,13 @@ references, including the roots. An overlap with either key supplier
 prevents this crossing. The same frame protects the new table and the
 checkpoint roots on a throw or stop.
 
+For [division by a numeric literal](Operations/MachineDivision.lean),
+select a numeric member from the host promises that survive write
+filtering. A read such as `Math.PI` costs seven transitions. Reuse the
+machine's binary expression proof to evaluate the entire quotient in
+eleven. At smaller budgets the read can stop after resolving the binding
+or before returning its property. Neither step touches a private cell.
+
 The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
 allocates a distinct identity in its declaration's region. A

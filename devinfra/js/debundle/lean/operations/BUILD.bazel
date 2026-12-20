@@ -4625,6 +4625,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_division",
+    testonly = False,
+    srcs = ["Operations/MachineDivision.lean"],
+    module_system = True,
+    deps = [":operations_machine_collection"],
+)
+
+lean_proof_test(
+    name = "machine_division_axioms_test",
+    modules = ["Operations.MachineDivision"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDivision.operand",
+        "EsmSplit.Approaches.Operations.MachineDivision.member",
+        "EsmSplit.Approaches.Operations.MachineDivision.check?",
+    ],
+    deps = [":operations_machine_division"],
+)
+
+lean_library(
     name = "operations_machine_symbol",
     testonly = False,
     srcs = ["Operations/MachineSymbol.lean"],
@@ -5884,6 +5903,7 @@ lean_library(
         ":operations_host_rotation",
         ":operations_machine_base_class",
         ":operations_machine_collection",
+        ":operations_machine_division",
         ":operations_machine_freeze",
         ":operations_machine_path_array",
         ":operations_machine_path_record",

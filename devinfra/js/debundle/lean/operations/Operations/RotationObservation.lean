@@ -3,6 +3,7 @@ module
 public import Operations.HostRotation
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
+public import Operations.MachineDivision
 public import Operations.MachineFreeze
 public import Operations.MachinePathArray
 public import Operations.MachinePathRecord
@@ -386,10 +387,12 @@ private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : 
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
       | .decl _ _ (.callMethod _ _ [.obj _]) | .decl _ _ (.callMethod _ _ [.str _])
+      | .decl _ _ (.binary .div (.get (.prim (.globalRef _) []) (.str _)) (.num _))
       | .decl _ _ (.call (.prim (.globalRef "Symbol") []) [.str _]) then
     let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
     let h ← MachineCollection.check? kept ready first <|>
       MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
+      MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
       MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨budget,loc⟩ ← localBudget? ready first
