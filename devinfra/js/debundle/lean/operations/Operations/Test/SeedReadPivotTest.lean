@@ -17,13 +17,13 @@ public def main : IO Unit := do
   let .exchanged _ verdict failure (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
   let .machine checked := verdict.result.evidence
-    | throw (IO.userError "missing machine evidence on the weaker verdict")
+    | throw (IO.userError "missing composed machine evidence")
   have _before := checked.before World.probe (by simp [HostPromise.Worlds]) [] 1
   have _all := machine.run
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  unless verdict.strength == .upToStop && steps == some [1] && failure.isSome do
-    throw (IO.userError "changed the exact refusal or published strength")
+  unless verdict.strength == .allOutcomes && steps == some [1] && failure.isNone do
+    throw (IO.userError "lost exact placement of the literal")
   let check := SeedReadPivot.check? work
   let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
   let some ⟨cert⟩ := check steps index | throw (IO.userError "missing checked seed/read pivot")
