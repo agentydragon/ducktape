@@ -399,3 +399,8 @@ Run `record_prefix_test` for all orders of a record, array, supplier and
 multiplication in both directions. `record_scalar_test` checks the final
 descriptor after repeated data definitions and rejects a changed initializer.
 `record_scalar_axioms_test` follows the shared composition checker.
+
+`record_rotation_test` checks a composite permutation and its inverse
+with an admitted Math read. It also rejects a redirected receiver,
+a getter and a premature multiplication. Audit the per-row proof with
+`record_rotation_axioms_test`.

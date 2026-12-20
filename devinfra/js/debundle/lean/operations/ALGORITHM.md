@@ -2664,3 +2664,8 @@ Matching thresholds and complete stores give agreement at every fuel.
 The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
+
+A field read resolves its receiver again at its actual position in each
+order. Direct host reads require the effective host promises at that step.
+Composition compares both stores without restricting displacement or
+assuming the receiver is the first allocation in the window.
