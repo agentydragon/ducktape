@@ -1,5 +1,6 @@
 module
 
+import Operations.Reporting.Refusal
 public import Operations.Reference
 public import Operations.Graph.Replay
 public import EsmSplit.CoreJS.Host.HostPromise

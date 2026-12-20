@@ -1,7 +1,8 @@
 module
 
 public import Operations.Graph.Identity
-public import Operations.Schedule.Report
+public import Operations.Schedule.Evidence
+public import Operations.Replay.Execution
 
 public section
 
@@ -21,13 +22,6 @@ structure BackEdge where
   declaring : List FileUnitOrdinal
   /-- Each module that reads `binding`, with its reading units. -/
   readers : List (String × List FileUnitOrdinal)
-
-def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("module", .str edge.module), ("publicName", .str edge.publicName), ("binding", .str edge.binding),
-    ("declaringUnits", Lean.toJson (edge.declaring.map FileUnitOrdinal.toNat)),
-    ("readers", .arr (edge.readers.map fun (m, units) =>
-      Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson (units.map FileUnitOrdinal.toNat))]).toArray)]
 
 /-- Where an owner of a unit left in its chunk stands when a check finds a
 back edge to it. -/
@@ -74,22 +68,6 @@ structure DependencyRow where
   declaringUnit : FileUnitOrdinal
   standing : Standing
   deriving Repr, BEq
-
-def DependencyRow.toJson (row : DependencyRow) : Lean.Json :=
-  Lean.Json.mkObj <|
-    [("readerModule", .str row.readerModule)] ++
-    (row.readerOwner.map fun owner =>
-      [("readerChunk", .str owner.chunk), ("readerOwner", .str owner.owner)]).getD [] ++
-    [("readerUnits", Lean.toJson (row.readerUnits.map FileUnitOrdinal.toNat)), ("binding", .str row.binding)] ++
-    (row.readable.map fun readable => [("readable", .str readable)]).getD [] ++
-    [("chunk", .str row.chunk), ("module", .str row.module),
-     ("declaringUnit", Lean.toJson row.declaringUnit.toNat), ("status", .str row.standing.status)] ++
-    (match row.standing with
-      | .unclaimed => []
-      | .excluded owner | .refused owner _ | .owned owner => [("owner", .str owner)]) ++
-    (match row.standing with
-      | .refused _ reason => [("ownerRefusal", .str reason)]
-      | _ => [])
 
 /-- Stable machine-readable summary of a refusal's primary cause. -/
 inductive PrimaryCause where
@@ -146,21 +124,8 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
-def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
-  let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
-  let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export-mismatch")]
-    else if r.scheduleFailure.isSome then [("blocker", Lean.Json.str "schedule-proof")]
-    else []
-  ("reason", .str r.reason) :: blocker ++
-    (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
-    [("primaryCause", .str r.primaryCause.label)] ++
-    (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
-    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
-
 /-- A refused operation and its number (from 1) in the log. -/
-structure LogRefusal where
-  operation : Nat
-  refusal : Refusal
+abbrev LogRefusal := IndexedFailure Refusal
 
 instance : ToString LogRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.reason}"⟩
 

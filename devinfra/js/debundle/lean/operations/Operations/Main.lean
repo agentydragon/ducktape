@@ -1,5 +1,6 @@
 module
 
+import Operations.Reporting.Refusal
 import Operations.Reporting.Guarantee
 import Operations.Cli.Args
 import Operations.Schedule.Report
@@ -325,7 +326,7 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
     | .error why => ofLog refusal (.error why)
     | .ok (state, levels) =>
       record []
-      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
+      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)
       return ⟨(⟨state, report, source⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
         fun h => False.elim (partialLog h)⟩
 
