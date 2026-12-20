@@ -4707,6 +4707,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_enum_declaration",
+    testonly = False,
+    srcs = ["Operations/MachineEnumDeclaration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer",
+        "//devinfra/js/debundle/lean:corejs_machine_enum_body",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_enum_declaration_axioms_test",
+    modules = ["Operations.MachineEnumDeclaration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.completes",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.localAction",
+        "EsmSplit.Approaches.Operations.MachineEnumDeclaration.reduce",
+    ],
+    deps = [":operations_machine_enum_declaration"],
+)
+
+lean_library(
     name = "operations_machine_fresh_enum",
     testonly = False,
     srcs = ["Operations/MachineFreshEnum.lean"],
