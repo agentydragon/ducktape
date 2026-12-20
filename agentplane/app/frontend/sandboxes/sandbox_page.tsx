@@ -249,7 +249,8 @@ export function SandboxPage({
         "",
         "Your conversation with the operator is in authored Thread " + id + ".",
         "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-        "Publish progress and answers with threads__post_message. Use threads__edit_message to correct your own posts. Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+        "Use threads__post_message for replies. For longer work, promptly post what you're starting, then use threads__edit_message to keep that one short status current with what you found and what you're doing now. Post final answers and questions separately.",
+        "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
       ].join("\n");
     }
     // Only the independent IDs survive reload. In particular, never persist instructions or bootstrap.

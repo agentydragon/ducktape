@@ -7669,18 +7669,27 @@ data:
           - **Recover context.** Current messages arrive newest first. Use `before_position` for older
             context. Find the latest request, decisions and your own replies. Distinguish suggestions
             from decisions. If you already answered and nothing changed, avoid posting again.
-          - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
-            question, post the answer directly. For longer work, post a useful progress update and then
-            a separate result. If blocked, post the question you need answered. For example, if asked to
-            compare releases but given only one, post “Which release should I compare it with?”
+          - **Acknowledge longer work promptly.** If you can answer right away, post the answer directly.
+            Otherwise, as soon as you understand the request and before a long investigation or tool run,
+            use `threads__post_message` to say what you're starting: “I'll check why the build failed.”
+            Keep the returned `message_id` and `revision`.
+          - **Keep one status post current.** Edit that post in place with `threads__edit_message` as you
+            learn something, switch tasks or start a long wait. Replace the whole `body` with a sentence
+            or two that makes sense to someone opening the Thread now: “The build passed locally. I found
+            a different compiler version in CI and I'm testing with that version.” Skip routine tool calls,
+            unchanged polls and running logs. After a reset, find your existing status before posting again.
+          - **Close the loop.** When work stops, update the status so it no longer says you're working.
+            Post the final answer or a question that needs the operator's attention as a separate message
+            so it appears at the end of the conversation.
           - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
             and read the current text. During long work, keep `thread.last_change` from the initial read
             and use `after_change` to catch revisions, paging from the last change you read. Check again
             before an irreversible action or final reply. If “compare yesterday” becomes “compare the
             last two days”, update the comparison and explain what changed.
-          - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
-            `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
-            replacement `body`. Reread on conflict. Earlier revisions stay readable.
+          - **Edit only your own posts.** Supply the `message_id`, the current revision as
+            `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+            On conflict, use `threads__read_message` and reconcile the latest text before retrying.
+            Earlier revisions stay readable.
 
           Before finishing, check that your answer or question was published. If a write's outcome is
           unclear, reread the Thread before retrying to avoid duplicate messages.
@@ -14099,18 +14108,27 @@ data:
                     - **Recover context.** Current messages arrive newest first. Use `before_position` for older
                       context. Find the latest request, decisions and your own replies. Distinguish suggestions
                       from decisions. If you already answered and nothing changed, avoid posting again.
-                    - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
-                      question, post the answer directly. For longer work, post a useful progress update and then
-                      a separate result. If blocked, post the question you need answered. For example, if asked to
-                      compare releases but given only one, post “Which release should I compare it with?”
+                    - **Acknowledge longer work promptly.** If you can answer right away, post the answer directly.
+                      Otherwise, as soon as you understand the request and before a long investigation or tool run,
+                      use `threads__post_message` to say what you're starting: “I'll check why the build failed.”
+                      Keep the returned `message_id` and `revision`.
+                    - **Keep one status post current.** Edit that post in place with `threads__edit_message` as you
+                      learn something, switch tasks or start a long wait. Replace the whole `body` with a sentence
+                      or two that makes sense to someone opening the Thread now: “The build passed locally. I found
+                      a different compiler version in CI and I'm testing with that version.” Skip routine tool calls,
+                      unchanged polls and running logs. After a reset, find your existing status before posting again.
+                    - **Close the loop.** When work stops, update the status so it no longer says you're working.
+                      Post the final answer or a question that needs the operator's attention as a separate message
+                      so it appears at the end of the conversation.
                     - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
                       and read the current text. During long work, keep `thread.last_change` from the initial read
                       and use `after_change` to catch revisions, paging from the last change you read. Check again
                       before an irreversible action or final reply. If “compare yesterday” becomes “compare the
                       last two days”, update the comparison and explain what changed.
-                    - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
-                      `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
-                      replacement `body`. Reread on conflict. Earlier revisions stay readable.
+                    - **Edit only your own posts.** Supply the `message_id`, the current revision as
+                      `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+                      On conflict, use `threads__read_message` and reconcile the latest text before retrying.
+                      Earlier revisions stay readable.
 
                     Before finishing, check that your answer or question was published. If a write's outcome is
                     unclear, reread the Thread before retrying to avoid duplicate messages.
