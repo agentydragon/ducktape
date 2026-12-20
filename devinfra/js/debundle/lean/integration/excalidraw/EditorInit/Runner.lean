@@ -5,6 +5,7 @@ public import EditorInit.Page
 public import EsmSplit.CoreJS.Run
 public import Operations.Deployment.Basic
 public import Operations.Discover
+import Operations.Graph
 public import Operations.Graph.Trace
 public import Operations.Reference
 

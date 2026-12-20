@@ -94,6 +94,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_discover",
+        ":operations_graph",
         ":operations_machine_argument_frame",
         ":operations_machine_read_argument",
         ":operations_rotation_observation",
@@ -2930,6 +2931,29 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_input",
+    testonly = False,
+    srcs = ["Operations/Graph/Input.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_identity",
+        ":operations_graph_module",
+        ":operations_literal_writer_route",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_stand_in",
+        "//devinfra/js/debundle/lean:estree_stand_in_summary",
+    ],
+)
+
+lean_library(
+    name = "operations_graph_source_index",
+    testonly = False,
+    srcs = ["Operations/Graph/SourceIndex.lean"],
+    module_system = True,
+    deps = [":operations_graph_input"],
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
@@ -3059,6 +3083,7 @@ lean_library(
     deps = [
         ":operations_diagnostics_refusal",
         ":operations_graph_identity",
+        ":operations_graph_input",
         ":operations_graph_module",
         ":operations_graph_replay",
         ":operations_import_providers",
@@ -3077,7 +3102,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_split_program",
         "//devinfra/js/debundle/lean:corejs_stand_in",
-        "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:file_plan",
     ],
@@ -7663,6 +7687,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_graph_source_index",
         ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
@@ -8043,7 +8068,7 @@ lean_library(
     srcs = ["Operations/Discover.lean"],
     module_system = True,
     deps = [
-        ":operations_graph",
+        ":operations_graph_input",
         "//devinfra/js/debundle/lean:module_files",
     ],
 )
@@ -13443,6 +13468,8 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_schedule$",
     ],
     targets = [
+        "//devinfra/js/debundle/lean/operations:operations_discover",
+        "//devinfra/js/debundle/lean/operations:operations_graph_input",
         "//devinfra/js/debundle/lean/operations:operations_cli_args",
         "//devinfra/js/debundle/lean/operations:operations_graph_module",
         "//devinfra/js/debundle/lean/operations:operations_graph_replay",

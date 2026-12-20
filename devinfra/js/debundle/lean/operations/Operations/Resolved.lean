@@ -1,6 +1,7 @@
 module
 
 public import Operations.Graph
+import Operations.Graph.SourceIndex
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
@@ -150,14 +151,13 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
 
 def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List Step) := do
   let mut result := #[]
+  let sources := input.sourceIndex
   for placement in layout do
     let chunk := placement.chunk
     let file := placement.file
-    let some index := input.files.findIdx? (·.1.name == file)
+    let some ⟨module, original, base⟩ := sources[file]?
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
-    let some (module, original, _) := input.files[index]? | throw s!"chunk {chunk}: missing module {file}"
-    let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
       EsmSplit.PlacementError.display
     unless placement.members.size == module.nodes.size do
