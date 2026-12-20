@@ -181,6 +181,8 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  insertion ("console.log('before'); var observer = n => helper(n); var unrelated = () => 3; " ++
+    "console.log('between'); var helper = n => n * 2; export { observer, unrelated, helper };") [4]
   insertion ("class Reader { make() { return new Item(); } } " ++
     "!(function () { globalThis.seen = 'prologue'; })(); class Item { value = 17; } " ++
     "export { Reader, Item };") [0,2]

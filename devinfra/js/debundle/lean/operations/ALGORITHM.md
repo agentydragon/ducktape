@@ -1749,6 +1749,13 @@ throw or stop ends the comparison at its own visible snapshot. The
 [certificate test](Operations/ReachedFieldsTest.lean) covers both
 `const` and `var`, with and without the intervening declaration.
 
+For [a helper moving alone](closure_test.mjs), compare both orders
+to the one with the reader and helper first. In the source, move the
+reader past the initial call, then advance the helper as above. In the
+target, move the reader over both the call and the helper. This last
+step checks that neither can access the reader's binding. The common
+suffix, including any use of the helper, runs in the same store.
+
 If the reader is already first in both orders, run it once and
 apply the same two-region check in the resulting store. For example,
 `class Reader { make() { return new Item(); } }` captures `Item`.

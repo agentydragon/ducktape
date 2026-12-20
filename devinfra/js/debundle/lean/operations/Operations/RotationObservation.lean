@@ -634,21 +634,15 @@ private theorem pairFrame {a b u : LinkedUnit} (ok : respects a b u) (n : Nat) (
 
 /-- Execute a shared declaration that closes over the pivot. A peer
 cannot observe the pivot indirectly through this captured binding. -/
-private def held? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
-  let a :: tail := xs | none
-  let some b := tail.getLast? | none
-  let peers := tail.dropLast
-  guard (!peers.isEmpty)
-  let ⟨left⟩ ← (MachineExchange.checkOrdered (a :: (peers ++ [b])) xs).toOption
-  let ⟨right⟩ ← (MachineExchange.checkOrdered (a :: b :: peers) ys).toOption
+private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUnit)
+    (peers : List LinkedUnit) :
+    Option (Rotation ps work.pair.before.ready (a :: (peers ++ [b])) (a :: b :: peers)) := do
   let first ← declaration? work ps work.pair.before.ready a
   let second ← declaration? work ps first.next b
   let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsidePair a b) ∧
     peers.all (respects a b) ∧ first.next.region = 0)) | none
   return ⟨max first.ticks second.ticks,⟨by
     intro w hw d n enough
-    rw [← left.runs w n, ← right.runs w n]
     have start := first.step w hw d (n+2) (by omega)
     have next := second.step w hw d (n+2) (by omega)
     change step (n+2) a _ = _ at start
@@ -662,44 +656,52 @@ private def held? (work : Prepared p q) (ps : List HostPromise) :
       exact allowed.2
     · constructor <;> simp [linkState]⟩⟩
 
-/-- Move the first closure before the call, then gather the second
-across the call and every intervening statement in the resulting state. -/
+/-- Move the reader before the call if necessary, then gather the
+captured declaration. If only the latter is moved, check the reverse
+insertion of the reader into its original slot in the target. -/
 def captured? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  if let some hit := held? work ps then return hit
-  let call :: a :: tail := work.left | none
-  guard (a.stmt matches .decl _ _ (.func _))
-  let some b := tail.getLast? | none
-  guard (b.stmt matches .decl _ _ (.func _))
-  let middle := tail.dropLast
-  let peers := call :: middle
-  let h ← crossing? work.pair.before.ready call a
-  let second ← supplier? h.supplier.mid b
-  let .isTrue ok := (inferInstance : Decidable (accessOk h.supplier.mid [] (outsidePair a b) ∧
-    peers.all (respects a b) ∧ h.supplier.mid.region = 0)) | none
-  let ⟨left⟩ ← (MachineExchange.checkOrdered ([call,a] ++ (middle ++ [b])) work.left).toOption
-  let ⟨right⟩ ← (MachineExchange.checkOrdered (a :: b :: peers) work.right).toOption
-  let ⟨sched⟩ ← work.suffix.get.toOption
-  return ⟨by
-    apply equivalentAt (k := max h.supplier.ticks second.ticks)
-    intro w _ d n enough
-    apply scheduleSame sched
-    rw [← work.left_active, ← work.right_active, ← left.runs w n, ← right.runs w n]
-    have one : SameAt (Machine.runUnits (n+2) ([call,a] ++ (middle ++ [b])) (linkState w d work.pair.before.ready))
-        (Machine.runUnits (n+2) ([a,call] ++ (middle ++ [b])) (linkState w d work.pair.before.ready)) := by
-      rw [MachineExchange.append _ [call,a], MachineExchange.append _ [a,call]]
-      exact (h.rows w d n (by omega)).bind _
-    apply one.trans
-    have first := h.supplier.run w d (n+2) (by omega)
-    have next := second.run w d (n+2) (by omega)
-    simp only [List.cons_append, List.nil_append, cons _ a, cons _ b, M.bind_apply, first, next]
-    refine framedWindow (G := fun g => g ≠ a.id+1) peers (second.own w _) next ?_
-      (accessOk_sound ok.1) ?_ ok.2.2 (fun u mem => pairFrame (List.all_eq_true.mp ok.2.1 u mem) n w)
-    · refine ⟨?_,fun _ _ impossible => impossible⟩
-      intro node allowed
-      simp only [outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
-      exact allowed.2
-    · constructor <;> simp [linkState]⟩
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let some b := xs.getLast? | none
+  let call :: tail := xs | none
+  let first :: _ := ys | none
+  if call.id == first.id then
+    let peers := tail.dropLast
+    guard (!peers.isEmpty)
+    let ⟨left⟩ ← (MachineExchange.checkOrdered (call :: (peers ++ [b])) xs).toOption
+    let ⟨right⟩ ← (MachineExchange.checkOrdered (call :: b :: peers) ys).toOption
+    let ⟨ticks,⟨h⟩⟩ ← held? work ps call b peers
+    return ⟨ticks,⟨by
+      intro w hw d n enough
+      rw [← left.runs w n, ← right.runs w n]
+      exact h w hw d n enough⟩⟩
+  let a :: rest := tail | none
+  let middle := rest.dropLast
+  let ⟨left⟩ ← (MachineExchange.checkOrdered ([call,a] ++ (middle ++ [b])) xs).toOption
+  let ⟨one,⟨up⟩⟩ ← block? work ps [call] work.pair.before.ready [a]
+  let ⟨two,⟨move⟩⟩ ← held? work ps a b (call :: middle)
+  let back : Option (Rotation ps work.pair.before.ready ys (a :: b :: call :: middle)) := do
+    if let some ⟨right⟩ := (MachineExchange.checkOrdered (a :: b :: call :: middle) ys).toOption then
+      return ⟨0,⟨by
+        intro w _ d n _
+        rw [← right.runs w n]
+        exact .refl _⟩⟩
+    let ⟨right⟩ ← (MachineExchange.checkOrdered ([b,call,a] ++ middle) ys).toOption
+    let ⟨cost,⟨down⟩⟩ ← block? work ps [b,call] work.pair.before.ready [a]
+    return ⟨cost,⟨by
+      intro w hw d n enough
+      rw [← right.runs w n]
+      change SameAt _ (Machine.runUnits (n+2) ([a,b,call] ++ middle) _)
+      rw [MachineExchange.append _ [b,call,a], MachineExchange.append _ [a,b,call]]
+      exact (down w hw d n enough).bind _⟩⟩
+  let ⟨three,⟨down⟩⟩ ← back
+  return ⟨max one (max two three),⟨by
+    intro w hw d n enough
+    rw [← left.runs w n]
+    apply SameAt.trans _ (down w hw d n (by omega)).symm
+    apply SameAt.trans _ (move w hw d n (by omega))
+    change SameAt _ (Machine.runUnits (n+2) ([a,call] ++ (middle ++ [b])) _)
+    rw [MachineExchange.append _ [call,a], MachineExchange.append _ [a,call]]
+    exact (up w hw d n (by omega)).bind _⟩⟩
 
 /-- Compare the actual schedules for an ambient method read. Restrict
 the host contract to observations consistent with writes in the source. -/
