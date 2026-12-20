@@ -7333,6 +7333,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorRealization.sound",
         "EsmSplit.Approaches.Operations.SelectorRealization.check",
         "EsmSplit.Approaches.Operations.SelectorRealization.stage",
+        "EsmSplit.Approaches.Operations.SelectorRealization.PreservesRequests.emitted",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.installed",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.files",
         "EsmSplit.Approaches.Operations.SelectorRealization.Installed.readback",

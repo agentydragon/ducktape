@@ -47,6 +47,50 @@ def checkRequests (layout : CompleteLayout) (tree : Readback) :
     Except String (PLift (RequestsMatch layout tree)) :=
   checkRows tree (authoredRequests layout)
 
+/-- Keep the inputs from before selector resolution. Reconstruct graph paths
+from parsed declarations without consulting placements or planned moves. -/
+abbrev Declarations := List (String × SelectorCandidates.ChunkProgram)
+
+def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
+    Except String (List (String × List String)) := do
+  let mut rows := #[]
+  for (file, spec) in inputs do
+    let path : AuthoredSpec.DeclaredImport → Except String String
+      | .module owner => pure (moduleTarget file spec.chunk owner)
+      | .chunk id => do
+        let some target := ChunkModule.lookup bindings id | throw s!"missing chunk {id}"
+        return target
+      | .qualified id owner => do
+        let some target := ChunkModule.lookup bindings id | throw s!"missing chunk {id}"
+        return moduleTarget target id owner
+    let some entry := spec.chunkImports | throw s!"missing chunk_imports.{spec.chunk}"
+    rows := rows.push (file, ← entry.toList.mapM path)
+    for m in spec.modules do
+      let owner ← AuthoredSpec.canonicalModulePath m.path
+      let some imports := m.spec.imports | throw s!"{spec.chunk}::{owner}: missing imports"
+      rows := rows.push (moduleTarget file spec.chunk owner, ← imports.toList.mapM path)
+  return rows.toList
+
+/-- Only the order of importers may change. Each request list stays intact. -/
+def PreservesRequests (inputs : Declarations) (bindings : List ChunkModule) (layout : CompleteLayout) : Prop :=
+  ∃ rows, declaredRequests inputs bindings = .ok rows ∧ rows.Perm (authoredRequests layout)
+
+def checkDeclarations (inputs : Declarations) (bindings : List ChunkModule) (layout : CompleteLayout) :
+    Except String (PLift (PreservesRequests inputs bindings layout)) := do
+  match found : declaredRequests inputs bindings with
+  | .error why => throw why
+  | .ok rows =>
+    let .isTrue same := (inferInstance : Decidable (rows.Perm (authoredRequests layout))) |
+      throw "resolved imports differ from the declared request lists"
+    return ⟨rows, found, same⟩
+
+theorem PreservesRequests.emitted {inputs bindings layout tree}
+    (resolved : PreservesRequests inputs bindings layout) (physical : RequestsMatch layout tree) :
+    ∃ rows, declaredRequests inputs bindings = .ok rows ∧
+      ∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2 := by
+  obtain ⟨rows, found, same⟩ := resolved
+  exact ⟨rows, found, fun pair mem => physical pair (same.mem_iff.mp mem)⟩
+
 /-- Require real source scans and collision claims from precisely the retained owners.
 A keep-going move subset can have fewer aliases than the original attempt. -/
 def facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
