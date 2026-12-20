@@ -205,6 +205,9 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		if err := mgr.Add(server); err != nil {
 			return err
 		}
+		if c.api != nil {
+			c.api <- server.API()
+		}
 		ready = server.Check
 	}
 	if err := mgr.AddReadyzCheck("serving", ready); err != nil {
