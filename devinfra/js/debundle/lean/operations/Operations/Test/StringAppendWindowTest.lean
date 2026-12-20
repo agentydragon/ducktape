@@ -1,6 +1,6 @@
 module
 
-import Operations.Machine.StringAppendPlacement
+import Operations.Machine.Compose
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -15,8 +15,7 @@ public def main : IO Unit := do
   let [head, init, write, pivot, tail] := unitsOf link.linked | throw (IO.userError "missing window")
   let us := [head, init, write, pivot, tail]
   let vs := [head, pivot, init, write, tail]
-  let plan := Thunk.mk fun _ => some [2,1]
-  let some _ := MachineStringAppendPlacement.check? link.ready us vs plan |
+  let some _ := Compose.compare? link.ready us vs |
     throw (IO.userError "valid insertion refused")
   let .ok () source := Machine.runUnits 8 us link.ready | throw (IO.userError "source did not return")
   let .ok () target := Machine.runUnits 8 vs link.ready | throw (IO.userError "target did not return")
@@ -28,5 +27,5 @@ public def main : IO Unit := do
     for units in [us,vs] do
       let .fuel := Machine.runUnits n units link.ready | throw (IO.userError "lost short bound")
   let stale : LinkedUnit := (tail.id, .decl .const "after" (.str "different"), tail.env)
-  if (MachineStringAppendPlacement.check? link.ready us [head,pivot,init,write,stale] plan).isSome then
+  if (Compose.compare? link.ready us [head,pivot,init,write,stale]).isSome then
     throw (IO.userError "accepted changed tail")

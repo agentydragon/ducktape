@@ -2488,7 +2488,6 @@ lean_library(
         ":operations_machine_capture",
         ":operations_machine_compose",
         ":operations_machine_regexp_dispatch",
-        ":operations_machine_string_append_placement",
         ":operations_property_read",
         ":operations_static_segment",
     ],
@@ -2498,7 +2497,7 @@ lean_proof_test(
     name = "joint_decision_axioms_test",
     modules = ["Operations.JointDecision"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.JointDecision.append?",
+        "EsmSplit.Approaches.Operations.Compose.checkFor?",
         "EsmSplit.Approaches.Operations.JointDecision.capture?",
         "EsmSplit.Approaches.Operations.Compose.compare?",
         "EsmSplit.Approaches.Operations.JointDecision.regexp?",
@@ -2958,6 +2957,7 @@ lean_library(
         ":operations_dense_decision",
         ":operations_forwarded_closure",
         ":operations_machine_prefix",
+        ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],
 )
@@ -5142,15 +5142,15 @@ lean_library(
 lean_proof_test(
     name = "operations_string_append_placement_axioms_test",
     modules = [
-        "Operations.Machine.StringAppendPlacement",
+        "Operations.Machine.Compose",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
-        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
-        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.machine",
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.retained?",
+        "EsmSplit.Approaches.Operations.Compose.compareFor?",
     ],
     deps = [
-        ":operations_machine_string_append_placement",
+        ":operations_machine_compose",
     ],
 )
 
@@ -5158,7 +5158,7 @@ executable_test(
     name = "operations_string_append_window_test",
     src = "Operations/Test/StringAppendWindowTest.lean",
     module_system = True,
-    deps = [":operations_machine_string_append_placement"],
+    deps = [":operations_machine_compose"],
 )
 
 executable_test(
@@ -5167,7 +5167,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_linked_exchange",
-        ":operations_machine_string_append_placement",
+        ":operations_machine_compose",
     ],
 )
 
@@ -5176,7 +5176,7 @@ executable_test(
     src = "Operations/Test/StringAppendPlacementTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_string_append_placement",
+        ":operations_machine_compose",
         ":operations_schedule",
         ":operations_startup_transfer",
     ],

@@ -4,6 +4,7 @@ public import Operations.Arithmetic.Placement
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.RecordRotation
+public import Operations.Machine.StringAppendPlacement
 public import Operations.Machine.Prefix
 
 public section
@@ -15,7 +16,9 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Each step proves its exact exhaustion threshold and post-state in
 the state produced by the previous step, regardless of syntax. -/
 def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachineDeclaration.scalar? s u <|> ArithmeticPlacement.row? s u <|>
+  MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u <|>
+    MachineDeclaration.function? s u <|> MachineStringAppendPlacement.retained? s u <|>
+    ArithmeticPlacement.row? s u <|>
     DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u
 
 def step? {worlds : World → Prop} (ps : List HostPromise)
@@ -30,13 +33,14 @@ than selecting a proof by permutation shape. -/
 def compareFor? {worlds : World → Prop} (ps : List HostPromise)
     (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
     (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (MachineFamily.PrefixRuns worlds s us vs)) := do
+    Option (PLift (∀ w, worlds w → ∀ d fuel, Machine.runUnits fuel us (linkState w d s) =
+      Machine.runUnits fuel vs (linkState w d s))) := do
   guard (unmatchedUnitIds us vs).isEmpty
   let _ ← ExchangeScript.planFor us vs
   let left ← MachinePrefix.prefixBudgetFor? (step? ps admit) s us
   let right ← MachinePrefix.prefixBudgetFor? (step? ps admit) s vs
   let ⟨_, machine⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨fun w hw d n => machine w hw d (n+2)⟩
+  return ⟨machine⟩
 
 def noPromises (w : World) (_ : True) : HostPromise.Worlds [] w :=
   fun _ h => nomatch h
@@ -48,7 +52,7 @@ def checkFor? {worlds : World → Prop} (ps : List HostPromise)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (JointPlacement.Saved worlds work) := do
   let ⟨runs⟩ ← compareFor? ps admit work.pair.before.ready work.left work.right
-  JointPlacement.finishMachineFor _ work boundary runs
+  JointPlacement.finishMachineFor _ work boundary (fun w hw d n => runs w hw d (n+2))
 
 def check? {p q : Program} := checkFor? (p := p) (q := q) [] noPromises
 

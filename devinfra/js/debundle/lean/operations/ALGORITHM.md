@@ -2669,3 +2669,7 @@ A field read resolves its receiver again at its actual position in each
 order. Direct host reads require the effective host promises at that step.
 Composition compares both stores without restricting displacement or
 assuming the receiver is the first allocation in the window.
+
+String append uses the same reached-state step as scalar assignment.
+Function and retained closure initialization supply separate steps. The
+comparison is symmetric and checks the writable text cell in each order.

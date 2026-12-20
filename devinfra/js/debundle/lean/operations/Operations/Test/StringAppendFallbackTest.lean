@@ -1,6 +1,6 @@
 module
 
-import Operations.Machine.StringAppendPlacement
+import Operations.Machine.Compose
 import Operations.LinkedExchange
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -10,9 +10,7 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def checkCase (name : String) (ready : State World.probe) (us vs : List LinkedUnit)
     (script : List Nat) (exact placed : Bool) : IO Bool := do
   let got := (MachineExchange.checkStepsFor (LinkedExchange.step? ready) us vs (some script)).isOk
-  let plan := Thunk.mk fun _ => some script
-  let selected := MachineStringAppendPlacement.check? ready us vs plan <|>
-    MachineStringAppendPlacement.checkRetained? ready us vs plan
+  let selected := Compose.compare? ready us vs
   IO.println s!"{name}: core={got} placed={selected.isSome}"
   return got == exact && selected.isSome == placed
 
@@ -30,7 +28,7 @@ public def main : IO Unit := do
   let mut ok := true
   ok := (← check "let seed" s [init,write,pivot] [init,pivot,write] [1] true true) && ok
   ok := (← check "also crosses seed" s [init,write,pivot] [pivot,init,write] [1,0] true true) && ok
-  ok := (← check "var closure pivot" s [init,write,varPivot] [init,varPivot,write] [1] true false) && ok
+  ok := (← check "var closure pivot" s [init,write,varPivot] [init,varPivot,write] [1] true true) && ok
   ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] false false) && ok
   -- Neither machine budget reaches the append past an earlier throw.
   for units in [[tdz,init,write,pivot], [tdz,init,pivot,write]] do
@@ -38,8 +36,8 @@ public def main : IO Unit := do
   ok := (← check "uninitialized before append" s [write,pivot] [pivot,write] [0] false false) && ok
   let .ok () reached := Machine.runUnits 8 [init] s | throw (IO.userError "setup failed")
   ok := (← check "already live" reached [write,pivot] [pivot,write] [0] true true) && ok
-  -- Pair equality is symmetric. Placement still only advances a closure.
-  ok := (← check "opposite direction" reached [pivot,write] [write,pivot] [0] true false) && ok
+  -- Pair equality is symmetric. The same comparison handles the inverse.
+  ok := (← check "opposite direction" reached [pivot,write] [write,pivot] [0] true true) && ok
   let some c := write.env.vars.lookup "trace" | throw (IO.userError "missing cell")
   ok := (← check "changed reached value" (reached.assign c (.num 1)) [write,pivot] [pivot,write] [0] false false) && ok
   let locked := {reached with cells := reached.cells.modify c.region (·.modify c.index fun b => {b with mutable := false})}
