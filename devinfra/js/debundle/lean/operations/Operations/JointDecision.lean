@@ -1,7 +1,6 @@
 module
 
 public import Operations.ConstantCallPlacement
-public import Operations.Machine.RegExpDispatch
 public import Operations.StaticSegment
 public import Operations.Machine.Compose
 public import Operations.Machine.Capture
@@ -12,19 +11,6 @@ public section
 namespace EsmSplit.Approaches.Operations.JointDecision
 
 open CoreJS CoreJS.LinkedBehavior
-
-def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (HostPromise.Worlds ps) work) := do
-  -- All four cases keep the admitted-world budget and the original script.
-  -- Each recognizer checks the actual prefix at its own arity and orientation.
-  let finish := JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary
-  let hit ← MachineRegExp.dispatch? ps work.pair.before.ready work.left work.right plan
-  match hit with
-  | .direct swap => finish swap.machine
-  | .factory swap => finish swap.machine
-  | .directReader swap => finish swap.machine
-  | .factoryReader swap => finish swap.machine
 
 /-- A single exchange must be the last pair of the active cut. For a rotation
 check the original declarations at each supplied position, in order. -/
