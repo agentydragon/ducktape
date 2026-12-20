@@ -2612,9 +2612,9 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_constant_call_placement",
+    name = "operations_machine_call_row",
     testonly = False,
-    srcs = ["Operations/ConstantCallPlacement.lean"],
+    srcs = ["Operations/Machine/CallRow.lean"],
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
@@ -2636,7 +2636,7 @@ lean_proof_test(
     name = "operations_constant_call_placement_axioms_test",
     modules = ["Operations.ConstantCallPlacement"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ConstantCallPlacement.check?",
+        "EsmSplit.Approaches.Operations.CallRow.check?",
         "EsmSplit.Approaches.Operations.ConstantCallPlacement.exchanged?",
     ],
     deps = [":operations_constant_call_placement"],
@@ -2956,10 +2956,19 @@ lean_library(
         ":operations_arithmetic_placement",
         ":operations_dense_decision",
         ":operations_forwarded_closure",
+        ":operations_machine_call_row",
         ":operations_machine_prefix",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],
+)
+
+lean_library(
+    name = "operations_constant_call_placement",
+    testonly = False,
+    srcs = ["Operations/ConstantCallPlacement.lean"],
+    module_system = True,
+    deps = [":operations_machine_compose"],
 )
 
 lean_library(

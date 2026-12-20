@@ -2673,3 +2673,7 @@ assuming the receiver is the first allocation in the window.
 String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The
 comparison is symmetric and checks the writable text cell in each order.
+
+[Local calls](Operations/Machine/CallRow.lean) contribute the resolved
+callee's cost, writes and post-state. Each order resolves the next call
+against its own intermediate store. A call need not be the last swap.

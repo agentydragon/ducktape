@@ -408,3 +408,7 @@ a getter and a premature multiplication. Audit the per-row proof with
 `operations_string_append_fallback_test` checks both directions and a
 hoisted closure. The placement and window tests inspect the reached text,
 the complete store and exhaustion below the threshold.
+
+`constant_call_placement_test` exercises a copied callee in both directions,
+a redirected result cell and a live alias. `reached_call_cut_test` checks
+the same composition under the linked prefix.

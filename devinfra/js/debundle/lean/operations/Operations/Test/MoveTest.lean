@@ -488,7 +488,7 @@ private def testSavedCallPlacement : IO Unit := do
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let some saved := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
+    let some saved := Compose.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
       | throw (IO.userError "copied callee and marker not certified")
     have _drain := saved.checked.unconditional.run World.probe []
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
@@ -552,7 +552,7 @@ private def testWriteBeforeCallPlacement : IO Unit := do
     (placementEntry [fn, replace, mark, invoke]))
   let rows := OrderedMachine.scheduleRows pair
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  if (ConstantCallPlacement.check? (MachineFamily.prepare pair rows)
+  if (Compose.check? (MachineFamily.prepare pair rows)
       (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome then
     throw (IO.userError "reused the hoisted closure after assigning a number to its binding")
   for (link, first) in [(pair.before.linked, false), (pair.after.linked, true)] do

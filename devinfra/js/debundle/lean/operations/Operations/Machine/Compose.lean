@@ -1,6 +1,7 @@
 module
 
 public import Operations.Arithmetic.Placement
+public import Operations.Machine.CallRow
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.RecordRotation
@@ -19,7 +20,8 @@ def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.B
   MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u <|>
     MachineDeclaration.function? s u <|> MachineStringAppendPlacement.retained? s u <|>
     ArithmeticPlacement.row? s u <|>
-    DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u
+    DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u <|>
+    MachinePrefix.computed? s u <|> MachinePrefix.constantCall? s u <|> CallRow.check? s u
 
 def step? {worlds : World → Prop} (ps : List HostPromise)
     (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
