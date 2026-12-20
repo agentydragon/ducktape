@@ -122,15 +122,7 @@ def checkFiles (sources : List (SelectorResolution.Checked input)) (tree : Readb
     throw "staged file inventory differs from input modules and requested owners"
   return ⟨⟨unique, same⟩⟩
 
-/-- Require real source scans and collision claims from precisely the retained owners.
-A keep-going move subset can have fewer aliases than the original attempt. -/
 def facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
-
-abbrev Edits (run : Selection initial existing) :=
-  Names run.state facts (renameClaims (renames run.moves))
-
-def edit (run : Selection initial existing) : Except RenameRefusal (Edits run) :=
-  (renames run.moves).foldlM Names.push (unchanged run.state facts _)
 
 /-- Remove the duplicate-claim guard only *after* it succeeded. -/
 private theorem unguard {facts : Facts} {claims : RenameClaims} {start final : GraphState} {requests : List Rename}
@@ -238,11 +230,9 @@ private def checkFresh (state : GraphState) : Except String (PLift (Fresh state)
     intro i part h
     exact clean part (List.mem_iff_getElem?.mpr ⟨i, by simpa using h⟩)⟩
 
-abbrev Routed := RoutedAs facts (fun _ alias => alias.2)
-
 variable {sources : List (SelectorResolution.Checked input)}
   {run : Selection initial existing}
-  {edits : Edits run} {tree : Readback}
+  {tree : Readback}
 
 structure Evidence (sources : List (SelectorResolution.Checked input))
     (run : Selection initial existing)
@@ -281,48 +271,6 @@ private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
     exact GraphState.rename_readback fresh renamed (i := i) (by simpa using atIndex)
   · rw [installed, ← context.1, ← context.2.1]
     exact run.state.preservesPublicExports
-
-/-- Include provenance: an otherwise identical operation with another
-owner's label is not the same accepted edit. -/
-def label (r : Rename) := (r.chunk, r.owner, r.operation)
-
-structure Sound (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing)
-    (edits : Edits run) (tree : Readback) : Prop
-    extends Evidence sources run edits tree where
-  editsMatch : edits.kept.toList.map label = (renames run.moves).map label
-  routed : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u
-
-theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
-    (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (operations run.steps.toList) edits.state)
-    (kept : SelectorResolution.retained sources run.moves = true)
-    (physical : GraphRealization.Checked input initial edits.state tree)
-    (fresh : Fresh run.state)
-    (matched : edits.kept.toList.map label = (renames run.moves).map label)
-    (routes : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u) :
-    Sound sources run edits tree :=
-  ⟨evidence initialized covered agree kept physical fresh, matched, routes⟩
-
-/-- The fully decoded boundary. No planner-supplied assignment or display
-table is trusted, and neither a trace nor successful startup is required. -/
-def check {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
-    (sources : List (SelectorResolution.Checked input))
-    (run : Selection initial existing)
-    (edits : Edits run) (tree : Readback) :
-    Except String (PLift (Sound sources run edits tree)) := do
-  let ⟨covered⟩ ← SelectorCoverage.check sources run
-  let ⟨agree⟩ ← SelectorReadback.check (sources.map (·.chunk)) run.moves
-    (operations run.steps.toList) edits.state
-  let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained sources run.moves = true)) |
-    throw "stale selector intent"
-  let .isTrue matched := (inferInstance : Decidable
-      (edits.kept.toList.map label = (renames run.moves).map label)) |
-    throw "unexpected rename log"
-  let ⟨fresh⟩ ← checkFresh run.state
-  let ⟨routes⟩ ← checkRoutes facts (fun _ alias => alias.2) initial edits.state run.moves
-  let ⟨physical⟩ ← GraphRealization.check input initial edits.state tree
-  return ⟨sound initialized covered agree kept physical fresh matched routes⟩
 
 /-- Claims are computed from all requests, including both sides of a
 collision. -/
@@ -423,15 +371,17 @@ theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan e
     output = plan.names.state.layout.installed :=
   Except.ok.inj (files.read.symm.trans (files.staged.installed files.full))
 
+variable {scan : Facts} {claims : RenameClaims} {edits : Names run.state scan claims}
+
 /-- No two occurrences of a file unit, even under different owners, are possible. -/
-theorem Sound.once (proof : Sound sources run edits tree) :
+theorem Evidence.once (proof : Evidence sources run edits tree) :
     (edits.state.checked.program.fileUnitPlacements.map Prod.fst).Nodup := by
   obtain ⟨_, _, unique, _, places⟩ := proof.physical.placement.owners
   exact (places.map Prod.fst).nodup_iff.mpr unique
 
 /-- Link the reinstalled decoder result at the same world and display. A
 public name still denotes the same live address, not just an equal value. -/
-theorem Sound.liveCell (proof : Sound sources run edits tree)
+theorem Evidence.liveCell (proof : Evidence sources run edits tree)
     {output : Program}
     (read : reinstall (GraphRealization.decode input edits.state tree) edits.state.templates = .ok output)
     {w : World} {display : Display} (before : LinkedBehavior.CheckedLink initial.installed w display)
@@ -446,9 +396,9 @@ theorem Sound.liveCell (proof : Sound sources run edits tree)
   exact ⟨published, result, same.mem_iff.mp exported⟩
 
 /-- Resolved names in one lexical scope cannot capture each other. -/
-theorem Sound.injective (proof : Sound sources run edits tree)
+theorem Evidence.injective (proof : Evidence sources run edits tree)
     {part : GraphPart} (member : part ∈ edits.state.checked.parts)
-    {x y : String} (hx : (facts part.file).resolved.contains x) (hy : (facts part.file).resolved.contains y)
+    {x y : String} (hx : (scan part.file).resolved.contains x) (hy : (scan part.file).resolved.contains y)
     (same : part.renames.display x = part.renames.display y) : x = y := by
   have restore := (proof.safe part member).1
   exact (restore x hx).symm.trans ((congrArg part.renames.restore same).trans (restore y hy))

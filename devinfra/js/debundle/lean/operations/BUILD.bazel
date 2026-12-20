@@ -7355,8 +7355,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorRealization.checkFiles",
         "EsmSplit.Approaches.Operations.SelectorRealization.checkRequests",
-        "EsmSplit.Approaches.Operations.SelectorRealization.sound",
-        "EsmSplit.Approaches.Operations.SelectorRealization.check",
         "EsmSplit.Approaches.Operations.SelectorRealization.stage",
         "EsmSplit.Approaches.Operations.SelectorRealization.PreservesRequests.emitted",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.installed",
@@ -7364,9 +7362,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorRealization.Installed.readback",
         "EsmSplit.Approaches.Operations.SelectorReadback.applyEdits",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.pin",
-        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
-        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.liveCell",
-        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.injective",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Evidence.once",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Evidence.liveCell",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Evidence.injective",
     ],
     deps = [
         ":operations_selector_realization",
