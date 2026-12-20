@@ -127,13 +127,12 @@ func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
 	return result
 }
 
-// ResolvePinned uses only the UID index. A name on an older record
-// can disqualify the result but cannot select a set.
+// ResolvePinned uses only the UID index. Named references are invalid in storage.
 func (c *Catalog[R]) ResolvePinned(refs []policyapi.SetReference) Resolution[R] {
 	var result Resolution[R]
 	for _, ref := range refs {
 		parsed := c.byUID[ref.UID]
-		if parsed == nil || (ref.Name != "" && parsed.set.Name != ref.Name) {
+		if parsed == nil || ref.Name != "" {
 			label := ref.UID
 			if ref.Name != "" {
 				label = ref.Name

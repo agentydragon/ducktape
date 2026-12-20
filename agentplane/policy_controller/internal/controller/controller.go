@@ -161,7 +161,7 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 			missing.names = append(missing.names, setName)
 			continue
 		}
-		if (ref.Name != "" && set.Name != ref.Name) || !policyapi.MatchesUID(ref.UID, string(set.UID)) {
+		if ref.Name != "" || !policyapi.MatchesUID(ref.UID, string(set.UID)) {
 			missing.names = append(missing.names, setName)
 			continue
 		}
