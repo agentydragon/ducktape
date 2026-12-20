@@ -1655,9 +1655,11 @@ linked rows. Reuse that proof before and after draining jobs.
 [Linked pivot evidence](Operations/Schedule.lean) keeps the machine
 family whenever one was checked, including at weaker reported levels.
 A script alone carries no such proof. For an unresolved import, a private
-throw or the supported WeakMap exchange, compare the two installed
-schedules at the reported observation level. Store the resulting proof
-with the verdict. [Preview](Operations/PreviewReceipt.lean) can reuse
+throw or the supported WeakMap exchange, check a single swap at the
+start of the schedule before trying the linked pivot rule. Compare
+the actual target rows and their captures, the suffix and export cells.
+This matters even when the machine cannot reach the suffix. Store the
+resulting observation with the verdict. [Preview](Operations/PreviewReceipt.lean) can reuse
 that observation, but only a family can transfer a startup checkpoint.
 [StartupTransfer](Operations/StartupTransfer.lean) can reuse machine
 evidence or check the transfer separately. [Publication](Operations/Main.lean)
@@ -1742,6 +1744,13 @@ stack still needs a tick to return the value. For a throw, use the throw frame:
 thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
+
+For an allocating initializer, use its checked machine budget and compare
+the two throws at sufficient fuel. In the [array fixture](Operations/PrivateThrowPivotTest.lean),
+`throw true` completes at four ticks while `const hidden = [null]` still
+exhausts that budget. Both executions throw at the larger bound. Uniqueness
+of machine endings and a frame over the actual heaps give the same preview
+observation without implying a common four-tick result.
 
 **Replacement gates.** A failed `checkUnder` route currently leads to
 further shape-specific checks.

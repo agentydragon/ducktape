@@ -86,11 +86,31 @@ def stoppedPreview? {p q} (pair : CheckedProbePair p q) (ps : List HostPromise)
       return ⟨by rw [host]; exact same⟩
     else none
   | (_, .throw _, _) :: _ =>
-    let ⟨checked⟩ ← PrivateThrow.entry? pair steps.get
-    return ⟨checked.equivalent ps⟩
+    if let some ⟨checked⟩ := PrivateThrow.entry? pair steps.get then
+      return ⟨checked.equivalent ps⟩
+    PrivateThrow.prefix? pair ps steps.get
   | (_, .expr (.call ..), _) :: _ =>
     HostRotation.observation? (MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)) ps
   | _ => ProjectedStop.check? pair ps
+
+/-- The stop proof alone can ignore an unreachable tail. For a move,
+also check that swapping the first two rows produces the actual target,
+including its captures. The three-row host rotation checks its own cut. -/
+private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : List HostPromise)
+    (steps : Thunk (Option (List Nat))) :
+    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  match work.left with
+  | [(_, .expr (.call ..), _),_,_] => HostRotation.observation? work ps
+  | [a,b] =>
+    guard (steps.get == some [0])
+    match a.stmt, b.stmt with
+    | .throw _, _ | .expr (.prim (.unresolvedImport ..) []), _
+    | .decl _ _ (.new ..), _ | .decl _ _ (.obj _), .decl _ _ (.new ..) =>
+      let ⟨_⟩ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
+      let ⟨_⟩ ← work.suffix.get.toOption
+      stoppedPreview? work.pair ps steps
+    | _, _ => none
+  | _ => none
 
 def scriptObservation? {ps : List HostPromise} {p q : Program}
     (level : Strength) (pair : CheckedProbePair p q) (plan : ExchangePlan ps p q) :
@@ -543,7 +563,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)
-      if let some ⟨same⟩ := HostRotation.observation? work.get promises then
+      if let some ⟨same⟩ := observedExchange? work.get promises plan then
         if let .ok ⟨empty, _, exported⟩ := checkLinkBoundary pair rows then
           let route := savedScript work.get plan (some ⟨exported,empty⟩)
           return .exchanged allowed (.ordinary ⟨.upToStop, exported, .observation same⟩)
