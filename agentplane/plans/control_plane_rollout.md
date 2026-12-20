@@ -156,3 +156,21 @@ After a full rollout and rollback rehearsal with active traffic, confirm zero ol
 writers and connections. Remove obsolete grants, adapters and replication. Retire the old
 database separately after retention and restore checks. Introduce cross-record transactions
 one invariant at a time, starting with wake versus teardown. Keep the external APIs stable.
+
+### Controller election handoff
+
+Before enabling a second fleet, roll **all** contenders to the writer-gated
+build. Check that the controller Lease holder has a fleet prefix and that the
+agentplane-sandbox-writer Lease returns to an empty holder between passes.
+Keep both fleets on the same records database and election namespace. Check a
+running Sandbox UID and Runtime incarnation across transfer and rollback,
+then exercise creation, idle suspension and wake. Roll back to gated standalone
+replicas and API-only Sessions if the new fleet cannot reconcile.
+
+A crash during a pass or an unconfirmed drain can leave the writer Lease
+occupied. Election expiry alone is **not** evidence of drain. Stop contenders,
+confirm the named process is gone and outstanding Kubernetes, database and
+Runtime operations have settled, and inspect the affected records and children.
+Only then clear holderIdentity with an update conditional on the inspected
+resourceVersion and holder, and restore one fleet. Never delete the marker or
+automate takeover on a timer.
