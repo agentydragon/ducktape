@@ -1,7 +1,7 @@
 module
 
 import Operations.OrderedMachine
-import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.UnitMatch
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
