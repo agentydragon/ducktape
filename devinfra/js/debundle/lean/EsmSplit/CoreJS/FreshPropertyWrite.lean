@@ -2,21 +2,13 @@ module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
 public import EsmSplit.CoreJS.AllocationShape
+public import EsmSplit.CoreJS.FreshReceiver
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
 
 namespace CoreJS.FreshPropertyWrite
-
-def emptyObject : Obj := { proto := some objectProto, props := [] }
-
-def withoutPrototype (o : Obj) : Obj := { o with proto := none }
-
-def allocate : M w Addr := do
-  let a ← alloc emptyObject
-  initializeObj a withoutPrototype
-  return a
 
 structure Created (s t : State w) (a : Addr) : Prop where
   fresh : s.objAt a = none
@@ -37,42 +29,8 @@ theorem created {s t : State w} {a : Addr} (h : allocate s = .ok a t) : Created 
   simp only [initializeObj, current, ↓reduceIte] at modifies
   exact ⟨fresh, modifyObj_self (alloc_objAt allocates) modifies, keep, alloc_region allocates⟩
 
-theorem local_allocate : Local r (fun _ => False) (allocate : M w Addr) := by
-  refine (local_alloc _).bind fun a ⟨s, t, hr, ha⟩ => ?_
-  exact (local_initializeObj ((alloc_region ha).trans hr) _).bind' fun _ => local_pure _
-
 theorem total_allocate : Total (Sized (W := w)) allocate :=
   (total_alloc _).bind fun a _ => (total_initializeObj a _).bind fun _ _ => total_pure _ a
-
-def insertField (k : PropertyKey) (v : Val) (o : Obj) : Obj :=
-  { o with props := setOwn o.props k (.data v true true true) }
-
-/-- On an extensible ordinary receiver with no prototype and no own key, the
-first strict assignment inserts an own data property. Its lookup cannot call
-a setter. The ordinary write guard still applies. -/
-theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call : Call w)
-    (k : PropertyKey) (v : Val) (atReceiver : s.objAt a = some o)
-    (proto : o.proto = none) (noProxy : o.proxy = none) (absent : o.props.lookup k = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true) :
-    setFrom call a (.obj a) k v s = writeObj a (insertField k v) s := by
-  have lookup : lookupProp a k s = .ok none s := by
-    cases count : s.objectCount with
-    | zero => simp [lookupProp, proxyLookup, hostConstructorLookup, count, findOnPrototype, findProp]
-    | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, proxyLookupStep,
-        findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
-  have ordinaryMiss : missingIntegerIndexOwner s a k = none := by
-    unfold missingIntegerIndexOwner
-    split
-    · cases s.objectCount <;> simp [findOnPrototype, atReceiver, noView, proto]
-    · rfl
-  simp only [setFrom, ordinarySetOutcome, SetOutcome.requireSuccess, M.bind_apply, lookup, inspectMissingIntegerIndex, ordinaryMiss, setOnReceiverOutcome, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
-    ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, extensible, Bool.not_true,
-    ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
-  change ((writeObj a (insertField k v) >>= fun _ => pure SetOutcome.applied) >>=
-    SetOutcome.requireSuccess) s = writeObj a (insertField k v) s
-  simp only [M.bind_apply]
-  cases writeObj a (insertField k v) s <;> rfl
 
 private def run (k : PropertyKey) (v : Val) : M w Val := do
   let a ← allocate
@@ -91,32 +49,9 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   have modified : modifyObj a withoutPrototype s1 = .ok () s2 := by
     simp only [modifyObj, current, s2]
   have receiver := modifyObj_self (alloc_objAt allocates) modified
-  have directProxy : inspectProxy (.obj a) s2 = .ok none s2 := by
-    simp [inspectProxy, State.proxyOf, receiver, withoutPrototype]
-  have noProxyLookup : proxyLookup s2 a (.str key) = none := by
-    cases count : s2.objectCount with
-    | zero => simp [proxyLookup, count, findOnPrototype]
-    | succ n =>
-      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, receiver, withoutPrototype]
-  have inspectLookup : inspectProxyLookup a (.str key) s2 = .ok none s2 := by
-    simp [inspectProxyLookup, noProxyLookup]
-  have get : getNonProxyObj a s2 = .ok (withoutPrototype emptyObject) s2 := by
-    simp [getNonProxyObj, receiver, withoutPrototype, emptyObject]
   change (setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) >>= fun _ => pure (Val.str value)) s2 =
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2
-  have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
-      writeObj a (insertField (.str key) (.str value)) s2 := by
-    have dispatch :
-        setFromWith (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 =
-          setFrom (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 := by
-      change setFromWithFuel proxySetDispatchLimit (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 = _
-      rw [setFromWithFuel.eq_1]
-      rw [setFromWithOutcomeFuel.eq_1]
-      simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
-    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject,
-      Obj.integerView, ObjKind.integerView?]
-    rw [dispatch]
-    exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
+  have step := firstWrite (callFn (n+4)) decodes value receiver
   simp only [M.bind_apply, step]
 
 theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)

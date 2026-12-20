@@ -180,7 +180,37 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
+private def memberAcrossArray : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
+      "const DEFAULT = FONT.code; export { DEFAULT, SIZES };"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.machine _) _ := next.layout.proof
+    | throw (IO.userError "expected an exact saved machine proof for the member read")
+
 public def main : IO Unit := do
+  insertion ("console.log('before'); var observer = n => helper(n); var alias = observer; " ++
+    "console.log('between'); var helper = n => n * 2; export { alias, helper };") [4]
+  insertion ("report(0); const table = [{ id: 'first', items: ['a', 'b'] }]; " ++
+    "const describe = row => row.id + ':' + row.items.length; " ++
+    "class Point { constructor(x) { this.x = x; } double() { return new Point(this.x * 2); } } " ++
+    "export { table, describe, Point };") [1,2,3]
+  memberAcrossArray
+  insertion ("console.log('before'); var observer = n => helper(n); var unrelated = () => 3; " ++
+    "console.log('between'); var helper = n => n * 2; export { observer, unrelated, helper };") [4]
+  insertion ("class Reader { make() { return new Item(); } } " ++
+    "!(function () { globalThis.seen = 'prologue'; })(); class Item { value = 17; } " ++
+    "export { Reader, Item };") [0,2]
+  insertion ("const reader = n => helper(n); !(function () { globalThis.seen = 'prologue'; })(); " ++
+    "const helper = n => n + 7; export { reader, helper };") [0,2]
+  insertion ("const names = ['alpha', 'beta']; const prefix = 'item'; class Catalog { " ++
+    "static [prefix + 'Count'] = names.length; *[Symbol.iterator]() { yield names; } } " ++
+    "const empty = {}; export { Catalog, empty, names };") [0,3]
+  insertion ("report(0); const left = { label: 'start' }; const right = { label: 'end' }; " ++
+    "const unused = 0; const chosen = [[left.label, right.label]]; export { chosen };") [1,2,4]
   insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
     "var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes };") [0,1,3]
   insertion ("report('props'); var font = { virgil: 1, excalifont: 5 }, rough = { artist: 1 }, " ++
@@ -208,6 +238,18 @@ public def main : IO Unit := do
   insertion "const marker = ':'; class Missing extends Error {} console.log(marker, Missing);" [1]
   insertion ("const first = 'a'; const second = 'b'; " ++
     "var Kind = (e => (e.enumMember = 'label', e))(Kind || {}); console.log(first, second, Kind);") [2]
+  insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
+    "const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
+    "export { table };") [1]
+  for kind in ["const", "var"] do
+    insertion ("const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
+      "!(function () { globalThis.seen = 'prologue'; })(); " ++
+      kind ++ " describe = (row) => row.id + ':' + row.items.length; export { describe, table };") [0,2]
+  insertion ("console.log('before'); const label = ({ __proto__: null }.enumMember = 'label'); " ++
+    "export { label };") [1]
+  for arg in ["{ __proto__: null }","Kind || { __proto__: null }"] do
+    insertion ("console.log('before'); var Kind = (e => (e.enumMember = 'label', e))(" ++
+      arg ++ "); console.log(Object.hasOwn(Kind, 'enumMember')); export { Kind };") [1]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]

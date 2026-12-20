@@ -1658,6 +1658,12 @@ the delayed declaration restores equality of the complete state.
 The [literal crossing tests](literal_host_crossing_test.mjs) include
 a call that records an event and the unsafe `hook(() => tag)` case.
 
+The same check covers [creating a closure](closure_test.mjs).
+Allocation saves the captured bindings without running the body.
+Check the destination's ownership and use the declaration budget for
+either a lexical initialization or a live `var` write. An intervening
+call that can reach the destination blocks this proof.
+
 Check the [rotation](Operations/RotationObservation.lean) in either
 direction. For example, moving a class ahead of a literal declaration
 also delays the literal past the class. Check the literal as the private
@@ -1743,6 +1749,34 @@ throw or stop ends the comparison at its own visible snapshot. The
 [certificate test](Operations/ReachedFieldsTest.lean) covers both
 `const` and `var`, with and without the intervening declaration.
 
+For [a helper moving alone](closure_test.mjs), compare both orders
+to the one with the reader and helper first. In the source, move the
+reader past the initial call, then advance the helper as above. In the
+target, move the reader over both the call and the helper. This last
+step checks that neither can access the reader's binding. The common
+suffix, including any use of the helper, runs in the same store.
+
+When `var alias = observer;` follows the reader, gather the two
+declarations together on each side. The alias reads a binding outside
+the regions of the statements it crosses. Check that the global region
+and those statements' regions form a closed set in the current store.
+Each statement may use only captures in that set. This also protects
+the helper from calls after the alias has been published. Calling
+`alias` early or passing it to the host fails the capture check.
+
+If the reader is already first in both orders, run it once and
+apply the same two-region check in the resulting store. For example,
+`class Reader { make() { return new Item(); } }` captures `Item`.
+An intervening effect must have no access to either class before
+`Item` can move across it. Constructing a reader and invoking its
+method early would fail this check.
+
+An independent record such as `const empty = {};` can cross
+[a class with computed keys](symbol_keys_test.mjs) using the ordinary
+private window. Check the record's allocation and publication, then
+check that the prefix and class cannot reach its region. The computed
+keys and static fields still execute in their original order.
+
 For `var MIN = Math.min` crossing the prologue, first
 [scan writes](../EsmSplit/CoreJS/HostWriteFilter.lean) to the promised
 bindings and properties, including aliases identified by their linked
@@ -1801,6 +1835,36 @@ declaration's private region and show that each yields the same address
 before and after the call. Use the resulting heap for the next path
 read. Write the outer array to the binding only after the last allocation.
 
+An [array of records](fixtures/effect_exchange/entry.mjs) also contains
+allocations before its element expressions finish. Allocate each record
+first, evaluate each field value, then write the result to the fresh
+record. For `{ items: ["a", "b"] }` the array allocation therefore falls
+between the record allocation and the write to `items`. Check the next
+field against the store containing that write.
+
+The [third extraction](effect_exchange_test.mjs) moves a class
+after this table and a function. Check the whole series against the
+original prologue. At the store reached by both earlier declarations,
+allocate the class and its prototype, install the literal method keys,
+then publish the class. The constructor body and the method that
+creates another instance run only on subsequent calls.
+
+For [a member read moving past another declaration](const_initializer_test.mjs),
+compare both orders from the same linked state. For example, after
+`var FONT = { code: 2 };`, evaluate `const DEFAULT = FONT.code;`
+before and after allocating `SIZES`. Require equal final stores and
+equal fuel thresholds for the entire prefix. Save the machine proof
+with the checked suffix and retain the original exchange refusal for
+the placement report.
+
+When [private declarations intervene](nested_member_read_test.mjs)
+between suppliers and the array or record that reads them, check two
+moves. For example, change `call; suppliers; gap; reader` first to
+`suppliers; gap; reader; call`. Run the suppliers to obtain the store
+for the second move. Check that each declaration in the gap can cross
+both the reader and the call, giving `suppliers; reader; call; gap`.
+A write to a supplier's field fails this private declaration check.
+
 A supplier can also stay in a common prefix. In
 `const table = { first: 'one' }; report(0); const rows = [table.first];`,
 check the prefix against both schedules, including captured environments,
@@ -1816,6 +1880,27 @@ reach. Check the call's captures and close its reachable heap under
 references, including the roots. An overlap with either key supplier
 prevents this crossing. The same frame protects the new table and the
 checkpoint roots on a throw or stop.
+
+For [assignment on a fresh receiver](Operations/MachineNullReceiver.lean),
+the literal `{ __proto__: null }` allocates an empty object and clears
+its prototype in seven transitions. Retain its address, decode the
+string key and check the [first write](../EsmSplit/CoreJS/FreshReceiver.lean).
+The ordinary lookup sees no proxy, own property or prototype, so it
+cannot call an inherited setter. A string right operand gives fifteen
+transitions for the assignment. Replay the write in the declaration's
+private region and publish the assigned string. The [ordinary object
+control](adjacent_exchange_test.mjs) keeps its prototype and fails this
+check.
+
+For an [enum initializer](Operations/MachineFreshEnum.lean) of the form
+`(e => (e.k = "label", e))({ __proto__: null })`, allocate the closure
+before the argument. A fallback `Kind || { __proto__: null }` requires
+the original binding to be private and still hold `undefined`. Check
+the actual callee, allocate the parameter cell, write the property,
+then read the parameter again. The arrow must return the same receiver.
+Replay the closure, receiver and parameter allocations and the write in
+that order. Reserve eighteen steps for the nested call; it does not
+consume those steps in the caller.
 
 For [division by a numeric literal](Operations/MachineDivision.lean),
 select a numeric member from the host promises that survive write

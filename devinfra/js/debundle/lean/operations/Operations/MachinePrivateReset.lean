@@ -266,6 +266,7 @@ def ownDeclaration? : (u : LinkedUnit) →
     if own : LinkedBehavior.inRegion (i+1) env x then
       let operand : Option (PLift (∀ w, MachineRegion.Operand w (i+1) (fun _ => False) env e)) := do
         match shape : e with
+        | .func f => return ⟨fun _ => shape ▸ MachineRegion.Operand.func f⟩
         | .obj ps =>
           let ⟨fields⟩ ← literalFields? (i+1) env ps
           return ⟨fun w => shape ▸ MachineRegion.Operand.record (fields w)⟩
