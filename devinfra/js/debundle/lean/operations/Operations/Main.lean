@@ -576,19 +576,28 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     chunks := raw.chunks
   }
 
+/-- Couple the original declaration to the result certified from that exact
+input, including the helper expansion and the final residual ownership. -/
+private structure CertifiedChunk (files : GraphInput) where
+  file : String
+  spec : SelectorCandidates.ChunkProgram
+  origin : SelectorResolution.WithOrigins files file spec
+
+private def CertifiedChunk.declaration {files} (c : CertifiedChunk files) : SelectorRealization.Declaration :=
+  ⟨c.file, c.spec, !c.origin.checked.remaining.isEmpty⟩
+
 /-- One publication contract for the staged files, their decoder and any callback. -/
 private structure AuthoredPublication
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (guarantees : ReportSink) (authored : List (SelectorResolution.Checked files))
-    (inputs : SelectorRealization.Declarations) (bindings : List Resolved.ChunkModule)
-    (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
+    (guarantees : ReportSink) (sources : List (CertifiedChunk files)) (bindings : List Resolved.ChunkModule)
+    {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
-  inventory : SelectorRealization.ExactFiles authored tree
-  requests : ∃ rows, SelectorRealization.declaredRequests inputs bindings = .ok rows ∧
+  inventory : SelectorRealization.ExactFiles (sources.map (·.origin.checked)) tree
+  requests : ∃ rows, SelectorRealization.declaredRequests (sources.map CertifiedChunk.declaration) bindings = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
-  staged : SelectorRealization.Staged authored run plan tree actual
+  staged : SelectorRealization.Staged (sources.map (·.origin.checked)) run plan tree actual
   registered : ∀ config, guarantees.callback = some config →
     RegistrationConfig.Selected guarantees.expected plan config actual
 
@@ -596,16 +605,17 @@ private structure AuthoredPublication
 private def verifyAuthored {ps entry}
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (guarantees : ReportSink) (authored : List (SelectorResolution.Checked files))
-    (inputs : SelectorRealization.Declarations) (bindings : List Resolved.ChunkModule)
+    (guarantees : ReportSink) (sources : List (CertifiedChunk files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (initialized : GraphState.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees plan.names.state →
-      Except String (PLift (AuthoredPublication guarantees authored inputs bindings layout plan tree actual ∧
+      Except String (PLift (AuthoredPublication guarantees sources bindings plan tree actual ∧
         plan.names.state.Readback guarantees.placementOnly actual))) := do
+  let authored := sources.map (·.origin.checked)
+  let inputs := sources.map CertifiedChunk.declaration
   let names := plan.names
   let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
   let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
@@ -643,13 +653,13 @@ private def verifyAuthored {ps entry}
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
-    (inputs : SelectorRealization.Declarations)
+    (root out work : System.FilePath) (files : GraphInput) (sources : List (CertifiedChunk files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
+  let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
   let steps ← IO.ofExcept (Resolved.planSteps files layout)
@@ -674,11 +684,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
-    let verify ← verifyAuthored guarantees authored inputs chunkModules layout plan initResult.property
+    let verify ← verifyAuthored guarantees sources chunkModules layout plan initResult.property
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
-      (AuthoredPublication guarantees authored inputs chunkModules layout plan) verify
+      (AuthoredPublication guarantees sources chunkModules plan) verify
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
@@ -742,8 +752,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     | .error failure =>
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
-  let mut inputs : SelectorRealization.Declarations := []
-  let mut authored : List (SelectorResolution.Checked files) := []
+  let mut certified : List (CertifiedChunk files) := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -771,10 +780,8 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
     let origin ← fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
-    let checked := origin.checked
-    inputs := ⟨file, input, !checked.remaining.isEmpty⟩ :: inputs
-    authored := authored ++ [checked]
-  applyResolved promises name root out work files authored inputs.reverse chunkModules
+    certified := ⟨file, input, origin⟩ :: certified
+  applyResolved promises name root out work files certified.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
