@@ -6,14 +6,11 @@ ServiceAccounts in this one namespace, so no other account, user or group is rea
 `KubernetesAccount` renders one static account with what makes it usable.
 """
 
-from collections.abc import Sequence
-
 from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
     EgressCredentialSpecForProvider,
     EgressCredentialSpecForProviderTargets,
     EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import KubernetesRoleSet
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, ServiceAccount
@@ -27,7 +24,6 @@ from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import follow_git_credentials
-from cluster.cdk8s.providers.agentplane.service_account_grant import ServiceAccountGrant
 
 
 class KubernetesAccounts(Construct):
@@ -59,19 +55,12 @@ class KubernetesAccounts(Construct):
 
 
 class KubernetesAccount(Construct):
-    """A Flux-owned account: the ServiceAccount, its standing grant of `role_sets`, the credential the
+    """A Flux-owned account: the ServiceAccount, the credential the
     proxy impersonates it with, and the one-rule `PolicySet` a binding names to act as it. Every
     object but the ServiceAccount is in `policy_namespace`, beside the role sets."""
 
     def __init__(
-        self,
-        scope: Construct,
-        id: str,
-        *,
-        account: KubernetesAccountRef,
-        policy_namespace: str,
-        description: str,
-        role_sets: Sequence[KubernetesRoleSet],
+        self, scope: Construct, id: str, *, account: KubernetesAccountRef, policy_namespace: str, description: str
     ) -> None:
         super().__init__(scope, id)
         self.service_account = ServiceAccount(
@@ -82,13 +71,6 @@ class KubernetesAccount(Construct):
             ),
             # Nothing runs as it: the proxy impersonates it.
             automount_token=False,
-        )
-        self.grant = ServiceAccountGrant(
-            self,
-            "grant",
-            metadata=ApiObjectMetadata(name=account.name, namespace=policy_namespace),
-            service_account=self.service_account,
-            role_sets=role_sets,
         )
         self.credential = EgressCredential(
             self,
