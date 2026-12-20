@@ -1,5 +1,17 @@
 # Agentplane frontend
 
+## Authored Threads
+
+When enabled, a central sampler launch offers an unchecked authored Thread option. The app
+pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
+and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+
+The messenger at `/t/:id` reads authored messages directly. Its title links to `/t`. Only the author
+can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
+until the draft changes. Session activity and Interrupt require a matching subscription.
+Inspect Session opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+Disabling the launch option leaves these links available.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed

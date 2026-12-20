@@ -12,6 +12,7 @@ import { resumeSandbox } from "../sandboxes/client";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredThreadsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
+import { BackToThread } from "./authored";
 import { ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
@@ -220,6 +221,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               live={notices.live.has(thread.metadata.threadId)}
             />
           )}
+          <BackToThread session={threadId} />
           <Box className="agentplane-thread-heading">
             <ThreadTitle
               className="agentplane-thread-heading-name"

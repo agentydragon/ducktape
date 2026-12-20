@@ -53,6 +53,7 @@ type Dependencies struct {
 	EgressHTTP       Upstream
 	ActionHTTP       Upstream
 	ConnectionHTTP   Upstream
+	ThreadsHTTP      Upstream
 	HistoryHTTP      Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
@@ -65,6 +66,7 @@ type Dependencies struct {
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
 	environments := generatedFacade("Environment Service", dependencies.EnvironmentHTTP, routes.environmentFacade)
+	threads := generatedFacade("Thread facade", dependencies.ThreadsHTTP, routes.appSVIDFacade)
 	history := generatedFacade("History facade", dependencies.HistoryHTTP, routes.historyFacade)
 	policy := generatedFacade("Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade)
 	egress := generatedFacade("Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade)
@@ -83,6 +85,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
+		server.RegisterRawRoute(method+" /upstream/threads/{path...}", threads, true)
 		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
 	}
 	if dependencies.Electric != nil {
