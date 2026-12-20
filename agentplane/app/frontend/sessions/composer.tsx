@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Indicator, Menu, Notification, Text, Textarea } from "@mantine/core";
 import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
-import { IconFiles, IconPlayerStop, IconSend } from "../ui/icons";
+import { IconPencil, IconPlayerStop, IconSend } from "../ui/icons";
 
 import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
 
@@ -135,7 +135,7 @@ export function ThreadComposer({
                     },
                   }}
                 >
-                  <IconFiles className="agentplane-drafts-icon" size={18} />
+                  <IconPencil className="agentplane-drafts-icon" size={18} />
                 </Indicator>
               </Indicator>
             </span>
