@@ -66,7 +66,7 @@ def test_controller_has_no_legacy_intent_access(controller_permissions: set[Perm
 
 
 def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: list[dict[str, Any]]) -> None:
-    kinds = {"PolicySet", "PolicyBinding", "KubernetesRoleSet", "ServiceAccountGrant"}
+    kinds = {"PolicySet", "PolicyBinding"}
     managed_group = "agentplane.m.allegedly.works"
     policies = [obj for obj in staging_manifests if obj["kind"] in kinds]
     assert {obj["kind"] for obj in policies} == kinds

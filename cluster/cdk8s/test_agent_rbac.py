@@ -188,12 +188,12 @@ def test_static_managed_agent_permission_parity(rendering: Rendering, kind: str,
 
 def test_finance_spend_policy_role_is_named_get_only(rendering: Rendering) -> None:
     role = BoundRole("Role", "plaid-spend-finance-config-reader", "plaid-mcp")
-    assert rendering.rbac.set_roles("spend-policy-config") == {role}
+    assert role in rendering.rbac.account_roles(_ACCOUNTS_NAMESPACE, "finance-agent")
     assert rendering.rbac.bound({role}) == {Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")}
 
 
 def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namespace_readers: set[BoundRole]) -> None:
-    # Expand the ServiceAccountGrant through its actual KubernetesRoleSets. An additional
+    # Inspect the native bindings. An additional
     # binding or an accidental promotion to a ClusterRoleBinding must be visible here.
     shared = {
         *namespace_readers,
@@ -472,15 +472,6 @@ def test_aggregation_is_not_silently_ignored() -> None:
     )
     with pytest.raises(AssertionError, match="aggregated"):
         rbac.rules("ClusterRole", "aggregate", None)
-
-
-def test_static_bindings_match_live_grant_catalog(rendering: Rendering) -> None:
-    for grant in rendering.rbac.grants:
-        account = grant["serviceAccount"]
-        namespace, name = account["namespace"], account["name"]
-        assert rendering.rbac.native_account_roles(namespace, name) == rendering.rbac.account_roles(namespace, name), (
-            name
-        )
 
 
 if __name__ == "__main__":
