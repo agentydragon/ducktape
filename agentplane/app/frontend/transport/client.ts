@@ -1,4 +1,5 @@
 import type { JsonValue } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 import { redirectToLogin } from "./operator_login";
 import { parsedJson } from "./parsed_json";
@@ -57,6 +58,8 @@ export class HttpError extends Error {
 }
 
 export function displayableError(error: unknown): string {
+  // A network drop can reach both fetch and Connect watches. Show the same reason once.
+  if (error instanceof ConnectError && error.code === Code.Unknown && error.rawMessage) return error.rawMessage;
   if (error instanceof Error) return error.message;
   if (typeof error === "object" && error !== null) return JSON.stringify(error);
   return String(error);

@@ -1,14 +1,18 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 
 import {
+  SessionDispatcher,
   WatchSessionsResponseSchema,
   WatchHistoricalThreadsResponseSchema,
+  type ListSessionDispatchesResponse,
   type WatchSessionsResponse,
   type WatchHistoricalThreadsResponse,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { binaryClient } from "./connect";
 import { fetchWithLogin, HttpError } from "./client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "./watch_stream";
 
+const dispatcher = binaryClient(SessionDispatcher, "/upstream/dispatcher");
 export const DISPATCHER_BASE = "/upstream/dispatcher/v1";
 
 export function dispatcherSessionPath(sessionId: string): string {
@@ -49,6 +53,14 @@ function followInventory<T extends WatchSessionsResponse | WatchHistoricalThread
 
 /** One browser client for the generated SessionDispatcher facade, through the App proxy. */
 export const sessionDispatcherClient = {
+  listSessionDispatches(
+    sessionId: string,
+    pageToken: string,
+    limit: number,
+    signal?: AbortSignal
+  ): Promise<ListSessionDispatchesResponse> {
+    return dispatcher.listSessionDispatches({ sessionId, pageToken, limit }, { signal });
+  },
   post(path: string, body: string): Promise<Response> {
     return fetchWithLogin(new URL(`${DISPATCHER_BASE}${path}`, window.location.href), {
       method: "POST",

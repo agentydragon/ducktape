@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
@@ -18,7 +20,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"google.golang.org/grpc"
 )
 
 // configureFacades binds each browser route to its generated RPCs and its App credential.
@@ -54,7 +58,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
 			timeout:       c.SessionDispatcherRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls())},
-			registrations: []facade.Registration{session_dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint},
+			registrations: []facade.Registration{registerDispatcher},
 		},
 		{
 			name: "Environment Service", upstream: &streams.EnvironmentHTTP, target: env.GetTarget(),
@@ -96,4 +100,25 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		*service.upstream = upstreamproxy.NewHandlerUpstream(handler)
 	}
 	return nil
+}
+
+// Share the gateway's App SVID, unary deadline and connection between both browser transports.
+// Only the explicitly registered procedure is available over Connect.
+func registerDispatcher(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
+	conn, err := grpc.NewClient(target, opts...)
+	if err != nil {
+		return err
+	}
+	context.AfterFunc(ctx, func() { _ = conn.Close() })
+	client := dispatcherpb.NewSessionDispatcherClient(conn)
+	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(ctx, mux, client); err != nil {
+		return err
+	}
+	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
+	handler := httpapi.ConnectUnary(procedure, func(ctx context.Context, req *dispatcherpb.ListSessionDispatchesRequest) (*dispatcherpb.ListSessionDispatchesResponse, error) {
+		return client.ListSessionDispatches(ctx, req)
+	})
+	return mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
+		handler.ServeHTTP(w, r)
+	})
 }

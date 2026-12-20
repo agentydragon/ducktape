@@ -11,6 +11,8 @@ import {
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import { followThreadMetadata } from "../transport/thread_metadata";
+import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
 import { followWatch, type WatchHandlers } from "../transport/watch_stream";
 import { listThreadMetadata } from "./client";
 import { threadView } from "./testing/state";
@@ -44,6 +46,14 @@ vi.mock("./client", async (importOriginal) => ({
 vi.mock("../transport/session_dispatcher_client", () => ({
   sessionDispatcherClient: { watchSessions: vi.fn(), watchHistoricalThreads: vi.fn() },
 }));
+vi.mock("../transport/thread_metadata", () => ({ followThreadMetadata: vi.fn(() => () => {}) }));
+
+function metadataChanged(): void {
+  vi.mocked(followThreadMetadata)
+    .mock.calls.at(-1)![0]
+    .onFrame(create(WatchThreadMetadataResponseSchema, { changed: {}, updatesConnected: true }));
+}
+
 vi.mock("../transport/watch_stream", () => ({ followWatch: vi.fn() }));
 
 afterEach(async () => {
@@ -119,7 +129,7 @@ async function liveThread(
         })
       );
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
-    watches.get("/upstream/app/v1/threads:watch")!.onFrame({ changed: {}, updatesConnected: true });
+    metadataChanged();
   });
   const [selectedPath, selected] = [...watches.entries()].find(([key]) => key.includes("selected.session_ids="))!;
   const sendSummary = (observation: MessageInitShape<typeof WatchSessionSummariesResponseSchema>["observation"]) =>
@@ -284,9 +294,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
     historical.onOpen(true);
     historical.onConnection({ phase: "live", since: 0 });
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
-    watches
-      .find((watch) => watch.path === "/upstream/app/v1/threads:watch")!
-      .handlers.onFrame({ changed: {}, updatesConnected: true });
+    metadataChanged();
   });
   const active = () => watches.filter((watch) => !watch.stopped && watch.path.includes("selected.session_ids="));
   const byId = (id: string) =>

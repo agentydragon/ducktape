@@ -571,7 +571,9 @@ async def test_disconnected_threads_tooltip(view: VisualPage, app: AgentplaneFix
     page = view.page
     indicator = page.locator('[data-connection][aria-label*="reconnecting"]')
     await indicator.focus()
-    await expect(page.get_by_text(re.compile("Threads: reconnecting since"))).to_be_visible()
+    tooltip = page.get_by_text(re.compile("Threads: reconnecting since"))
+    await expect(tooltip).to_be_visible()
+    assert (await tooltip.inner_text()).count("the harness dropped this stream") == 1
     await view.capture()
 
 
