@@ -743,7 +743,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     )
 
     # What a box of this Identity may reach. Egress and Action grants bind to the Identity;
-    # Kubernetes API rights stay behind its named account use set and exact ServiceAccountGrant.
+    # Kubernetes API rights stay behind its named account use set and static RBAC.
     #
     # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so a sandbox of
     # this caller's acts as haku-agent across every project that account belongs to. It is here

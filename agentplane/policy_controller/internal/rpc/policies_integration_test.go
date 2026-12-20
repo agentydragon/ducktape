@@ -822,34 +822,21 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 
 func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	binding := (&resourcepb.PolicyBindingSpec{}).ProtoReflect().Descriptor()
-	grant := (&resourcepb.ServiceAccountGrantSpec{}).ProtoReflect().Descriptor()
-	for _, spec := range []proto.Message{&resourcepb.PolicyBindingSpec{}, &resourcepb.ServiceAccountGrantSpec{}} {
-		desc := spec.ProtoReflect().Descriptor()
-		if !desc.ReservedRanges().Has(2) || !desc.ReservedRanges().Has(4) {
-			t.Errorf("%s must reserve the former set list and UID map numbers", desc.FullName())
-		}
-	}
-	if !binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") ||
-		!grant.ReservedNames().Has("role_sets") || !grant.ReservedNames().Has("role_set_uids") {
-		t.Error("the former set list and UID map names must remain reserved")
+	if !binding.ReservedRanges().Has(2) || !binding.ReservedRanges().Has(4) ||
+		!binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") {
+		t.Error("the former set list and UID map fields must remain reserved")
 	}
 	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
 		t.Error("policy_set_refs must remain field 5")
 	}
-	if refs := grant.Fields().ByName("role_set_refs"); refs == nil || refs.Number() != 5 {
-		t.Error("role_set_refs must remain field 5")
-	}
 }
 
-func TestStoredGrantPins(t *testing.T) {
+func TestStoredBindingPins(t *testing.T) {
 	uid := uuid.NewString()
 	id := &policyapi.IdentityRef{UID: uuid.NewString()}
 	binding := &policyapi.PolicyBinding{ObjectMeta: newPolicyMeta("test", "binding")}
 	binding.Spec.Subject.Identity = id
 	binding.Spec.ExpiresAt = &binding.CreationTimestamp
-	grant := &policyapi.ServiceAccountGrant{ObjectMeta: newPolicyMeta("test", "grant")}
-	grant.Spec.ServiceAccount = policyapi.ServiceAccountTarget{Namespace: "test", Name: "reader"}
-	grant.Spec.ExpiresAt = &grant.CreationTimestamp
 	for _, refs := range [][]policyapi.SetReference{
 		nil,
 		{{}},
@@ -859,16 +846,13 @@ func TestStoredGrantPins(t *testing.T) {
 		{{UID: uid}, {Name: "other", UID: uuid.NewString()}},
 	} {
 		binding.Spec.PolicySetRefs = refs
-		grant.Spec.RoleSetRefs = refs
-		for _, obj := range []policyObject{binding, grant} {
-			if _, err := marshalPolicy(obj); err == nil {
-				t.Fatalf("%T accepted invalid references: %+v", obj, refs)
-			}
+		if _, err := marshalPolicy(binding); err == nil {
+			t.Fatalf("%T accepted invalid references: %+v", binding, refs)
 		}
+
 	}
 	refs := []policyapi.SetReference{{UID: uid}, {UID: uuid.NewString()}, {UID: uid}}
 	binding.Spec.PolicySetRefs = refs
-	grant.Spec.RoleSetRefs = refs
 	for _, invalid := range []*policyapi.IdentityRef{{}, {UID: uuid.Nil.String()}, {Name: "old", UID: id.UID}} {
 		binding.Spec.Subject.Identity = invalid
 		if _, err := marshalPolicy(binding); err == nil {
@@ -876,14 +860,12 @@ func TestStoredGrantPins(t *testing.T) {
 		}
 	}
 	binding.Spec.Subject.Identity = id
-	for _, obj := range []policyObject{binding, grant} {
-		want, err := json.Marshal(obj)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := marshalPolicy(obj)
-		if err != nil || string(got) != string(want) {
-			t.Fatalf("%T storage format changed: got %s, %v; want %s", obj, got, err, want)
-		}
+	want, err := json.Marshal(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := marshalPolicy(binding)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("%T storage format changed: got %s, %v; want %s", binding, got, err, want)
 	}
 }

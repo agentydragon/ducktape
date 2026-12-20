@@ -130,7 +130,7 @@ message Kubernetes {
       }
     }
   }];
-  // Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.
+  // Namespace of the static proxy accounts. Retained for configuration compatibility.
   string accounts_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string = {
