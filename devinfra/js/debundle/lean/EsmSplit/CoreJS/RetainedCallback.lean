@@ -1,10 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.CallbackReader
+public import EsmSplit.CoreJS.Callback.CallbackReader
 public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.ScopeKernel
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

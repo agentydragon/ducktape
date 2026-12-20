@@ -3,9 +3,9 @@ module
 import Operations.Graph
 import Operations.Graph.Readback.Trace
 import Operations.PublicIdentity
-import EsmSplit.CoreJS.JobObservation
-import EsmSplit.CoreJS.Reachability
-import EsmSplit.CoreJS.SuspendingEquivalence
+import EsmSplit.CoreJS.Observation.JobObservation
+import EsmSplit.CoreJS.Footprint.Reachability
+import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
 import NativeJs.Input
 

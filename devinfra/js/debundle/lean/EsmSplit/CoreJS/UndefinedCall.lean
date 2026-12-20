@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.MachineExpression
+public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section

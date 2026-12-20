@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Initializer
-public import EsmSplit.CoreJS.MachineEnumBody
+public import EsmSplit.CoreJS.Machine.MachineEnumBody
 
 public section
 

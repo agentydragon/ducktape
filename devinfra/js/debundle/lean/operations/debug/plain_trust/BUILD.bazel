@@ -47,7 +47,7 @@ lean_proof_test(
     name = "alias_resolution_axioms_test",
     modules = [
         "AliasResolution",
-        "EsmSplit.CoreJS.ProgramLink",
+        "EsmSplit.CoreJS.Modules.ProgramLink",
     ],
     required_theorems = [
         "AliasResolution.reaches_cell",

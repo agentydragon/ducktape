@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Declaration
 public import Operations.Machine.ReadWindow
 public import Operations.Machine.Region
-public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 
 public section
 

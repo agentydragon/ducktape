@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.IntrinsicBudget
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Modules.LinkWorld
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 

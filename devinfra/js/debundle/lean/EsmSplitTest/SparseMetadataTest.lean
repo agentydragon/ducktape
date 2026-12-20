@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.SuspendingEquivalence
-public import EsmSplit.CoreJS.DeploymentPlacement
-public import EsmSplit.CoreJS.CheckedLink
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
+public import EsmSplit.CoreJS.Modules.DeploymentPlacement
+public import EsmSplit.CoreJS.Modules.CheckedLink
 public import Operations.Machine.Scope.Check
 
 @[expose] public section

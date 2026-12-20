@@ -2,7 +2,7 @@ module
 
 public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.CallIsolation
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 public import EsmSplit.CoreJS.VisibleFrame
 
 @[expose] public section

@@ -7,7 +7,7 @@ import Operations.Installed.Startup
 import Operations.PreparedReadback
 import Operations.Scalar.Startup
 import EsmSplit.ESTreeEmit
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations ModuleFiles AlignedScalarRows
 

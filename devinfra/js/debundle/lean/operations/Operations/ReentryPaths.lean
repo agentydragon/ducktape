@@ -2,8 +2,8 @@ module
 
 public import Operations.Machine.DirectCall
 public import Operations.TreePrefix
-public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.Callback.CallbackHandle
+public import EsmSplit.CoreJS.Modules.EntryExports
 
 @[expose] public section
 

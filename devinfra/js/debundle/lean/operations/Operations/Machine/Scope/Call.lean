@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.MachineArgumentFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
 public import Operations.Machine.Arguments
 
 @[expose] public section

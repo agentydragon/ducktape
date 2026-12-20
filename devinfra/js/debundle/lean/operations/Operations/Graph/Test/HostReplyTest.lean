@@ -2,8 +2,8 @@ module
 
 import Operations.Graph
 import Operations.Ordered.Execution
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Machine.Machine
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations

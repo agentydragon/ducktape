@@ -3,7 +3,7 @@ module
 import Operations.Graph
 import Operations.Graph.Readback.Trace
 import Operations.Schedule
-import EsmSplit.CoreJS.CheckedLink
+import EsmSplit.CoreJS.Modules.CheckedLink
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

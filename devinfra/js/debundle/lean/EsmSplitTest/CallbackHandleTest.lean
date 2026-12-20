@@ -1,8 +1,8 @@
 module
 
-import EsmSplit.CoreJS.CallbackHandle
+import EsmSplit.CoreJS.Callback.CallbackHandle
 import EsmSplit.CoreJS.ExternalCall
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 
 public section
 

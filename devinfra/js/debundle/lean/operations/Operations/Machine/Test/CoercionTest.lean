@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.Coercion
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

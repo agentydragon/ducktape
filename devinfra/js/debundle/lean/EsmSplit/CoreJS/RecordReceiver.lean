@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.FactoryScope
-public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 public import EsmSplit.CoreJS.PrefixReadShape
 
 public section

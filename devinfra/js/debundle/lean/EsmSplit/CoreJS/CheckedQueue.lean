@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.CheckpointRoots
-public import EsmSplit.CoreJS.MachineCallIsolation
-public import EsmSplit.CoreJS.MachineJobFrame
-public import EsmSplit.CoreJS.PrivateDrain
+public import EsmSplit.CoreJS.Machine.MachineCallIsolation
+public import EsmSplit.CoreJS.Machine.Frame.MachineJobFrame
+public import EsmSplit.CoreJS.Private.PrivateDrain
 import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section

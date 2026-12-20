@@ -5,9 +5,9 @@ import Operations.Graph.Realization
 import Operations.Startup.Transfer
 import Operations.LinkedExchange
 import Operations.ConstantCallPlacement
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

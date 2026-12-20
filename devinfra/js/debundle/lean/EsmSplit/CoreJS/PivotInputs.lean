@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivotStructure
-public import EsmSplit.CoreJS.TotalInitializerShape
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
+public import EsmSplit.CoreJS.Transformation.Initializer.TotalInitializerShape
 
 @[expose] public section
 

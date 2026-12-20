@@ -26,7 +26,7 @@ machine agreement at every budget.
    unaccounted assignments to imports. The [schedule](Operations/Schedule.lean)
    checks the entry namespace. `checkPublicExports` covers the other
    original modules. `GraphState.preservesPublicExports` preserves the
-   public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
+   public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
    The [display fixture](Operations/Display/Test/MoveTest.lean) consumes a saved
@@ -57,7 +57,7 @@ machine agreement at every budget.
    checks the staged file set, compares verbatim bytes before reusing a
    parse and reparses changed files. [`publish`](Operations/Main.lean)
    accounts for [written imports](Operations/LiteralWriterRoute.lean) and checks the
-   [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
+   [restored program](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean).
    With no stand-ins, [`SelectorRealization.stage`](Operations/Selector/Realization.lean)
    ties the same decoder result to original and printed declaration slots,
    freshness and routes. `SelectorRealization.checkRequests` compares each
@@ -276,7 +276,7 @@ the one-tick run nor the redirected import leaves a destination.
 For `const initial = 1`, move only `function write() { initial = 3; }`
 and export both. A call after initialization must throw `TypeError`
 and leave 1. With `let`, the original write succeeds and leaves 3.
-Keep the [import write check](../EsmSplit/CoreJS/ConstructedOutput.lean)
+Keep the [import write check](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean)
 until a rule covers initialization, every reachable write and the
 resulting exceptions on both sides. The spelling `const` alone cannot
 supply those premises.

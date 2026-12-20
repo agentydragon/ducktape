@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.Outer.Basic
 public import Operations.Ordered.Execution
-public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.Modules.OrderedLinks
 
 @[expose] public section
 

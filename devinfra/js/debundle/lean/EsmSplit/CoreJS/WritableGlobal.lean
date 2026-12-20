@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.MachineExpression
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Machine.MachineExpression
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.OwnDataRead
-public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.Host.HostProfile
 public import EsmSplit.CoreJS.Runtime.GlobalReference
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
 

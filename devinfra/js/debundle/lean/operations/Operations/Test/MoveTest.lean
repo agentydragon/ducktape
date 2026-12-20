@@ -13,10 +13,10 @@ import Operations.Graph
 import Operations.Graph.Trace
 import Operations.Deployment.Startup
 import EsmSplit.CoreJS.CollectionSite
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.Modules.EntryExports
+import EsmSplit.CoreJS.Modules.LinkedInput
 import EsmSplit.CoreJS.StableIntrinsicDescriptor
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
 

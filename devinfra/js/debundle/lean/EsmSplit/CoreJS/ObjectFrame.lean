@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Runtime.ClassOps

@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.Sites
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.PrivateDrain
+public import EsmSplit.CoreJS.Private.PrivateDrain
 
 @[expose] public section
 

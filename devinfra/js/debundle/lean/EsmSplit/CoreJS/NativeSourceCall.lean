@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 public section

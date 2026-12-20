@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.HostObservation
+public import EsmSplit.CoreJS.Callback.CallbackHandle
+public import EsmSplit.CoreJS.Footprint.Frame
+public import EsmSplit.CoreJS.Observation.HostObservation
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Definition
 public import EsmSplit.CoreJS.Runtime.HostInteraction
 

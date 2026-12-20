@@ -1,12 +1,12 @@
 module
 
-public import EsmSplit.CoreJS.DeploymentPlacement
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.DeploymentPlacement
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.PrimitiveRhs
 public import EsmSplit.CoreJS.SplitFootprints
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 public import EsmSplit.CoreJS.StatementSummary
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 public import EsmSplit.Split
 public import Operations.Ordered.Placement
 

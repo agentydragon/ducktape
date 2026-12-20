@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ProgramLink
+import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment

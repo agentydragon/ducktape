@@ -2,10 +2,10 @@ module
 
 public import Operations.Graph
 public import Operations.Rename
-public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Modules.ConstructedOutput
+public import EsmSplit.CoreJS.Modules.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 public import EsmSplit.ESTreeUnits
 public import NativeJs.Resolve
 

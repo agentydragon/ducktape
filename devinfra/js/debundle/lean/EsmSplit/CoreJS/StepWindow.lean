@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RegionFrame
+public import EsmSplit.CoreJS.Footprint.RegionFrame
 
 public section
 

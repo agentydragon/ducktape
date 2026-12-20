@@ -4,8 +4,8 @@ import Operations.Graph.Realization
 import Operations.NormalExport
 import Operations.PlacementIntent
 import Operations.Reference
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Modules.ConstructedOutput
+import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

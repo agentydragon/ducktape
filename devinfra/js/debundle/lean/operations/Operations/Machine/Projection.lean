@@ -1,12 +1,12 @@
 module
 
 public import Operations.Machine.Initializer
-public import EsmSplit.CoreJS.CellsAgree
-public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.MachineStableIntrinsic
+public import EsmSplit.CoreJS.Footprint.CellsAgree
+public import EsmSplit.CoreJS.Host.HostPromise
+public import EsmSplit.CoreJS.Machine.MachineStableIntrinsic
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
-import EsmSplit.CoreJS.HostAdmission
+import EsmSplit.CoreJS.Host.HostAdmission
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section

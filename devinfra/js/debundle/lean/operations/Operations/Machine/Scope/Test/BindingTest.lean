@@ -1,7 +1,7 @@
 module
 
 import Operations.Ordered.Execution
-import EsmSplit.CoreJS.UnitMatch
+import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 open CoreJS EsmSplit.Approaches.Operations
 

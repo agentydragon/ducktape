@@ -74,7 +74,7 @@ Installing a throwing inherited `key` or `ref` getter before the call changes a 
 result into a `RangeError`. The missing-property rule proves lookup on the live receiver
 and its null-terminated prototype. The component still needs proofs for the linked callee,
 the remaining operations in its body and the outer icon factory.
-[Lookup proofs](../../EsmSplit/CoreJS/PropertyReadFootprint.lean) ·
+[Lookup proofs](../../EsmSplit/CoreJS/Footprint/PropertyReadFootprint.lean) ·
 [JSX phase regression](../../integration/excalidraw/icon_jsx_footprint_test.mjs)
 
 ### 2. Function facts

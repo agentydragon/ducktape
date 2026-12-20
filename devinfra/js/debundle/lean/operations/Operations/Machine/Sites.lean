@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Checkpoint
 public import Operations.Machine.Segments
 public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.MachineArgumentRead
+public import EsmSplit.CoreJS.Machine.MachineArgumentRead
 
 @[expose] public section
 

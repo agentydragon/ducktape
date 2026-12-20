@@ -8,7 +8,7 @@ public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.KeyLookup
-public import EsmSplit.CoreJS.MachineCallIsolation
+public import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 @[expose] public section
 

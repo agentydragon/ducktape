@@ -1,9 +1,9 @@
 module
 
 import Operations.SemanticCut
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior
 

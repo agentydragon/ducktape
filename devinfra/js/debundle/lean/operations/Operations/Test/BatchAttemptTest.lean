@@ -1,7 +1,7 @@
 module
 
 import Operations.Graph
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

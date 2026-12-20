@@ -1,9 +1,9 @@
 module
 
 import EsmSplit.CoreJS.ExternalCall
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.SplitFootprints
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 import EsmSplit.CoreJS.ThrowingRegistration
 import EsmSplit.Split
 

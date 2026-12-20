@@ -2,7 +2,7 @@ module
 
 import Operations.Installed.Exact
 import Operations.Ordered.Placement
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

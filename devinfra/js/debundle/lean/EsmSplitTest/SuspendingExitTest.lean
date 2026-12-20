@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.JobObservation
-import EsmSplit.CoreJS.SuspendingEquivalence
+import EsmSplit.CoreJS.Observation.JobObservation
+import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine.Suspending
 open CoreJS.LinkedBehavior.JobObservation (Exit Retained savedByAwait snapshot)

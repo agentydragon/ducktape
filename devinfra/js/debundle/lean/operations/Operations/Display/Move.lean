@@ -3,8 +3,8 @@ module
 public import Operations.Display.Writer
 public import Operations.Graph
 public import Operations.Rename
-public import EsmSplit.CoreJS.EntryExports
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Modules.EntryExports
+public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 @[expose] public section
 

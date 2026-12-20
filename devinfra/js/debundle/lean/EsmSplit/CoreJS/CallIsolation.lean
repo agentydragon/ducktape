@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HeapAccess
+public import EsmSplit.CoreJS.Footprint.HeapAccess
 
 @[expose] public section
 

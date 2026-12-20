@@ -9,7 +9,7 @@ import Operations.Selector.Resolution
 import Operations.Selector.Output
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input

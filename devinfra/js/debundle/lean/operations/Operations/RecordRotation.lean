@@ -3,7 +3,7 @@ module
 public import Operations.Machine.PrivateReset
 public import Operations.Reached.Record
 public import Operations.JointPlacementMachine
-public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.Footprint.PropertyReadFootprint
 
 public section
 

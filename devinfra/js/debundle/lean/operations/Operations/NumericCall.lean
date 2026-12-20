@@ -4,7 +4,7 @@ public import Operations.Machine.Projection
 public import Operations.NullaryWriter
 public import EsmSplit.CoreJS.FunctionEntryTransport
 import EsmSplit.CoreJS.SuspendingFuel
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
 

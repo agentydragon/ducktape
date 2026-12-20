@@ -4,7 +4,7 @@ public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.RetainedCallback
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

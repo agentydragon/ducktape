@@ -1,8 +1,8 @@
 module
 
 import Operations.PublicIdentity
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Machine.Machine
 
 public section
 

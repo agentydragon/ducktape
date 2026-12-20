@@ -1,8 +1,8 @@
 module
 
 public import Operations.Machine.DirectCall
-public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Callback.CallbackHandle
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.VisibleCallback
 
 @[expose] public section

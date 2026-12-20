@@ -1,7 +1,7 @@
 module
 
 import Operations.TraceObservation
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Modules.LinkWorld
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation EsmSplit.Approaches.Operations
 

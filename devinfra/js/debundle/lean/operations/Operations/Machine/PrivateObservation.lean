@@ -1,8 +1,8 @@
 module
 
 public import Operations.Machine.Private
-public import EsmSplit.CoreJS.RegionFrame
-public import EsmSplit.CoreJS.PrivateRoot
+public import EsmSplit.CoreJS.Footprint.RegionFrame
+public import EsmSplit.CoreJS.Private.PrivateRoot
 public import EsmSplit.CoreJS.CheckedQueue
 import EsmSplit.CoreJS.KeyLookup
 

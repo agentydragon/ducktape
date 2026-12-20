@@ -4,9 +4,9 @@ public import Operations.Machine.Checkpoint
 public import Operations.Machine.Exchange
 public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.EntryExports
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Modules.EntryExports
+public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

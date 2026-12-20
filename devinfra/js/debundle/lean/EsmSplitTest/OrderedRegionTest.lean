@@ -1,9 +1,9 @@
 module
 
-import EsmSplit.CoreJS.CheckedLink
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Modules.CheckedLink
+import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.SplitFootprints
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.Split
 
 open CoreJS CoreJS.LinkedBehavior

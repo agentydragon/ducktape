@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.Lowering.FromESTree
 public import EsmSplit.CoreJS.OpaqueContext
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.Syntax

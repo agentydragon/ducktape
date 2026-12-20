@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ModuleFiles
 public import NativeJs.ConstructorSites
 public import Hash.Sha256.Fast

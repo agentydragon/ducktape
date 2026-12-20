@@ -2,9 +2,9 @@ module
 
 public import Operations.Machine.Projection
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.CellsAgree
+public import EsmSplit.CoreJS.Footprint.CellsAgree
 public import EsmSplit.CoreJS.FunctionEntry
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
 

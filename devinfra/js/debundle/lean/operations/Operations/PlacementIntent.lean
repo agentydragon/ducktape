@@ -1,8 +1,8 @@
 module
 
 public import Operations.Move
-public import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Modules.DeploymentPlacement
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 public section
 

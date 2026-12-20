@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 
 open CoreJS
 

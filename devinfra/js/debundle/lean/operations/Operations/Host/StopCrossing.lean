@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Host.HostPromise
 public import Operations.NormalExport
 public import Operations.TraceObservation
 

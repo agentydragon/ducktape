@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.AllocationShape
-public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 public import EsmSplit.CoreJS.StableIntrinsicRecognition
-public import EsmSplit.CoreJS.StringInitializerShape
+public import EsmSplit.CoreJS.Transformation.Initializer.StringInitializerShape
 
 @[expose] public section
 

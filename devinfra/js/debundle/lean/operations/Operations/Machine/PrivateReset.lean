@@ -6,8 +6,8 @@ public import Operations.Machine.Object
 public import Operations.Machine.Region
 public import Operations.Machine.Scope.Check
 public import EsmSplit.CoreJS.CheckpointRoots
-public import EsmSplit.CoreJS.LinkedPivotStructure
-public import EsmSplit.CoreJS.MachineCallIsolation
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
+public import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 @[expose] public section
 

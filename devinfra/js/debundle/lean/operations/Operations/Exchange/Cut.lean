@@ -2,9 +2,9 @@ module
 
 public import Operations.Graph.Trace
 public import Operations.LinkedExchange
-public import EsmSplit.CoreJS.OrderedLinks
-public import EsmSplit.CoreJS.StateMatch
-public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.Modules.OrderedLinks
+public import EsmSplit.CoreJS.Equivalence.StateMatch
+public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 @[expose] public section
 

@@ -1,7 +1,7 @@
 module
 
 public import EsmSplitTest.SparseMetadataTest
-public import EsmSplit.CoreJS.MachineJob
+public import EsmSplit.CoreJS.Machine.MachineJob
 
 public section
 

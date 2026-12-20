@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.SplitScopes
 
 @[expose] public section

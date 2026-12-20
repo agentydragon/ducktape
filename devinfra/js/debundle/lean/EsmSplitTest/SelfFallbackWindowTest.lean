@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Machine
-meta import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
+meta import EsmSplit.CoreJS.Machine.Machine
 
 open CoreJS
 

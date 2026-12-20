@@ -2,8 +2,8 @@ module
 
 public import Operations.Machine.Declaration
 public import Operations.Machine.Region
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.MachineExpression
+public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.SuspendingFuel
 
 public section

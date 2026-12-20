@@ -3,7 +3,7 @@ module
 public import Operations.Graph
 public import Operations.Startup.Checkpoint
 public import Operations.UnitTrace
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 public import EsmSplit.Lower
 
 public section

@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.Outer.TerminalExport
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations

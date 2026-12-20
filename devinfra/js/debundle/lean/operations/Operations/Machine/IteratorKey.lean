@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocationShape
-public import EsmSplit.CoreJS.MachineStableIntrinsic
+public import EsmSplit.CoreJS.Machine.MachineStableIntrinsic
 
 public section
 

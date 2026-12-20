@@ -1,8 +1,8 @@
 module
 
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.NestedCallback
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 public section
 

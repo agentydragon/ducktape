@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.MachineFuel
-public import EsmSplit.CoreJS.MachineJob
+public import EsmSplit.CoreJS.Machine.MachineFuel
+public import EsmSplit.CoreJS.Machine.MachineJob
 
 @[expose] public section
 

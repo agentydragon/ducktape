@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ProgramLink
+import EsmSplit.CoreJS.Modules.ProgramLink
 import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Definition
 import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 

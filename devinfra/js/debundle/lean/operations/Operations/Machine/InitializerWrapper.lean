@@ -1,9 +1,9 @@
 module
 
 public import Operations.Machine.Scope.Basic
-public import EsmSplit.CoreJS.InitializerClosure
-public import EsmSplit.CoreJS.MachineExpression
-import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Transformation.Initializer.InitializerClosure
+public import EsmSplit.CoreJS.Machine.MachineExpression
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

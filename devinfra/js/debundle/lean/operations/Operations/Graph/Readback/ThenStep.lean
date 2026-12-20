@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.MachineJob
+public import EsmSplit.CoreJS.Machine.MachineJob
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 public import Operations.Graph.Readback.Trace
 public import Operations.UnitTrace

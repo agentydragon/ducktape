@@ -9,7 +9,7 @@ import Operations.Graph.Readback.Continuation
 import Operations.Graph.Readback.Delivery
 import Operations.Graph.Readback.JobPrefix
 import Operations.Graph.Readback.Completion
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

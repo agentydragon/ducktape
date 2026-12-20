@@ -1,8 +1,8 @@
 module
 
 public import Operations.LiveClosureSource
-public import EsmSplit.CoreJS.OrderedLinks
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Modules.OrderedLinks
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

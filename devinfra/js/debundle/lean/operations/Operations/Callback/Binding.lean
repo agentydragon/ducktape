@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.EntryExports
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Callback.CallbackHandle
+public import EsmSplit.CoreJS.Modules.EntryExports
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

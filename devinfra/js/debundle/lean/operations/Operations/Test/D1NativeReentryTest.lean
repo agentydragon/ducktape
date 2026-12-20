@@ -4,7 +4,7 @@ public import Operations.Callback.Queue
 public import Operations.SuspendExchange
 import Operations.Graph.Trace
 import Operations.Rename
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
 

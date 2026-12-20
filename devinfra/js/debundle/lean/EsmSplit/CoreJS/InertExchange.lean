@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.StateImage
 
 public section

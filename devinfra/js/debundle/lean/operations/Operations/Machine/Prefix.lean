@@ -7,7 +7,7 @@ public import Operations.Machine.BaseClass
 public import Operations.Machine.Object
 public import Operations.Machine.LiteralBudget
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

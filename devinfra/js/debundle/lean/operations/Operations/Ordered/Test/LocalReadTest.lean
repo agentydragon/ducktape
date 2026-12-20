@@ -1,7 +1,7 @@
 module
 
 import Operations.Ordered.Machine
-import EsmSplit.CoreJS.UnitMatch
+import EsmSplit.CoreJS.Equivalence.UnitMatch
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

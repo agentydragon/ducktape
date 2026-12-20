@@ -5,7 +5,7 @@ public import Operations.Machine.Reduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.FreshCell
 public import EsmSplit.CoreJS.RegExpFactoryRuntime
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

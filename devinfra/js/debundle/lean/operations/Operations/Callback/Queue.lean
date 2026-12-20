@@ -1,8 +1,8 @@
 module
 
 public import Operations.Callback.Simulation
-public import EsmSplit.CoreJS.JobSimulation
-import EsmSplit.CoreJS.InteractionLaws
+public import EsmSplit.CoreJS.Equivalence.JobSimulation
+import EsmSplit.CoreJS.Observation.InteractionLaws
 
 @[expose] public section
 

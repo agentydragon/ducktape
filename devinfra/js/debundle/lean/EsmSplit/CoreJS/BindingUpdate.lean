@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.CellsAgree
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.CellsAgree
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.RegionLocal
 
 @[expose] public section

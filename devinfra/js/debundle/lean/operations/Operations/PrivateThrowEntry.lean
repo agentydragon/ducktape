@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.Segments
 public import EsmSplit.CoreJS.CheckpointRoots
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

@@ -4,8 +4,8 @@ public import Operations.Graph.Trace
 public import Operations.Machine.Checkpoint
 public import Operations.Machine.Projection
 public import Operations.PublicIdentity
-public import EsmSplit.CoreJS.MachineJob
-import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Machine.MachineJob
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

@@ -6,7 +6,7 @@ public import Operations.Reference
 public import Operations.Startup.Transfer
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.ShowVal
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 public section
 

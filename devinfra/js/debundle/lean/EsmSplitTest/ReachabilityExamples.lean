@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.ReadOnceWorld
 public import EsmSplit.CoreJS.Request.ConversationFrame
 import Std.Data.String.ToNat

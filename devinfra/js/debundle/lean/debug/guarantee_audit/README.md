@@ -9,7 +9,7 @@ some checks. Do not treat its stop counts or individual stop causes as current.
 ## Current guarantee
 
 The [specification](../../SPEC.md#acceptance) describes the guarantee and its
-limits. The [machine relation](../../EsmSplit/CoreJS/SuspendingEquivalence.lean)
+limits. The [machine relation](../../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)
 at `endings` compares normal results and user throws. If both programs
 stop or exhaust every budget, it places no constraint on their preceding
 effects. [`preserves_of_noVerdict`](GuaranteeAudit/Vacuity.lean) proves

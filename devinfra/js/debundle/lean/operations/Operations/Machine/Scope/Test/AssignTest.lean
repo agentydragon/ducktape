@@ -2,7 +2,7 @@ module
 
 import Operations.Machine.Scope.Assign
 import Operations.Machine.Scope.Check
-import EsmSplit.CoreJS.UnitMatch
+import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope

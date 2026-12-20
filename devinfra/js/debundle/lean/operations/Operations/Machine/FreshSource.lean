@@ -3,8 +3,8 @@ module
 public import Operations.Machine.CallBoundary
 public import Operations.Source.Allocation
 public import Operations.Source.Method
-import EsmSplit.CoreJS.MachineCall
-import EsmSplit.CoreJS.MachineExpression
+import EsmSplit.CoreJS.Machine.MachineCall
+import EsmSplit.CoreJS.Machine.MachineExpression
 
 @[expose] public section
 
