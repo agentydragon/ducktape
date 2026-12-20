@@ -2371,6 +2371,13 @@ now protects the input regions as well as the destination. In
 cannot change the projected property. The write `seed.value = 5`
 reaches the protected region and prevents the move.
 
+When the requested row cannot move by a declaration rule, try
+the reverse order. For `var first = 2; var second = 3; report(1)`,
+start from the candidate with the call first. Advance each declaration
+over the call, preserving their order and checking the prefix reached
+by each move. The inverse gives the requested observation. With
+`report(second)` instead, the second declaration fails isolation.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

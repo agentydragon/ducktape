@@ -181,12 +181,13 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
-private def batch (source : String) (ids : List Nat) (expected : Bool) : IO Unit := do
+private def batch (source : String) (ids : List Nat) (expected : Bool)
+    (imports : List String := []) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
-  let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared []⟩]
+  let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared imports⟩]
   let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
   let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
   let incoming := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
@@ -207,6 +208,9 @@ private def memberAcrossArray : IO Unit := do
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
+  let prefixRows := "var first = 2; var second = 3; "
+  batch (prefixRows ++ "report(1); console.log(first,second);") [2] true
+  batch (prefixRows ++ "report(second); console.log(first,second); export { second };") [2] false ["entry.mjs"]
   let inputs := "report(0); var first = 2; var second = 3; "
   let values := "var rows = [first,second]; console.log(rows);"
   batch (inputs ++ "report(1); " ++ values) [1,2,4] true
