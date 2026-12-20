@@ -187,6 +187,9 @@ public def main : IO Unit := do
   for kind in ["const", "var"] do
     insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
       kind ++ " first = () => second(); " ++ kind ++ " second = () => 'v'; console.log(first());") [1,2]
+    insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
+      kind ++ " first = () => second(); " ++ kind ++ " middle = [1]; " ++
+      kind ++ " second = () => 'v'; console.log(first(), middle);") [1,3]
   for form in ["class X", "const X = class", "let X = class Inner", "var X = class"] do
     insertion ("const log = []; function note(v) { log.push(v); return v; } " ++
       "class Base { m() { return 'base'; } static s() { return 's'; } } " ++

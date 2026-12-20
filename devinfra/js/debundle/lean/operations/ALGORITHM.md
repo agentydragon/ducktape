@@ -1713,6 +1713,16 @@ this smaller set for both the returning and abrupt cases.
 [Capture controls](capture_group_test.mjs) distinguish an independent
 effect from a call that reads or writes the captured binding early.
 
+If `middle = [1]` stays behind between the functions, first move
+`first` over the effect. In that reached state check all statements
+left behind, including the effect, for access to **either** private
+binding. [The sequence proof](Operations/RotationObservation.lean)
+then advances `second` over the whole window. Each returning statement
+carries the same accessibility and checkpoint conditions forward; a
+throw or stop ends the comparison at its own visible snapshot. The
+[certificate test](Operations/ReachedFieldsTest.lean) covers both
+`const` and `var`, with and without the intervening declaration.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful
