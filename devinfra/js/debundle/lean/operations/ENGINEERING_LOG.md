@@ -723,7 +723,7 @@ rules out a shared stop at any budgets and refutes `upToStop` in one
 admitted world. The spread control has no queued work and its private
 allocation leaves the stop snapshot unchanged.
 
-The [exit tests](../SuspendingExitTest.lean) also put a reader behind
+The [exit tests](../EsmSplitTest/SuspendingExitTest.lean) also put a reader behind
 another job. A throwing `then` getter queues a rejection whose catch reads
 the changed binding. Removing the reader from the queue leaves the
 handler in the heap but removes the direct capture. These checks give
@@ -1047,7 +1047,7 @@ lookup separately.
 the conversation after converting one argument with an undefined
 receiver. [Startup](Operations/CallbackStartup.lean) and the
 [linked call](Operations/Machine/DirectCall.lean) still establish the
-route and remaining budget. The [regression](../CallbackHandleTest.lean)
+route and remaining budget. The [regression](../EsmSplitTest/CallbackHandleTest.lean)
 seeds the table with a duplicate, echoes the original object, throws a
 new one and returns the original through the older alias. The
 [open-call proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/HostDispatch.lean) uses the same
@@ -1250,7 +1250,7 @@ reachable from the CLI.
 `OpenCall` is the last direct importer of `DirectCallSchedule`.
 Count executions separately. At `d1f0a6faef`, searching only for bare
 `runUnits` in `operations/Operations/*Test.lean` found 17 calls. The
-four `runUnit` calls in [InitializerCallBodyTest](../InitializerCallBodyTest.lean)
+four `runUnit` calls in [InitializerCallBodyTest](../EsmSplitTest/InitializerCallBodyTest.lean)
 bring that to 21. [Removing two prefix runs](https://github.com/agentydragon/ducktape/pull/26107)
 left 19 at `e0da4f3b18`: initializers (4), machine exchange (2),
 property reads (4), reached fields (2), record rotation (3), record

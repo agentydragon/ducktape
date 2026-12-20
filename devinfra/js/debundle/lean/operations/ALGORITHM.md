@@ -94,7 +94,7 @@ then transfers the normal source checkpoint and its FIFO drain at the
 chosen bound.
 
 A changed linked environment needs a scope proof at the tick being compared.
-For example, the [sparse placement](../SparseMetadataTest.lean) adds a second
+For example, the [sparse placement](../EsmSplitTest/SparseMetadataTest.lean) adds a second
 import name for the same live cell. The logging statement still reads `x`.
 `ScopedStmt.exec` uses agreement on that read at the original budget, so
 the comparison includes exhaustion as well as completion. An assignment
@@ -103,7 +103,7 @@ whole environment in the frame that will write the reply.
 [The suspension control](Operations/Machine/Scope/Test/StatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
-The graph and [retry](../RetrierPendingTest.lean)
+The graph and [retry](../EsmSplitTest/RetrierPendingTest.lean)
 fixtures resolve exports through [the linker](../EsmSplit/CoreJS/CheckedLink.lean)
 and compare the cells reached by the machine. Scope and initializer
 controls call [the unit matcher](../EsmSplit/CoreJS/UnitMatch.lean)
@@ -111,7 +111,7 @@ and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [mo
 checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
 `new Map()` before and after mutation in the machine trace.
 
-The [initializer wrapper test](../InitializerCallBodyTest.lean) checks
+The [initializer wrapper test](../EsmSplitTest/InitializerCallBodyTest.lean) checks
 isolation of the private row and [the actual closure](../EsmSplit/CoreJS/InitializerClosure.lean)
 before running both declarations. Compare the machine result and state
 after installing only the private row in the source result. This includes
@@ -126,13 +126,13 @@ machine frames. The replacement proves export address agreement in every
 linked world, and equality of projected machine results for the probe and
 empty display. Both runs must finish or stop at the given bound.
 `CheckedInitializer.above` extends that comparison to larger budgets;
-[the chain test](../InitializerChainTest.lean) projects two rows in reverse
+[the chain test](../EsmSplitTest/InitializerChainTest.lean) projects two rows in reverse
 order and rejects two exhausted runs. Publication still requires
 [completed machine startup](Operations/InitializerOutput.lean).
 
-The [private suffix test](../PrivateFrameTest.lean) checks the captured
+The [private suffix test](../EsmSplitTest/PrivateFrameTest.lean) checks the captured
 bindings of each linked statement via `unitEnvOk`. The
-[private prefix test](../PrivatePrefixTest.lean) compares the reached
+[private prefix test](../EsmSplitTest/PrivatePrefixTest.lean) compares the reached
 callee, argument, state and suffix at dispatch. For a numeric argument,
 [compare the reached results](Operations/Machine/PrivateNumeric.lean)
 at the actual remaining budgets: `2` and `1 + 1` agree at 100 ticks,
@@ -1456,7 +1456,7 @@ checks the [reached receiver](Operations/ReachedRecord.lean), not just
 the value at the property. The [machine projection](Operations/Machine/Projection.lean)
 keeps the original operands and their transition costs. Matching values
 at a large budget cannot justify a substitution at smaller budgets.
-[The budget test](../ProjectionBudgetTest.lean) folds a string addition:
+[The budget test](../EsmSplitTest/ProjectionBudgetTest.lean) folds a string addition:
 at four ticks the literal finishes and the addition runs out of fuel.
 At 32 ticks both initialize the same linked export.
 
@@ -2387,7 +2387,7 @@ raw throw. Rolling back either write would break the next `Reading`.
 The recursive evaluator and depth-indexed schedule proofs have been
 removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked
 units and drains the job queue. The [guarantee audit](../debug/guarantee_audit/README.md)
-and [sparse schedule controls](../SparseMetadataPaddingTest.lean)
+and [sparse schedule controls](../EsmSplitTest/SparseMetadataPaddingTest.lean)
 now check the same execution model as the CLI. [Split linking](../EsmSplit/CoreJS/SplitScopes.lean)
 and [placement](Operations/OrderedPlacement.lean) remain separate from
 the proof of execution.
@@ -2398,7 +2398,7 @@ bounds needed for the second. The FIFO and retained-frame proofs still
 check the actual allocated handlers. Object identity, strict arguments
 and WeakSet proofs use the shared allocation frame.
 
-The [custom move](../CustomMoveExample.lean) swaps two Boolean expression
+The [custom move](../EsmSplitTest/CustomMoveExample.lean) swaps two Boolean expression
 statements even though the generic syntax test refuses the inversion.
 [Linked scopes](../EsmSplit/CoreJS/SplitScopes.lean) give both statements
 their original IDs in the requested order. The machine proof compares
@@ -2408,11 +2408,11 @@ The [guarantee audit](../debug/guarantee_audit/README.md) compares
 machine runs. A missing import and an infinite loop agree on normal
 results and user throws. Only the import reaches a stop. A missing
 binding and a user throw of the same message have different exits.
-The [reachability examples](../ReachabilityExamples.lean) exercise the
+The [reachability examples](../EsmSplitTest/ReachabilityExamples.lean) exercise the
 machine call and construction functions, including reuse of a handed
 object through two bindings.
 
-[Padding a sparse schedule](../SparseMetadataPaddingTest.lean) with a
+[Padding a sparse schedule](../EsmSplitTest/SparseMetadataPaddingTest.lean) with a
 trailing empty block preserves the live address of `x` but adds a heap
 region. At two machine ticks the declaration finishes and the block
 exhausts the budget. At eight ticks both finish with different states.
@@ -2421,7 +2421,7 @@ The proofs use the actual links and the machine's empty job drain.
 
 The [exchange cut](Operations/ExchangeCut.lean) checks the unchanged
 tail with [unit matching](../EsmSplit/CoreJS/UnitMatch.lean). It compares
-captures as well as IDs and syntax. The [budget control](../ProjectionBudgetTest.lean)
+captures as well as IDs and syntax. The [budget control](../EsmSplitTest/ProjectionBudgetTest.lean)
 uses the machine projection to propose a string literal, then restores
 the original row when the other side did not fold it. At four ticks the
 literal finishes while the original addition exhausts its budget.
@@ -2431,15 +2431,15 @@ checks placement, then compares linked starts and requires machine
 evidence for the scopes of the active rows. At one tick it checks the
 original first actions, including inert declarations. Equal states before
 jobs give equal results after the drain at every budget. This also supplies
-the normal-completion guarantee. The [constructor fixture](../OrderPreservingSplitTest.lean)
+the normal-completion guarantee. The [constructor fixture](../EsmSplitTest/OrderPreservingSplitTest.lean)
 uses that same comparison for source IDs 0 and 2, checks the partial state
 after an unbound read, and rejects an export redirected to another cell
 that holds 42.
 
 [Statement footprints and order](../EsmSplit/CoreJS/SplitFootprints.lean)
 depend on the plan and the syntax of each linked declaration. Both the
-[ordered split](../OrderedRegionTest.lean) and the
-[retained reader](../HostDispatchClientTest.lean) check these premises
+[ordered split](../EsmSplitTest/OrderedRegionTest.lean) and the
+[retained reader](../EsmSplitTest/HostDispatchClientTest.lean) check these premises
 before running the machine. The ordered split checks the exported
 result cell and partial state after a throw, and rejects a reversed
 provider order even when the same statements are present.
