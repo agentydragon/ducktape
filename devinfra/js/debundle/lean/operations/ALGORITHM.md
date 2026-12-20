@@ -2138,6 +2138,11 @@ checked artifact.
 For [a dense spread crossing a hook](fixtures/array_spread/reacquired.mjs),
 check each source array in the store reached by the earlier declarations.
 The hook must be unable to reach the source binding or the array.
+For a local hook that appends to `events`, protect the destination and
+the regions of the names captured by the array expression. Check each
+read against this set and the hook's capabilities against its complement.
+The hook can change `events` if it has no path from there into a protected
+region.
 Check the native iterator and its `next` method, and require the
 native array iteration promise to seal both prototype descriptors
 across the hook. Reserve enough machine steps for every index and

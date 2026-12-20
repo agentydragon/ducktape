@@ -203,6 +203,9 @@ public def main : IO Unit := do
     "(Kind || {}); export { Kind };") [1]
     [.objectPrototypeOwnAbsent "low", .objectPrototypeOwnAbsent "0", .objectPrototypeOwnAbsent "high",
       .objectPrototypeOwnAbsent "4.5", .ecmascript]
+  insertion ("export const events = []; function hook(...args) { events.push(args); } " ++
+    "hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [3,4] [.nativeArrayIteration]
   insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
     "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
   insertion ("const table = { first: '__proto__', second: 'two' }; " ++
