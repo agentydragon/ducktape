@@ -287,14 +287,29 @@ def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option A
       fun w hw d n f t ran id => Reads.conditional (test.after w hw d n f t ran id)
         (by rw [eq]; rfl) (Reads.literal hit)⟩
   | .get (.var root) (.str (.text key)) => do
-    let some addr := a | none
+    let addr ← match a with
+      | some a => some a
+      | none => do
+        let cell ← env.vars.lookup root
+        let some ⟨some (.obj a),_⟩ := s.cellAt cell | none
+        pure a
     let some f := ReachedRecord.field? s addr env root key |
       return (← missing? ps s addr u env root key).1
-    if ok : f.cell.region = addr.region ∧ addr.region ≠ 0 ∧
-        accessOk s [] (outsideRegion addr.region) ∧ MachinePrivateReset.safe addr.region u then
+    guard f.value.primitive?.isSome
+    let .isTrue same := (inferInstance : Decidable (f.cell.region = addr.region ∧ addr.region ≠ 0)) | none
+    if ok : accessOk s [] (outsideRegion addr.region) ∧ MachinePrivateReset.safe addr.region u then
       return ⟨f.value, 5, fun w _ d => readKeptField (t := linkState w d s) f rfl rfl,
-        fun _ _ _ n _ _ ran => readAfterStatement f ok.1 ok.2.1 ok.2.2.1 ok.2.2.2 n ran⟩
-    else none
+        fun _ _ _ n _ _ ran => readAfterStatement f same.1 same.2 ok.1 ok.2 n ran⟩
+    else
+      let .isTrue hidden := (inferInstance : Decidable (u.id + 1 ≠ addr.region ∧
+        accessOk s [] (MachinePrivateReset.reachable u) ∧
+        (u.env.capture u.stmt.free).nodes.all (MachinePrivateReset.reachable u) ∧
+        MachineScope.supported u.stmt)) | none
+      return ⟨f.value, 5, fun w _ d => readKeptField (t := linkState w d s) f rfl rfl,by
+        intro w _ d n flow t ran
+        have kept := MachinePrivateReset.keptPrivate (s := linkState w d s) same.2 hidden.1 hidden.2.1
+          hidden.2.2.1 hidden.2.2.2 n ran
+        exact readKeptField f (kept.cells f.cell same.1) (kept.objects addr rfl)⟩
   | .binary .mul (.num k) (.var x) => do
     let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
     if ok : cell.region ≠ 0 ∧ accessOk s [] (outsideRegion cell.region) ∧

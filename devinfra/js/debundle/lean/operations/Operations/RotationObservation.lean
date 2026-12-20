@@ -146,7 +146,20 @@ def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) 
         (Machine.runUnits (n+2) (rows ++ [call]) (linkState w d s))))
   | [] => some ⟨0,⟨fun _ _ _ _ _ => .refl _⟩⟩
   | row :: tail => do
-    guard (row.stmt matches .decl .const ..)
+    if row.stmt matches .decl .var _ (.obj _) | .decl .var _ (.func _) | .decl .var _ (.num _) then
+      let h ← crossing? s call row
+      let ⟨cost,⟨rest⟩⟩ ← series? ps call h.supplier.mid tail
+      return ⟨max h.supplier.ticks cost,⟨by
+        intro w hw d n enough
+        have one : SameAt (Machine.runUnits (n+2) ([call,row] ++ tail) (linkState w d s))
+            (Machine.runUnits (n+2) ([row,call] ++ tail) (linkState w d s)) := by
+          rw [MachineExchange.append, MachineExchange.append]
+          exact (h.rows w d n (by omega)).bind _
+        simp only [List.cons_append, List.nil_append] at one
+        apply one.trans
+        have run := h.supplier.run w d (n+2) (by omega)
+        simp only [List.cons_append, cons _ row, M.bind_apply, run]
+        exact rest w hw d n (by omega)⟩⟩
     let h ← dependentWrite? ps s none call row
     let ⟨cost,⟨rest⟩⟩ ← series? ps call {s.assign h.dest h.value with region := 0} tail
     return ⟨max h.ticks cost,⟨by

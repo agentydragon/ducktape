@@ -1662,6 +1662,17 @@ when reading that field. The selected value must still be primitive.
 The [extraction test](Operations/ReachedFieldsTest.lean)
 checks this with a closure that captures the record itself.
 
+For a sequence such as `sizes`, `weights`, `pick = key => sizes[key]`,
+`scale`, `chosen = sizes.large` and another record with four reads,
+compose these crossings at the state reached after each declaration.
+The ten-declaration test checks each prefix and the final script.
+The reference from `pick` to `sizes` crosses regions, but neither is
+visible to `report`. [The frame proof](Operations/MachinePrivateReset.lean)
+checks the call's captured bindings and all outgoing edges from the
+global and call regions. If these stay within those regions, the call
+preserves both the private binding and the object used by Get. A call
+that captures the moved record fails this check.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful

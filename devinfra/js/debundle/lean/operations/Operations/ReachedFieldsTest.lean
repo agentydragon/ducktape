@@ -146,7 +146,30 @@ private def strings : IO Unit := do
   let some c := label.env.vars.lookup "label" | throw (IO.userError "missing string binding")
   unless t.cellAt c == some ⟨some (.str "[item]:item"),false⟩ do throw (IO.userError "wrong derived string")
 
+/-- The closure stored in pick refers to sizes. It is unreachable from
+report, even though it lies outside the sizes region. -/
+private def series : IO Unit := do
+  let source := "report('sizes'); var sizes = { small:1, large:2 }, weights = { thin:100, bold:1e3 }, " ++
+    "pick = (key) => sizes[key], scale = 3; var chosen = sizes.large; " ++
+    "var theme = {name:'dark', strict:true, parent:null, fallback:undefined, palette:{ink:1}, label:()=>theme.name}; " ++
+    "var themeName = theme.name, themeStrict = theme.strict, themeParent = theme.parent, themeFallback = theme.fallback; " ++
+    "export { chosen, pick, scale, sizes, theme, themeFallback, themeName, themeParent, themeStrict, weights };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let move := Operation.move ⟨"entry.mjs","early.mjs",[1,2,3,4,5,6,7,8,9,10],.exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let call :: rows := OrderedMachine.active pair.before | throw (IO.userError "missing report")
+  for i in [:rows.length] do
+    if (HostRotation.series? [] call pair.before.ready (rows.take (i+1))).isNone then
+      throw (IO.userError s!"failed to move row {i+1}")
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing observation for the full rotation")
+
 public def main : IO Unit := do
+  series
   strings
   let absent := [HostPromise.objectPrototypeOwnAbsent "key"]
   keyTest "size: 24" "props.key" absent .undef

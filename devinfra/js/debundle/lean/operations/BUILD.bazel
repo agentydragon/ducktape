@@ -5483,6 +5483,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateReset"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivateReset.statementFrame",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.keptPrivate",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.visiblePut",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.observePut",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.keptRow",

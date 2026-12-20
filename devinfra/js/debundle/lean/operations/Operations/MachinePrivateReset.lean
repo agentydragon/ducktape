@@ -39,6 +39,47 @@ theorem statementFrame {w : World} {r : Nat} {u : LinkedUnit}
   rw [scope] at frame
   exact frame
 
+/-- A call whose only roots are global or in its own region does not
+see private allocations. These can include closures capturing other
+private bindings. Check closure only on the accessible part of the heap. -/
+def reachable (u : LinkedUnit) (node : HeapNode) : Bool :=
+  node.addr.region == 0 || node.addr.region == u.id+1
+
+theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
+    (nz : r ≠ 0) (other : u.id+1 ≠ r)
+    (closed : accessOk s [] (reachable u))
+    (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
+    (supported : MachineScope.supported u.stmt) (n : Nat)
+    (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
+    IsolatedInitializer.Kept r s t := by
+  let A := fun node => reachable u node = true
+  let G := fun g : Nat => g == 0 || g == u.id+1
+  have away : Away r (fun _ => False) A := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro node allowed
+    simp only [A, reachable, Bool.or_eq_true, beq_iff_eq] at allowed
+    rcases allowed with h | h <;> omega
+  have frames := machineFrames (W := w) (G := fun g => G g) (n+2) away
+    (fun _ h => h.2) (fun _ h => h.2) (by intro i; simp [A,reachable,HeapNode.addr])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp roots
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ ok => ok.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
+  have kept := frame.preserves _ ((accessOk_sound closed).withRegion (u.id+1)) ⟨other,by simp [G]⟩
+  obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
+  rw [done] at kept
+  change Preserves r _ _ mid at kept
+  constructor
+  · intro a region
+    change mid.cellAt a = s.cellAt a
+    simp only [State.cellAt, region, kept.cells]
+  · intro a region
+    change mid.objAt a = s.objAt a
+    simp only [State.objAt, region, kept.heap]
+
 /-- A permitted statement retains the promised absence of this key,
 even if it mutates other properties on the prototype. -/
 theorem keptAbsent {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}

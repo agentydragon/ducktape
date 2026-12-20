@@ -28,6 +28,12 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
       intro w d fuel enough
       have read : Reads {linkState w d s with region := id+1} env (.num v) 1 (.num v) := Reads.literal rfl
       exact (read.declarationBudget bound live.live fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+  | (id, .decl .var name (.func f), env) => do
+    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
+    let budget ← MachineDeclaration.varFunction? s (id,.decl .var name (.func f),env)
+    return ⟨budget.next, none, budget.threshold,
+      fun w => MachineRegion.declaration (MachineRegion.Operand.func f) (fun _ hit => inRegion_owns own hit) .var,
+      fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.obj fields), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
     let ⟨budget,operand⟩ ← MachineObject.budget? s id kind name fields env
