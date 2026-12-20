@@ -17,3 +17,6 @@ source_matches:
         }, []);
       }
     bindings: [focusGuardsReact, focusGuardCount, useFocusGuards]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

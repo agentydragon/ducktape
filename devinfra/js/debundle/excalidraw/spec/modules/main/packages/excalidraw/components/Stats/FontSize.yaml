@@ -30,3 +30,6 @@ source_matches:
     bindings:
       - local: handleFontSizeChange
         name: handleFontSizeChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

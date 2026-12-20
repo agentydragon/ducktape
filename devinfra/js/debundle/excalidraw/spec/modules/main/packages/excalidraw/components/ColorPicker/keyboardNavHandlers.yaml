@@ -5,3 +5,5 @@ source_matches:
     bindings:
       - local: arrowHandler
         name: arrowHandler
+imports:
+  - chunk: editor

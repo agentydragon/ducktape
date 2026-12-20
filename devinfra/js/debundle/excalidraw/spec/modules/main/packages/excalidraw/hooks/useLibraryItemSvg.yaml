@@ -24,3 +24,6 @@ source_matches:
         useLibraryItemSvg = AST_CONTAINS_STRING(".style-fonts"),
         DECLARATORS_AFTER = null;
     bindings: [useLibraryItemSvg]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_controls

@@ -70,3 +70,5 @@ source_matches:
         STMT_LIST;
       };
     bindings: [shouldHideLinkPopup]
+imports:
+  - chunk: editor

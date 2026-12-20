@@ -4,3 +4,6 @@ source_matches:
         FixedSideContainer = AST_CONTAINS_STRING("FixedSideContainer"),
         DECLARATORS_AFTER = null;
     bindings: [FixedSideContainer]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_panels

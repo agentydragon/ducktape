@@ -128,3 +128,21 @@ source_matches:
     bindings:
       - local: Arrow
         name: radixReactPopoverV1_1_6Arrow
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_popover/v1_1_6/src/popover
+  - module: vendor/radix_ui/primitive/v1_1_1/src/primitive
+  - module: vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+  - module: vendor/radix_ui/react_context/v1_1_1/src/createcontext
+  - module: vendor/radix_ui/react_slot/v1_1_2/src/slot
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime
+  - module: vendor/radix_ui/react_focus_guards/v1_1_1/src/focusguards
+  - module: vendor/radix_ui/react_focus_scope/v1_1_2/src/focus_scope
+  - module: vendor/radix_ui/react_id/v1_1_0/src/id
+  - module: vendor/radix_ui/react_popper/v1_2_2/src/popper
+  - module: vendor/radix_ui/react_portal/v1_1_4/src/portal
+  - module: vendor/radix_ui/react_presence/v1_1_2/src/presence
+  - module: vendor/_radix_ui/react_use_controllable_state/src/usecontrollablestate
+  - module: vendor/aria_hidden/dist/es2015/index
+  - module: vendor/react_remove_scroll/dist/es2015/combination

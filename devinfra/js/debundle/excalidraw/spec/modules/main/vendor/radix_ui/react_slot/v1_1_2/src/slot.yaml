@@ -40,3 +40,7 @@ source_matches:
         name: radixReactSlotV1_1_2MergeProps
       - local: getElementRef
         name: radixReactSlotV1_1_2GetElementRef
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs

@@ -106,3 +106,15 @@ source_matches:
         Content = PopperContent,
         reactPopperArrow = PopperArrow;
     bindings: [reactPopperRoot, Anchor, Content, reactPopperArrow]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+  - module: vendor/radix_ui/react_context/v1_1_1/src/createcontext
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime
+  - module: vendor/radix_ui/react_id/v1_1_0/src/id
+  - module: vendor/radix_ui/react_popper/v1_2_2/src/initialization
+  - module: vendor/floating_ui/dom/dist/floating_ui.dom
+  - module: vendor/floating_ui/react_dom/dist/floating_ui.react_dom
+  - module: vendor/radix_ui/react_arrow/v1_1_2/src/arrow
+  - module: vendor/_radix_ui/react_use_size/src/usesize

@@ -13,3 +13,6 @@ source_matches:
       - local: composeRefs
         name: radixReactComposeRefsV1_1_1ComposeRefs
       - useComposedRefs
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

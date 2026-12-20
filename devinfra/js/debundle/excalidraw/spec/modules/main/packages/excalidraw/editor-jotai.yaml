@@ -21,3 +21,6 @@ source_matches:
         EditorJotaiProvider,
         editorJotaiStore,
       ]
+imports:
+  - module: vendor/jotai/esm/vanilla
+  - module: vendor/jotai_scope/src/createisolation

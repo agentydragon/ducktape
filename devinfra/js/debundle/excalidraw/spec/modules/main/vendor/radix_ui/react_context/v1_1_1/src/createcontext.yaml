@@ -12,3 +12,6 @@ source_matches:
         name: radixReactContextV1_1_1Import_jsx_runtime
       - createContextScope
       - composeContextScopes
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

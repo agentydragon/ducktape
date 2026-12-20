@@ -10,3 +10,6 @@ source_matches:
         STMT_LIST;
       };
     bindings: [scrollLockEffectReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

@@ -234,3 +234,6 @@ source_matches:
     bindings:
       - local: selected
         name: isFixedPointBinding
+imports:
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils

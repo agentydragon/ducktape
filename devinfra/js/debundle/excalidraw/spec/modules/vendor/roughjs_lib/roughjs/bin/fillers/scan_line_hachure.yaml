@@ -11,3 +11,5 @@ source_matches:
         return (SEQ_EXPRS, hachureLines(polygonList, gap, angle, skipOffset || 1));
       }
     bindings: [polygonHachureLines]
+imports:
+  - module: hachure_fill/bin/hachure

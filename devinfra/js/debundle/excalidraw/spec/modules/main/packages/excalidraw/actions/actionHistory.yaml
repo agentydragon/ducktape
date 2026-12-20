@@ -5,3 +5,5 @@ source_matches:
     bindings:
       - local: executeHistoryAction
         name: executeHistoryAction
+imports:
+  - chunk: editor

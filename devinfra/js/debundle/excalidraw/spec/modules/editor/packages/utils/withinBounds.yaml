@@ -36,3 +36,7 @@ source_matches:
       };
     bindings:
       - elementPartiallyOverlapsWithOrContainsBBox
+imports:
+  - module: packages/math/point
+  - module: packages/math/range
+  - module: packages/excalidraw/element/typechecks

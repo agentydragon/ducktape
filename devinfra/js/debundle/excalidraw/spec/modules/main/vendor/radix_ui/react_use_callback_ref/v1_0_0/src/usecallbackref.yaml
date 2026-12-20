@@ -5,3 +5,5 @@ source_matches:
         STMT_LIST;
       }
     bindings: [tabsUseCallbackRef]
+imports:
+  - module: vendor/radix_ui/primitive_runtime

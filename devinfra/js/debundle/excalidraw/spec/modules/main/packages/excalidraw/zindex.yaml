@@ -92,3 +92,5 @@ source_matches:
     bindings:
       - local: moveAllRight
         name: moveAllRight
+imports:
+  - chunk: editor

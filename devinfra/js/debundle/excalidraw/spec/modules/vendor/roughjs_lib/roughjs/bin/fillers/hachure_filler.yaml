@@ -20,3 +20,5 @@ source_matches:
         ANYTHING;
       };
     bindings: [HachureFiller]
+imports:
+  - module: roughjs/bin/fillers/scan_line_hachure

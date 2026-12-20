@@ -64,3 +64,7 @@ source_matches:
         },
         DECLARATORS_AFTER = null;
     bindings: [getTextWidth, getTextHeight, charWidth, getMaxCharWidth]
+imports:
+  - chunk: package_runtime
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils

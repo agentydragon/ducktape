@@ -8,3 +8,7 @@ source_matches:
   - match: |
       function useSize(element){ let[size,setSize]=usesizeReact.useState(void 0); STMT_LIST; }
     bindings: [useSize]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_id/v1_1_0/src/id

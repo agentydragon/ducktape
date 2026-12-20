@@ -25,3 +25,9 @@ source_matches:
         InitializeApp = EXPR,
         ToolButton = EXPR;
     bindings: [InitializeApp]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: generated/interop/loading_components
+  - module: packages/excalidraw/i18n
+  - module: packages/excalidraw/components/loadingmessage

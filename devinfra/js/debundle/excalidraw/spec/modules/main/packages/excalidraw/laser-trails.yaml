@@ -4,3 +4,8 @@ source_matches:
         LaserTrails = AST_CONTAINS_STRING("collabTrails"),
         DECLARATORS_AFTER = null;
     bindings: [LaserTrails]
+imports:
+  - chunk: editor
+  - chunk: package_runtime
+  - module: packages/excalidraw/clients
+  - module: packages/excalidraw/animated-trail

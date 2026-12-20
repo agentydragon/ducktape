@@ -194,3 +194,8 @@ source_matches:
       - elementCanvasButtonsJsx
       - magicButtonJsx
       - followModeJsx
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index
+  - module: vendor/lodash.debounce/index

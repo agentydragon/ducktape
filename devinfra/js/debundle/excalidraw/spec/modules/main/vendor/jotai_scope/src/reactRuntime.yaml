@@ -8,3 +8,6 @@ source_matches:
         STMT_LIST;
       }
     bindings: [scopeJsx, scopeReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

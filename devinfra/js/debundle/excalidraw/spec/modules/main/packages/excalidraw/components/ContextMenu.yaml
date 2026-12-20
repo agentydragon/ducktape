@@ -5,3 +5,4 @@ source_matches:
     bindings:
       - local: CONTEXT_MENU_SEPARATOR
         name: CONTEXT_MENU_SEPARATOR
+imports: []

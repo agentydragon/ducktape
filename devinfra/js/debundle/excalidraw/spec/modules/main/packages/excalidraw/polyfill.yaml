@@ -17,3 +17,4 @@ source_matches:
     bindings:
       - local: polyfill_default
         name: polyfill_default
+imports: []

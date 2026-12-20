@@ -23,3 +23,6 @@ source_matches:
     bindings:
       - local: useUncontrolledState
         name: useTabsUncontrolledState
+imports:
+  - module: vendor/radix_ui/primitive_runtime
+  - module: vendor/radix_ui/react_use_callback_ref/v1_0_0/src/usecallbackref

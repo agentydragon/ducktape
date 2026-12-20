@@ -24,3 +24,5 @@ source_matches:
     bindings:
       - local: douglasPeucker
         name: laserPointerDouglasPeucker
+imports:
+  - module: vendor/_excalidraw/laser_pointer/dist/src/math

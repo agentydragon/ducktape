@@ -71,3 +71,6 @@ source_matches:
     bindings:
       - local: _AdapterTransaction
         name: _AdapterTransaction
+imports:
+  - chunk: editor
+  - chunk: package_runtime

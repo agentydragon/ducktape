@@ -5,3 +5,6 @@ source_matches:
         BraveMeasureTextError_default = BraveMeasureTextError,
         DECLARATORS_AFTER = null;
     bindings: [BraveMeasureTextError, BraveMeasureTextError_default]
+imports:
+  - module: generated/interop/sidebar_and_canvas
+  - module: packages/excalidraw/components/trans

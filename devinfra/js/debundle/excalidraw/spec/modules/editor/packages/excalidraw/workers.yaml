@@ -3,3 +3,5 @@ source_matches:
   - match: |
       var IdleWorker = AST_CONTAINS_STRING("module");
     bindings: [IdleWorker]
+imports:
+  - chunk: package_runtime

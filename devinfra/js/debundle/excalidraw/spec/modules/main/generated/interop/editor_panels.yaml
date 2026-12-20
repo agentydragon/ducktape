@@ -132,3 +132,7 @@ source_matches:
       function extendProps() { STMT_LIST; }
     bindings:
       - sidebarTriggerJsx
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index

@@ -780,11 +780,11 @@ for (const route of ["rename", "batch", "selector", "window"]) {
         mkdirSync(modules);
         writeFileSync(
           config,
-          "main_chunk_id: main\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [piece]}\n"
+          "main_chunk_id: main\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [piece]}\nchunk_imports: {main: [{module: piece}]}\n"
         );
         writeFileSync(
           path.join(modules, "piece.yaml"),
-          "members:\n  - name: printed\n    selector: {binding: {name: original, kind: function_declaration}}\n"
+          "imports: []\nmembers:\n  - name: printed\n    selector: {binding: {name: original, kind: function_declaration}}\n"
         );
         args = [
           "--renames=on",

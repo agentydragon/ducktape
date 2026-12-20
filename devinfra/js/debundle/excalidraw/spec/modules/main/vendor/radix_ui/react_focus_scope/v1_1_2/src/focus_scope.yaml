@@ -94,3 +94,8 @@ source_matches:
         STMT_LIST;
       }
     bindings: [focusScopesStack]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime

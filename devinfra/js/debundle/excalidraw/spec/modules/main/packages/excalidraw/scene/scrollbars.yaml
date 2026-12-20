@@ -21,3 +21,6 @@ source_matches:
         getScrollBars = AST_CONTAINS_STRING("sat"),
         DECLARATORS_AFTER = null;
     bindings: [getScrollBars]
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/i18n

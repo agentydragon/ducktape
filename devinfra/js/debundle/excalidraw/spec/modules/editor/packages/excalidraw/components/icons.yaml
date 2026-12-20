@@ -703,3 +703,8 @@ source_matches:
         upIcon = AST_CONTAINS_STRING("M6 15l6 -6l6 6"),
         DECLARATORS_AFTER;
     bindings: [collapseUpIcon, upIcon]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: vendor/open-color/open-color
+  - module: generated/interop/editor_react
+  - module: packages/excalidraw/constants

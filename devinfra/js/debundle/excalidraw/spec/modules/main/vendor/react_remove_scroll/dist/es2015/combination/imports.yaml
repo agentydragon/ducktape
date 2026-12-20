@@ -6,3 +6,6 @@ source_matches:
       var zeroRightClassName = "right-scroll-bar-position",
         DECLARATORS_AFTER = null;
     bindings: [scrollLockCombinationReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

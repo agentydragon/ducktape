@@ -24,3 +24,6 @@ source_matches:
       - CONTEXT_UPDATE
       - POINTER_DOWN_OUTSIDE
       - FOCUS_OUTSIDE
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

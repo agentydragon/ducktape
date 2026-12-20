@@ -3,7 +3,7 @@
 Start with a JavaScript bundle and YAML describing which implementations
 belong together. The [contract](../SPEC.md#acceptance) requires exact
 ordered requests, including `[]`, and one suspending machine. This guide
-describes the current CLI. Inferred selector requests, projected retries and recursive
+describes the current CLI. Projected retries and recursive
 proofs below are [implementation gaps](PLAN.md#current-priorities).
 
 ## Recover minified SemVer
@@ -1537,22 +1537,16 @@ Use `--exclude main::core/base` on the CLI. The emitted file is
 
 With `unassigned_mode: {main: {kind: catchall_file, target: rest}}`, list
 `rest` in `main`'s `import_order` when it receives units. The target defaults
-to `residual/unhandled`. It can have its own selectors or no YAML file at all.
+to `residual/unhandled`. Give it a YAML file with at least an `imports:` row.
 After resolving explicit claims, Operations assigns the remaining executable
 units to that target. Imports and export lists stay in the entry. For example,
 a reader that uses private bindings can import them from `rest` without adding
 those names to the entry's public exports.
 
-If a named module must run between two groups of unclaimed units, set
-`split_intervals: true` alongside `kind: catchall_file`. List the target
-once in `import_order` and leave its YAML file out. The first contiguous
-run keeps the target name; later runs append `-part-<first ordinal>`.
-Operations refuses name collisions and any change to startup order.
-In certified startup mode, a named module with `private_helpers: true` can
-also place an inferred helper in a sibling file when another module must
-run before its public declarations. Explicitly selected declarations stay
-together in the named module. Use inferred imports throughout the batch and
-run without exclusions, sequential mode or keep-going.
+If a module must run between two groups of unclaimed units, name and
+select each group separately. Operations rejects `split_intervals: true`.
+A private helper needing a separate file must have its own authored owner
+and requests.
 
 `inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
 an owner or skipping a refused move leaves its units in the original chunk.
@@ -1580,33 +1574,19 @@ resolver before a move runs:
   owner's assigned units in the chunk. Operations rejects a nonempty
   `imports:` list for an owner with no assigned units
   because there is no output module to carry those requests.
-- **Steps.** Owners in an import cycle (a strongly connected component of
-  the reads) move in one step; every other owner is a step of its own. Steps
-  are ordered so that each follows the steps it reads, earlier `import_order`
-  first: an owner read from an earlier position moves first, and DFS
-  evaluates it first, as without declared lists.
+- **Steps.** One atomic step per chunk, including a chunk with only a
+  request list. A subset of the owners would require a different entry row.
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The authored `imports:` list is used as written: `module:` entries
   name targets of the same chunk, and `chunk:` entries name the module bound
   by `--chunk`. An entry with both keys names a generated module of that
   chunk, relative to its bound source directory. The config's `chunk_imports:`
-  can set the exact request list of the original module. An explicit empty
-  list requires that module to have no dependencies. Each
-  sequential step checks the supplied list against the modules available at
-  that step. A batch can refer to any target created in the batch.
-  Without an explicit list, the request order is derived: within a step,
-  the owner's predecessor first; then the providers of the chunk's imports
-  that its units use, the other moved owners it reads (in `import_order`), and
-  the chunk itself for a back edge. Each step also declares the chunk's list:
-  its own imports, then the moved steps in order, each as its last owner
-  first. DFS then evaluates the steps in step order and each step's owners in
-  `import_order` ([why](../docs/import_cycles.md#evaluation-order)). The schedule check decides
-  whether that order preserves the source's behavior.
+  must give the ordered requests of the entry and each authored chunk.
+  Every emitted owner needs `imports:`, even when empty. Write `[]` for
+  no requests. `import_order` lists owners; it supplies no requests.
 
-The selector checks the converted rows once. It no longer tries an
-alternate entry order or asks the graph planner to replace inferred rows.
-Specify each owner's complete `imports:` list (including `[]`) and each
-original module's `chunk_imports:` row. A different order can change
+The checker uses the same rows after exclusions. Remove any references to
+excluded owners in the spec. A different order can change
 which initializer runs first, even if it names the same modules.
 
 For example, suppose `root` installs a getter that reads `external`, and both
@@ -1636,15 +1616,12 @@ owner, target, units, `importOrder` and `members`), so a refusal names owners:
 the batch refusal's `implicated` positions, or `operation N` (a step) with
 `--sequential`. With `--keep-going`, a refused batch is reported as
 `batchRefusal`, with its `batchCheck` and `batchMoves`. It produces no output.
-To continue past a refused singleton owner, request `--sequential --keep-going`
-up front. A refused import cycle ends the run: the joint refusal does not
-establish that each owner would fail individually.
+With `--sequential --keep-going`, a refused multi-owner chunk ends the run:
+the joint refusal does not establish that each owner would fail individually.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
-([Import order](#import-order)). Any other refusal of a step whose authored
-list differs from the derived one starts with
-`<chunk>::<owner>: authored imports [...]; derived list would be [...]`.
+([Import order](#import-order)).
 
 ### Disambiguate a selector by its use site
 

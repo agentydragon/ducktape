@@ -17,3 +17,6 @@ source_matches:
   - match: |
       var StatsRows = AST_CONTAINS_STRING("exc-stats__rows");
     bindings: [StatsRows]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/sidebar_and_canvas

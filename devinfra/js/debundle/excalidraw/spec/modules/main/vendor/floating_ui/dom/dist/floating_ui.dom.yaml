@@ -178,3 +178,7 @@ source_matches:
         name: floatingDomLimitShift
       - local: computePosition
         name: floatingDomComputePosition
+imports:
+  - module: vendor/floating_ui/utils/dist/floating_ui.utils
+  - module: vendor/floating_ui/core/dist/floating_ui.core
+  - module: vendor/floating_ui/utils/dist/floating_ui.utils.dom

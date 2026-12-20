@@ -8,3 +8,5 @@ source_matches:
     bindings:
       - local: pushContainerBelowText
         name: pushContainerBelowText
+imports:
+  - chunk: editor

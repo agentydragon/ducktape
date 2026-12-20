@@ -10,3 +10,5 @@ source_matches:
         }
       };
     bindings: [HatchFiller]
+imports:
+  - module: roughjs/bin/fillers/hachure_filler

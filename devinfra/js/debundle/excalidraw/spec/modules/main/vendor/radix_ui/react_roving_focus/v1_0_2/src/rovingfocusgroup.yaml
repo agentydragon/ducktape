@@ -78,3 +78,14 @@ source_matches:
       - local: Root
         name: rovingFocusRoot
       - Item
+imports:
+  - module: vendor/babel/runtime/helpers/esm/extends
+  - module: generated/interop/radix_tabs
+  - module: vendor/radix_ui/primitive/v1_0_0/src/primitive
+  - module: vendor/radix_ui/react_context/v1_0_0/src/createcontext
+  - module: vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
+  - module: vendor/radix_ui/react_collection/v1_0_1/src/collection
+  - module: vendor/radix_ui/primitive_runtime
+  - module: vendor/radix_ui/react_use_callback_ref/v1_0_0/src/usecallbackref
+  - module: vendor/radix_ui/react_use_controllable_state/v1_0_0/src/usecontrollablestate
+  - module: vendor/radix_ui/react_direction/v1_0_0/src/direction

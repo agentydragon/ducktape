@@ -36,3 +36,5 @@ source_matches:
     bindings:
       - local: getMostUsedCustomColors
         name: getMostUsedCustomColors
+imports:
+  - chunk: editor

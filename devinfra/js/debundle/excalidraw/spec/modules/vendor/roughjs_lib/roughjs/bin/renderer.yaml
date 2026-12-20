@@ -261,3 +261,9 @@ source_matches:
         return ops;
       }
     bindings: [_bezierTo]
+imports:
+  - module: roughjs/bin/fillers/filler
+  - module: roughjs/bin/math
+  - module: path_data_parser/lib/parser
+  - module: path_data_parser/lib/absolutize
+  - module: path_data_parser/lib/normalize

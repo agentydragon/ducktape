@@ -8,3 +8,6 @@ source_matches:
     bindings:
       - local: require_with_selector
         name: useSyncExternalStoreWithSelector
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/use_sync_external_store/cjs/use_sync_external_store_shim/with_selector.production

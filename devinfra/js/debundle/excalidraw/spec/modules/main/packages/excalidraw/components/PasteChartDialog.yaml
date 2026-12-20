@@ -4,3 +4,6 @@ source_matches:
         ChartPreviewBtn = AST_CONTAINS_STRING("ChartPreview"),
         DECLARATORS_AFTER = null;
     bindings: [ChartPreviewBtn]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels

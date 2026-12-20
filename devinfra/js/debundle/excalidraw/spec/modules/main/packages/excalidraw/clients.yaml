@@ -23,3 +23,6 @@ source_matches:
     bindings:
       - local: renderRemoteCursors
         name: renderRemoteCursors
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/renderer/roundrect

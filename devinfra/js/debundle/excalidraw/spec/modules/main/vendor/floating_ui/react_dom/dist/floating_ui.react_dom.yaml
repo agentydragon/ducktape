@@ -82,3 +82,8 @@ source_matches:
         name: floatingReactDomHide
       - local: arrow
         name: floatingReactDomArrow
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index
+  - module: vendor/floating_ui/dom/dist/floating_ui.dom

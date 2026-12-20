@@ -41,3 +41,7 @@ source_matches:
         return [useAtomValue(atom, options), useSetAtom(atom, options)];
       }
     bindings: [useAtomValue, useSetAtom, useAtom]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/jotai/esm/vanilla

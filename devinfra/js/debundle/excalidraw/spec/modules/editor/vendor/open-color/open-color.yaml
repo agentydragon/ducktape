@@ -8,3 +8,4 @@ source_matches:
         ANYTHING
       };
     bindings: [open_color_default]
+imports: []

@@ -5,3 +5,5 @@ source_matches:
         ExcalidrawLogo = AST_CONTAINS_STRING("small"),
         DECLARATORS_AFTER = null;
     bindings: [LogoIcon, LogoText, ExcalidrawLogo]
+imports:
+  - module: generated/interop/interactive_canvas

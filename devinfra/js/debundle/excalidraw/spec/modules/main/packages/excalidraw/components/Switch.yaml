@@ -4,3 +4,6 @@ source_matches:
         Switch = AST_CONTAINS_STRING("Switch"),
         DECLARATORS_AFTER = null;
     bindings: [Switch]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_panels

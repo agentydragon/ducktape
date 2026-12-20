@@ -251,7 +251,7 @@ or conflicting claims. Build a total unit-to-owner vector, applying the
 unassigned policy only to unclaimed units. Freeze spellings, paths, exports, pinned sites, phase constraints and
 **every** ordered request list, including empty ones, before validation.
 
-**Resolve one layout (target).** For the [Acorn split](PLAN.md#stage-r),
+**Resolve one layout.** For the [Acorn split](PLAN.md#stage-r),
 the author supplies all four lists. Resolve each specifier once relative
 to its importer. A list determines both order and membership. Reject
 missing, duplicate, unknown or self targets. Check each named binding and
@@ -265,8 +265,13 @@ Both module `imports` and `chunk_imports` accept an explicit empty list.
 Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
 entry, even inside batches. Neither `import_order` nor the planner's
-`.exact []` sentinel supplies the missing row. Replace generated
-`split_intervals` owners and requests with explicit declarations.
+`.exact []` sentinel supplies the missing row. [Resolved.steps](Operations/Resolved.lean)
+freezes the requests once for both batch and sequential callers. One
+chunk is indivisible because there is no authored intermediate entry
+row. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
+side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
+checks that the resulting operations reproduce the emitted tree.
+`split_intervals` cannot supply owners or requests.
 
 Link this graph and check its actual traversal. On failure name the
 importer, request slot or missing edge, conflicting occurrences and

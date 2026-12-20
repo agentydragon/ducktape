@@ -4,3 +4,6 @@ source_matches:
         TTDDialogSubmitShortcut = AST_CONTAINS_STRING("ttd-dialog-submit-shortcut__key"),
         DECLARATORS_AFTER = null;
     bindings: [TTDDialogSubmitShortcut]
+imports:
+  - chunk: editor
+  - module: generated/interop/sidebar_and_canvas

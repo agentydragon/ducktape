@@ -7,3 +7,6 @@ source_matches:
         STMT_LIST;
       }
     bindings: [windowDocument, windowNavigator, useTunnelLayoutEffect, tunnel]
+imports:
+  - module: generated/interop/editor_controls
+  - module: vendor/zustand/esm/index

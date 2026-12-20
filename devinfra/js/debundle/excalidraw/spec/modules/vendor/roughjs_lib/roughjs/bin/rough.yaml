@@ -16,3 +16,7 @@ source_matches:
         },
       };
     bindings: [roughjs_default]
+imports:
+  - module: roughjs/bin/generator
+  - module: roughjs/bin/canvas
+  - module: roughjs/bin/svg

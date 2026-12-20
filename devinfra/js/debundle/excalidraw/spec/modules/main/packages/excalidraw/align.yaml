@@ -21,3 +21,5 @@ source_matches:
       };
     bindings:
       - calculateTranslation
+imports:
+  - chunk: editor

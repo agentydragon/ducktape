@@ -7,3 +7,7 @@ source_matches:
       var iconsReactNamespace = toESM(requireReact());
       var iconsJsxNamespace = toESM(requireJsxRuntime());
     bindings: [iconsReactNamespace, iconsJsxNamespace]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react/index
+  - module: vendor/react/jsx_runtime

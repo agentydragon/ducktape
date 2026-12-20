@@ -67,3 +67,6 @@ source_matches:
       }
     bindings:
       - getState
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

@@ -18,3 +18,5 @@ source_matches:
       - injectStyles
       - insertStyleTag
       - stylesheetSingleton
+imports:
+  - module: vendor/get_nonce/dist/es2015/index

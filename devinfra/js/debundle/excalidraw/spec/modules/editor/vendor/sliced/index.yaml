@@ -10,3 +10,5 @@ source_matches:
         };
       });
     bindings: [requireSliced]
+imports:
+  - chunk: chunk-BLPUKQJE

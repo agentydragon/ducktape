@@ -35,3 +35,6 @@ source_matches:
     bindings:
       - local: ElementStore
         name: ElementStore
+imports:
+  - chunk: editor
+  - chunk: package_runtime

@@ -8,3 +8,5 @@ source_matches:
         STMT_LIST;
       });
     bindings: [requireSanitizeUrl]
+imports:
+  - chunk: chunk-BLPUKQJE

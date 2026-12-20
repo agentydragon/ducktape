@@ -9,3 +9,5 @@ source_matches:
     bindings:
       - local: useStateMachine
         name: useTabsPresenceStateMachine
+imports:
+  - module: vendor/radix_ui/react_presence/v1_0_0/src/runtime

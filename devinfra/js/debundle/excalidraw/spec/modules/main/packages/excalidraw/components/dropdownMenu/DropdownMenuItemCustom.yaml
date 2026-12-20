@@ -4,3 +4,5 @@ source_matches:
         DropdownMenuItemCustom_default = DropdownMenuItemCustom,
         DECLARATORS_AFTER = null;
     bindings: [DropdownMenuItemCustom, DropdownMenuItemCustom_default]
+imports:
+  - module: generated/interop/editor_controls

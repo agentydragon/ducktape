@@ -7,3 +7,7 @@ source_matches:
         STMT_LIST;
       }
     bindings: [sceneThrottleNamespace, promisePoolNamespace]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/lodash.throttle/index
+  - module: vendor/es6_promise_pool/es6_promise_pool

@@ -101,3 +101,11 @@ source_matches:
   - match: |
       function handleAndDispatchCustomEvent(name, handler, detail, { discrete }) { STMT_LIST; }
     bindings: [handleAndDispatchCustomEvent]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/primitive/v1_1_1/src/primitive
+  - module: vendor/radix_ui/react_compose_refs/v1_1_1/src/composerefs
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer
+  - module: vendor/radix_ui/react_primitive/v2_0_2/src/primitive
+  - module: vendor/radix_ui/react_slot/v1_1_2/src/slot

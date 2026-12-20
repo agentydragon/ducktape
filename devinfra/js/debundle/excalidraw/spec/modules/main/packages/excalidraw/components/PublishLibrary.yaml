@@ -8,3 +8,5 @@ source_matches:
     bindings:
       - local: generatePreviewImage
         name: generatePreviewImage
+imports:
+  - chunk: editor

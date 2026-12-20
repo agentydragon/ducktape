@@ -78,3 +78,6 @@ source_matches:
     bindings:
       - local: selectedHistoryEntry
         name: HistoryEntry
+imports:
+  - chunk: editor
+  - chunk: package_runtime

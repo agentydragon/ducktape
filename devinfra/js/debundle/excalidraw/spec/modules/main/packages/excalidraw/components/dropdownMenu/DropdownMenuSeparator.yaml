@@ -6,3 +6,5 @@ source_matches:
           }),
         DropdownMenuSeparator_default = MenuSeparator;
     bindings: [MenuSeparator, DropdownMenuSeparator_default]
+imports:
+  - module: generated/interop/editor_controls

@@ -82,3 +82,10 @@ source_matches:
         blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
         DECLARATORS_AFTER;
     bindings: [createFile, normalizeFile, blobToArrayBuffer]
+imports:
+  - module: packages/excalidraw/data/json
+  - module: vendor/browser_fs_access/dist/index
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/restore
+  - module: packages/excalidraw/data/encode
+  - chunk: editor

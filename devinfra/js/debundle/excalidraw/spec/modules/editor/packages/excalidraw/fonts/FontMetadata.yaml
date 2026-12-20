@@ -16,3 +16,6 @@ source_matches:
       - FONT_METADATA
       - GOOGLE_FONTS_RANGES
       - LOCAL_FONT_PROTOCOL
+imports:
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/components/icons

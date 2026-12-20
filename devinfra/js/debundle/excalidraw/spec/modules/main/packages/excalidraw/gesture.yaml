@@ -20,3 +20,4 @@ source_matches:
       var sum = (array, mapper) => array.reduce((acc, item) => acc + mapper(item), 0);
     bindings:
       - sum
+imports: []

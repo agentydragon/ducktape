@@ -3,3 +3,5 @@ source_matches:
   - match: |
       var requireReactProduction = AST_CONTAINS_STRING("react.consumer");
     bindings: [requireReactProduction]
+imports:
+  - chunk: chunk-BLPUKQJE

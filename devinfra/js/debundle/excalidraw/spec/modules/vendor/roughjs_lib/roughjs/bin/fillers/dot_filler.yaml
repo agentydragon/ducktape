@@ -16,3 +16,6 @@ source_matches:
         ANYTHING;
       };
     bindings: [DotFiller]
+imports:
+  - module: roughjs/bin/fillers/scan_line_hachure
+  - module: roughjs/bin/geometry

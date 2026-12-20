@@ -9,3 +9,5 @@ source_matches:
       };
     bindings:
       - distributeElements
+imports:
+  - chunk: editor

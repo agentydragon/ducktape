@@ -62,3 +62,5 @@ source_matches:
         name: floatingCoreLimitShift
       - local: size
         name: floatingCoreSize
+imports:
+  - module: vendor/floating_ui/utils/dist/floating_ui.utils

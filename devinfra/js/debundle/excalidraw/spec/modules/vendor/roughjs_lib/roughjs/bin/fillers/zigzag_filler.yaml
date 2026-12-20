@@ -10,3 +10,7 @@ source_matches:
         ANYTHING;
       };
     bindings: [ZigZagFiller]
+imports:
+  - module: roughjs/bin/fillers/scan_line_hachure
+  - module: roughjs/bin/fillers/hachure_filler
+  - module: roughjs/bin/geometry

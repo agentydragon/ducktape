@@ -19,3 +19,5 @@ source_matches:
         return !candidate || !pointOnLineSegment(candidate, s) || !pointOnLineSegment(candidate, l) ? null : candidate;
       }
     bindings: [lineSegmentIntersectionPoints]
+imports:
+  - module: packages/math/line

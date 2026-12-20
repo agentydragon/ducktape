@@ -10,3 +10,6 @@ source_matches:
         STMT_LIST;
       };
     bindings: [styleSingletonReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

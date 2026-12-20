@@ -5,3 +5,4 @@ source_matches:
         karakalpakPercentage = 36,
         percentages = EXPR;
     bindings: [englishPercentage, karakalpakPercentage, percentages]
+imports: []

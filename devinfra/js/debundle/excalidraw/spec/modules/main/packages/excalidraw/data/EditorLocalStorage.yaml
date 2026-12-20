@@ -5,3 +5,4 @@ source_matches:
     bindings:
       - local: EditorLocalStorage
         name: EditorLocalStorage
+imports: []

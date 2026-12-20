@@ -8,3 +8,8 @@ source_matches:
   - match: |
       var ExportSetting = AST_CONTAINS_STRING("ImageExportModal__settings__setting__content");
     bindings: [ExportSetting]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/i18n
+  - module: packages/excalidraw/components/tooltip

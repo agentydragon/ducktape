@@ -5,3 +5,6 @@ source_matches:
         TTDDialogOutput = AST_CONTAINS_STRING("ttd-dialog-output-canvas-container"),
         DECLARATORS_AFTER = null;
     bindings: [ErrorComp, TTDDialogOutput]
+imports:
+  - module: generated/interop/sidebar_and_canvas
+  - module: packages/excalidraw/components/spinner

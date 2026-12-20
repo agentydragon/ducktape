@@ -86,3 +86,6 @@ source_matches:
     bindings:
       - local: isNodeInFlowchart
         name: isNodeInFlowchart
+imports:
+  - chunk: editor
+  - chunk: package_runtime

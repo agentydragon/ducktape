@@ -8,3 +8,4 @@ source_matches:
     bindings:
       - local: STEP_SIZE
         name: canvasGridSTEP_SIZE
+imports: []

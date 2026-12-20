@@ -4,3 +4,6 @@ source_matches:
         ScrollableList = AST_CONTAINS_STRING("ScrollableList__wrapper"),
         DECLARATORS_AFTER = null;
     bindings: [ScrollableList]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls

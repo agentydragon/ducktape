@@ -4,3 +4,6 @@ source_matches:
       var buttonIconJsx = toESM(requireJsx()),
         buttonIconSelectJsx = toESM(requireJsx());
     bindings: [buttonIconSelectJsx]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

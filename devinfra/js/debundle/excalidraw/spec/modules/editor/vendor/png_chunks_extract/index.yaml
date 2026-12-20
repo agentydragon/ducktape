@@ -6,3 +6,6 @@ source_matches:
         STMT_LIST;
       });
     bindings: [require_png_chunks_extract]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/crc_32/crc32

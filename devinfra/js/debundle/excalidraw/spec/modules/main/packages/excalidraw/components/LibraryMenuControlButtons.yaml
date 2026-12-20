@@ -4,3 +4,7 @@ source_matches:
         LibraryMenuControlButtons = AST_CONTAINS_STRING("library-menu-control-buttons"),
         DECLARATORS_AFTER = null;
     bindings: [LibraryMenuControlButtons]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/components/librarymenubrowsebutton

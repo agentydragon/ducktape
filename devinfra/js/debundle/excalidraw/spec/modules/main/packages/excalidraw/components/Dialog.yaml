@@ -12,3 +12,4 @@ source_matches:
       }
     bindings:
       - getDialogSize
+imports: []

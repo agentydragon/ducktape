@@ -5,3 +5,5 @@ source_matches:
     bindings:
       - local: isSingleFrameSelected
         name: isSingleFrameSelected
+imports:
+  - chunk: editor

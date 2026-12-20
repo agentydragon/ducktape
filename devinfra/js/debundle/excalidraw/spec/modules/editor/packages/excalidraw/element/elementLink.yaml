@@ -48,3 +48,7 @@ source_matches:
       };
     bindings:
       - parseElementLinkFromURL
+imports:
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/groups

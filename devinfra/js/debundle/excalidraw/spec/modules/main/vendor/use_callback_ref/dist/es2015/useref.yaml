@@ -14,3 +14,6 @@ source_matches:
       }
       var mergeRefsReact = toESM(requireReact());
     bindings: [useScrollCallbackRef]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

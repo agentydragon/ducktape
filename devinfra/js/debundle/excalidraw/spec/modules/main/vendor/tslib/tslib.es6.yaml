@@ -16,3 +16,4 @@ source_matches:
       - __assign
       - __rest
       - __spreadArray
+imports: []

@@ -7,3 +7,6 @@ unassigned_mode:
 import_order:
   main: []
   provider: [cell]
+chunk_imports:
+  main: [{ chunk: relay }, { chunk: provider }]
+  provider: [{ module: cell }]

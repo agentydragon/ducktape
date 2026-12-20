@@ -28,3 +28,9 @@ source_matches:
         getNormalizedDimensions = element => { let dimensions = {width: element.width, height: element.height, x: element.x, y: element.y}; STMT_LIST; },
         DECLARATORS_AFTER;
     bindings: [getLockedLinearCursorAlignSize, getNormalizedDimensions]
+imports:
+  - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/bounds

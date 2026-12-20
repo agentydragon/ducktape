@@ -10,3 +10,5 @@ source_matches:
         return localDir || globalDir || "ltr";
       }
     bindings: [useDirection]
+imports:
+  - module: vendor/radix_ui/primitive_runtime

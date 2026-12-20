@@ -17,3 +17,8 @@ source_matches:
   - match: |
       var RemoveScrollCombination = ReactRemoveScroll;
     bindings: [RemoveScrollCombination]
+imports:
+  - module: vendor/tslib/tslib.es6
+  - module: vendor/react_remove_scroll/dist/es2015/combination/imports
+  - module: vendor/react_remove_scroll/dist/es2015/ui
+  - module: vendor/react_remove_scroll/dist/es2015/sidecar

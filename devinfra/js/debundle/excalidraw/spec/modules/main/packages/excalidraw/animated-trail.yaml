@@ -4,3 +4,7 @@ source_matches:
         AnimatedTrail = AST_CONTAINS_STRING("currentTrail"),
         DECLARATORS_AFTER = null;
     bindings: [AnimatedTrail]
+imports:
+  - chunk: editor
+  - chunk: package_runtime
+  - module: vendor/_excalidraw/laser_pointer/dist/src/index

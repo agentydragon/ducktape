@@ -5,3 +5,5 @@ source_matches:
     bindings:
       - local: require_lodash
         name: lodashDebounceRequireLodash
+imports:
+  - chunk: chunk-BLPUKQJE

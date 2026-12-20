@@ -6,3 +6,6 @@ source_matches:
         ),
         DECLARATORS_AFTER = null;
     bindings: [resaveAsImageWithScene]
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/data/index

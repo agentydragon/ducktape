@@ -25,25 +25,3 @@ private def usedLocals (name : CoreJS.Name) : Bool :=
   { source := "second.mjs", names := [("publicB", "localB")] },
 ]
 #guard EsmSplit.Approaches.Operations.ImportProviders.usedBy providerImports (fun _ => false) == []
-
-#guard stepOrder #[] == []
-#guard stepOrder #[[], [], [], []] == [[0], [1], [2], [3]]
-
--- Two disconnected dependency pairs keep their import-order tie, with each dependency first.
-#guard stepOrder #[[2], [3], [], [], []] == [[2], [0], [3], [1], [4]]
-
--- Owners within an SCC keep import order; disconnected SCCs retain deterministic root order.
-#guard stepOrder #[[1], [2], [0], [], [3]] == [[0, 1, 2], [3], [4]]
-
-private def authoredStep : Step :=
-  { moves := [{ chunk := "main", owner := "worker"
-                operation := { source := "main.mjs", target := "worker.mjs", units := [0]
-                               importOrder := .declared ["authored.mjs"] }
-                members := [], derived := ["derived.mjs"], authored := true }]
-    imports := [] }
-
--- A module name can contain `: imports: ` even when its import list passed.
-#guard (authoredStep.hint { reason := "export mismatch in module : imports: worker.mjs" }).reason.startsWith
-  "main::worker: authored imports"
-#guard (authoredStep.hint { reason := "the module lists itself", kind := .importList }).reason ==
-  "the module lists itself"

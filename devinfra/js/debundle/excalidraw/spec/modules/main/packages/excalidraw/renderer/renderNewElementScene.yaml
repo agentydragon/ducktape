@@ -11,3 +11,5 @@ source_matches:
       };
     bindings:
       - _renderNewElementScene
+imports:
+  - chunk: editor

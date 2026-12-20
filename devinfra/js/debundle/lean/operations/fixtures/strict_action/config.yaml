@@ -5,3 +5,5 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [math/offset]
+chunk_imports:
+  main: [{ module: math/offset }]

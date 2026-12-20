@@ -8,3 +8,4 @@ source_matches:
     bindings:
       - local: defaultCommandPaletteItems_exports
         name: defaultCommandPaletteItems_exports
+imports: []

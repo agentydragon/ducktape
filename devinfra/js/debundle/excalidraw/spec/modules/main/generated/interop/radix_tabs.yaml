@@ -61,3 +61,6 @@ source_matches:
       var radixTabsSlotReact = toESM(requireReact());
       var Slot = EXPR;
     bindings: [radixTabsSlotReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

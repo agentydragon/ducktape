@@ -15,3 +15,6 @@ source_matches:
     bindings:
       - local: handleDegreeChange
         name: multiAngleHandleDegreeChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

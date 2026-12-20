@@ -26,3 +26,5 @@ source_matches:
       var rangeIncludesValue = (value, [min, max]) => value >= min && value <= max;
     bindings:
       - rangeIncludesValue
+imports:
+  - module: packages/excalidraw/utils

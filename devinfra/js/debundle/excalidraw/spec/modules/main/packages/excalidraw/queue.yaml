@@ -12,3 +12,6 @@ source_matches:
       };
     bindings:
       - Queue
+imports:
+  - chunk: editor
+  - chunk: package_runtime

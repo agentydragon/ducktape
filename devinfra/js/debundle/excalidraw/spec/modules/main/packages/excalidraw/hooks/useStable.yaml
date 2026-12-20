@@ -4,3 +4,5 @@ source_matches:
       var useStable = color=>{let t=(0,useRef.useRef)(color);return Object.assign(t.current,color),t.current},
         DECLARATORS_AFTER = null;
     bindings: [useStable]
+imports:
+  - module: generated/interop/editor_controls

@@ -9,3 +9,8 @@ source_matches:
         STMT_LIST;
       });
     bindings: [requireReactDomClientProduction]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index
+  - module: vendor/scheduler/index

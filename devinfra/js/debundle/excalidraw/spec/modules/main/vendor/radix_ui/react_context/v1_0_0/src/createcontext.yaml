@@ -22,3 +22,5 @@ source_matches:
       }
       var rovingFocusReact = toESM(requireReact());
     bindings: [reactContextComposeContextScopes]
+imports:
+  - module: generated/interop/radix_tabs

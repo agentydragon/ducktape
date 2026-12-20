@@ -96,7 +96,7 @@ members:
   assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
 
   const missing = spec + "  - selector: {export: x}\n";
-  const refused = await runSpec("missing-export", source, [["part", missing]], ["--keep-going"], {
+  const refused = await runSpec("missing-export", source, [["part", missing]], [], {
     chunkImports: modulesOf("part"),
   });
   assert.equal(refused.status, 1);
@@ -128,7 +128,7 @@ members: [{selector: {binding: {${binding}}}}]\n`;
   assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
 });
 
-test("a chunk request can name a later owner in a batch but not in the first sequential step", async () => {
+test("a chunk request can name a later owner in a batch", async () => {
   const source = "const a = 5; const b = a + 4; export const result = a + b;";
   const members = [pin(pins[0]), pin(pins[1], modulesOf("left"))];
   const chunkImports = modulesOf("left", "right");
@@ -137,15 +137,8 @@ test("a chunk request can name a later owner in a batch but not in the first seq
   assert.equal(batch.verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal((await import(path.join(batch.out, "main.mjs"))).result, 14);
 
-  const sequential = await runSpec("later-step", source, members, [], {
-    chunkImports,
-    options: ["--sequential"],
-  });
-  rejected(sequential, /operation 1: main\.mjs: imports: main\/right\.mjs is not moved/);
-
   const empty = await runSpec("empty-step", source, members, [], {
     chunkImports: [],
-    options: ["--sequential"],
   });
   rejected(empty, /operation 1: main\.mjs: imports: missing main\/left\.mjs/);
 });
@@ -181,48 +174,24 @@ test("a module with no claims cannot import a moved owner", async () => {
   assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
 });
 
-for (const scenario of ["publish", "exclude", "refuse"]) {
-  test(`structural and direct owners: ${scenario}`, async () => {
-    const refusal = scenario === "refuse";
-    const left = structural + (refusal ? "imports: [{module: missing}]\n" : "imports: []\n");
-    const { status, verdict, out } = await runSpec(
-      scenario,
-      "const a = 5; const b = 9; export const result = a + b;",
-      [["left", left], pin(pins[1])],
-      refusal ? ["--keep-going"] : [],
-      {
-        chunkImports: scenario === "publish" ? modulesOf("left", "right") : modulesOf("right"),
-        options: scenario === "exclude" ? ["--exclude", "main::left"] : scenario === "refuse" ? ["--sequential"] : [],
-      }
-    );
-    assert.equal(status, refusal ? 2 : 0, JSON.stringify(verdict));
-    assert.equal(verdict.status, refusal ? "partial" : "accepted");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    const published = scenario === "publish";
-    assert.deepEqual(
-      verdict.moves.map(({ owner, units }) => [owner, units]),
-      published
-        ? [
-            ["left", [0]],
-            ["right", [1]],
-          ]
-        : [["right", [1]]]
-    );
-    if (refusal) {
-      assert.deepEqual(
-        verdict.refused.map(({ request }) => [request.owner, request.units, request.members]),
-        [["left", [0], { 0: { a: "first" } }]]
-      );
-    } else {
-      assert.equal(verdict.refused, undefined);
-    }
-    const read = async (name) => ({ ...(await import(pathToFileURL(path.join(out, name)))) });
-    assert.deepEqual(await read("main.mjs"), { result: 14 });
-    assert.deepEqual(await read("main/right.mjs"), { second: 9 });
-    if (published) assert.deepEqual(await read("main/left.mjs"), { first: 5 });
-    else assert.equal(existsSync(path.join(out, "main/left.mjs")), false);
-  });
-}
+test("a bad request prevents publishing even an independent sibling", async () => {
+  const source = "const a = 5; const b = 9; export const result = a + b;";
+  const attempt = (name, imports) =>
+    runSpec(name, source, [["left", structural + "imports: " + imports + "\n"], pin(pins[1])], [], {
+      chunkImports: modulesOf("left", "right"),
+    });
+  rejected(await attempt("missing-sibling", "[{module: missing}]"), /missing/);
+  const { out, status, verdict } = await attempt("both", "[]");
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units }) => [owner, units]),
+    [
+      ["left", [0]],
+      ["right", [1]],
+    ]
+  );
+  assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+});
 
 for (const [label, declarations, ordinals] of [
   ["ordered", "a = 7, b = 7", [0, 1]],
@@ -270,11 +239,11 @@ test("import_order rejects two spellings of the same selected owner", async () =
 });
 
 for (const kind of ["per_atomic_group", "coarse_atomic_groups"]) {
-  test(`${kind} requires all executable units to be claimed before exclusions`, async () => {
+  test(`${kind} requires all executable units to be claimed`, async () => {
     const source = "const a=5; const b=14; export {b as result};";
     const members = [["left", structural + "imports: []\n"], pin(pins[1])];
     for (const count of [0, 1]) {
-      const attempt = await runSpec(kind + count, source, members.slice(0, count), ["--keep-going"], {
+      const attempt = await runSpec(kind + count, source, members.slice(0, count), [], {
         mode: { kind },
         chunkImports: count ? modulesOf("left") : [],
       });
@@ -291,13 +260,12 @@ for (const kind of ["per_atomic_group", "coarse_atomic_groups"]) {
     }
     const { out, status, verdict } = await runSpec(kind, source, members, [], {
       mode,
-      chunkImports: modulesOf("right"),
-      options: ["--exclude", "main::left"],
+      chunkImports: modulesOf("left", "right"),
     });
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.deepEqual(
       verdict.moves.map(({ units }) => units),
-      [[1]]
+      [[0], [1]]
     );
     assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
   });
@@ -359,36 +327,22 @@ test("a catchall supplies the reader's private bindings without moving import or
   }
 });
 
-test("exclusion and sequential refusal leave explicit claims out of the default catchall", async () => {
-  const source = "const a=5; const b=14; export {b as result};";
-  for (const scenario of ["only", "exclude", "refuse"]) {
-    const refuse = scenario === "refuse";
-    const left = structural + (refuse ? "imports: [{module: missing}]\n" : "imports: []\n");
-    const members = scenario === "only" ? [] : [["left", left]];
+test("the default catchall only receives unclaimed declarations", async () => {
+  for (const claimed of [true, false]) {
+    const members = claimed ? [["left", structural + "imports: []\n"]] : [];
     members.push(["residual/unhandled", "imports: []\n"]);
-    const { out, status, verdict } = await runSpec(
-      "default-" + scenario,
-      source,
+    const { status, verdict } = await runSpec(
+      "default-" + claimed,
+      "const a=5; const b=14; export {b as result};",
       members,
-      refuse ? ["--keep-going"] : [],
+      [],
       {
         mode: { kind: "catchall_file" },
-        chunkImports: modulesOf("residual/unhandled"),
-        options: scenario === "exclude" ? ["--exclude", "main::left"] : scenario === "refuse" ? ["--sequential"] : [],
+        chunkImports: modulesOf(...members.map(([owner]) => owner)),
       }
     );
-    assert.equal(status, refuse ? 2 : 0, JSON.stringify(verdict));
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.deepEqual(
-      verdict.moves.map(({ target, units }) => [target, units]),
-      [["main/residual/unhandled.mjs", scenario === "only" ? [0, 1] : [1]]]
-    );
-    if (refuse)
-      assert.deepEqual(
-        verdict.refused.map(({ request }) => request.units),
-        [[0]]
-      );
-    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.deepEqual(verdict.moves.at(-1).units, claimed ? [1] : [0, 1]);
   }
 });
 
@@ -579,45 +533,6 @@ test("a strict alias collision must not report refused or unattempted renames", 
     [[1], [0]]
   );
   assert.equal(result.verdict.renames, undefined);
-});
-
-test("keep-going publishes the selected owners with just the successful aliases", async () => {
-  const members = [
-    ["left", "a", "first"],
-    ["middle", "b", "shared"],
-    ["next", "c", "shared"],
-    ["right", "d", "last"],
-  ];
-  const source = "const a = 2, b = 3, c = 4, d = 5; export const result = a + b + c + d;";
-  const { out, status, verdict } = await run("mixed", source, modulesOf("left", "middle", "next", "right"), members, [
-    "--keep-going",
-  ]);
-  assert.equal(status, 2, JSON.stringify(verdict));
-  assert.equal(verdict.status, "partial");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 5, 8]);
-  assert.deepEqual(
-    verdict.refused.map(({ operation, category, request }) => [operation, category, request.binding, request.to]),
-    [
-      [6, "duplicate-name", "b", "shared"],
-      [7, "duplicate-name", "c", "shared"],
-    ]
-  );
-  assert.deepEqual(
-    verdict.renames.map(({ owner, binding, to }) => [owner, binding, to]),
-    [members[0], members[3]]
-  );
-  const displayed = ["first", "b", "c", "last"];
-  for (const [i, [owner, binding, alias]] of members.entries()) {
-    const move = verdict.moves[i];
-    assert.equal(move.owner, owner);
-    assert.deepEqual(move.units, [i]);
-    assert.deepEqual(move.members, { [i]: { [binding]: alias } });
-    const provider = await import(pathToFileURL(path.join(out, "main", owner + ".mjs")));
-    assert.deepEqual({ ...provider }, { [displayed[i]]: i + 2 });
-  }
-  const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
-  assert.deepEqual({ ...emitted }, { result: 14 });
 });
 
 test("two legal declarations of one spelling cannot pin the first ordinal", async () => {
