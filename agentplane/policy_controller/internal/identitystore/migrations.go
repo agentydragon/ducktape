@@ -22,6 +22,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(25, &goose.GoFunc{RunTx: retireGrantNames}, nil),
 		goose.NewGoMigration(26, &goose.GoFunc{RunTx: retireMixedGrantNames}, nil),
 		goose.NewGoMigration(27, &goose.GoFunc{RunTx: pruneMissingGrantSets}, nil),
+		goose.NewGoMigration(28, &goose.GoFunc{RunTx: retireSessionTargetNames}, nil),
 	},
 }
 

@@ -57,12 +57,12 @@ func migrateGrantNames(ctx context.Context, tx *sql.Tx, mixed bool) error {
 		      )
 		  )`
 	}
-	return rewriteGrants(ctx, tx, query, func(doc json.RawMessage) (json.RawMessage, error) {
+	return rewritePolicies(ctx, tx, query, func(doc json.RawMessage) (json.RawMessage, error) {
 		return withoutGrantNames(doc, sets, names)
 	})
 }
 
-func rewriteGrants(ctx context.Context, tx *sql.Tx, query string, rewrite func(json.RawMessage) (json.RawMessage, error)) error {
+func rewritePolicies(ctx context.Context, tx *sql.Tx, query string, rewrite func(json.RawMessage) (json.RawMessage, error)) error {
 	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func rewriteGrants(ctx context.Context, tx *sql.Tx, query string, rewrite func(j
 	for _, record := range grants {
 		doc, err := rewrite(record.Object)
 		if err != nil {
-			return fmt.Errorf("rewrite grant %q: %w", record.Name, err)
+			return fmt.Errorf("rewrite policy %q: %w", record.Name, err)
 		}
 		if doc == nil {
 			continue
@@ -174,7 +174,7 @@ func pruneMissingGrantSets(ctx context.Context, tx *sql.Tx) error {
 	for name, uid := range live[Set] {
 		names[uid] = name
 	}
-	return rewriteGrants(ctx, tx, `SELECT `+policyColumns+` FROM policy_object p
+	return rewritePolicies(ctx, tx, `SELECT `+policyColumns+` FROM policy_object p
 		WHERE p.kind = 'PolicyBinding' AND p.identity_owned
 		  AND p.object #>> '{metadata,labels,agentplane.allegedly.works/identity-uid}' = p.identity_uid::text
 		  AND p.object #>> '{spec,subject,identity,uid}' = p.identity_uid::text
@@ -216,4 +216,69 @@ func pruneMissingGrantSets(ctx context.Context, tx *sql.Tx) error {
 			object["spec"] = spec.encode()
 			return object.encode(), nil
 		})
+}
+
+// Migration 28 skips an entire set if removing any session name could
+// activate a mismatched target. Keep unknown fields and rule order.
+func retireSessionTargetNames(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "SELECT revision FROM identity_revision FOR UPDATE"); err != nil {
+		return err
+	}
+	// Decode rules in Go: unrelated schemas can contain escapes that
+	// PostgreSQL's JSON extraction operators cannot represent as text.
+	query := `SELECT ` + policyColumns + ` FROM policy_object WHERE kind = 'PolicySet'`
+	return rewritePolicies(ctx, tx, query, func(raw json.RawMessage) (json.RawMessage, error) {
+		var obj, spec rawPolicyObject
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, err
+		}
+		if err := obj.decodeField("spec", &spec); err != nil {
+			return nil, err
+		}
+		var rules []rawPolicyObject
+		if err := spec.decodeField("rules", &rules); err != nil {
+			return nil, err
+		}
+		changed := false
+		encoded := make([][]byte, len(rules))
+		for i, rule := range rules {
+			var ref rawPolicyObject
+			if err := rule.decodeField("targetIdentity", &ref); err != nil {
+				return nil, err
+			}
+			var name, uid, kind string
+			if err := ref.decodeField("name", &name); err != nil {
+				return nil, err
+			}
+			if name != "" {
+				if err := ref.decodeField("uid", &uid); err != nil {
+					return nil, err
+				}
+				if err := rule.decodeField("type", &kind); err != nil {
+					return nil, err
+				}
+				if kind != "session_access" || uid == "" || uid == uuid.Nil.String() {
+					return nil, nil
+				}
+				var live bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM identity
+					WHERE name = $1 AND uid::text = $2 AND deleted_at IS NULL)`, name, uid).Scan(&live); err != nil {
+					return nil, err
+				}
+				if !live {
+					return nil, nil
+				}
+				changed = true
+				delete(ref, "name")
+				rule["targetIdentity"] = ref.encode()
+			}
+			encoded[i] = rule.encode()
+		}
+		if !changed {
+			return nil, nil
+		}
+		spec["rules"] = append(append([]byte{'['}, bytes.Join(encoded, []byte(","))...), ']')
+		obj["spec"] = spec.encode()
+		return obj.encode(), nil
+	})
 }

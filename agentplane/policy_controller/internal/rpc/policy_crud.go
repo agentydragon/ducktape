@@ -280,6 +280,18 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 		if old, ok := previous.(*policyapi.PolicySet); ok {
 			before = &old.Spec
 		}
+		for _, rule := range obj.Spec.Rules {
+			if target := rule.TargetIdentity; target != nil && target.Name != "" {
+				uid, err := uuid.Parse(string(target.UID))
+				if err != nil || uid == uuid.Nil {
+					return status.Error(codes.InvalidArgument, "invalid session target Identity UID")
+				}
+				if _, err := tx.Identity(target.Name, uid); err != nil {
+					return err
+				}
+				target.Name = ""
+			}
+		}
 		if err := pinEnvironmentIdentities(tx, &obj.Spec, before); err != nil {
 			return err
 		}
