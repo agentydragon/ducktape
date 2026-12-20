@@ -57,9 +57,9 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			if cr.Spec.ReferencePolicies != nil {
 				roleSetPolicies = cr.Spec.ReferencePolicies.RoleSets
 			}
-			spec.RoleSetRefs, err = resolveSetReferences(
+			spec.RoleSetRefs, err = verifiedSetReferences(
 				ctx, names, explicit, previous != nil, previous.GetRoleSetRefs(),
-				roleSetPolicies,
+				roleSetPolicies, cr.Status.RoleSetNames,
 				"roleSets",
 				func(ctx context.Context, name string) (string, error) {
 					response, err := service.GetKubernetesRoleSet(ctx, &policypb.GetKubernetesRoleSetRequest{Name: name})
@@ -71,6 +71,17 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			)
 			if err != nil {
 				return nil, err
+			}
+			cr.Status.RoleSetNames = setHints(previous.GetRoleSetRefs(), spec.RoleSetRefs, cr.Status.RoleSetNames)
+			// Older servers require names on writes. Switch formats once
+			// the observed grant contains UID-only references.
+			for _, prior := range previous.GetRoleSetRefs() {
+				if prior.GetName() == "" {
+					for _, ref := range spec.RoleSetRefs {
+						ref.Name = ""
+					}
+					break
+				}
 			}
 			return spec, nil
 		},

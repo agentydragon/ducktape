@@ -83,11 +83,11 @@ from cluster.cdk8s.agentplane import (
     electric,
     environment_firecracker,
     environment_vm,
+    github_observer,
     history_service,
     kubernetes_account_ref,
     llm_ingress,
     mcp_edge,
-    notifications,
     policy_controller,
     policy_controller_rbac,
     runner_gateway_workload,
@@ -1071,10 +1071,6 @@ def environment() -> Environment:
                 EgressRule.to_fqdns("api.githubcopilot.com", "github.com"),
                 # Claude and Codex publish their public CIMD documents at these origins.
                 EgressRule.to_fqdns("claude.ai", "chatgpt.com"),
-                # `github_public_repository` policies confirm a repository is public with an
-                # unauthenticated Go GitHub REST lookup (agentplane/action_service/internal/admission/policies/visibility.go); no credential
-                # rides this path.
-                EgressRule.to_fqdns("api.github.com"),
                 kubectl_passthrough_mcp.SERVICE.egress(),
                 # Linking probes the Kubernetes MCP server's public URL for its OAuth metadata.
                 cilium.egress_via_gateway("kubectl-passthrough-mcp.allegedly.works"),
@@ -1260,13 +1256,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         key=_BUILDBUDDY_KEY.file_name,
         store=external_creds.STORE_NAME,
     )
-    notification_service = notifications.webhook_service(STAGING_NAMESPACE)
+    observer_webhook = github_observer.webhook_service(STAGING_NAMESPACE)
     https_route(
         chart,
         "notifications-github-webhook-route",
         metadata=ApiObjectMetadata(name="notifications-github-webhook", namespace=STAGING_NAMESPACE),
         hostnames=[_NOTIFICATIONS_HOSTNAME],
-        backend=notification_service,
+        backend=observer_webhook,
         paths=["/v1/webhooks/github"],
     )
     # Add to the workload-only policy.
@@ -1274,8 +1270,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "notifications-github-webhook-policy",
         metadata=ApiObjectMetadata(name="notifications-github-webhook", namespace=STAGING_NAMESPACE),
-        endpoint_selector=notification_service.pods.selector,
-        ingress=[IngressRule.from_gateway(notification_service.pod_port)],
+        endpoint_selector=observer_webhook.pods.selector,
+        ingress=[IngressRule.from_gateway(observer_webhook.pod_port)],
     )
     command_sandbox.CommandSandbox(
         chart,

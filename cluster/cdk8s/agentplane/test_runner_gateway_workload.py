@@ -28,8 +28,8 @@ from cluster.cdk8s.agentplane import (
     app,
     egress,
     environment_sandbox,
+    github_observer,
     mounted_settings,
-    notifications,
     runner_gateway,
     runner_gateway_workload,
     sandbox_controller,
@@ -120,7 +120,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
         for port in rule.get("toPorts", [{}])[0].get("ports", [])
     }
     assert (app.NAME, "8080") in ingress
-    assert (notifications.NAME, "8080") in ingress
+    assert (github_observer.NAME, "8080") in ingress
     assert (runner_gateway.NAME, "8080") not in ingress
     assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
@@ -269,7 +269,7 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
     container = one(pod["containers"])
     settings = mounted_settings.sessions(staging_manifests)
     callers = set(settings["dispatcher_service_callers"])
-    senders = (app.NAME, notifications.NAME, actions.NAME)
+    senders = (app.NAME, github_observer.NAME, actions.NAME)
     assert callers == {
         uri
         for sender in senders

@@ -138,3 +138,37 @@ func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
 		t.Errorf("launch_sandbox routes to %v, %t; want the orchestration group's executor, ready", executor, ready)
 	}
 }
+
+type pushResult struct{ result string }
+
+func (p pushResult) Execute(context.Context, store.ExecutionRequest, *worker.Lease) (store.ExecutionOutcome, error) {
+	return store.ExecutionOutcome{State: store.ExecutionSucceeded, Result: []byte(p.result)}, nil
+}
+
+func TestGitHubHintIsLossyAndPreservesExecution(t *testing.T) {
+	hints := make(githubHints, 1)
+	executor := hintingExecutor{contracts: map[string]string{"push_files": "github.push_files"}, hints: hints}
+	request := store.ExecutionRequest{Action: store.ActionIdentity{Name: "push_files"}, Arguments: []byte(`{"owner":"owner","repo":"repo","branch":"work/test"}`)}
+	run := func(result string) {
+		t.Helper()
+		executor.Executor = pushResult{result}
+		outcome, err := executor.Execute(t.Context(), request, nil)
+		if err != nil || outcome.State != store.ExecutionSucceeded || string(outcome.Result) != result {
+			t.Fatalf("changed outcome: %+v %v", outcome, err)
+		}
+	}
+	run(`{"isError":true}`)
+	if len(hints) != 0 {
+		t.Fatal("tool error emitted a hint")
+	}
+	run(`{"content":[]}`)
+	run(`{"content":[]}`) // The observer has not consumed the first hint.
+	select {
+	case hint := <-hints:
+		if hint.GetBranch() != "work/test" || hint.GetRepository().GetName() != "repo" {
+			t.Fatal(hint)
+		}
+	default:
+		t.Fatal("missing push hint")
+	}
+}

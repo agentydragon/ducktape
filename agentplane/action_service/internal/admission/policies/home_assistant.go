@@ -77,7 +77,7 @@ func parseHomeAssistantEntityControl(spec policyapi.ActionPolicy, actions map[st
 	return HomeAssistantEntityControl{Entities: entities}, nil
 }
 
-func (k HomeAssistantEntityControl) evaluate(_ context.Context, _ store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+func (k HomeAssistantEntityControl) evaluate(_ context.Context, _ store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	if unreviewed := sets.KeySet(arguments).Difference(reviewedArguments); unreviewed.Len() > 0 {
 		return NotMatched{Reason: "call carries argument(s) this policy has not reviewed: " +
 			strings.Join(sets.List(unreviewed), ", ")}

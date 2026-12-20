@@ -166,10 +166,10 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 	}
 	const updateBinding = `UPDATE policy_object SET object=$2 WHERE uid=$1`
 	for _, retired := range []string{"ActionsReady", "EgressReady"} {
-		doc := `{"status":{"conditions":[{"type":"` + retired + `"}]}}`
+		doc := `{"spec":{"subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"` + firstUID + `"}]},"status":{"conditions":[{"type":"` + retired + `"}]}}`
 		constraintViolation(t, exec(t, db, updateBinding, secondUID, doc), "23514")
 	}
-	postgres.Exec(t, db, updateBinding, secondUID, `{"spec":{"expiresAt":"2026-12-02T00:00:00Z"}}`)
+	postgres.Exec(t, db, updateBinding, secondUID, `{"spec":{"expiresAt":"2026-12-02T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]}}`)
 	var same bool
 	if err := db.QueryRowContext(t.Context(), `SELECT binding_expires_at='2026-12-02T00:00:00Z'::timestamptz
 		FROM policy_object WHERE uid=$1`, secondUID).Scan(&same); err != nil || !same {
@@ -182,7 +182,7 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 	ctx := t.Context()
 	record := PolicyRecord{
 		Kind: Binding, Name: "test-binding", UID: uuid.New(),
-		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z"},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
+		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
 	}
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
@@ -201,9 +201,25 @@ func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
 		}
 	}
 	check(true)
-	record.Object = json.RawMessage(strings.Replace(string(record.Object), `"expiresAt":"2026-12-12T00:00:00Z"`, "", 1))
+	record.Object = json.RawMessage(strings.Replace(string(record.Object), `"expiresAt":"2026-12-12T00:00:00Z",`, "", 1))
 	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Update(&record) }); err != nil {
 		t.Fatal(err)
 	}
 	check(false)
+}
+
+func TestBindingPinConstraint(t *testing.T) {
+	store := openMigrated(t)
+	const insert = `INSERT INTO policy_object (kind, name, uid, revision, object)
+		VALUES ('PolicyBinding','binding',$1,1,$2)`
+	const prefix = `{"spec":{"subject":{"namespace":"tools","name":"account"},"policySetRefs":`
+	for _, refs := range []string{
+		`null`, `[]`, `[{}]`, `[null]`, `[{"uid":null}]`, `[{"uid":"bad"}]`,
+		`[{"uid":"00000000-0000-0000-0000-000000000000"}]`,
+		`[{"name":"base","uid":"` + firstUID + `"}]`,
+		`[{"uid":"` + firstUID + `","uid":"` + secondUID + `"}]`,
+	} {
+		constraintViolation(t, exec(t, store.db, insert, firstUID, prefix+refs+`}}`), "23514")
+	}
+	postgres.Exec(t, store.db, insert, firstUID, prefix+`[{"uid":"`+secondUID+`"}]}}`)
 }

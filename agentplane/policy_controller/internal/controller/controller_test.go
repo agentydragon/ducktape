@@ -354,16 +354,13 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 	}
 }
 
-func TestMissingSetPinRevokesNativeGrants(t *testing.T) {
+func TestDeletedSetRevokesNativeGrants(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	reconcileOnce(t, r)
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
 		t.Fatalf("initial natives = %v", got)
 	}
-	var binding policyapi.PolicyBinding
-	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
-	binding.Spec.PolicySetRefs[0].UID = ""
-	updateStoredPolicy(t, r.Policies, &binding)
+	deleteStoredPolicy(t, r.Policies, identitystore.Set, "test-diagnostics")
 	reconcileOnce(t, r)
 	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
 		t.Fatalf("condition = %+v", got)
@@ -373,7 +370,7 @@ func TestMissingSetPinRevokesNativeGrants(t *testing.T) {
 	}
 }
 
-func TestLegacyMapAloneRevokesNativeGrants(t *testing.T) {
+func TestLegacyMapCannotReplacePinnedReferences(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	reconcileOnce(t, r)
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
@@ -411,14 +408,11 @@ func TestLegacyMapAloneRevokesNativeGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updateStoredPolicyJSON(t, r.Policies, identitystore.Binding, grantRequest.Name, legacyOnly)
-
-	reconcileOnce(t, r)
-	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
-		t.Fatalf("condition = %+v", got)
-	}
-	if got := nativeScopes(t, c); len(got) != 0 {
-		t.Fatalf("legacy map granted access: %v", got)
+	record.Object = legacyOnly
+	if err := r.Policies.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		return tx.Update(&record)
+	}); err == nil {
+		t.Fatal("stored a legacy binding without direct references")
 	}
 }
 
@@ -426,7 +420,7 @@ func TestMissingSetIsReportedAndTheRestStillGrant(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	var binding policyapi.PolicyBinding
 	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
-	binding.Spec.PolicySetRefs = append([]policyapi.SetReference{{Name: "test-absent"}}, binding.Spec.PolicySetRefs...)
+	binding.Spec.PolicySetRefs = append([]policyapi.SetReference{{UID: "10000000-0000-4000-8000-000000000001"}}, binding.Spec.PolicySetRefs...)
 	updateStoredPolicy(t, r.Policies, &binding)
 	reconcileOnce(t, r)
 	if got := condition(t, r); got.Reason != "PolicySetUnavailable" {
@@ -477,7 +471,7 @@ func TestIdentityBindingWithoutKubernetesRulesIsReady(t *testing.T) {
 			readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 			binding.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}
 			if missing {
-				binding.Spec.PolicySetRefs = append(binding.Spec.PolicySetRefs, policyapi.SetReference{Name: "missing"})
+				binding.Spec.PolicySetRefs = append(binding.Spec.PolicySetRefs, policyapi.SetReference{UID: "10000000-0000-4000-8000-000000000001"})
 			}
 			updateStoredPolicy(t, r.Policies, &binding)
 			reconcileOnce(t, r)
