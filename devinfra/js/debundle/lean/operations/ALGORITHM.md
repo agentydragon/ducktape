@@ -1747,6 +1747,15 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
+For [computed keys](computed_keys_test.mjs) such as `[small]` and
+`[large]`, first run the shared prefix that initializes the two bindings.
+Check key evaluation, conversion and the property writes on the reached
+store. The table can read private cells that the intervening call cannot
+reach. Check the call's captures and close its reachable heap under
+references, including the roots. An overlap with either key supplier
+prevents this crossing. The same frame protects the new table and the
+checkpoint roots on a throw or stop.
+
 The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
 allocates a distinct identity in its declaration's region. A
