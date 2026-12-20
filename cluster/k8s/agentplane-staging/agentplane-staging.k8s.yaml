@@ -7631,6 +7631,29 @@ data:
           configured BuildBuddy remote. Publishing a native stack branch upstream does not change
           the Thread's default remote for fork collaboration or BuildBuddy.
 
+          You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
+          The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
+          Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
+          Use these installed tools; do not install standalone substitutes or bypass repository hooks.
+          Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
+          The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+          The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
+
+          Outbound access still follows Agentplane egress policy. Check the current rules for credentials
+          and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
+          sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+
+          This is still a container sharing resources with the harness, not a VM with isolated tool
+          processes. A large local build or indiscriminate process kill can terminate your own session.
+          Prefer remote execution and target only processes you created when cleaning up.
+
+          The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+          source, while retaining upstream `origin` for public source and comparison. Standalone workers
+          must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+          or running a clean-commit `bbr` invocation. Two Git remotes without
+          `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+          non-interactive worker.
+
           # Working in an authored Thread
 
           Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
@@ -7661,7 +7684,44 @@ data:
 
           Before finishing, check that your answer or question was published. If a write's outcome is
           unclear, reread the Thread before retrying to avoid duplicate messages.
-        setup_script: ""
+        setup_script: |
+          #!/bin/sh
+          # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
+          # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+          set -eu
+          if [ ! -d .git ]; then
+            if [ -n "$(ls -A)" ]; then
+              echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
+              exit 1
+            fi
+            git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
+          fi
+          if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
+            echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+            exit 1
+          fi
+
+          # Keep the public upstream as the source of truth while making the dedicated bot fork the
+          # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+          # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+          # wrong GitHub identity.
+          fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+          if git remote get-url agent-fork >/dev/null 2>&1; then
+            git remote set-url agent-fork "$fork_url"
+          else
+            git remote add agent-fork "$fork_url"
+          fi
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+
+          # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+          # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+          git config --local --unset-all credential.helper 2>/dev/null || true
+          git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
+          # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
+          pre-commit install
     new_sandbox_defaults:
       wake_on_send: true
       idle_suspend_after: 900s
@@ -13864,7 +13924,44 @@ data:
               title: Public coder / ducktape / SSD
             public-coder-threads:
               create_session:
-                setup_script: ""
+                setup_script: |
+                  #!/bin/sh
+                  # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
+                  # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+                  set -eu
+                  if [ ! -d .git ]; then
+                    if [ -n "$(ls -A)" ]; then
+                      echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
+                      exit 1
+                    fi
+                    git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
+                  fi
+                  if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
+                    echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+                    exit 1
+                  fi
+
+                  # Keep the public upstream as the source of truth while making the dedicated bot fork the
+                  # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+                  # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+                  # wrong GitHub identity.
+                  fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+                  if git remote get-url agent-fork >/dev/null 2>&1; then
+                    git remote set-url agent-fork "$fork_url"
+                  else
+                    git remote add agent-fork "$fork_url"
+                  fi
+                  git config --local remote.pushDefault agent-fork
+                  git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                  git config --local buildbuddy.remote-bazel-default-branch devel
+
+                  # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+                  # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+                  git config --local --unset-all credential.helper 2>/dev/null || true
+                  git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
+                  # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
+                  pre-commit install
                 spec:
                   cwd: /state/workspaces/{session_id}
                   harness: HARNESS_CENTRAL_SAMPLER
@@ -13963,6 +14060,29 @@ data:
                     `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
                     configured BuildBuddy remote. Publishing a native stack branch upstream does not change
                     the Thread's default remote for fork collaboration or BuildBuddy.
+
+                    You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
+                    The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
+                    Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
+                    Use these installed tools; do not install standalone substitutes or bypass repository hooks.
+                    Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
+                    The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+                    The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
+
+                    Outbound access still follows Agentplane egress policy. Check the current rules for credentials
+                    and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
+                    sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+
+                    This is still a container sharing resources with the harness, not a VM with isolated tool
+                    processes. A large local build or indiscriminate process kill can terminate your own session.
+                    Prefer remote execution and target only processes you created when cleaning up.
+
+                    The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+                    source, while retaining upstream `origin` for public source and comparison. Standalone workers
+                    must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+                    or running a clean-commit `bbr` invocation. Two Git remotes without
+                    `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+                    non-interactive worker.
 
                     # Working in an authored Thread
 
