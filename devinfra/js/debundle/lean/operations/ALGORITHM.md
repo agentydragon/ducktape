@@ -1658,6 +1658,12 @@ the delayed declaration restores equality of the complete state.
 The [literal crossing tests](literal_host_crossing_test.mjs) include
 a call that records an event and the unsafe `hook(() => tag)` case.
 
+The same check covers [creating a closure](closure_test.mjs).
+Allocation saves the captured bindings without running the body.
+Check the destination's ownership and use the declaration budget for
+either a lexical initialization or a live `var` write. An intervening
+call that can reach the destination blocks this proof.
+
 Check the [rotation](Operations/RotationObservation.lean) in either
 direction. For example, moving a class ahead of a literal declaration
 also delays the literal past the class. Check the literal as the private

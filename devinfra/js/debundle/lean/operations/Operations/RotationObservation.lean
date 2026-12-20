@@ -401,7 +401,8 @@ private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : 
       MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
-  let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first
+  let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first <|>
+    MachineDeclaration.function? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 

@@ -211,6 +211,10 @@ public def main : IO Unit := do
   insertion ("!(function () { globalThis.seen = 'prologue'; })(); " ++
     "const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
     "export { table };") [1]
+  for kind in ["const", "var"] do
+    insertion ("const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
+      "!(function () { globalThis.seen = 'prologue'; })(); " ++
+      kind ++ " describe = (row) => row.id + ':' + row.items.length; export { describe, table };") [0,2]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]
