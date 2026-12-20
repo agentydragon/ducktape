@@ -123,7 +123,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
 	c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, ca.RootFile)
-	c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+	c.settings.ServiceReaders = []string{peertls.GitHubObserverURI}
 	c.settings.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.settings.PolicyNamespace = new(policyNamespace)
 	c.settings.PolicyService = policyServiceSettings(actionsPolicyForTest(t).Peer())
@@ -155,7 +155,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	connection := dialService(t, rpcListener.Addr().String(), clientCredentials)
 	var reader action_servicepb.ActionServiceClient
 	if rpc.GetTls().GetCertFile() == serving.CertFile {
-		reader = action_servicepb.NewActionServiceClient(dialServiceAs(t, rpcListener.Addr().String(), ca, peertls.NotificationsURI))
+		reader = action_servicepb.NewActionServiceClient(dialServiceAs(t, rpcListener.Addr().String(), ca, peertls.GitHubObserverURI))
 	}
 	return running{
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),

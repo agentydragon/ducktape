@@ -21,7 +21,7 @@ func registerStandIn(server *grpc.Server) {
 }
 
 func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
-	rule, err := auth.Services([]string{peertls.AppURI, peertls.NotificationsURI})
+	rule, err := auth.Services([]string{peertls.AppURI, peertls.GitHubObserverURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notificationsOnly, err := auth.Services([]string{peertls.NotificationsURI})
+	notificationsOnly, err := auth.Services([]string{peertls.GitHubObserverURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,11 +41,11 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	serve := func(methods auth.Methods) *grpcmethods.TLSServer {
 		t.Helper()
 		return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, registerStandIn,
-			peertls.AppURI, peertls.NotificationsURI, peertls.ActionsURI)
+			peertls.AppURI, peertls.GitHubObserverURI, peertls.ActionsURI)
 	}
 	connection := serve(methods)
 	app := grpcmethods.AsCaller(connection, peertls.AppURI)
-	notifications := grpcmethods.AsCaller(connection, peertls.NotificationsURI)
+	notifications := grpcmethods.AsCaller(connection, peertls.GitHubObserverURI)
 	stranger := grpcmethods.AsCaller(connection, peertls.ActionsURI)
 	anonymous := grpcmethods.AsCaller(connection, "")
 	for _, method := range grpcmethods.Of(dispatcherpb.SessionDispatcher_ServiceDesc) {

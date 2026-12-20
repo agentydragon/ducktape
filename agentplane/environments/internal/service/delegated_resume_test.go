@@ -164,7 +164,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	methods, err := Callers{
-		Readers:   []string{peertls.NotificationsURI},
+		Readers:   []string{peertls.GitHubObserverURI},
 		Managers:  []string{peertls.AppURI},
 		Launchers: []string{peertls.ActionsURI},
 	}.Methods(nil)
@@ -173,7 +173,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}, peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI, peertls.CentralSamplerURI)
+	}, peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI, peertls.CentralSamplerURI)
 	dial := func(serviceID string) environmentpb.EnvironmentServiceClient {
 		t.Helper()
 		return environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, serviceID))
@@ -187,7 +187,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "manager-action-origin", actor: peertls.AppURI, origin: true, code: codes.PermissionDenied},
 		{name: "launcher-direct", actor: peertls.ActionsURI, code: codes.PermissionDenied},
 		{name: "launcher-action-origin", actor: peertls.ActionsURI, origin: true},
-		{name: "reader-direct", actor: peertls.NotificationsURI, code: codes.PermissionDenied},
+		{name: "reader-direct", actor: peertls.GitHubObserverURI, code: codes.PermissionDenied},
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

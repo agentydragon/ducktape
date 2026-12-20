@@ -26,7 +26,7 @@ import (
 
 func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
-	return providerFixtureFor(t, peertls.NotificationsURI)
+	return providerFixtureFor(t, peertls.GitHubObserverURI)
 }
 
 func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherClient) {
@@ -37,8 +37,8 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 			t.Fatal(err)
 		}
 	}
-	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.NotificationsURI, peertls.ActionsURI)}
-	rule, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.NotificationsURI, peertls.ActionsURI, peertls.ThreadsURI})
+	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
+	rule, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.ActionsURI, peertls.ThreadsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +88,16 @@ func TestThreadProviderIsolation(t *testing.T) {
 }
 
 func TestProviderDiscoveryAndDecisions(t *testing.T) {
-	queue, client := providerFixtureFor(t, peertls.GitHubObserverURI)
+	queue, client := providerFixture(t)
 	ctx := t.Context()
-	accepted := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
-	pending := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
-	rejected := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	accepted := providerWatch(t, queue, "a", "github", githubAssignment)
+	pending := providerWatch(t, queue, "a", "github", githubAssignment)
+	rejected := providerWatch(t, queue, "a", "github", githubAssignment)
 	other := providerWatch(t, queue, "a", "github", peertls.AppURI)
-	providerWatch(t, queue, "a", "actions", peertls.NotificationsURI)
+	providerWatch(t, queue, "a", "actions", peertls.ActionsURI)
+	if _, err := client.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Observer listing Actions watches: %v", err)
+	}
 	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: other, Accepted: proto.Bool(true)}); status.Code(err) != codes.NotFound {
 		t.Fatalf("other provider decision: %v", err)
 	}
@@ -150,7 +153,7 @@ func TestProviderFanout(t *testing.T) {
 	queue, client := providerFixture(t)
 	ctx := t.Context()
 	watch := func(session string) string {
-		return providerWatch(t, queue, session, "github", peertls.NotificationsURI)
+		return providerWatch(t, queue, session, "github", githubAssignment)
 	}
 	a1, a2, b, closed := watch("a"), watch("a"), watch("b"), watch("closed")
 	expired, pending, rejected := watch("a"), watch("b"), watch("b")
@@ -167,7 +170,7 @@ func TestProviderFanout(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := providerWatch(t, queue, "b", "github", peertls.AppURI)
-	actions := providerWatch(t, queue, "b", "actions", peertls.NotificationsURI)
+	actions := providerWatch(t, queue, "b", "actions", peertls.ActionsURI)
 	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-1", Payload: []byte{0, 255}, SubscriptionIds: []string{b, a1, pending, closed, expired, rejected, foreign, actions, uuid.NewString()}}
 	got, err := client.DeliverProviderObservation(ctx, request)
 	if err != nil || len(got.GetDeliveries()) != len(request.SubscriptionIds) {
@@ -213,7 +216,7 @@ func TestProviderFanout(t *testing.T) {
 func TestProviderReplayAfterExpiry(t *testing.T) {
 	queue, client := providerFixture(t)
 	ctx := t.Context()
-	id := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	id := providerWatch(t, queue, "a", "github", githubAssignment)
 	decision := providerAccept(t, client, id)
 	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-1", Payload: []byte("payload"), SubscriptionIds: []string{id}}
 	// Dispatcher commits the event but the provider loses the reply.
@@ -245,8 +248,8 @@ func TestProviderReplayAfterExpiry(t *testing.T) {
 func TestProviderAtomicRetry(t *testing.T) {
 	queue, client := providerFixture(t)
 	ctx := t.Context()
-	a := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
-	b := providerWatch(t, queue, "b", "github", peertls.NotificationsURI)
+	a := providerWatch(t, queue, "a", "github", githubAssignment)
+	b := providerWatch(t, queue, "b", "github", githubAssignment)
 	providerAccept(t, client, a)
 	providerAccept(t, client, b)
 	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-2", Payload: []byte("first"), SubscriptionIds: []string{b}}
@@ -294,9 +297,9 @@ func TestProviderAtomicRetry(t *testing.T) {
 func TestProviderHandoffIsolation(t *testing.T) {
 	queue, actions := providerFixtureFor(t, peertls.ActionsURI)
 	ctx := t.Context()
-	other := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	other := providerWatch(t, queue, "a", "github", githubAssignment)
 	// Simulate an old Dispatcher inserting during a rolling upgrade.
-	own := providerWatch(t, queue, "b", "actions", peertls.NotificationsURI)
+	own := providerWatch(t, queue, "b", "actions", githubAssignment)
 	page, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"})
 	if err != nil || len(page.Subscriptions) != 1 || page.Subscriptions[0].SubscriptionId != own {
 		t.Fatalf("discovery: %v %v", page, err)
@@ -328,7 +331,7 @@ func TestWatchProviderSubscriptions(t *testing.T) {
 	q, c := providerFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	id := providerWatch(t, q, "a", "github", peertls.NotificationsURI)
+	id := providerWatch(t, q, "a", "github", githubAssignment)
 	stream, err := c.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +361,7 @@ func TestWatchProviderSubscriptions(t *testing.T) {
 		t.Fatal(f)
 	}
 	// Reconnect after missing a new watch. Only the current set should be replayed.
-	next := providerWatch(t, q, "b", "github", peertls.NotificationsURI)
+	next := providerWatch(t, q, "b", "github", githubAssignment)
 	stream, err = c.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
 	if err != nil {
 		t.Fatal(err)

@@ -303,8 +303,8 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 		want   codes.Code
 	}{
 		{"granted App", peertls.AppURI, false, codes.NotFound},
-		{"ungranted service", peertls.NotificationsURI, false, codes.PermissionDenied},
-		{"mixed bearer cannot rescue ungranted peer", peertls.NotificationsURI, true, codes.Unauthenticated},
+		{"ungranted service", peertls.GitHubObserverURI, false, codes.PermissionDenied},
+		{"mixed bearer cannot rescue ungranted peer", peertls.GitHubObserverURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
 			security, err := ca.IssueClientTLS(t, attempt.uri, peertls.HistoryIngressURI).Credentials()

@@ -26,6 +26,6 @@ func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *observ
 	t.Helper()
 	return &observerconfig.SessionDispatcher{
 		Target: proto.String(address), RequestTimeout: durationpb.New(5 * time.Second),
-		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
+		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.GitHubObserverURI, peertls.SessionDispatcherURI)),
 	}
 }

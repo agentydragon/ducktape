@@ -16,14 +16,14 @@ from uuid import UUID, uuid4
 import grpc
 from python.runfiles import Runfiles
 
-from agentplane.net.peertls.config import NOTIFICATIONS_URI
+from agentplane.net.peertls.config import GITHUB_OBSERVER_URI
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, workload_uri
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 _SERVICE_BINARY = "ducktape/agentplane/github_observer/cmd/github-observer_/github-observer"
 _DRIVER_BINARY = "ducktape/agentplane/github_observer/testing/process_contract_test_/process_contract_test"
-_MIGRATION_DATABASE_URL_ENV = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
+_MIGRATION_DATABASE_URL_ENV = "AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL"
 _PROCESS_CONFIG_ENV = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
 PROCESS_NAMESPACE = "notification-process-test"
 _STOP_GRACE_SECONDS = 10
@@ -66,7 +66,7 @@ async def notification_process(
 
     work = directory / f"notification-process-{uuid4().hex}"
     work.mkdir()
-    server_cert, server_key = issue_workload_leaf(ca, NOTIFICATIONS_URI, work, dns_name="localhost")
+    server_cert, server_key = issue_workload_leaf(ca, GITHUB_OBSERVER_URI, work, dns_name="localhost")
     caller_directory = work / "caller"
     caller_directory.mkdir()
     caller_uri = workload_uri(namespace, "notification-process-owner", uuid4().hex)

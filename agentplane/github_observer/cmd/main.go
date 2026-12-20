@@ -261,7 +261,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 func main() {
 	servicecmd.Command[config]{
 		Name: "GitHub Observer", TelemetryName: "github-observer",
-		DatabaseURLEnv: databaseEnv(), Up: migrations.Up,
+		DatabaseURLEnv: settingPrefix + "DATABASE_URL", Up: migrations.Up,
 		Load: loadConfig, Run: run,
 	}.Main()
 }

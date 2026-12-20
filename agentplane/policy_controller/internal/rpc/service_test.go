@@ -164,9 +164,9 @@ func fixtureWithWriters(t *testing.T, writers []string, objects ...any) (policyC
 	service, methods, state := newTestService(t, []string{peertls.AppURI}, writers, objects...)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, peertls.AppURI, peertls.NotificationsURI)
+	}, peertls.AppURI, peertls.GitHubObserverURI)
 	clients := policyClients{}
-	for name, uri := range map[string]string{"app": peertls.AppURI, "unlisted": peertls.NotificationsURI} {
+	for name, uri := range map[string]string{"app": peertls.AppURI, "unlisted": peertls.GitHubObserverURI} {
 		clients[name] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
 	}
 	return clients, state
@@ -225,7 +225,7 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 		t.Fatalf("write-only service caller read PolicySets: %v", err)
 	}
 
-	wrongClient := dial(t, clientTLS(peertls.NotificationsURI))
+	wrongClient := dial(t, clientTLS(peertls.GitHubObserverURI))
 	if _, err := wrongClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service caller read PolicySets: %v", err)
 	}
@@ -1206,9 +1206,9 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 				t.Fatal(err)
 			}
 			scopes := map[string][]string{
-				peertls.LLMIngressURI:    {"policies"},
-				peertls.ActionsURI:       {"standing-workloads"},
-				peertls.NotificationsURI: {"policies"},
+				peertls.LLMIngressURI:     {"policies"},
+				peertls.ActionsURI:        {"standing-workloads"},
+				peertls.GitHubObserverURI: {"policies"},
 			}
 			scopes[peertls.EgressProxyURI] = namespaces
 			if err := server.ConfigureWorkloadResolution(scopes); err != nil {
@@ -1221,7 +1221,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			uri := records[0].Status.URI
 			conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
 				policypb.RegisterPolicyServiceServer(s, server)
-			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.NotificationsURI, peertls.AppURI, uri)
+			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.GitHubObserverURI, peertls.AppURI, uri)
 			resolve := func(caller, uri string, code codes.Code) {
 				t.Helper()
 				peer := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, caller))
@@ -1233,9 +1233,9 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK)
 			resolve(peertls.LLMIngressURI, records[1].Status.URI, codes.PermissionDenied)
-			resolve(peertls.NotificationsURI, uri, codes.OK)
-			resolve(peertls.NotificationsURI, records[1].Status.URI, codes.PermissionDenied)
-			resolve(peertls.NotificationsURI, records[2].Status.URI, codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, uri, codes.OK)
+			resolve(peertls.GitHubObserverURI, records[1].Status.URI, codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, records[2].Status.URI, codes.PermissionDenied)
 			resolve(peertls.ActionsURI, uri, codes.PermissionDenied)
 			resolve(peertls.ActionsURI, records[1].Status.URI, codes.OK)
 			resolve(peertls.AppURI, uri, codes.PermissionDenied)

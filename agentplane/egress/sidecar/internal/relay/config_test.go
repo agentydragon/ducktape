@@ -182,9 +182,9 @@ platform_routes:
       upstream: egress-admin.agentplane.svc.cluster.local:8081
       transport: {tls_connect: {server_uri: spiffe://agentplane/egress-proxy}}
 workload_routes:
-  'notifications.agentplane.svc.cluster.local:8080':
-    upstream: notifications.agentplane.svc.cluster.local:8443
-    server_uri: spiffe://agentplane/notifications
+  'github-observer.agentplane.svc.cluster.local:8080':
+    upstream: github-observer.agentplane.svc.cluster.local:8443
+    server_uri: spiffe://agentplane/github-observer
 `)
 	config, err := loadConfig(path)
 	if err != nil {
@@ -203,8 +203,8 @@ workload_routes:
 	if transport := route.GetTransport(); transport.GetTlsConnect().GetServerUri() != peertls.EgressProxyURI {
 		t.Fatalf("Rules route transport = %v, want TLS CONNECT pinned to %q", transport, peertls.EgressProxyURI)
 	}
-	workloadRoute := config.GetWorkloadRoutes()["notifications.agentplane.svc.cluster.local:8080"]
-	if workloadRoute.GetUpstream() != "notifications.agentplane.svc.cluster.local:8443" || workloadRoute.GetServerUri() != "spiffe://agentplane/notifications" {
+	workloadRoute := config.GetWorkloadRoutes()["github-observer.agentplane.svc.cluster.local:8080"]
+	if workloadRoute.GetUpstream() != "github-observer.agentplane.svc.cluster.local:8443" || workloadRoute.GetServerUri() != "spiffe://agentplane/github-observer" {
 		t.Fatalf("notification workload route = %v", workloadRoute)
 	}
 }

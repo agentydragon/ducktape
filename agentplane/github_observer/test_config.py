@@ -9,12 +9,12 @@ from google.protobuf.message import Message
 from agentplane.github_observer import config_pb2
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import NOTIFICATIONS_URI, SANDBOX_CONTROLLER_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import GITHUB_OBSERVER_URI, SANDBOX_CONTROLLER_URI, SESSION_DISPATCHER_URI
 
 _CA = "/test/ca.pem"
 
 
-def _svid(server_uri: str, client_uri: str = NOTIFICATIONS_URI) -> peertls_config_pb2.ClientTLS:
+def _svid(server_uri: str, client_uri: str = GITHUB_OBSERVER_URI) -> peertls_config_pb2.ClientTLS:
     return peertls_config_pb2.ClientTLS(
         ca_file=_CA,
         server_uri=server_uri,

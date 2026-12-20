@@ -93,8 +93,8 @@ func processPostgres(t *testing.T) *postgres.Database {
 func processPolicy(t *testing.T, databaseURL, namespace string) *policyservice.Fixture {
 	t.Helper()
 	return policyservice.NewAPIOnlyWithWorkloadReader(
-		t, databaseURL, namespace, []string{peertls.NotificationsURI}, nil, peertlstesting.NewCA(t),
-		peertls.NotificationsURI, []string{namespace},
+		t, databaseURL, namespace, []string{peertls.GitHubObserverURI}, nil, peertlstesting.NewCA(t),
+		peertls.GitHubObserverURI, []string{namespace},
 	)
 }
 
@@ -109,7 +109,7 @@ func TestProductionNotificationProcessRejectsLegacyWatches(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 
 	ca := peertlstesting.NewCA(t)
-	serverTLS := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
+	serverTLS := ca.IssueWithUsage(t, peertls.GitHubObserverURI, x509.ExtKeyUsageServerAuth)
 
 	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
 	encodedConfig, err := json.Marshal(processConfig{
@@ -130,7 +130,7 @@ func TestProductionNotificationProcessRejectsLegacyWatches(t *testing.T) {
 	// Use client-only leaves for every caller and retain the original connection across rotation.
 	connect := func(uri string) *grpc.ClientConn {
 		t.Helper()
-		creds, err := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+		creds, err := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.GitHubObserverURI)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -202,7 +202,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 			},
 			SessionDispatcher: &observerconfig.SessionDispatcher{
 				Target: proto.String("127.0.0.1:1"),
-				Tls:    peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
+				Tls:    peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.GitHubObserverURI, peertls.SessionDispatcherURI)),
 			},
 		},
 		databaseURL: input.DatabaseURL,

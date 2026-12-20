@@ -86,7 +86,7 @@ func policyForTest(t *testing.T) *policyservice.Fixture {
 	t.Helper()
 	if testPolicy == nil {
 		testPolicy = policyservice.NewWithWorkloadReader(
-			t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+			t, testNamespace, peertls.GitHubObserverURI, peertls.GitHubObserverURI, []string{testNamespace},
 		)
 		t.Cleanup(func() { testPolicy = nil })
 	}
@@ -148,7 +148,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	if c.settings.GetRpc() == nil {
 		workloads = acceptanceIdentityWorkloads(t)
 		ca = peertlstesting.NewCA(t)
-		c.settings.Rpc = spiffeListener("0.0.0.0:8080", ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth))
+		c.settings.Rpc = spiffeListener("0.0.0.0:8080", ca.IssueWithUsage(t, peertls.GitHubObserverURI, x509.ExtKeyUsageServerAuth))
 	}
 	grpcListener := listenertest.Loopback(t)
 	httpListener := listenertest.Loopback(t)
@@ -156,14 +156,14 @@ func restart(t *testing.T, tune func(*config)) running {
 		return serve(ctx, c, grpcListener, httpListener)
 	})
 	address := grpcListener.Addr().String()
-	anonymous := grpcmethods.Anonymous(t, address, c.settings.GetRpc().GetSpiffe().GetCaFile(), peertls.NotificationsURI)
+	anonymous := grpcmethods.Anonymous(t, address, c.settings.GetRpc().GetSpiffe().GetCaFile(), peertls.GitHubObserverURI)
 	calls := grpcmethods.Connections{"": anonymous}
 	healthConnection := anonymous
 	if ca != nil {
-		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.NotificationsURI)
-		calls["actions"] = ca.Connect(t, address, peertls.ActionsURI, peertls.NotificationsURI)
+		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.GitHubObserverURI)
+		calls["actions"] = ca.Connect(t, address, peertls.ActionsURI, peertls.GitHubObserverURI)
 		calls[sandboxName] = healthConnection
-		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI)
+		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.GitHubObserverURI)
 	}
 	return running{
 		health:  healthpb.NewHealthClient(healthConnection),
@@ -176,7 +176,7 @@ func restart(t *testing.T, tune func(*config)) running {
 // servePeer serves a fake peer with serverURI's SVID from ca, admitting the GitHub Observer's SVID.
 func servePeer(t *testing.T, ca *peertlstesting.CA, serverURI string, register func(*grpc.Server)) string {
 	t.Helper()
-	credentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.NotificationsURI)
+	credentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.GitHubObserverURI)
 	if err != nil {
 		t.Fatal(err)
 	}
