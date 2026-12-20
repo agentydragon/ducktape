@@ -218,6 +218,10 @@ public def main : IO Unit := do
   let read := "var rows = [seed.value]; console.log(rows);"
   batch (source ++ "report(1); " ++ read) [1,3] true
   batch (source ++ "seed.value = 5; " ++ read) [1,3] false
+  for init in ["/a/g", "{ modes: { a: !0, b: !1 } }"] do
+    let tail := "var item = " ++ init ++ "; console.log(item);"
+    batch ("report(1); " ++ tail) [1] true
+    batch ("report(item); " ++ tail) [1] false
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false

@@ -2378,6 +2378,13 @@ over the call, preserving their order and checking the prefix reached
 by each move. The inverse gives the requested observation. With
 `report(second)` instead, the second declaration fails isolation.
 
+A regular expression literal such as `/a/g` allocates in the
+declaration's own region. Use the [literal budget](Operations/MachineLiteralBudget.lean)
+for that allocation and binding write. For a nested record containing
+`!0`, use the same module's closed unary operand proof at the reached
+store, including both additional machine transitions. In both cases
+a call that reads the destination still prevents the move.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

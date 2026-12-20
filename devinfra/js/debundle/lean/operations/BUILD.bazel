@@ -4848,7 +4848,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineNestedArray.lean"],
     module_system = True,
-    deps = [":operations_machine_path_record"],
+    deps = [
+        ":operations_machine_literal_budget",
+        ":operations_machine_path_record",
+    ],
 )
 
 lean_proof_test(
