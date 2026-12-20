@@ -16,7 +16,6 @@ from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from agentplane.proto import session_pb2
@@ -27,14 +26,7 @@ from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, Mod
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
 # module that creates the policy answering to it, so a preset names a policy without repeating the
 # string. The Pod execution environment a preset launches on is the caller's: `settings()` takes its name.
-from cluster.cdk8s.agentplane import (
-    egress,
-    environment_service,
-    history_service,
-    policy_controller,
-    runner_gateway,
-    workload_tls,
-)
+from cluster.cdk8s.agentplane import egress, history_service, policy_controller, runner_gateway, workload_tls
 from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_ACTIONS_LOGS_POLICY,
@@ -295,9 +287,9 @@ def settings(
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=config_pb2.EnvironmentServicePeer(
-            target=environment_service.environments_service(namespace).authority,
+            target=runner_gateway.sessions_service(namespace).authority,
             request_timeout=Duration(seconds=20),
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),
         history_service_target=history_service.service(namespace).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
