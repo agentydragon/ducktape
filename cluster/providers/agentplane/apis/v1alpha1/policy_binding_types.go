@@ -37,6 +37,9 @@ type PolicyBindingSpec struct {
 type PolicyBindingStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
 	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
+	// Resolution hints for UID-only bindings, keyed by the stored target UID.
+	IdentityNames  map[string]string `json:"identityNames,omitempty"`
+	PolicySetNames map[string]string `json:"policySetNames,omitempty"`
 }
 
 // PolicyBinding manages one PolicyService PolicyBinding named by metadata.name. The provider connects with its own
