@@ -175,7 +175,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	}
 }
 
-func TestDispatcherFacadeRequiresOperatorSessionForCommands(t *testing.T) {
+func TestDispatcherFacadeRequiresOperatorSession(t *testing.T) {
 	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	forwarded := 0
@@ -193,13 +193,16 @@ func TestDispatcherFacadeRequiresOperatorSessionForCommands(t *testing.T) {
 	if unauthenticated.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous command status = %d, want 401", unauthenticated.Code)
 	}
-	for _, method := range []string{"submitInput", "changeModel", "changeReasoningEffort", "interruptTurn"} {
-		request := httptest.NewRequest(http.MethodPost, prefix+":"+method, strings.NewReader(body))
+	for _, path := range []string{
+		prefix + ":submitInput", prefix + ":changeModel", prefix + ":changeReasoningEffort", prefix + ":interruptTurn",
+		"/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessionDispatches",
+	} {
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		authentication.Authorize(request)
 		response := httptest.NewRecorder()
 		server.Handler(authentication.Auth).ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden {
-			t.Fatalf("operator bearer without a browser session for %s = %d %s, want 403", method, response.Code, response.Body.String())
+			t.Fatalf("operator bearer without a browser session for %s = %d %s, want 403", path, response.Code, response.Body.String())
 		}
 	}
 	openingRequest := httptest.NewRequest(http.MethodGet, prefix+"/opening", nil)

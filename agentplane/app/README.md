@@ -176,10 +176,14 @@ shows a bounded set of outstanding commands. Delivery history pages through olde
 
 The `/upstream/dispatcher/…` BFF routes expose generated Dispatcher HTTP reads and writes to a browser
 operator session. Agents and Agentplane services call the Dispatcher over native gRPC, not through the app.
-The BFF routes call generated gRPC methods
-with the app's service SVID and send no bearer metadata. Unary routes return ProtoJSON; the watch keeps a
-bounded initial read before starting its streaming response and then relays frames until the operator
-session ends, the app drains or the browser goes. Reads carry no Thread check, so an operator can read
+The BFF routes call generated gRPC methods with the app's service SVID and send no bearer metadata.
+Delivery history uses binary Connect for `ListSessionDispatches`. App registers that procedure on
+the Dispatcher gateway mux and shares the same native gRPC connection and unary deadline with
+the JSON routes. The existing [cluster HTTPRoute](../../cluster/cdk8s/agentplane/app.py) sends
+API paths to App, including the Connect POST under `/upstream/dispatcher/`. The
+[routing test](../../cluster/cdk8s/agentplane/test_frontend.py) checks the static path exceptions
+and the one-hour request timeout. Dispatcher watches stay on NDJSON and end when the operator
+session ends, the app drains or the browser disconnects. Reads carry no Thread check, so an operator can read
 the Dispatches of any Session id. Command writes do not check the app's History feed state or model
 catalog before reaching the Dispatcher. The frontend model picker remains catalog-backed; the backend
 and executor report command failures after submission.
@@ -752,8 +756,12 @@ access through its valid sets; verify actual access through the proxy in use.
 - **Model credentials:** staging uses a dedicated key for OpenAI/Claude subscription and local
   Ollama chat routes; testing uses the `cheap-experiments` LiteLLM key. The Pod holds no key: see
   [LLM ingress](../llm_ingress/README.md) and the [egress design](../docs/adr_sandbox_proxy_gateway.md).
-- **No gRPC-Web or Connect surface for browsers:** the app stays the one HTTP surface; the schema is
-  shared through proto-JSON and generated types instead.
+- The browser uses binary Connect for `AppService.ListThreadMetadata` and
+  `AppService.WatchThreadMetadata` under `/upstream/app`. The watch sends an initial invalidation
+  on every connection so the sidebar refreshes after a disconnect. The existing JSON list and
+  NDJSON watch remain available to older clients. Before deploying this spike, roll out the
+  handlers to all replicas ahead of the browser bundle. Keep them available until tabs using
+  that bundle have retired, including during rollback.
 - **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and

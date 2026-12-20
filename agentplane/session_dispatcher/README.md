@@ -58,12 +58,12 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 ## Source and tests
 
 Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
-`controlplane/` owns deployment settings, startup, migrations and server composition,
+`component/` owns deployment settings and server composition,
 `dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
 `internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
-- `../controlplane/cmd/main.go`, `controlplane/` implement process and listener wiring. The process loads YAML
+- `../controlplane/`, `component/` implement process and listener wiring. The process loads YAML
   settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
   protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent

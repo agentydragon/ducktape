@@ -1,6 +1,7 @@
 /** Electric Shape, event stream and watch responses for the app harness. */
 
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
+import { connectProtoFrame } from "./connect_proto";
 
 /** A real Electric HTTP shape batch: row operations followed by a completed-snapshot control. */
 export interface ElectricShapeMessage {
@@ -93,6 +94,17 @@ function ndjson(results: readonly unknown[]): string {
   return results.map((result) => `${JSON.stringify({ result })}\n`).join("");
 }
 
+/** Send one Connect envelope initially and another on each fixture update. */
+export function liveConnectWatch(
+  path: string,
+  update: () => Uint8Array,
+  signal: AbortSignal | undefined,
+  drop = false
+): Response {
+  const frame = () => connectProtoFrame(update());
+  return streamResponse("application/connect+proto", frame(), signal, { path, updates: frame }, drop);
+}
+
 /** A live facade watch: snapshot frames first, then delta frames when a fixture publishes. */
 export function liveNdjsonWatch(
   path: string,
@@ -123,9 +135,9 @@ export function eventStream(event: string, data: unknown, signal: AbortSignal | 
 
 function streamResponse(
   contentType: string,
-  initial: string,
+  initial: string | Uint8Array,
   signal: AbortSignal | undefined,
-  publication: { path: string; updates: () => string } | null,
+  publication: { path: string; updates: () => string | Uint8Array } | null,
   drop: boolean
 ): Response {
   let dispose = (): void => {};
@@ -133,8 +145,12 @@ function streamResponse(
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const encoder = new TextEncoder();
-      const send = (text: string): void => {
-        if (text !== "") controller.enqueue(encoder.encode(text));
+      const send = (chunk: string | Uint8Array): void => {
+        if (typeof chunk === "string") {
+          if (chunk !== "") controller.enqueue(encoder.encode(chunk));
+        } else if (chunk.byteLength > 0) {
+          controller.enqueue(chunk);
+        }
       };
       const stream =
         publication === null ? null : { path: publication.path, publish: () => send(publication.updates()) };

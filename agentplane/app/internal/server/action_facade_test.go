@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -391,6 +392,49 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	if response.Code != http.StatusOK || len(service.authorization) != 1 || service.authorization[0] != "Bearer connection-token" ||
 		len(service.clientIdentity) != 1 || service.clientIdentity[0] != peertls.AppURI {
 		t.Fatalf("Connection facade status=%d authorization=%v peer=%v body=%s", response.Code, service.authorization, service.clientIdentity, response.Body.String())
+	}
+}
+
+func (s *generatedMetadataDispatcherService) ListSessionDispatches(ctx context.Context, req *dispatcherpb.ListSessionDispatchesRequest) (*dispatcherpb.ListSessionDispatchesResponse, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	if err != nil || peer != peertls.AppURI || len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
+		return nil, status.Error(codes.Unauthenticated, "expected only the App SVID")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, status.Error(codes.Internal, "missing unary deadline")
+	}
+	if req.GetSessionId() != "session-a" || req.GetPageToken() != "cursor" || req.GetLimit() != 5 {
+		return nil, status.Error(codes.InvalidArgument, "unexpected page request")
+	}
+	return &dispatcherpb.ListSessionDispatchesResponse{NextPageToken: "next"}, nil
+}
+
+func TestDispatcherConnectSharesGatewayCredentialsAndDeadline(t *testing.T) {
+	address, tls := appMTLSPeer(t, peertls.SessionDispatcherURI, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, &generatedMetadataDispatcherService{})
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTls: tls}).DispatcherHTTP
+	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
+	body, err := proto.Marshal(&dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/upstream/dispatcher"+procedure, bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	request.Header.Set("Authorization", "Bearer browser-credential")
+	request.Header.Set("Cookie", "session=browser-cookie")
+	response := httptest.NewRecorder()
+	if err := upstream.ForwardHTTP(response, request, request.Context(), strings.TrimPrefix(procedure, "/"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/proto" || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Connect response: %d %v %s", response.Code, response.Header(), response.Body)
+	}
+	var page dispatcherpb.ListSessionDispatchesResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
+		t.Fatalf("page: %v, %v", &page, err)
 	}
 }
 

@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.ClassOrigin
 
 public section
 

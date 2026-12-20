@@ -61,7 +61,7 @@ A checked `import.meta.url` contributes no cell. Neither check supplies the modu
 A [CoreJS closure](../../EsmSplit/CoreJS/ObjectModel.lean) retains lexical bindings and its receiver;
 an opaque closure retains its code and binding slots. The opaque world can store state, but
 passing the same code ordinal to that world does not prove how a JavaScript metadata read resolves.
-The [stable host read](../../EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result
+The [stable host read](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/StableIntrinsic.lean) predicate requires the same result
 without effects in every host state. Even a getter that always returns the same value can violate that requirement.
 
 A narrow rule could use a hidden capability for the metadata object:

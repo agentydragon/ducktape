@@ -31,6 +31,7 @@ ts_library(
         ":operator_login",
         ":parsed_json",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
     ],
 )
 
@@ -84,6 +85,30 @@ agentplane_vitest_test(
         ":stream_reader",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:watch",
+    ],
+)
+
+ts_library(
+    name = "connect",
+    srcs = ["connect.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
+    ],
+)
+
+ts_library(
+    name = "thread_metadata",
+    srcs = ["thread_metadata.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app:app_service_pb",
     ],
 )
 
@@ -202,6 +227,7 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":client",
+        ":connect",
         ":watch_stream",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",

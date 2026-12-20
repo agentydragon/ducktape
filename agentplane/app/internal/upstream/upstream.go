@@ -27,8 +27,8 @@ type UpstreamProxy struct {
 }
 
 // HandlerUpstream relays a request to an in-process generated HTTP facade, which carries it to its
-// gRPC target without an HTTP hop. Only Accept, Content-Type, and User-Agent are forwarded from the
-// inbound headers; browser credentials and cookies never reach the handler. Responses expose only
+// gRPC target without an HTTP hop. Only Accept, Content-Type, Connect-Protocol-Version and User-Agent
+// pass through. Browser credentials and cookies never reach the handler. Responses expose only
 // Content-Type from the generated handler and force the app's cache and buffering headers.
 type HandlerUpstream struct {
 	handler http.Handler
@@ -39,7 +39,7 @@ func NewHandlerUpstream(handler http.Handler) *HandlerUpstream {
 	return &HandlerUpstream{handler: handler}
 }
 
-// ForwardHTTP adapts the public facade route to the generated handler's /v1/ path and forwards the
+// ForwardHTTP strips the public facade prefix and forwards the
 // request-bound bearer as Authorization. The handler receives the caller's context so disconnect,
 // session end and server drain cancel its gRPC call.
 func (p *HandlerUpstream) ForwardHTTP(
@@ -62,7 +62,7 @@ func (p *HandlerUpstream) ForwardHTTP(
 	forwarded.URL.Fragment = ""
 	forwarded.RequestURI = ""
 	forwarded.Header = make(http.Header)
-	for _, name := range []string{"Accept", "Content-Type", "User-Agent"} {
+	for _, name := range []string{"Accept", "Content-Type", "Connect-Protocol-Version", "User-Agent"} {
 		value := request.Header.Get(name)
 		if name == "User-Agent" {
 			value = truncateRunes(value, 300)

@@ -1,4 +1,3 @@
-import type * as ThreadClientModule from "./client";
 // @vitest-environment happy-dom
 import { create, toJson } from "@bufbuild/protobuf";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
@@ -8,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import { listThreadMetadata } from "./client";
+import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { Home } from "./home";
@@ -18,11 +17,6 @@ import { Sidebar } from "../shell/sidebar";
 import { ServedWatch, serveEventStreams } from "../testing/watch";
 import { threadView } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-
-vi.mock("./client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
-  listThreadMetadata: vi.fn(),
-}));
 
 let container: HTMLDivElement;
 let summaryWatch: ServedWatch | undefined;
@@ -53,8 +47,9 @@ const THREADS = [
 
 /** Renders Home beside the Sidebar, the way the shell lays them out on desktop; returns the URL of
  * every threads stream opened, in order. */
-async function render(): Promise<string[]> {
+async function render(): Promise<{ threadStreams: string[]; listRequests: string[] }> {
   const threadStreams: string[] = [];
+  const listRequests: string[] = [];
   const otherFetch = globalThis.fetch;
   serveEventStreams(
     (stream) => {
@@ -77,6 +72,17 @@ async function render(): Promise<string[]> {
   );
   const eventFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const pathname = new URL(String(input), window.location.href).pathname;
+    if (pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+      listRequests.push(pathname);
+      return Promise.resolve(threadMetadataListResponse(THREADS.map((row) => row.metadata)));
+    }
+    if (pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+      const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
+      threadStreams.push(pathname);
+      watch.send({ changed: {}, updatesConnected: true });
+      return Promise.resolve(watch.response);
+    }
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       const watch = new ServedWatch(String(input), init?.signal ?? undefined);
       const pathname = watch.url.pathname;
@@ -85,7 +91,6 @@ async function render(): Promise<string[]> {
       if (
         pathname !== "/upstream/dispatcher/v1/sessions:watch" &&
         pathname !== "/upstream/dispatcher/v1/historicalThreads:watch" &&
-        pathname !== "/upstream/app/v1/threads:watch" &&
         pathname !== "/upstream/history/v1/session-summaries:watch"
       ) {
         throw new Error(`Unexpected Thread watch route: ${pathname}`);
@@ -98,8 +103,6 @@ async function render(): Promise<string[]> {
         watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
       } else if (pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
         watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-      } else if (pathname === "/upstream/app/v1/threads:watch") {
-        watch.send({ changed: {}, updatesConnected: true });
       } else {
         summaryWatch = watch;
         const ids = watch.url.searchParams.getAll("selected.session_ids");
@@ -115,9 +118,6 @@ async function render(): Promise<string[]> {
     }
     return eventFetch(input, init);
   });
-  vi.mocked(listThreadMetadata).mockImplementation(
-    async () => new Map(THREADS.map((row) => [row.metadata.threadId, row.metadata]))
-  );
   container = await renderWithMantine(
     <MemoryRouter>
       <RoutedThreadsLiveProvider>
@@ -128,7 +128,7 @@ async function render(): Promise<string[]> {
       </RoutedThreadsLiveProvider>
     </MemoryRouter>
   );
-  return threadStreams;
+  return { threadStreams, listRequests };
 }
 
 function home(): HTMLElement {
@@ -193,7 +193,7 @@ it("merges changed summary fields and clears absent values", async () => {
 });
 
 it("shares one search with the sidebar while reusing the generated update watches", async () => {
-  const threadStreams = await render();
+  const { threadStreams, listRequests } = await render();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const input = searchBox(home());
   await act(async () => {
@@ -203,9 +203,11 @@ it("shares one search with the sidebar while reusing the generated update watche
   expect(searchBox(sidebar()).value).toBe("beta");
   await act(async () => vi.runAllTimers());
   expect(threadStreams.filter((path) => path === "/upstream/dispatcher/v1/sessions:watch")).toHaveLength(1);
-  expect(threadStreams.filter((path) => path === "/upstream/app/v1/threads:watch")).toHaveLength(1);
+  expect(
+    threadStreams.filter((path) => path === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata")
+  ).toHaveLength(1);
   expect(threadStreams.filter((path) => path === "/upstream/history/v1/session-summaries:watch")).toHaveLength(2);
-  expect(listThreadMetadata).toHaveBeenCalledTimes(1);
+  expect(listRequests).toHaveLength(1);
   for (const scope of [home(), sidebar()]) {
     expect(row(scope, "Beta thread")).toBeDefined();
     expect(scope.textContent).not.toContain("Alpha thread");

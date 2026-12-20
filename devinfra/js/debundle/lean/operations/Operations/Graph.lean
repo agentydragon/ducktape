@@ -579,11 +579,13 @@ theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModul
 private structure Refused where
   reason : String
   units : List GraphUnitId := []
+  exportMismatch : Bool := false
   backEdges : List BackEdge := []
   scheduleFailure : Option ScheduleFailure := none
 
 private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal :=
-  { reason := refused.reason, kind, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+  { reason := refused.reason, kind := if refused.exportMismatch then .publicExports else kind
+    backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
@@ -668,6 +670,7 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
         · exact tail m hm⟩
     else
       throw { reason := s!"{original.name}: {EntryExports.mismatch a b}"
+              exportMismatch := true
               units := exportUnits original candidate a b
               backEdges := backEdges parts original candidate a b }
 
@@ -760,15 +763,18 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let pair := prep.pair
   -- The schedule check may refuse first while public names also differ.
-  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
+  let mismatches := fun _ : Unit => state.before.modules.filterMap fun original =>
     let resolve := (EntryExports.resolve original.name ·)
     match resolve pair.before.linked, resolve pair.after.linked with
-    | .ok a, .ok b => backEdges prep.parts original prep.program a b
-    | _, _ => []
+    | .ok a, .ok b =>
+      if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
+    | _, _ => none
   let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := prep.incoming)).mapError
     fun (refused : MoveRefusal) =>
-      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
+      let changes := mismatches ()
+      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat,
+         exportMismatch := !changes.isEmpty, backEdges := changes.flatten,
          scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
   let ⟨publicExports⟩ ← prep.checkExports checked.exports
   return {

@@ -53,7 +53,10 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
 7. [aggregates](corpus_aggregates_test.mjs): Replacing an array slot leaves
    other references to the old object intact. A constructor alias creates
    distinct instances. Neither the array nor the instance can move ahead
-   of the binding it reads.
+   of the binding it reads. In [shared initialization](fixtures/cli/aggregates_shared/),
+   both orders of the reader and writer preserve one shared object.
+   After mutation and replacement, the captured alias keeps the first
+   object. Moving the reader alone would read the seed too early.
 8. [abrupt](corpus_abrupt_test.mjs): With an inline or separate reader,
    `finally` updates the live balance on both throw and return. The caller
    sees the original thrown object or the value computed before cleanup.
