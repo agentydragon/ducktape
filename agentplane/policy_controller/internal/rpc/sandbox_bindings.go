@@ -158,7 +158,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if !revocableSubject(binding.Spec.Subject.Identity, identity) {
+	if !binding.Spec.Subject.Identity.Matches(identity.Name, identity.UID.String()) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
 	}
 	if binding.UID == "" || binding.ResourceVersion == "" {
@@ -168,15 +168,6 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
-}
-
-// Old grants without a subject pin must remain revocable by name after
-// ownership checks. Never use this fallback for authorization.
-func revocableSubject(ref *policyapi.IdentityRef, identity identitystore.Record) bool {
-	if ref != nil && ref.UID == "" {
-		return ref.Name != "" && ref.Name == identity.Name
-	}
-	return ref.Matches(identity.Name, identity.UID.String())
 }
 
 func validSandboxName(name string) error {

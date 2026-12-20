@@ -353,8 +353,8 @@ func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
 	}
 	previous := stored.DeepCopy()
-	if !sameLauncherBinding(stored, *previous) || !sameLauncherBinding(*previous, stored) {
-		t.Fatal("matching references were not recognized as a replay")
+	if sameLauncherBinding(stored, *previous) {
+		t.Fatal("accepted a stored binding with names")
 	}
 	stored.Subject.Identity.Name = "wrong"
 	if sameLauncherBinding(stored, *previous) {

@@ -379,7 +379,10 @@ func operatorBinding(sandboxUID string) *policyapi.PolicyBinding {
 
 func TestRevokeSandboxGrantByUID(t *testing.T) {
 	seed := operatorBinding("sandbox-uid")
-	api, _ := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
+	identity := testIdentity("agent-worker")
+	api, state := fixture(t, testSandbox("worker", "sandbox-uid"), identity)
+	seed.Spec.Subject.Identity = &policyapi.IdentityRef{UID: identity.UID}
+	seedPolicy(t, state.policies, seed)
 	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: string(seed.UID)}
 	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
 		t.Fatalf("wrong owner: %v", err)
@@ -390,6 +393,15 @@ func TestRevokeSandboxGrantByUID(t *testing.T) {
 	}
 	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.NotFound {
 		t.Fatalf("deleted binding: %v", err)
+	}
+}
+
+func TestRevokeRejectsUnpinnedSubject(t *testing.T) {
+	seed := operatorBinding("sandbox-uid")
+	api, _ := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "sandbox-uid", BindingUid: string(seed.UID)}
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
+		t.Fatalf("unpinned subject: %v", err)
 	}
 }
 

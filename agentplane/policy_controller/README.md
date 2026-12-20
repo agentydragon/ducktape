@@ -221,45 +221,17 @@ SELECT crossplane, identity_owned, count(*) AS bindings,
 FROM bindings GROUP BY crossplane, identity_owned ORDER BY crossplane, identity_owned;
 ```
 
-For Identity-owned grants, track `named_subjects` and `named_live_sets`.
-Missing references can keep their original names and UIDs while live siblings
-still grant access. Verify both names and UIDs before removing any name:
-a mismatched pair currently grants nothing.
+Check both name counts and the missing or zero pin count before retiring
+legacy binding readers. ServiceAccount subjects lack Identity pins. Migration
+27 removes stale named references from Identity-owned grants only when both
+the old name and UID are absent and a live sibling remains. Investigate
+mismatches individually: dropping a conflicting name can activate a grant.
 
 `crossplane` identifies the original creator. Match the declaration's
 `status.atProvider.uid` to the binding record UID and check `Synced` before
-attributing a record to an active manager. Reconciled `Always` references
-should be UID-only. Named `IfNotPresent` references may retain names to
-preserve their original pins. ServiceAccount subjects lack Identity pins.
-
-#### Pin a timed Crossplane declaration
-
-For a standalone, unlabelled, timed PolicyBinding using the default
-`IfNotPresent` policy, [pin_timed_binding.sql](pin_timed_binding.sql) generates
-a JSON Patch from the existing pins. Use a read-only connection to the policy
-database for the same cluster. From this directory, with `namespace` and
-`binding` set:
-
-```bash
-declaration=$(kubectl -n "$namespace" get policybindings.agentplane.m.allegedly.works "$binding" -o json)
-patch=$(psql -XAtq -v ON_ERROR_STOP=1 -v declaration="$declaration" -f pin_timed_binding.sql)
-```
-
-An empty result means skip. The query requires a synced declaration, matching
-create key, record UID, expiry, subject and ordered set list. Each name must
-still match its pinned UID. It skips explicit set pins and resolution overrides.
-For GitOps declarations, edit the source instead.
-
-Review the patch and use a server dry run before applying it:
-
-```bash
-kubectl -n "$namespace" patch policybindings.agentplane.m.allegedly.works "$binding" --type=json -p "$patch" --dry-run=server -o yaml
-```
-
-To apply the reviewed patch, repeat without `--dry-run=server`. It tests the
-declaration UID and resource version. Regenerate after any concurrent change.
-Verify that `Synced` is true after reconciliation and that the same stored
-binding now has UID-only references and the original expiry.
+attributing a record to an active manager. Both `Always` and `IfNotPresent`
+store UID-only references. The provider tracks verified name associations
+in declaration status for reconciliation.
 
 ### Running the catalog without Kubernetes
 

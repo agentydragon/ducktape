@@ -40,14 +40,8 @@ Crossplane declaration with a new UID.
 
 PolicyService resolves Identity subjects, PolicySets and KubernetesRoleSets in the same
 transaction that writes the referring record. A supplied UID must match the live target.
-An edit that omits a UID preserves the existing pin for that name. To adopt a replacement,
-submit its UID explicitly. Retrying a keyed create returns the original record.
-
-A missing Identity or an unknown UID-only target rejects the write. A missing
-set referenced by name alone gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. A missing or empty stored UID
-also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
-same-named replacement. Supply a live UID explicitly to repair the reference.
+Retrying a keyed create returns the original record. Missing Identities and unknown
+UID-only targets reject the write. A missing or empty stored UID grants nothing.
 
 Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
 rolling out readers that require pins. A matching ownership label cannot substitute
@@ -59,7 +53,9 @@ lock. Missing targets fail admission. On update, supply the UIDs returned by
 PolicyService. Any supplied names must match those UIDs.
 
 ServiceAccountGrants still use ordered `roleSetRefs` with names and UIDs.
-On edit, an omitted UID preserves the previous role set pin. Conflicting pins for the same
+A missing role set referenced by name alone gets the all-zero UUID and grants
+nothing, even if a set later appears under that name. On edit, an omitted UID
+preserves the previous role set pin. Conflicting pins for the same
 name are invalid. A stored binding or grant without direct references grants
 nothing. Repair requires explicit UIDs.
 

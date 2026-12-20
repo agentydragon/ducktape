@@ -210,11 +210,8 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 	return policyError(ctx, err)
 }
 
-// Accept either writer's exact output. Never remove constraints from stored data.
+// Normalize only the request. Stored bindings must already be UID-only.
 func sameLauncherBinding(stored, requested policyapi.PolicyBindingSpec) bool {
-	if reflect.DeepEqual(stored, requested) {
-		return true
-	}
 	pinned := requested.DeepCopy()
 	return omitBindingNames(pinned) == nil && reflect.DeepEqual(stored, *pinned)
 }
