@@ -1767,6 +1767,13 @@ so the next field sees the actual earlier writes. In
 `{ pick: sizes.small, pick: sizes.large }`, the second definition
 replaces the first. Publish the record only after the last field.
 
+The [nested read fixture](fixtures/nested_member_read/entry.mjs)
+moves five declarations ahead of `report("props")`. The two source
+records and the closure run first. Check the derived record against
+their store, then check the array against the store containing the
+derived record. Each step checks reachability from the call anew.
+Compose the individual moves only after comparing both linked orders.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
