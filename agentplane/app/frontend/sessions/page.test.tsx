@@ -258,10 +258,7 @@ beforeEach(() => {
     if (/^\/upstream\/app\/v1\/threads\/[^/]+\/drafts$/.test(url.pathname)) {
       return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
     }
-    if (
-      url.pathname.includes("/notice-acknowledgements") ||
-      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/dispatches$/.test(url.pathname)
-    ) {
+    if (url.pathname.includes("/notice-acknowledgements")) {
       return Promise.resolve(deliveryRequest(url, init));
     }
     if (url.pathname === `/upstream/dispatcher/v1/sessions/${THREAD.metadata.threadId}/dispatches:batchGet`) {

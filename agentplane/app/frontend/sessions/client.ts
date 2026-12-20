@@ -40,7 +40,6 @@ import {
   DispatchSchema,
   SessionDispatcher,
   GetDispatchResponseSchema,
-  ListSessionDispatchesResponseSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
   type Dispatch,
@@ -328,13 +327,7 @@ export async function listSessionDispatches(
   sessionId: string,
   { pageToken = "", limit = 25, signal }: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}
 ): Promise<ListSessionDispatchesResponse> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (pageToken) query.set("pageToken", pageToken);
-  const json = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches?${query}`, {
-    signal,
-    headers: { Accept: "application/json" },
-  });
-  const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
+  const page = await sessionDispatcherClient.listSessionDispatches(sessionId, pageToken, limit, signal);
   const ids = new Set(page.dispatches.map((row) => row.commandId));
   if (
     page.coverage !== ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS ||

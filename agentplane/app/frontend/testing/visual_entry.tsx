@@ -61,6 +61,8 @@ import {
   viewState,
 } from "./thread_rows";
 import {
+  ListSessionDispatchesRequestSchema,
+  ListSessionDispatchesResponseSchema,
   SessionActivitySchema,
   SessionSchema,
   SessionStatus_Admission,
@@ -2240,18 +2242,28 @@ routes.push(
   ],
   // These scenes seed browser-local commands with no corresponding stored records.
   [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([0-9a-f-]+)\/dispatches$/,
-    (match) => ({
-      coverage: "COVERAGE_RETAINED_DISPATCH_ROWS",
-      dispatches: [...dispatchDetails.values()]
-        .filter((row) => row.sessionId === match[1] && String(row.commandId).startsWith("4d396206-"))
+    "POST",
+    /^\/upstream\/dispatcher\/agentplane\.runner_gateway\.dispatcher\.SessionDispatcher\/ListSessionDispatches$/,
+    (_match, _query, _signal, _body, binaryBody) => {
+      if (binaryBody === undefined) throw new Error("ListSessionDispatches requires a binary protobuf request");
+      const { sessionId } = fromBinary(ListSessionDispatchesRequestSchema, binaryBody);
+      const dispatches = [...dispatchDetails.values()]
+        .filter((row) => row.sessionId === sessionId && String(row.commandId).startsWith("4d396206-"))
         .reverse()
         .map((row) => {
           const { command: _original, ...summary } = row;
           return { ...COMMAND_TARGET, ...summary };
-        }),
-    }),
+        });
+      const page = fromJson(
+        ListSessionDispatchesResponseSchema,
+        {
+          coverage: "COVERAGE_RETAINED_DISPATCH_ROWS",
+          dispatches,
+        },
+        { ignoreUnknownFields: true }
+      );
+      return connectProtoResponse(toBinary(ListSessionDispatchesResponseSchema, page));
+    },
   ],
   [
     "GET",

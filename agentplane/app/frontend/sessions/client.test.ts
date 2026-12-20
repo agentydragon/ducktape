@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { connectProtoResponse } from "../testing/connect_proto";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
@@ -18,10 +19,14 @@ import {
   threadNativeFrames,
   threadObservations,
   listThreadMetadata,
+  listSessionDispatches,
   selectThreadWindow,
 } from "./client";
 import {
   HistoricalThreadSchema,
+  ListSessionDispatchesRequestSchema,
+  ListSessionDispatchesResponseSchema,
+  ListSessionDispatchesResponse_Coverage,
   SessionSchema,
   SessionStatusSchema,
   DeliveryState,
@@ -122,11 +127,34 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
 });
 
 function metadataPage(page: MessageInitShape<typeof ListThreadMetadataResponseSchema>): Response {
-  return new Response(
-    new Uint8Array(toBinary(ListThreadMetadataResponseSchema, create(ListThreadMetadataResponseSchema, page))),
-    { headers: { "Content-Type": "application/proto" } }
+  return connectProtoResponse(
+    toBinary(ListThreadMetadataResponseSchema, create(ListThreadMetadataResponseSchema, page))
   );
 }
+
+it("pages through retained receipts over the Dispatcher Connect proxy", async () => {
+  const fetchPage = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    expect(new URL(request.url).pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessionDispatches"
+    );
+    expect(request.headers.get("Connect-Protocol-Version")).toBe("1");
+    expect(fromBinary(ListSessionDispatchesRequestSchema, new Uint8Array(await request.arrayBuffer()))).toMatchObject({
+      sessionId: "session-a",
+      pageToken: "cursor+/=",
+      limit: 5,
+    });
+    const page = create(ListSessionDispatchesResponseSchema, {
+      coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS,
+      nextPageToken: "next",
+    });
+    return connectProtoResponse(toBinary(ListSessionDispatchesResponseSchema, page));
+  });
+  vi.stubGlobal("fetch", fetchPage);
+  const page = await listSessionDispatches("session-a", { pageToken: "cursor+/=", limit: 5 });
+  expect(page.nextPageToken).toBe("next");
+  expect(fetchPage).toHaveBeenCalledOnce();
+});
 
 it("reads every App metadata page over binary Connect", async () => {
   const requests: Request[] = [];

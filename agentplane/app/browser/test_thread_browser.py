@@ -2071,7 +2071,14 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     await expect(composer).to_have_value("")
     await page.reload()
     await page.get_by_role("button", name="More", exact=True).click()
-    await page.get_by_role("menuitem", name="Delivery history", exact=True).click()
+    procedure = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessionDispatches"
+    async with page.expect_response(procedure) as listing:
+        await page.get_by_role("menuitem", name="Delivery history", exact=True).click()
+    response = await listing.value
+    assert response.ok
+    assert response.request.method == "POST"
+    assert response.request.headers["content-type"] == "application/proto"
+    assert response.headers["content-type"] == "application/proto"
     history = page.get_by_role("dialog", name="Delivery history")
     await expect(history.get_by_text(command.command_id, exact=True)).to_be_visible()
     async with page.expect_response(f"**/upstream/dispatcher/v1/dispatches/{command.command_id}") as read:
