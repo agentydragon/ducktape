@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -582,9 +584,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	visibility, err := policies.NewVisibility(policies.GitHubAPIBaseURL, policies.VisibilityTTL)
-	if err != nil {
-		return err
+	var visibility policies.ObserverVisibility
+	if peer := c.settings.GetGithubObserver(); peer != nil {
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("GitHub Observer: %w", err)
+		}
+		defer conn.Close()
+		visibility.Client = readspb.NewGitHubReadsClient(conn)
 	}
 
 	policyInformer, err := informer.New(policyClient, policy, c.settings.GetPolicyNamespace(), identities)

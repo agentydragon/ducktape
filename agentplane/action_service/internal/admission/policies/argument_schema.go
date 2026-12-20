@@ -47,7 +47,7 @@ func parseArgumentSchema(spec policyapi.ActionPolicy, patternBudget time.Duratio
 	return ArgumentSchema{Schema: written, compiled: compiled}, nil
 }
 
-func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	err := k.compiled.Validate(ctx, arguments)
 	if err == nil {
 		return Matched{Explanation: fmt.Sprintf("arguments of %s/%s satisfy the schema", action.Group, action.Name)}

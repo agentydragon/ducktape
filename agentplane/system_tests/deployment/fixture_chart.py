@@ -129,12 +129,12 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     environment_vm,
+    github_observer,
     guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    notifications,
     policy_controller,
     policy_controller_rbac,
     runner_gateway,
@@ -705,7 +705,7 @@ def add_backend_services(
         ],
     )
     notifications_caller = (
-        {ServiceAccountRef(namespace=NAMESPACE, name=notifications.NAME): notifications.service(NAMESPACE).pods}
+        {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
         if include_history_and_notifications
         else {}
     )
@@ -792,7 +792,7 @@ def add_backend_services(
         memory_limit=None,
     )
     if include_history_and_notifications:
-        notifications.Notifications(
+        github_observer.GitHubObserver(
             chart,
             "notifications",
             env,

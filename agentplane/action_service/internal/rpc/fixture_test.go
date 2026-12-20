@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -221,7 +223,7 @@ func (s *served) submissions(t *testing.T) Submissions {
 		groups:   map[string]bool{"test-group": true, "test-github": true, "test-offline": true, "test-broken": true, "sessions": true},
 		executor: succeeding{},
 	}
-	visibility, err := policies.NewVisibility(fakeGitHub(t), time.Minute)
+	visibility, err := publicrepo.NewVisibility(fakeGitHub(t))
 	if err != nil {
 		t.Fatal(err)
 	}

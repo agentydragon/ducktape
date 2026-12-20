@@ -36,13 +36,14 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, notifications, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import central_sampler, database, github_observer, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -394,6 +395,9 @@ class Actions(Construct):
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,
+                    github_observer=_peer(
+                        github_observer.service(env.namespace), NOTIFICATIONS_URI, _PEER_TIMEOUT_SECONDS
+                    ),
                     session_dispatcher=dispatcher_peer,
                     history_service=history_peer,
                     session_delegation_dispatcher=delegated_dispatcher_peer,
@@ -622,7 +626,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.service.pods.selector,
             ingress=[
-                notifications.service(namespace).pods.admit(self.service.pod_port),
+                github_observer.service(namespace).pods.admit(self.service.pod_port),
                 # egress.py and app.py import this module, so their Pods are named here.
                 Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
                 Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),
@@ -637,6 +641,7 @@ class Actions(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
+                github_observer.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 *([self.dispatcher.egress()] if dispatcher_egress else []),
                 *([self.history.egress()] if history_egress else []),

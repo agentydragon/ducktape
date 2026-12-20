@@ -42,8 +42,8 @@ it; agent can slow down", and B, "Agent may unsubscribe until reconciled".
 
 - **Both need** a reconciler mutation path. Every subscription and inbox mutation resolves the
   caller's workload and acts only on inboxes owned by its exact Identity (`serveOwned` in
-  [`rpc/notifications.go`](../notification_service/internal/rpc/notifications.go), `ownerPredicate`
-  in [`subscriptionstore/store.go`](../notification_service/internal/subscriptionstore/store.go)), so a reconciler running as
+  [`rpc/notifications.go`](../github_observer/internal/rpc/notifications.go), `ownerPredicate`
+  in [`subscriptionstore/store.go`](../github_observer/internal/subscriptionstore/store.go)), so a reconciler running as
   its own service SVID can neither create nor renew a managed Session's subscriptions today.
 - **A also needs** a manager recorded on each managed subscription and inbox, and
   `CancelSubscription`, `RenewSubscription` and `RetireInbox` refusing the owning Identity on those
@@ -98,12 +98,12 @@ lifecycle to it.
 
 ## Existing contracts and required additions
 
-| Owner                        | Exists today                                                                                                                                                                                   | New for this proposal                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Notifications sources        | [Leased, durable source work](../notification_service/internal/sources/worker.go), Actions and GitHub providers, event deduplication and atomic inbox/checkpoint writes                        | Cron provider, schedule revision/checkpoint and tick payload                  |
-| Notifications inbox/delivery | [Explicit acknowledgement, immutable notices and receipt reconciliation](../notification_service/docs/api.md); [quiet-window batching](../session_dispatcher/internal/store/mailbox_notice.go) | Reconciler mutation path, per-Session interval and persisted scheduling state |
-| Session Dispatcher           | [Session reservation, idempotent creation, exact placement and live Identity checks](../session_dispatcher/dispatcher/SPEC.md)                                                                 | Reviewed access for the desired-state reconciler; managed lifecycle semantics |
-| Identity/policy              | [Identity-bound credentials and separate method/delegation grants](../identity/auth/README.md)                                                                                                 | No Identity lifecycle changes; any reconciler authority needs explicit grants |
+| Owner                        | Exists today                                                                                                                                                                            | New for this proposal                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Notifications sources        | [Leased, durable source work](../github_observer/internal/sources/worker.go), Actions and GitHub providers, event deduplication and atomic inbox/checkpoint writes                      | Cron provider, schedule revision/checkpoint and tick payload                  |
+| Notifications inbox/delivery | [Explicit acknowledgement, immutable notices and receipt reconciliation](../notifications/docs/api.md); [quiet-window batching](../session_dispatcher/internal/store/mailbox_notice.go) | Reconciler mutation path, per-Session interval and persisted scheduling state |
+| Session Dispatcher           | [Session reservation, idempotent creation, exact placement and live Identity checks](../session_dispatcher/dispatcher/SPEC.md)                                                          | Reviewed access for the desired-state reconciler; managed lifecycle semantics |
+| Identity/policy              | [Identity-bound credentials and separate method/delegation grants](../identity/auth/README.md)                                                                                          | No Identity lifecycle changes; any reconciler authority needs explicit grants |
 
 Today subscriptions default to seven days and renew for at most thirty days at a time. A controller
 must renew before expiry and report a failed renewal; declaring persistence does not make an existing
@@ -162,7 +162,7 @@ notices wait, and a newly prepared notice covers the accumulated eligible entrie
 Recommend persisting `p` with receipt reconciliation and rechecking eligibility before preparing
 and first submitting a new notice. Keep the existing unconfirmed-notice barrier. An uncertain reply
 retains the immutable command and pre-send attempt marker; reconcile/retry that same command.
-Retries and receipt confirmation (pre-cutover `notification_service/internal/worker/deliver.go`) bypass
+Retries and receipt confirmation (pre-cutover `github_observer/internal/worker/deliver.go`) bypass
 new-notice debounce/cadence. Using observed confirmation, rather than an old first-attempt timestamp,
 prevents an immediate second new notice after a delayed retry. Restart must preserve this gate.
 

@@ -20,12 +20,12 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s import agent_access_profiles
 from cluster.cdk8s.agentplane import (
     environment_service,
+    github_observer,
     history_service,
     kubernetes_account_ref,
     launcher_relay,
     llm_ingress,
     mounted_settings,
-    notifications,
     platform_routes,
     runner_gateway,
     staging,
@@ -205,7 +205,7 @@ def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dic
 def test_no_workload_route_to_notifications(staging_manifests: list[dict[str, Any]]) -> None:
     policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(
-        notifications.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
+        github_observer.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
         for rule in policy["spec"]["forProvider"]["rules"]
     )
     assert not any(
@@ -213,7 +213,7 @@ def test_no_workload_route_to_notifications(staging_manifests: list[dict[str, An
         for item in staging_manifests
     )
     proxy_settings = mounted_settings.egress(staging_manifests)
-    endpoint = notifications.service(staging.ENV.namespace)
+    endpoint = github_observer.service(staging.ENV.namespace)
     assert endpoint.authority not in proxy_settings["tls_passthrough_targets"]
     notification_settings = mounted_settings.notifications(staging_manifests)
     assert notification_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"

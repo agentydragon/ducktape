@@ -147,6 +147,8 @@ message Settings {
   // History peer carrying a forwarded caller Identity, for the history group or orchestration caller_identity
   // profiles.
   ServicePeer session_delegation_history = 23;
+  // Anonymous repository evidence for github_public_repository. Absent: require manual review.
+  ServicePeer github_observer = 24;
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, resolve_workloads_via_policy_service;

@@ -564,7 +564,7 @@ Operator direction, 2026-12-14:
 - **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
   the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
   actually need to receive messages jointly.
-- **Subscription:** require a delivery destination. [Subscriptions](../notification_service/docs/api.md)
+- **Subscription:** require a delivery destination. [Subscriptions](../notifications/docs/api.md)
   already target a Session by ID. A stopped Session still has an inbox, even if it
   cannot process a message immediately.
 - **Policy binding:** require a current subject. A binding has no independent use once
@@ -686,7 +686,7 @@ Preserve those placement and cleanup checks when decoupling Session lifetime fro
 
 The Dispatcher can commit a mailbox entry and lose the reply before the provider records its
 progress. Both the [Action source](../action_service/internal/subscriptions/provider.go)
-and [GitHub fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
+and [GitHub fanout](../github_observer/internal/sources/github/publication/fanout/deliveries.go)
 append before advancing their source checkpoints. Replaying that work is safe because
 [`AppendMailboxEvent`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,
 provider and source event key in the same transaction that assigns the mailbox cursor. Equal
@@ -1702,7 +1702,7 @@ would exclude deferred cleanup on the harness volume.
 
 Which service tracks unfinished work and retries it after recovery? Use that question
 to judge whether grouping Session records would simplify their lifetime.
-[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
+[Dispatcher](../session_dispatcher/README.md) · [Notifications](../github_observer/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
 

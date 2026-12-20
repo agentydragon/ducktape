@@ -17,8 +17,8 @@ from cluster.cdk8s.agentplane import (
     app,
     central_sampler,
     database,
+    github_observer,
     history_service,
-    notifications,
     runner_gateway,
     staging,
 )
@@ -101,9 +101,9 @@ def test_app_environment_management_authority(staging_manifests: list[dict[str, 
 
 
 def test_notifications_have_their_own_account_without_app_egress(staging_manifests: list[dict[str, Any]]) -> None:
-    pod = find_resource(staging_manifests, "Deployment", notifications.NAME)["spec"]["template"]["spec"]
-    assert pod["serviceAccountName"] == notifications.NAME
-    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", notifications.NAME)["spec"]
+    pod = find_resource(staging_manifests, "Deployment", github_observer.NAME)["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == github_observer.NAME
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", github_observer.NAME)["spec"]
     assert not any(
         target["matchLabels"].get("app.kubernetes.io/name") == app.NAME
         for rule in policy["egress"]
