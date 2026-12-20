@@ -19,6 +19,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(20, &goose.GoFunc{RunTx: backfillPolicyReferenceUIDs}, nil),
 		goose.NewGoMigration(22, &goose.GoFunc{RunTx: backfillSetReferences}, nil),
 		goose.NewGoMigration(23, &goose.GoFunc{RunTx: retireSetProjections}, nil),
+		goose.NewGoMigration(25, &goose.GoFunc{RunTx: retireGrantNames}, nil),
 	},
 }
 
