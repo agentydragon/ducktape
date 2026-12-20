@@ -24,7 +24,8 @@ open question 6 below is the creator half.
 
 **Acting as an Identity** is decided in the [ADR](../docs/adr_identities.md#isolation). Cross-Identity
 sends still require `session_inbox_access`, whose current targets are Sandboxes and their tags; the
-rule's target/group model and grant lifetime remain unresolved in
+[permissions proposal](permissions.md) targets the Session's execution Identity instead.
+Review grouping and launcher lifetime under
 [`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 Broader History reads remain held by `THREAD_READ_POLICY_DESIGN`.
 

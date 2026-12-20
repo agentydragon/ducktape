@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles

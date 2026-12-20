@@ -351,6 +351,11 @@ entry too would change its value to 15. Reject that layout.
 
 ## Recheck after a change
 
+For request changes, check `Operation.parseLog` and `Operation.checkEntry` before
+`GraphState.apply`. Run `:operation_log_no_checker_test` in this package to
+keep decoding independent of graph execution and CoreJS. Replay and export
+preservation still apply to the decoded operations.
+
 For a rule, assumption, refactor, counterexample or proof failure, update
 [ALGORITHM.md](ALGORITHM.md#design-updates) in the same PR. Name the affected premise, proof consumer
 and regression or missing evidence. Update the [stage](PLAN.md#current-priorities)

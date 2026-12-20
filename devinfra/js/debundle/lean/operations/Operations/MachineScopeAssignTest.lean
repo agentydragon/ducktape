@@ -2,7 +2,7 @@ module
 
 import Operations.MachineScopeAssign
 import Operations.MachineScopeCheck
-import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.UnitMatch
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope

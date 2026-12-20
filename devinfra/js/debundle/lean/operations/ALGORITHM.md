@@ -104,6 +104,14 @@ whole environment in the frame that will write the reply.
 [The suspension control](Operations/MachineScopeStatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
+The graph and [retry](../RetrierPendingTest.lean)
+fixtures resolve exports through [the linker](../EsmSplit/CoreJS/CheckedLink.lean)
+and compare the cells reached by the machine. Scope and initializer
+controls call [the unit matcher](../EsmSplit/CoreJS/UnitMatch.lean)
+and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [move test](Operations/MoveTest.lean)
+checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
+`new Map()` before and after mutation in the machine trace.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
@@ -260,7 +268,7 @@ bare edges in their authored slots. Moving the last reader of `first` to
 `third` can still require the entry to request `first` before `second`;
 [transitive reachability](retained_requests_test.mjs) won't ensure that.
 
-Preserve an explicit row per importer, including [`.declared []`](Operations/Graph.lean).
+Preserve an explicit row per importer, including [`.declared []`](Operations/Request/Operation.lean).
 Both module `imports` and `chunk_imports` accept an explicit empty list.
 Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
@@ -2429,6 +2437,11 @@ reached store. Check that mutating it through one export is visible
 through the other. An accessor or custom prototype still blocks this
 proof. For [duplicate data properties](effect_exchange_test.mjs), the
 last definition wins even when it allocates an array.
+
+The [Set argument test](../model/PrimitiveSetTest.lean) checks the
+machine budget directly. A single string argument exhausts five ticks
+and returns the value list at six. An await in the first argument
+suspends with both the remaining arguments and the pending constructor.
 
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
