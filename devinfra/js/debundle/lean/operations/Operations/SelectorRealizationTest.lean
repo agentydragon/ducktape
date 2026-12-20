@@ -84,10 +84,10 @@ private def suite (root : System.FilePath) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
-  let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
+  let spec : SelectorCandidates.ChunkProgram :=
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
-      chunkImports := some #[.module "left", .module "right"],
-      sourceSha256 := some digest }).mapError (·.reason))
+      chunkImports := some #[.module "left", .module "right"], sourceSha256 := some digest }
+  let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics spec).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
@@ -102,13 +102,17 @@ private def suite (root : System.FilePath) : IO Unit := do
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
       let layout ← IO.ofExcept (Resolved.complete [chunk] [])
-      let _ ← IO.ofExcept (checkRequests layout tree)
+      let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] layout)
+      let ⟨read⟩ ← IO.ofExcept (checkRequests layout tree)
+      have _ := declared.emitted read
       -- The two equal constants commute. Only the exact request order
       -- distinguishes these layouts, including extra bare edges.
       for row in ( [[.module "right", .module "left"], [.module "left"],
           [.module "left", .module "right", .module "extra"]] : List (List Resolved.ImportEntry)) do
         let changed := { chunk with placement := { placement with chunkImports := some row } }
         let other ← IO.ofExcept (Resolved.complete [changed] [])
+        if (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] other).isOk then
+          throw (IO.userError "resolver changed the authored requests")
         if (checkRequests other tree).isOk then
           throw (IO.userError "accepted a different authored entry row")
       let redirect ← IO.ofExcept (NativeJs.resolveSource "import './right.mjs'; export const first = 7;")

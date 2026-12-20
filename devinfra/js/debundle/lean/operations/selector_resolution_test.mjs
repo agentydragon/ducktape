@@ -327,6 +327,21 @@ test("a catchall supplies the reader's private bindings without moving import or
   }
 });
 
+test("an unused catchall with an empty request row needs no file", async () => {
+  const { status, verdict } = await runSpec(
+    "unused-catchall",
+    "const a=5; const b=14; export {b as result};",
+    [["left", structural + "imports: []\n"], pin(pins[1]), ["rest", "imports: []\n"]],
+    [],
+    { mode: { kind: "catchall_file", target: "rest" }, chunkImports: modulesOf("left", "right") }
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(
+    verdict.moves.map((move) => move.owner),
+    ["left", "right"]
+  );
+});
+
 test("the default catchall only receives unclaimed declarations", async () => {
   for (const claimed of [true, false]) {
     const members = claimed ? [["left", structural + "imports: []\n"]] : [];

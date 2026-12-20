@@ -267,7 +267,11 @@ check the destination row and every affected existing owner, including
 entry, even inside batches. Neither `import_order` nor the planner's
 `.exact []` sentinel supplies the missing row. [Resolved.complete](Operations/Resolved.lean)
 requires a request list for every chunk and owner before planning. The planner
-and the staged-file check share those typed rows for a single atomic batch. Neither a prefix
+and the staged-file check share those typed rows for a single atomic batch.
+[PreservesRequests.emitted](Operations/SelectorRealization.lean) connects the
+parsed declarations from before helper expansion to the reparsed files.
+Importer rows may be permuted, but the requests within each row must match
+in order, including duplicates and empty lists. Neither a prefix
 of owners nor a subset of aliases can publish. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
 side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
 checks that the resulting operations reproduce the emitted tree.
