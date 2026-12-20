@@ -14,6 +14,18 @@ with the current set, then sends changes and removals. On reconnect the client
 rebuilds the set. Local refreshes keep active follows alive and retry temporary
 failures. Both providers require a Dispatcher with streaming support.
 
+## TODO: Retire the old service name
+
+- [ ] Update the [GitHub client](internal/sources/github/client/client.go), [process fixture](testing/notification_process.py)
+      and service identity comments in the Actions and Dispatcher protobufs to say GitHub Observer.
+- [ ] Correct the [service boundaries](../docs/service_boundaries.md), [gRPC inventory](../docs/grpc_services.md)
+      and [system diagrams](../docs/system_overview.md). Trace each old “Notification Service” responsibility:
+      GitHub Observer watches GitHub, Actions publishes request events, and Dispatcher owns subscriptions and mailboxes.
+- [ ] Update the [App drawer docs](../app/README.md), [Dispatcher spec](../session_dispatcher/dispatcher/SPEC.md)
+      and messaging test descriptions to name the current mailbox owner. Keep “notifications” for the user-facing feature.
+- [ ] Plan a coordinated migration for the deployment identifiers below, including CI image publishing,
+      workload trust policies and monitoring. Preserve historical evidence, published protobuf names and migration history.
+
 ## Running and deployment
 
 The binary is `github-observer`. The deployment and SPIFFE identity still use `notifications`,
