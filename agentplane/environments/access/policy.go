@@ -67,7 +67,7 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
 		if selector.Sandbox != nil && !selector.Sandbox.Valid() {
-			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID or legacy name", i)
+			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID", i)
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity

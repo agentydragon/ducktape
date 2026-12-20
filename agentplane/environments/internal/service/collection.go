@@ -42,6 +42,12 @@ func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, s
 	if err != nil {
 		return err
 	}
+	return s.watchInventory(ctx, identity, auth.RevalidateStream, func(frame *environmentpb.WatchEnvironmentsResponse) error {
+		return sendEnvironmentWatch(ctx, stream.Send, frame)
+	})
+}
+
+func (s *Service) watchInventory(ctx context.Context, identity environmentCaller, revalidate func(context.Context) error, send func(*environmentpb.WatchEnvironmentsResponse) error) error {
 	broad := s.broadReader(ctx, identity)
 	if identity.identity == nil && !broad {
 		return status.Error(codes.NotFound, "environment not found")
@@ -112,11 +118,11 @@ func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, s
 	}
 	for start := 0; start < len(current); start += collectionChunk {
 		end := min(start+collectionChunk, len(current))
-		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Snapshot{Snapshot: &environmentpb.EnvironmentChunk{Environments: current[start:end]}}}); err != nil {
+		if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Snapshot{Snapshot: &environmentpb.EnvironmentChunk{Environments: current[start:end]}}}); err != nil {
 			return err
 		}
 	}
-	if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+	if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
 		return err
 	}
 	// Revalidate idle streams without interrupting streams whose credentials remain valid.
@@ -130,14 +136,14 @@ func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, s
 		index(name, podName)
 		old := previous[name]
 		if old != nil && (item == nil || old.GetUid() != item.GetUid()) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: &environmentpb.EnvironmentRemoval{Uid: old.GetUid()}}}); err != nil {
+			if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: &environmentpb.EnvironmentRemoval{Uid: old.GetUid()}}}); err != nil {
 				return err
 			}
 			delete(previous, name)
 			old = nil
 		}
 		if item != nil && !environmentDescriptorsEqual(old, item) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Upsert{Upsert: item}}); err != nil {
+			if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Upsert{Upsert: item}}); err != nil {
 				return err
 			}
 			previous[name] = item
@@ -152,7 +158,7 @@ func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, s
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
 		case <-recheck.C:
-			if err := auth.RevalidateStream(ctx); err != nil {
+			if err := revalidate(ctx); err != nil {
 				return err
 			}
 			names := make([]string, 0, len(previous))

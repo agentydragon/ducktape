@@ -63,6 +63,17 @@ for (const [file, snapshot, calls, answer] of [
   }
 }
 
+test("advancing a read-only call before its snapshot preserves both live values", async () => {
+  const { entry, importOutput } = runSpec("captures_startup", {
+    ...startup,
+    entry: "capture.mjs",
+    config: "unsafe.yaml",
+  });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { snapshot: 3, calls: 3, marker: 1, answer: 3 });
+  }
+});
+
 for (const entry of ["write.mjs", "entry.mjs"]) {
   test(`advancing the call in ${entry} before the snapshot would change the snapshot to 1`, () => {
     const { verdict } = runSpec("captures_startup", { ...startup, entry, config: "unsafe.yaml", expected: 1 });

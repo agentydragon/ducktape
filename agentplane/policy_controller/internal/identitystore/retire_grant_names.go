@@ -282,3 +282,51 @@ func retireSessionTargetNames(ctx context.Context, tx *sql.Tx) error {
 		return obj.encode(), nil
 	})
 }
+
+// Drop only names that agree with a live role set. A mismatch must stay
+// inert even if its UID points at a different, live set.
+func retireRoleSetNames(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "SELECT revision FROM identity_revision FOR UPDATE"); err != nil {
+		return err
+	}
+	live, err := referenceCatalog(ctx, tx)
+	if err != nil {
+		return err
+	}
+	query := `SELECT ` + policyColumns + ` FROM policy_object WHERE kind = 'ServiceAccountGrant'`
+	return rewritePolicies(ctx, tx, query, func(raw json.RawMessage) (json.RawMessage, error) {
+		var obj, spec rawPolicyObject
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, err
+		}
+		if err := obj.decodeField("spec", &spec); err != nil {
+			return nil, err
+		}
+		var refs []rawPolicyObject
+		if err := spec.decodeField("roleSetRefs", &refs); err != nil {
+			return nil, err
+		}
+		changed := false
+		encoded := make([][]byte, len(refs))
+		for i, ref := range refs {
+			var name, pin string
+			if err := ref.decodeField("name", &name); err != nil {
+				return nil, err
+			}
+			if err := ref.decodeField("uid", &pin); err != nil {
+				return nil, err
+			}
+			if name != "" && pin != "" && pin != uuid.Nil.String() && live[RoleSet][name] == pin {
+				delete(ref, "name")
+				changed = true
+			}
+			encoded[i] = ref.encode()
+		}
+		if !changed {
+			return nil, nil
+		}
+		spec["roleSetRefs"] = append(append([]byte{'['}, bytes.Join(encoded, []byte(","))...), ']')
+		obj["spec"] = spec.encode()
+		return obj.encode(), nil
+	})
+}

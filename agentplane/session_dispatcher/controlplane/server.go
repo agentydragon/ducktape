@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	env "github.com/agentydragon/ducktape/agentplane/environments/controlplane"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
@@ -128,26 +129,26 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer stopIdentities()
 	runnerTimeout := timing.runnerRequestTimeout
-	target, transport := c.environmentServiceTarget(), c.gatewayTLS()
+	var api env.EnvironmentAPI
+	var environments interface {
+		sandboxinventory.Source
+		wake.Executor
+	}
 	if c.environmentAPI != nil {
-		// Dial this replica, including during cold start when the Service has no endpoints.
-		addr, ok := rpcListener.Addr().(*net.TCPAddr)
-		if !ok {
-			return errors.New("embedded Environment API requires a TCP listener")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case api = <-c.environmentAPI:
+			environments = api.Sessions(runnerTimeout)
 		}
-		local := *addr
-		if local.IP.IsUnspecified() {
-			local.IP = net.IPv4(127, 0, 0, 1)
+	} else {
+		conn, err := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
+		if err != nil {
+			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}
-		target = local.String()
-		transport.ServerURI = peertls.SessionDispatcherURI
+		defer conn.Close()
+		environments = sandboxinventory.Remote{EnvironmentServiceClient: environmentpb.NewEnvironmentServiceClient(conn)}
 	}
-	environmentConnection, err := svidclient.Dial(target, runnerTimeout, transport)
-	if err != nil {
-		return fmt.Errorf("dial EnvironmentService: %w", err)
-	}
-	defer environmentConnection.Close()
-	environments := environmentpb.NewEnvironmentServiceClient(environmentConnection)
 	var budget wake.WakeBudget = queueStore
 	if s.GetEmbedEnvironments() && c.environments != nil && c.environments.SharesDatabase(c.databaseURL) {
 		budget = store.SharedWakeBudget{Store: queueStore}
@@ -156,7 +157,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.New(environments, s.GetSandboxNamespace(), identities)
+	catalog, err := sandboxinventory.NewSource(environments, s.GetSandboxNamespace(), identities)
 	if err != nil {
 		return err
 	}
@@ -291,19 +292,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	var registerEnvironment func(*grpc.Server)
 	var watchOption grpc.ServerOption
 	if c.environmentAPI != nil {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-failed:
+		if err := api.AddMethods(methods); err != nil {
 			return err
-		case api := <-c.environmentAPI:
-			if err := api.AddMethods(methods); err != nil {
-				return err
-			}
-			healthServer, dispatcherReady = api.SharedHealth()
-			registerEnvironment = api.Register
-			watchOption = api.WatchOption()
 		}
+		healthServer, dispatcherReady = api.SharedHealth()
+		registerEnvironment = api.Register
+		watchOption = api.WatchOption()
 	}
 	admit := make(chan struct{})
 	serverOptions := append(methods.ServerOptions(0), startupOptions(admit)...)
@@ -381,7 +375,7 @@ func Main(ctx context.Context, args []string) int {
 	}.Execute(ctx, args)
 }
 
-// The embedded inventory must reach EnvironmentService before delivery can
+// The inventory must complete its first snapshot before delivery can
 // start. Hold only Dispatcher methods closed through that bootstrap window.
 func startupOptions(ready <-chan struct{}) []grpc.ServerOption {
 	prefix := "/" + dispatcherpb.SessionDispatcher_ServiceDesc.ServiceName + "/"

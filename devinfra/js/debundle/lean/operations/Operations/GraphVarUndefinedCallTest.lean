@@ -2,7 +2,7 @@ module
 
 import Operations.Graph
 import Operations.LinkedExchange
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.CoreJS.Run
 import NativeJs.Input
 

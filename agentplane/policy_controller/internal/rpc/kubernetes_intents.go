@@ -118,7 +118,9 @@ func validateKubernetesIntent(spec any) error {
 	switch spec := spec.(type) {
 	case *policyapi.ServiceAccountGrantSpec:
 		if !validName(spec.ServiceAccount.Name) || !validNamespace(spec.ServiceAccount.Namespace) || len(spec.RoleSetRefs) == 0 ||
-			slices.ContainsFunc(spec.RoleSetRefs, func(ref policyapi.SetReference) bool { return !validName(ref.Name) }) {
+			slices.ContainsFunc(spec.RoleSetRefs, func(ref policyapi.SetReference) bool {
+				return ref.Name == "" && ref.UID == "" || ref.Name != "" && !validName(ref.Name)
+			}) {
 			return status.Error(codes.InvalidArgument, "grant must name a ServiceAccount and at least one role set")
 		}
 	case *policyapi.KubernetesRoleSetSpec:

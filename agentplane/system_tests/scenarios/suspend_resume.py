@@ -158,17 +158,11 @@ async def _environment_grant(
         {
             "type": "environment",
             "operations": [operation],
-            "environments": [{"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}],
+            "environments": [{"sandbox": {"uid": target.uid}, "boundIdentity": {"self": True}}],
         }
     ]
     if create_uid is not None:
-        rules.append(
-            {
-                "type": "session_access",
-                "operations": ["create"],
-                "targetIdentity": {"name": identity_name, "uid": create_uid},
-            }
-        )
+        rules.append({"type": "session_access", "operations": ["create"], "targetIdentity": {"uid": create_uid}})
     async with PolicyObjects(cluster=cluster) as policies:
         await policies.create_set(name, rules)
         binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
