@@ -4,6 +4,7 @@ public import Operations.HostRotation
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineDivision
+public import Operations.MachineEnumDeclaration
 public import Operations.MachineFreeze
 public import Operations.MachineFreshEnum
 public import Operations.MachineNestedArray
@@ -774,6 +775,76 @@ def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
     simp only [M.bind_apply, start]
     exact runs w hw d n (by omega)⟩
+
+open MachinePrivateReset MachineEnumDeclaration in
+/-- An enum can cross several calls. Track the uninitialized var and
+the absence of each inherited descriptor separately on every return. -/
+def enumWindow? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let some first := xs.getLast? | none
+  let ⟨site,_⟩ ← OrdinaryEnum.site? first
+  let peers := xs.dropLast
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ [site.unit]) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (site.unit :: peers) ys).toOption
+  let ready := work.pair.before.ready
+  let ⟨rows⟩ ← site.rows? ready
+  let ⟨roots⟩ ← site.roots? ready
+  let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (site.id+1)) ∧
+    ready.region = 0 ∧ peers.all (safe (site.id+1)) ∧
+    site.body.keys.all (fun key => ps.contains (.objectPrototypeOwnAbsent key)))) | none
+  return ⟨site.body.cost+24,⟨by
+    intro w hw d n enough
+    rw [← left.runs w n, ← right.runs w n]
+    let init := linkState w d ready
+    let H := fun z : State w => site.LinkedRows z ∧ site.roots z
+    have start : H init := by
+      obtain ⟨obj,found,more⟩ := roots
+      exact ⟨⟨rows.heap,rows.cells,rows.undef⟩,obj,found,more⟩
+    have same (z : State w) (h : H z) :
+        CoreJS.inRegion site.unit.id (action site) z = step (n+2) site.unit z := by
+      let r := {z with region := site.id+1}
+      have ctx : site.LinkedRows r := ⟨h.1.heap,h.1.cells,h.1.undef⟩
+      have eq := MachineEnumDeclaration.reduce site r rfl ctx h.2 (n+2) enough
+      unfold step
+      rw [CoreJS.inRegion_result, CoreJS.inRegion_result]
+      change Machine.execStmt _ _ _ {z with region := site.unit.id+1} = _ at eq
+      rw [eq]
+      rfl
+    obtain ⟨t,done⟩ := completes site {init with region := site.id+1} rfl
+      ⟨rows.heap,rows.cells,rows.undef⟩
+    have run : step (n+2) site.unit init = .ok .normal {t with region := 0} := by
+      rw [← same init start,CoreJS.inRegion_result]
+      change action site {init with region := site.unit.id+1} = _ at done
+      rw [done]
+    rw [cons _ site.unit,M.bind_apply]
+    unfold init at run
+    rw [run]
+    refine replayWindow (G := fun _ => True) (H := H) peers (localAction site) run start same ?_
+      ?_ (accessOk_outsideRegion ok.1) (initial _ _ _ _) ok.2.1 ?_
+    · intro u mem z f t closed before ran
+      have safe := List.all_eq_true.mp ok.2.2.1 u mem
+      have frame := statementFrame (w := w) (Nat.succ_ne_zero _) safe n
+      have away := safe
+      simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at away
+      have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨away.1.1,trivial⟩
+      refine ⟨?_,site.preserveKeys before.2 ?_⟩
+      · obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+        rw [done] at kept
+        change Preserves (site.id+1) _ _ mid at kept
+        refine ⟨kept.heap.symm ▸ before.1.heap,kept.cells.symm ▸ before.1.cells,?_⟩
+        change mid.cellAt site.cell = _
+        rw [← before.1.undef]
+        simp only [State.cellAt,site.owned,kept.cells]
+      intro key member absent
+      have offered := hw (.objectPrototypeOwnAbsent key)
+        (by simpa using List.all_eq_true.mp ok.2.2.2 key member)
+      exact keptAbsent (Nat.succ_ne_zero _) closed safe n ran offered absent
+    · exact ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩
+    intro u mem
+    have safe := List.all_eq_true.mp ok.2.2.1 u mem
+    refine ⟨?_,statementFrame (Nat.succ_ne_zero _) safe n⟩
+    simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
+    exact ⟨safe.1.1,trivial⟩⟩⟩
 
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/

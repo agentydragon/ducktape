@@ -192,6 +192,13 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
+    "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
+    "export { Kind };") [2] [.objectPrototypeOwnAbsent "first", .objectPrototypeOwnAbsent "second", .ecmascript]
+  insertion ("hook('before'); var Kind = (e => (e[e.low = 0] = 'low', e[e.high = 4.5] = 'high', e))" ++
+    "(Kind || {}); export { Kind };") [1]
+    [.objectPrototypeOwnAbsent "low", .objectPrototypeOwnAbsent "0", .objectPrototypeOwnAbsent "high",
+      .objectPrototypeOwnAbsent "4.5", .ecmascript]
   insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
     "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
   insertion ("const table = { first: '__proto__', second: 'two' }; " ++

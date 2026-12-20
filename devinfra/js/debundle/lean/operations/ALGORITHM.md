@@ -1924,6 +1924,18 @@ Replay the closure, receiver and parameter allocations and the write in
 that order. Reserve eighteen steps for the nested call; it does not
 consume those steps in the caller.
 
+For [ordinary enums](../EsmSplit/CoreJS/MachineEnumBody.lean),
+the fallback object inherits from `Object.prototype`. Check the
+initial absence of each key and require an absence promise for that
+key across every crossed statement. A numeric member like
+`e[e.low = 0] = "low"` needs both `low` and `"0"`. Check the inner
+write before using its result as the outer key. Each first write must
+leave all subsequent keys absent. Unrelated prototype properties can
+change. The [declaration proof](Operations/MachineEnumDeclaration.lean)
+replays the closure, receiver, parameter binding, writes and publication
+in the original region. It applies only while the binding holds
+`undefined` and the crossed statements cannot reach that region.
+
 For [division by a numeric literal](Operations/MachineDivision.lean),
 select a numeric member from the host promises that survive write
 filtering. A read such as `Math.PI` costs seven transitions. Reuse the
