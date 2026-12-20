@@ -47,3 +47,30 @@ test("extracting only the startup instance would construct before the alias is i
   const { verdict } = runSpec("aggregates_pockets", { config: "early.yaml", expected: 1 });
   assert.match(verdict.reason, /import cycle|cannot exchange|before initialization/i);
 });
+
+for (const config of ["config.yaml", "reverse.yaml"]) {
+  test(`two owners share one object until the writer replaces its binding: ${config}`, async () => {
+    const { entry, importOutput } = runSpec("aggregates_shared", { config, flags: ["--renames=off"] });
+    const emitted = await importOutput();
+    assert.equal((await importOutput("main/reader.mjs")).read, emitted.read);
+    assert.equal((await importOutput("main/writer.mjs")).replace, emitted.replace);
+    for (const api of [await import(entry + "?" + config), emitted]) {
+      const { read, replace, seed } = api;
+      assert.equal(read(), seed);
+      assert.equal(api.right, seed);
+      api.right.value = 7;
+      assert.equal(read().value, 7);
+      const next = { value: 9 };
+      replace(next);
+      assert.equal(api.right, next);
+      assert.equal(read(), api.left);
+      assert.equal(read(), seed);
+      assert.equal(read().value, 7);
+    }
+  });
+}
+
+test("extracting the reader alone would initialize its alias before seed", () => {
+  const { verdict } = runSpec("aggregates_shared", { config: "early.yaml", flags: ["--renames=off"], expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});
