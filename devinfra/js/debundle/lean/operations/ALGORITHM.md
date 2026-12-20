@@ -1654,6 +1654,14 @@ This gives `upToStop` through the job drain. The scheduler checks the export
 cells and uses this proof before trying the linked pivot evaluator. It
 retains the original exact-exchange failure and startup script.
 
+For a [mixed record](Operations/MachineObject.lean), use the reached
+object budget for both allocation and the proof that its effects are
+local. Obtain the receiver address from the published binding. A nested
+record or closure beside an own data field need not be evaluated again
+when reading that field. The selected value must still be primitive.
+The [extraction test](Operations/ReachedFieldsTest.lean)
+checks this with a closure that captures the record itself.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful

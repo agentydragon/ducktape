@@ -17,32 +17,37 @@ structure Supplier (s : State World.probe) (first : LinkedUnit) where
   mid : State World.probe
   fresh : Option Addr
   ticks : Nat
+  own : ∀ w n, Local (first.id+1) (fun _ => False) (Machine.execStmt n first.env first.stmt : M w Flow)
   run : ∀ w d fuel, ticks ≤ fuel → step fuel first (linkState w d s) = .ok .normal (linkState w d mid)
 
 def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s u)
   | (id, .decl .var name (.num v), env) => do
     let ⟨dest,bound,live⟩ ← destination? s env name .var
-    return ⟨{s.assign dest (.num v) with region := 0},none,4,by
+    let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? (id, .decl .var name (.num v), env)
+    return ⟨{s.assign dest (.num v) with region := 0},none,4,own,by
       intro w d fuel enough
       have read : Reads {linkState w d s with region := id+1} env (.num v) 1 (.num v) := Reads.literal rfl
       exact (read.declarationBudget bound live.live fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
-  | u => do
-    let ⟨mid,a,⟨built⟩⟩ ← ReachedRecord.build? s u
-    return ⟨mid,some a,ReachedRecord.width u * 6 + 6,fun w d fuel enough =>
-      (built.machine w d fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+  | (id, .decl kind name (.obj fields), env) => do
+    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
+    let ⟨budget,operand⟩ ← MachineObject.budget? s id kind name fields env
+    let cell ← env.vars.lookup name
+    let some ⟨some (.obj a),_⟩ := budget.next.cellAt cell | none
+    return ⟨budget.next, some a, budget.threshold,
+      fun w => MachineRegion.declaration (operand w) (fun _ hit => inRegion_owns own hit) kind,
+      fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+  | _ => none
 
 structure Crossing (s : State World.probe) (call first : LinkedUnit) where
   supplier : Supplier s first
   isolated : accessOk s [] (outsideRegion (first.id+1))
   privateCall : MachinePrivateReset.safe (first.id+1) call
-  own : ∀ w n, Local (first.id+1) (fun _ => False) (Machine.execStmt n first.env first.stmt : M w Flow)
 
 def crossing? (s : State World.probe) (call first : LinkedUnit) :
     Option (Crossing s call first) := do
   let supply ← supplier? s first
-  let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? first
   if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
-    return ⟨supply,ok.1,ok.2,own⟩
+    return ⟨supply,ok.1,ok.2⟩
   else none
 
 structure Checked (ps : List HostPromise) (s : State World.probe) (call first read : LinkedUnit) extends Crossing s call first where
@@ -52,6 +57,8 @@ def check? (ps : List HostPromise) (s : State World.probe) (call first read : Li
     Option (Checked ps s call first read) := do
   let h ← crossing? s call first
   let dep ← RecordRotation.dependentWrite? ps h.supplier.mid h.supplier.fresh call read
+  -- Other fields may allocate. Keep the moved read itself primitive.
+  guard dep.value.primitive?.isSome
   return ⟨h,dep⟩
 
 variable {s : State World.probe} {call first read : LinkedUnit} {w : World} {d : Display}
@@ -71,7 +78,7 @@ theorem Crossing.supply (h : Crossing s call first) (enough : h.supplier.ticks �
   have ok := h.privateCall
   simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
   have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) ⟨ok.1.1,trivial⟩
-  have loc := h.own w (n+2)
+  have loc := h.supplier.own w (n+2)
   obtain ⟨heap,cells,eq⟩ := loc.inRegion_put init
   have moved : step (n+2) call (linkState w d h.supplier.mid) =
       .ok flow (out.put (first.id+1) heap cells) := by
@@ -147,7 +154,7 @@ theorem Crossing.stopped (h : Crossing s call first)
       ∀ exit obs, Observes (Res.abruptAs (step (n+2) call (linkState w d s))) exit obs ↔
         Observes (Res.abruptAs (step (n+2) call (linkState w d h.supplier.mid))) exit obs := by
   have init := h.supplier.run w d (n+2) enough
-  obtain ⟨heap,cells,eq⟩ := (h.own w (n+2)).inRegion_put init
+  obtain ⟨heap,cells,eq⟩ := (h.supplier.own w (n+2)).inRegion_put init
   obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
     (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells (initial _ _ _ _) stops
   have midEq : step (n+2) call (linkState w d h.supplier.mid) =

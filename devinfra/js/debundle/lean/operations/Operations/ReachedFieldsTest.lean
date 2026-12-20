@@ -155,6 +155,8 @@ public def main : IO Unit := do
   keyTest "key: undefined" "'key' in props ? 7 : fail()" [] (.num 7)
   freshRecord
   let (_,q) ← moved "report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large; export { chosen };"
+  let _ ← moved ("report(0); var sizes = { small: { inner: 1 }, large: 'wide', pick: () => sizes.small }; " ++
+    "var chosen = sizes.large; export { chosen };")
   exercise q "sizes" "large" (.num 2) 2
   exercise q "sizes" "small" (.num 1) 2
   let duplicate := Program.single [.decl .const "r" (.obj [.init (.str "key") (.num 1),
