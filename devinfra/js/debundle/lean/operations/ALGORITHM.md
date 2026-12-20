@@ -1814,6 +1814,14 @@ record. For `{ items: ["a", "b"] }` the array allocation therefore falls
 between the record allocation and the write to `items`. Check the next
 field against the store containing that write.
 
+When [private declarations intervene](nested_member_read_test.mjs)
+between suppliers and the array or record that reads them, check two
+moves. For example, change `call; suppliers; gap; reader` first to
+`suppliers; gap; reader; call`. Run the suppliers to obtain the store
+for the second move. Check that each declaration in the gap can cross
+both the reader and the call, giving `suppliers; reader; call; gap`.
+A write to a supplier's field fails this private declaration check.
+
 A supplier can also stay in a common prefix. In
 `const table = { first: 'one' }; report(0); const rows = [table.first];`,
 check the prefix against both schedules, including captured environments,

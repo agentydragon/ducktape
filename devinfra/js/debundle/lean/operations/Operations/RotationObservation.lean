@@ -216,6 +216,9 @@ theorem Checked.rows {s call first read} (h : Checked ps s call first read) (w :
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
+theorem SameAt.symm (h : SameAt a b) : SameAt b a :=
+  ⟨fun _ => (h.normal _).symm,fun _ _ => (h.visible _ _).symm⟩
+
 theorem SameAt.trans {c : Res w Unit} (ab : SameAt a b) (bc : SameAt b c) : SameAt a c :=
   ⟨fun t => (ab.normal t).trans (bc.normal t),
    fun exit obs => (ab.visible exit obs).trans (bc.visible exit obs)⟩
@@ -449,10 +452,7 @@ private def eitherWay? (work : Prepared p q) (ps : List HostPromise)
   let proof : Option (Rotation ps work.pair.before.ready work.left work.right) := do
     if let some h := check work.left work.right then return h
     let ⟨ticks,⟨back⟩⟩ ← check work.right work.left
-    return ⟨ticks,⟨by
-      intro w hw d n enough
-      have h := back w hw d n enough
-      exact ⟨fun _ => (h.normal _).symm,fun _ _ => (h.visible _ _).symm⟩⟩⟩
+    return ⟨ticks,⟨fun w hw d n enough => (back w hw d n enough).symm⟩⟩
   let ⟨ticks,⟨runs⟩⟩ ← proof
   let ⟨sched⟩ ← work.suffix.get.toOption
   return ⟨by
@@ -523,10 +523,38 @@ def computed? (work : Prepared p q) (ps : List HostPromise) :
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrameWith away ok.2.2.2.1 ok.2.2.2.2 n⟩⟩
 
+/-- First move the whole series across the call. Then commute the
+intervening private declarations back past the reader and the call. -/
+private def spaced? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let call :: _ := xs | none
+  let moved := ys.takeWhile (·.id != call.id)
+  let some reader := moved.getLast? | none
+  guard (reader.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _))
+  let suppliers := moved.dropLast
+  let gap := ys.drop (moved.length+1)
+  guard (!gap.isEmpty)
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (call :: (suppliers ++ gap ++ [reader])) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (suppliers ++ ([reader,call] ++ gap)) ys).toOption
+  let ⟨ticks,⟨runs⟩⟩ ← series? ps call work.pair.before.ready (suppliers ++ gap ++ [reader])
+  let setup ← MachinePrefix.prefixBudget? work.pair.before.ready suppliers
+  let ⟨more,⟨back⟩⟩ ← block? work ps [reader,call] setup.next gap
+  return ⟨max ticks (max setup.threshold more),⟨by
+    intro w hw d n enough
+    rw [← left.runs w n, ← right.runs w n]
+    apply (runs w hw d n (by omega)).trans
+    simp only [List.append_assoc, List.singleton_append]
+    conv => lhs; rw [MachineExchange.append]
+    conv => rhs; rw [MachineExchange.append]
+    have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+    simp only [M.bind_apply, start]
+    exact (back w hw d n (by omega)).symm⟩⟩
+
 /-- Initialize the common prefix once. A path literal may then cross a
 call alone or with its private suppliers. Recheck the call at each store. -/
 def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  if let some h := spaced? work ps then return h
   let pre := ((work.left.zip work.right).takeWhile (fun (a,b) => a.id == b.id)).map Prod.fst
   let call :: rows := work.left.drop pre.length | none
   guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)

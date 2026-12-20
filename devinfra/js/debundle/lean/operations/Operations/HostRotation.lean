@@ -42,7 +42,11 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
     return ⟨budget.next, some a, budget.threshold,
       fun w => MachineRegion.declaration (operand w) (fun _ hit => inRegion_owns own hit) kind,
       fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
-  | _ => none
+  | row => do
+    let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? row
+    let b ← MachineDeclaration.scalar? s row
+    return ⟨b.next,none,b.threshold,own,fun w d fuel enough =>
+      (b.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
 structure Crossing (s : State World.probe) (call first : LinkedUnit) where
   supplier : Supplier s first

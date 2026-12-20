@@ -181,6 +181,8 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  insertion ("report(0); const left = { label: 'start' }; const right = { label: 'end' }; " ++
+    "const unused = 0; const chosen = [[left.label, right.label]]; export { chosen };") [1,2,4]
   insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
     "var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: 'six', [null]: true }; export { sizes };") [0,1,3]
   insertion ("report('props'); var font = { virgil: 1, excalifont: 5 }, rough = { artist: 1 }, " ++
