@@ -21,11 +21,15 @@ structure TreeModule where
   normalized : canonicalModulePath path = .ok canonicalPath
   deriving Repr
 
-structure Tree where
+/-- Fixtures can vary configuration without claiming it came from the same YAML. -/
+structure TreeData where
   config : AuthoringConfig
+  modules : Array TreeModule
+  deriving Repr
+
+structure Tree extends TreeData where
   yaml : String
   parsed : parseAuthoringConfig yaml = .ok config
-  modules : Array TreeModule
   deriving Repr
 
 /-- Explicit roots must be normalized, non-overlapping relative directories. An

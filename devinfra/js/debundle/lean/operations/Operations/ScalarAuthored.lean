@@ -21,7 +21,7 @@ come from the production filesystem loader; the selector sees the source AST use
 to construct the graph. This focused adapter accepts one main chunk. -/
 structure Frozen where
   text : String
-  tree : AuthoredSpec.Tree
+  tree : AuthoredSpec.TreeData
 
 def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
   let tree ← AuthoredSpec.loadTree (root / "config.yaml") (root / modules)
@@ -34,7 +34,7 @@ def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
   let some capture ← IO.getEnv "SCALAR_CAPTURE" | throw (IO.userError "missing configured source capture tool")
   let read ← IO.Process.output { cmd := capture, args := #[(root / inputRoot).toString, (root / list).toString] }
   unless read.exitCode == 0 do throw (IO.userError read.stderr)
-  return ⟨read.stdout, tree⟩
+  return ⟨read.stdout, tree.toTreeData⟩
 
 def inputs (f : Frozen) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
   let t := f.tree

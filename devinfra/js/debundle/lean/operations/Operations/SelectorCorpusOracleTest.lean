@@ -90,7 +90,7 @@ private def authoredImportOrder (path : System.FilePath) : IO (Array (String × 
       let owners ← Yaml.strings owners
       pure (chunk, owners)
 
-private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgram := do
+private def chunkInput (tree : TreeData) (chunk sourcePath : String) : IO ChunkProgram := do
   let bytes ← IO.FS.readBinFile sourcePath
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{sourcePath}: source is not UTF-8")
@@ -118,7 +118,7 @@ private def run (args : List String) : IO Unit := do
   let specRootArg := System.FilePath.mk specRootArg
   let specRoot := if specRootArg.toString.endsWith "/modules" then specRootArg
     else (specRootArg.parent.getD ".") / "modules"
-  let loadedTree ← loadTree configPath specRoot
+  let loadedTree := (← loadTree configPath specRoot).toTreeData
   let tree ← if specRootArg.toString.endsWith "/modules" then pure loadedTree else do
     let importOrder ← authoredImportOrder specRootArg
     pure { loadedTree with config := { loadedTree.config with importOrder } }
