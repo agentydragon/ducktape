@@ -1,8 +1,8 @@
 module
 
 public import Operations.SuspendedPrefix
-public import Operations.OrderedMachine
-public import Operations.GraphRealization
+public import Operations.Ordered.Machine
+public import Operations.Graph.Realization
 
 @[expose] public section
 

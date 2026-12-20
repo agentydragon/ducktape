@@ -2,7 +2,7 @@ module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 import ModelMachineExpr
 
 public section

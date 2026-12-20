@@ -2,9 +2,9 @@ module
 
 public import Operations.PrivateThrowEntry
 public import Operations.SharedPrefix
-public import Operations.MachinePrefix
+public import Operations.Machine.Prefix
 public import EsmSplit.CoreJS.VisibleFrameCheck
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 public section
 

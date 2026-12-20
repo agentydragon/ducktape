@@ -16,9 +16,9 @@ machine agreement at every budget.
 
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
    discover the reachable modules, bind chunks and resolve selectors.
-   [Coverage](Operations/SelectorCoverage.lean) accounts for each requested owner.
-   [Readback](Operations/SelectorReadback.lean) checks agreement with the
-   operations actually applied. [Retention](Operations/SelectorResolution.lean)
+   [Coverage](Operations/Selector/Coverage.lean) accounts for each requested owner.
+   [Readback](Operations/Selector/Readback.lean) checks agreement with the
+   operations actually applied. [Retention](Operations/Selector/Resolution.lean)
    checks the binding or alias. Check the authored edge lists as well as
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
@@ -26,11 +26,11 @@ machine agreement at every budget.
    unaccounted assignments to imports. The [schedule](Operations/Schedule.lean)
    checks the entry namespace. `checkPublicExports` covers the other
    original modules. `GraphState.preservesPublicExports` preserves the
-   public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
+   public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
-   The [display fixture](Operations/DisplayMoveTest.lean) consumes a saved
-   ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
+   The [display fixture](Operations/Display/Test/MoveTest.lean) consumes a saved
+   ordered machine family for a renamed live export. The [reply fixture](Operations/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
@@ -47,23 +47,23 @@ machine agreement at every budget.
    a script alone from a saved family at the weaker displayed level, and
    `preview_receipt_axioms_test` for the staged guarantee.
 4. **Normal startup.** `ReportSink.checkRun` requires
-   [`strictSource` and `prepareStartup`](Operations/StartupTransfer.lean).
+   [`strictSource` and `prepareStartup`](Operations/Startup/Transfer.lean).
    The source must finish normally in an admitted world. The checker
    proves equality before the job drain at the startup bound, reusing
-   a saved machine proof when available. [`StartupAt`](Operations/StartupCheckpoint.lean) retains that
+   a saved machine proof when available. [`StartupAt`](Operations/Startup/Checkpoint.lean) retains that
    checkpoint and the common normal state after the drain. `MatchedStartup`
    quantifies existentially over the world and bound.
 5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
    checks the staged file set, compares verbatim bytes before reusing a
    parse and reparses changed files. [`publish`](Operations/Main.lean)
    accounts for [written imports](Operations/LiteralWriterRoute.lean) and checks the
-   [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
-   With no stand-ins, [`SelectorRealization.stage`](Operations/SelectorRealization.lean)
+   [restored program](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean).
+   With no stand-ins, [`SelectorRealization.stage`](Operations/Selector/Realization.lean)
    ties the same decoder result to original and printed declaration slots,
    freshness and routes. `SelectorRealization.checkRequests` compares each
    authored row with the staged syntax. `GraphState.Readback`
    transfers startup to the reinstalled program, including template setup.
-   For all strict files, [`PublishedStartup`](Operations/GraphTrace.lean)
+   For all strict files, [`PublishedStartup`](Operations/Graph/Trace.lean)
    also retains entry export agreement and the all-bound machine proof.
    Only then can the staged directory replace the destination.
 
@@ -92,7 +92,7 @@ path and its fixtures when changing schedule selection or staged verification:
 - For ordered and exchanged rows, compare both machine checkpoints at the
   original budget. Test zero, one, empty versus inert rows, suspension,
   pending jobs, callback throws and revoked host reads. Keep the weak-only
-  [WeakMap](Operations/ExplicitBatchOrderTest.lean) case and strict refusal. Run `explicit_batch_order_test` and
+  [WeakMap](Operations/Test/ExplicitBatchOrderTest.lean) case and strict refusal. Run `explicit_batch_order_test` and
   [`retained_requests_test`](retained_requests_test.mjs) for both authored
   orders. With the barrier, require each primary refusal and no output.
 - Corrupt a staged import, alias, placement or writer. Require refusal
@@ -108,15 +108,15 @@ and publication conditions and `startup_display_axioms_test` for readback.
 Run [`batch_move_test`](batch_move_test.mjs) for the mixed block and lexical
 loop moved before an inert export. Check mixed-block readback with
 `operations_graph_realization_test`. Keep `operations_ordered_placement_no_eval_test` for imports.
-The [runtime guard](Operations/RuntimeGuardTest.lean)
+The [runtime guard](Operations/Test/RuntimeGuardTest.lean)
 (`operations_runtime_guard_test`) follows emitted calls and closure targets
 from CLI `main` after erasure. It requires `Machine.run` and rejects paths
 to `Eval`. Proof dependencies still need their own audits.
 
 **[Held reader](PLAN.md#after-startup-a-stateful-caller).** Run
 [`corpus_exports_test`](corpus_exports_test.mjs). It invokes the
-[graph runner](Operations/GraphRealizationTest.lean) with `live-throw`,
-outside the default suite. The [fixture](Operations/LiveThrowFixture.lean)
+[graph runner](Operations/Graph/Test/RealizationTest.lean) with `live-throw`,
+outside the default suite. The [fixture](Operations/Test/Fixtures/LiveThrowFixture.lean)
 requires successful source and reinstalled runs before promotion. Node
 checks the held reader, both aliases and snapshot on source and output,
 including both caught throws. Audit `stage`, `observe` and `sharedSteps` with
@@ -138,7 +138,7 @@ export versus a failed schedule proof. Run `certified_startup_test` and
 `reference_stop_test` for strict startup blockers and preview coverage.
 
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
-for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
+for the [ordered split](Operations/Ordered/Test/AliasTest.lean), empty versus
 inert schedules, one-tick cutoff and redirected entry export. The same
 test moves a lexical loop ahead of an inert declaration and checks the
 all-bound family. Keep the missing-region controls for each scope form
@@ -164,20 +164,20 @@ whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
 alone could miss.
 
-- [Mixed schedules](Operations/ScalarSchedule.lean): run
+- [Mixed schedules](Operations/Scalar/Schedule.lean): run
   `scalar_schedule_axioms_test`, `scalar_schedule_test`, `mixed_crossing_test`,
   `inert_crossing_test` and `cyclic_entry_rows_test`. Check the original
   first tick, throwing region and launch order. Run `scalar_tree_test`
   for the staged 14 versus redirected 21 in both modes.
 
-- [View selection](Operations/LiteralViewTest.lean): run `literal_view_test`,
-  `literal_view_axioms_test` and [`guarded_plan_test`](Operations/GuardedPlanTest.lean).
+- [View selection](Operations/Test/LiteralViewTest.lean): run `literal_view_test`,
+  `literal_view_axioms_test` and [`guarded_plan_test`](Operations/Test/GuardedPlanTest.lean).
   Check full and mixed literal crossings, the all-inert case at zero
   ticks and the throw region. Refuse a redirected import, a read before
   initialization across a barrier and a changed first machine tick.
   Check both families of cuts on the same guarded plan with sparse IDs.
 
-- [Installed machine receipt](Operations/InstalledMachineTest.lean): run
+- [Installed machine receipt](Operations/Installed/Test/MachineTest.lean): run
   `installed_machine_test` and `installed_exact_no_eval_test`. Transfer a
   completed source startup across an inert move with a live export.
   Check the receipt and graph adapter with `installed_exact_axioms_test`,
@@ -185,33 +185,33 @@ alone could miss.
   `installed_exact_test` checks the reordered library and rejects an exposed
   internal export. Only graph construction in `CommonNext` still needs the
   evaluator row proof required by `MoveProof.behavioral`.
-  Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/MachineFuelBoundary.lean).
+  Run `machine_fuel_boundary_axioms_test` for the [linked write moved before a branch](Operations/Machine/FuelBoundary.lean).
   Check the different active schedules, equal results before and after draining at every
   budget, and normal startup at reference fuel. This proof does not exercise the file writer.
 
-- [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
+- [Promised cuts](Operations/Test/PromisedCutsTest.lean): run `promised_cuts_test`,
   `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,
   `literal_view_axioms_test` and `installed_readback_axioms_test` audits.
   Check both batch layouts in an admitted world and the different key
   stores on an unanswered Object read. Refuse a missing promise and
   a crossing outside the first two slots.
 
-- [Common entry](Operations/CommonEntryTest.lean): run `common_entry_test`
+- [Common entry](Operations/Common/Test/EntryTest.lean): run `common_entry_test`
   and `common_entry_axioms_test` for sparse IDs, aliases, original machine
-  starts and unchanged tails. [`common_layouts_test`](Operations/CommonLayoutsTest.lean)
+  starts and unchanged tails. [`common_layouts_test`](Operations/Common/Test/LayoutsTest.lean)
   resolves the authored capture and arithmetic batches. Check linked
   orders, preservation of the snapshot and refusal
   on 0 to 1, 10 to 15 or an early reference error. These controls exercise
   the inspected pair before staging.
 
-- [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
+- [Authored scalar split](Operations/Scalar/Test/AuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
   batch must stage the selected input. Refuse a fifth executable unit,
   swapped owners or reversed effective entry requests. Refuse a different capture
   root, missing or extra listed source, or a swapped path with identical bytes. Check the
   [emitted exports](scalar_authored_test.mjs) in Node.
 
-- [Machine exchange](Operations/MachineExchangeTest.lean): run
+- [Machine exchange](Operations/Machine/Test/ExchangeTest.lean): run
   `machine_exchange_test` and `operations_machine_exchange_axioms_test`.
   Check the production schedule after a seed write and with two live
   sources. Refuse a truncated mixed script and a read before initialization.
@@ -227,12 +227,12 @@ alone could miss.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
-  [`scheduleTest`](Operations/GraphTraceTest.lean) redirects a read from
+  [`scheduleTest`](Operations/Graph/Test/TraceTest.lean) redirects a read from
   `a` to `b` when both hold 7. Even with equal final values the changed
   capture must fail scheduling and startup transfer.
-- [`staleSites`](Operations/GraphRealizationTest.lean) exchanges the source
+- [`staleSites`](Operations/Graph/Test/RealizationTest.lean) exchanges the source
   ranges of two equal-body closures. The altered graph still decodes and
-  runs. Physical validation must reject it. The [selector tests](Operations/SelectorRealizationTest.lean)
+  runs. Physical validation must reject it. The [selector tests](Operations/Selector/Test/RealizationTest.lean)
   also change an owner label while retaining the operation.
 - For [early reads](corpus_declarations_test.mjs), check the two initializers
   in `main/values.mjs` and observe `snapshot`, `current` and `read()`.
@@ -253,7 +253,7 @@ it before the snapshot can change 0 to 1. Check argument evaluation,
 dispatch, body effects and fuel together.
 
 Run `reached_call_{cut,effects,guard}_axioms_test` and
-[`reached_call_cut_test`](Operations/ReachedCallCutTest.lean) for the
+[`reached_call_cut_test`](Operations/Reached/Test/CallCutTest.lean) for the
 nullary cases. Both calls can cross the marker; only the reader can
 cross the snapshot. Redirect the marker to the dispatch cell and both
 runners must throw on the reader call. Redirect it to the writer's counter
@@ -266,7 +266,7 @@ Run `scalar_startup_axioms_test`, `scalar_startup_test` and
 Require the saved all-bound checkpoint and read 14 through both links. Check the one-tick
 refusal on the split and the one-job cutoff on the separate FIFO control.
 Run `scalar_joined_axioms_test` and `scalar_tree_test` for the
-[staged split](Operations/ScalarTreeTest.lean).
+[staged split](Operations/Scalar/Test/TreeTest.lean).
 The same installed pair must pass schedule validation at both budgets.
 Only normal startup at 128 ticks permits promotion. Check that neither
 the one-tick run nor the redirected import leaves a destination.
@@ -276,7 +276,7 @@ the one-tick run nor the redirected import leaves a destination.
 For `const initial = 1`, move only `function write() { initial = 3; }`
 and export both. A call after initialization must throw `TypeError`
 and leave 1. With `let`, the original write succeeds and leaves 3.
-Keep the [import write check](../EsmSplit/CoreJS/ConstructedOutput.lean)
+Keep the [import write check](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean)
 until a rule covers initialization, every reachable write and the
 resulting exceptions on both sides. The spelling `const` alone cannot
 supply those premises.
@@ -312,18 +312,18 @@ exported values after the read-only call moves ahead of its snapshot.
 Keep both writer refusals and the captured-region diagnostics in
 `capture_group_test`.
 
-For [one arithmetic row](Operations/ArithmeticFrame.lean), run
+For [one arithmetic row](Operations/Arithmetic/Frame.lean), run
 `arithmetic_frame_test` and `arithmetic_frame_axioms_test`. Check that
 replay preserves an unrelated cell and the two runner thresholds. A
 read-only assignment target and an uninitialized operand must throw.
 
-For [arithmetic exchange](Operations/ArithmeticExchange.lean), run
+For [arithmetic exchange](Operations/Arithmetic/Exchange.lean), run
 `arithmetic_exchange_test` and `arithmetic_exchange_axioms_test`.
 Check both fuel cutoffs and the whole normal state. When the update
 throws, only the area-first order may have initialized `area`.
 
 Run `arithmetic_advance_axioms_test`, `source_advance_axioms_test` and
-`source_advance_test` for [enabled steps](Operations/SourceAdvance.lean).
+`source_advance_test` for [enabled steps](Operations/Source/Advance.lean).
 Check the changed destination and both writes at the earlier cut.
 
 For arithmetic, start with `base = 3`, `fee = base + 2`, `area = 6 * 7`,
@@ -336,11 +336,11 @@ entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
 
-- [Graph output](Operations/GraphOutput.lean) now shares preparation and
+- [Graph output](Operations/Graph/Output.lean) now shares preparation and
   name restoration. In [the live counter test](corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
   Declaring an empty request list for the entry must leave no output.
-  The [selector checks](Operations/SelectorRealization.lean) now share
+  The [selector checks](Operations/Selector/Realization.lean) now share
   the staged decode. Audit `verifyDecode` and `checkSites` with
   `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
   and `selector_bindings_test` for stale locations and spelling: distinct

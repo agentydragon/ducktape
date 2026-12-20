@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Footprint.Frame
+public import EsmSplit.CoreJS.Machine.Machine
 
 public section
 

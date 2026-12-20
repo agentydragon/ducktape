@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 public section
 

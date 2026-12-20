@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.ConstWriterLowering
-public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Modules.ConstructedOutput
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.CoreJS.BindingUpdate
 
 @[expose] public section

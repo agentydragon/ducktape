@@ -637,5 +637,38 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
     await view.capture()
 
 
+async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
+    await app.mount_app("/sandboxes/ready-sandbox")
+    page = view.page
+    await page.get_by_role("button", name="New thread", exact=True).click()
+    await page.get_by_role("combobox", name="Harness", exact=True).click()
+    await page.get_by_role("option", name="Central sampler").click()
+    checkbox = page.get_by_role("checkbox", name="Start with an authored Thread")
+    await expect(checkbox).not_to_be_checked()
+    await checkbox.check()
+    await view.capture(target=page.get_by_role("group", name="New thread", exact=True))
+
+
+async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/t/demo?session={IDLE_THREAD}")
+    await expect(view.page.get_by_role("link", name="Inspect Session")).to_be_visible()
+    page = view.page
+    await expect(page.get_by_text("The spike starts", exact=False)).to_be_visible()
+    await view.capture(name="authored-messenger")
+    await page.get_by_role("button", name="Edited · v2").click()
+    await expect(page.get_by_text("Compare the last day of WAL growth.")).to_be_visible()
+    await view.capture(name="authored-revision")
+    await page.keyboard.press("Escape")
+    await page.get_by_role("button", name="Edit", exact=True).click()
+    await expect(page.get_by_label("Message", exact=True)).to_have_value("Compare the last **two days** of WAL growth.")
+    await view.capture(name="authored-edit")
+    await page.get_by_role("link", name="Authored Threads").click()
+    await expect(page.get_by_text("public-coder · demo")).to_be_visible()
+    await view.capture(name="authored-index")
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

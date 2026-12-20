@@ -1,9 +1,9 @@
 module
 
-public import Operations.MachineInitializerWrapper
+public import Operations.Machine.InitializerWrapper
 public import EsmSplit.CoreJS.BindingFrame
 public import EsmSplit.CoreJS.RegionLocal
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

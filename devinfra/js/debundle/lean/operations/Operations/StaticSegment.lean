@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineExchange
+public import Operations.Machine.Exchange
 public import EsmSplit.SegmentOrder
 
 @[expose] public section

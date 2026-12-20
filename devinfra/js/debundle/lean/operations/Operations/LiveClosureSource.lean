@@ -1,6 +1,6 @@
 module
 
-public import Operations.CallableOrigin
+public import Operations.Callable.Origin
 public import Operations.InputSlices
 public import EsmSplit.CoreJS.KeyLookup
 public import EsmSplit.CoreJS.Request.Call

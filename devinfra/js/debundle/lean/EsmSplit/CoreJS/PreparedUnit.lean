@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HeapGraph
-public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.Footprint.HeapGraph
+public import EsmSplit.CoreJS.Modules.ProgramLink
 
 public section
 

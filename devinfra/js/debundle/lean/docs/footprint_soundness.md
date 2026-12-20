@@ -85,7 +85,7 @@ necessary: moving an assignment must not turn its target into an immutable impor
 
 ## Checked lexical exchanges on the suspending machine
 
-[`MachineExchange.checkFootprintSchedule?`](../operations/Operations/MachineExchange.lean)
+[`MachineExchange.checkFootprintSchedule?`](../operations/Operations/Machine/Exchange.lean)
 takes `UnitSummaries` in the format used by `Translate.bundleOfFootprints`,
 two linked schedules, a bound offset `n`, and an initial state. A successful
 check proves equality of the full `Machine.runUnits (n+8)` results,

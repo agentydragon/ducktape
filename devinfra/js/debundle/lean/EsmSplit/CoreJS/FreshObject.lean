@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.WritableGlobal
 

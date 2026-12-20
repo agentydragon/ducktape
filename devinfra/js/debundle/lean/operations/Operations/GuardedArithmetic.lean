@@ -1,7 +1,7 @@
 module
 
 public import Operations.GuardedPlan
-public import Operations.ArithmeticCoverage
+public import Operations.Arithmetic.Coverage
 
 public section
 

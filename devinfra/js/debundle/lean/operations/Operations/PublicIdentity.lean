@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.CheckedLink
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Modules.CheckedLink
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.UnitAgreement
+public import EsmSplit.CoreJS.Equivalence.UnitAgreement
 
 public section
 

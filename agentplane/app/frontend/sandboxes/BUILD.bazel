@@ -287,6 +287,7 @@ ts_library(
         "//agentplane/app/frontend/policy:table",
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
+        "//agentplane/app/frontend/sessions:authored_client",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:new_thread_form",

@@ -78,13 +78,13 @@ Machine.runProgram w d n P = Machine.runProgram w d n Q
 
 Equality covers the whole result, including state where present. Keep
 effects, identities, pending jobs, throws, stops, promise violations and
-fuel exhaustion distinct. [Transfer](operations/Operations/MachineCheckpoint.lean)
+fuel exhaustion distinct. [Transfer](operations/Operations/Machine/Checkpoint.lean)
 binds the equal pre-drain results to the same `Machine.drainJobs n n`.
 Only normal returns drain. Final equality alone can lose the checkpoint.
 Neither an offset nor the reference budget alone proves these equations.
 
 **Weaker observations.** For the same worlds and displays use
-[the machine relations](EsmSplit/CoreJS/SuspendingEquivalence.lean).
+[the machine relations](EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean).
 `endings` compares reachable normal states in full and observed user
 throws at sufficient budgets. `up-to-stop` additionally compares model
 stops and uncaught engine errors. Preserve observable effects and the
@@ -106,7 +106,7 @@ Validate paths, placement, exact request order and written imports against
 the frozen intent. Check pre-lowering obligations, decode and reinstall
 templates. Tie the evidence to this very output and entry, including
 any deployment requirements. Production and fixtures must use the same
-checked path. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
+checked path. [Artifact check](EsmSplit/CoreJS/Modules/ConstructedOutput.lean)
 
 For the supported split of a nullary writer that assigns a numeric literal to an immutable binding,
 the checker also compares the physical output with the planned program **before** common lowering.

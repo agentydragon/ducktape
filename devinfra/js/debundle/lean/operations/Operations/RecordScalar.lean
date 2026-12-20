@@ -1,8 +1,8 @@
 module
 
-public import Operations.ReachedRecord
+public import Operations.Reached.Record
 public import Operations.JointPlacementMachine
-public import Operations.MachinePrefix
+public import Operations.Machine.Prefix
 
 public section
 

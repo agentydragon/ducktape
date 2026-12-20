@@ -1,10 +1,10 @@
 module
 
-public import Operations.MachineInitializer
-public import Operations.MachineProjection
-public import Operations.OrderedExecution
+public import Operations.Machine.Initializer
+public import Operations.Machine.Projection
+public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.LinkWorld
 
 public section
 

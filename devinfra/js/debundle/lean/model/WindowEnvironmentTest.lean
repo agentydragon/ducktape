@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.Runtime.Operators
 import EsmSplit.CoreJS.Runtime.Web.Startup
 import EsmSplit.CoreJS.Runtime.Web.Window.Bindings

@@ -1,7 +1,7 @@
 module
 
 public import Operations.MixedSeedPivot
-public import Operations.MachineSchedule
+public import Operations.Machine.Schedule
 
 public section
 

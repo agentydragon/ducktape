@@ -1,7 +1,7 @@
 module
 
 public import Operations.GuardedSeedPair
-public import Operations.ScalarSchedule
+public import Operations.Scalar.Schedule
 
 public section
 

@@ -1,7 +1,7 @@
 module
 
-public import Operations.ScalarAuthored
-public import Operations.SelectorCoverage
+public import Operations.Scalar.Authored
+public import Operations.Selector.Coverage
 
 @[expose] public section
 

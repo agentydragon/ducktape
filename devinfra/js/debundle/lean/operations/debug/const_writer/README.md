@@ -17,7 +17,7 @@ The manual [Lean test](RawClosure.lean) uses the [literal](../../fixtures/cli/bi
 | Raw CoreJS readback | Unit placement passes. Exact program equality and statement preservation fail.                                                                                                                   |
 | Normal startup      | Both runs complete in the same admitted ECMAScript world. The same exported `write` cell leads to code assigning to `.var "initial"` in the source and `.frozen "initial"` in the reread output. |
 
-The difference exists **before anyone calls `write`**. Both literal assignments can throw `TypeError` and leave `initial` at 1. Every [machine equivalence strength](../../../EsmSplit/CoreJS/SuspendingEquivalence.lean) requires the same full normal state. Determinism makes the two observed closure targets a counterexample even if the executions use different fuel bounds.
+The difference exists **before anyone calls `write`**. Both literal assignments can throw `TypeError` and leave `initial` at 1. Every [machine equivalence strength](../../../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean) requires the same full normal state. Determinism makes the two observed closure targets a counterexample even if the executions use different fuel bounds.
 
 The rejected candidate removed the write from the resolver report in `WriterSite.remaining` and rewrote `.frozen` to `.var` in `WriterSite.reconcile` before comparing programs. Its proof covered the rewritten program. This test installs templates on the raw decoder result.
 

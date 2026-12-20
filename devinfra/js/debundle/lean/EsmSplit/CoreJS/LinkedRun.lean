@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.LinkWorld
 
 public section
 

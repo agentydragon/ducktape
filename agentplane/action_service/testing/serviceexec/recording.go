@@ -63,6 +63,7 @@ type RecordingBackend struct {
 	ResumeResponse *environmentpb.ResumeEnvironmentResponse
 	ResumeErr      error
 	ResumeCalls    int
+	Subscription   *dispatcherpb.MailboxSubscription
 	Lookup         *dispatcherpb.Dispatch
 	LookupErr      error
 	Cancels        int
@@ -327,4 +328,12 @@ func RequestForGroup(group, action string, args any) store.ExecutionRequest {
 		Action: store.ActionIdentity{Group: group, Name: action}, Arguments: encoded,
 		Caller: store.IdentityCaller{Identity: store.Identity{Name: "test-identity", UID: "test-identity-uid"}},
 	}
+}
+
+func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+	b.assertCaller(ctx)
+	if b.Subscription == nil || r.GetSessionId() != b.Subscription.SessionId || r.GetSubscriptionId() != b.Subscription.SubscriptionId {
+		return nil, status.Error(codes.NotFound, "not owned")
+	}
+	return b.Subscription, nil
 }

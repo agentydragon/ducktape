@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostPremises
+public import EsmSplit.CoreJS.Host.HostPremises
 public import EsmSplit.CoreJS.Runtime.Coercion
 
 public section

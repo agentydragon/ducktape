@@ -1,9 +1,9 @@
 module
 
 public import Std.Data.HashMap.Lemmas
-public import Operations.OrderedExecution
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.StateMatch
+public import Operations.Ordered.Execution
+public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

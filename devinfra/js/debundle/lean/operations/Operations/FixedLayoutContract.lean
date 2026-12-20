@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineStartupEvidence
+public import Operations.Machine.StartupEvidence
 
 public section
 

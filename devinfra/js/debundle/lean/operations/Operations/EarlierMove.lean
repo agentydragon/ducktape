@@ -1,6 +1,6 @@
 module
 
-public import Operations.ScheduleIndex
+public import Operations.Schedule.Index
 
 public section
 

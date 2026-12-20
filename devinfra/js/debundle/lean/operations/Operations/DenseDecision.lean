@@ -1,10 +1,10 @@
 module
 
 public import Operations.JointPlacementMachine
-public import Operations.ReachedRecord
+public import Operations.Reached.Record
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.ExchangeScript
-public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 public section
 

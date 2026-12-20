@@ -1,8 +1,8 @@
 module
 
 public import Operations.StaticSegment
-public import Operations.MachinePrefix
-public import Operations.MachineSchedule
+public import Operations.Machine.Prefix
+public import Operations.Machine.Schedule
 public import EsmSplit.CoreJS.ExchangeScript
 
 @[expose] public section

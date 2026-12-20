@@ -1,6 +1,6 @@
 module
 
-public import Operations.ProjectedSchedule
+public import Operations.Projected.Schedule
 
 public section
 
