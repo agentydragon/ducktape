@@ -877,8 +877,8 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         probe_text = "\n".join(probe_output.blocks)
         if probe_text.startswith("Script failed\n") and "executor session resume retry budget exhausted" in probe_text:
             assert "was not dispatched" in probe_text, probe_text
-            assert "remote effect outcome is unknown" in probe_text, probe_text
-            assert "mutation was not replayed" in probe_text, probe_text
+            assert "previous remote outcomes remain unknown" in probe_text, probe_text
+            assert "no mutation was replayed" in probe_text, probe_text
             # EndpointSlice readiness can precede the sampler's ability to connect to the
             # Runtime proxy. Prove the old probe never started a process before making a
             # fresh, read-only observation through a verified reachable Sandbox.
