@@ -99,15 +99,26 @@ theorem writeAcross {w : World} {s t : State w} {u : LinkedUnit} {flow : Flow}
     rw [kept.cells dest rfl]
     exact access
   refine ⟨{s.assign dest v with region := 0}, ?_, ?_, ?_⟩
-  · exact (before.declarationBudget bound access.live (n+2)).trans (if_neg (Nat.not_lt.mpr enough))
+  · exact (before.declarationBudget bound access.live (n+2)).trans (ite_eq_right (Nat.not_lt.mpr enough))
   · have replay := MachinePrivateReset.replayWrite nz closed safe n v
     dsimp only at replay
     rw [ran, CoreJS.inRegion_result] at replay
     rw [CoreJS.inRegion_result]
     exact replay
-  · rw [after.declarationBudget bound live.live, if_neg (Nat.not_lt.mpr enough)]
+  · rw [after.declarationBudget bound live.live, ite_eq_right (Nat.not_lt.mpr enough)]
     obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
     rfl
+
+/-- A scaled variable only depends on the cell containing its numeric
+operand. Its five transitions include the actual multiplication. -/
+theorem readScale {w : World} {t : State w} {env : Env} {x : Name} {cell : Addr}
+    {k n : Float} {mutable : Bool} (bound : env.vars.lookup x = some cell)
+    (live : t.cellAt cell = some ⟨some (.num n), mutable⟩) (id : Nat) :
+    Reads {t with region := id+1} env (.binary .mul (.num k) (.var x)) 5 (.num (k*n)) := by
+  apply Reads.binary (Reads.literal (a := .num k) rfl) (Reads.named (v := .num n) ?_)
+  · intro n; rfl
+  · have l : ({t with region := id+1} : State w).cellAt cell = _ := live
+    simp only [readVar, bound, M.bind_apply, getState, l]; rfl
 
 theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (id : Nat) :
@@ -116,11 +127,77 @@ theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
   | literal hit => exact Reads.literal hit
   | host member direct => exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct
   | @field root key addr _ f => exact readKeptField (t := linkState w d s) f rfl rfl id
-  | @scale x cell k n mutable bound live =>
-    apply Reads.binary (Reads.literal (a := .num k) rfl) (Reads.named (v := .num n) ?_)
-    · intro n; rfl
-    · have l : ({linkState w d s with region := id+1} : State w).cellAt cell = _ := live
-      simp only [readVar, bound, M.bind_apply, getState, l]; rfl
+  | scale bound live => exact readScale (t := linkState w d s) bound live id
+
+/-- The read is justified on the linked snapshot and after every actual
+return of the peer, with the same value and transition count. -/
+structure DependentRead (s : State World.probe) (u : LinkedUnit) (env : Env) (e : Expr) where
+  value : Val
+  before : ∀ w d id, Reads {linkState w d s with region := id+1} env e 5 value
+  after : ∀ w d n flow t,
+    CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t →
+    ∀ id, Reads {t with region := id+1} env e 5 value
+
+def dependentRead? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
+    (e : Expr) → Option (DependentRead s u env e)
+  | .get (.var root) (.str (.text key)) => do
+    let some addr := a | none
+    let f ← ReachedRecord.field? s addr env root key
+    if ok : f.cell.region = addr.region ∧ addr.region ≠ 0 ∧
+        accessOk s [] (outsideRegion addr.region) ∧ MachinePrivateReset.safe addr.region u then
+      return ⟨f.value, fun w d => readKeptField (t := linkState w d s) f rfl rfl,
+        fun _ _ n _ _ ran => readAfterStatement f ok.1 ok.2.1 ok.2.2.1 ok.2.2.2 n ran⟩
+    else none
+  | .binary .mul (.num k) (.var x) => do
+    let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
+    if ok : cell.region ≠ 0 ∧ accessOk s [] (outsideRegion cell.region) ∧
+        MachinePrivateReset.safe cell.region u then
+      match live : s.cellAt cell with
+      | some ⟨some (.num m), mutable⟩ =>
+        return ⟨.num (k*m), fun w d => readScale (t := linkState w d s) bound live, by
+          intro w d n flow t ran
+          have kept := MachinePrivateReset.keptRow ok.1
+            (accessOk_outsideRegion (s := linkState w d s) ok.2.1) ok.2.2 n ran
+          exact readScale bound ((kept.cells cell rfl).trans live)⟩
+      | _ => none
+    else none
+  | _ => none
+
+/-- The actual destination is checked separately from the read. This
+certificate describes the swap on returns, not the observation on stops. -/
+structure DependentWrite (s : State World.probe) (u read : LinkedUnit) where
+  dest : Addr
+  value : Val
+  nz : dest.region ≠ 0
+  closed : accessOk s [] (outsideRegion dest.region)
+  safe : MachinePrivateReset.safe dest.region u
+  step : ∀ w d n, 8 ≤ n+2 →
+    CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) (linkState w d s) =
+      .ok .normal {(linkState w d s).assign dest value with region := 0}
+  transfer : ∀ w d n flow t, 8 ≤ n+2 →
+    CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t →
+    ∃ mid, CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) (linkState w d s) =
+        .ok .normal mid ∧
+      CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) mid = .ok flow (t.assign dest value) ∧
+      CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) t =
+        .ok .normal (t.assign dest value)
+
+def dependentWrite? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) :
+    (read : LinkedUnit) → Option (DependentWrite s u read)
+  | (id, .decl .var name e, env) => do
+    let ⟨dest,bound,live⟩ ← destination? s env name .var
+    if ok : dest.region ≠ 0 ∧ accessOk s [] (outsideRegion dest.region) ∧
+        MachinePrivateReset.safe dest.region u then
+      let rhs ← dependentRead? s a u env e
+      return ⟨dest,rhs.value,ok.1,ok.2.1,ok.2.2,by
+        intro w d n enough
+        exact ((rhs.before w d id).declarationBudget bound live.live (n+2)).trans
+          (ite_eq_right (Nat.not_lt.mpr enough)),
+        fun w d n flow t enough ran =>
+          writeAcross ok.1 (accessOk_outsideRegion (s := linkState w d s) ok.2.1)
+            ok.2.2 bound live (rhs.before w d id) ran (rhs.after w d n flow t ran id) enough⟩
+    else none
+  | _ => none
 
 inductive Rows (ps : List HostPromise) (a : Option Addr) :
     State World.probe → List LinkedUnit → State World.probe → Prop where

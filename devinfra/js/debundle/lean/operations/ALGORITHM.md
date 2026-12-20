@@ -1597,6 +1597,9 @@ five-tick cost. Writing `chosen` takes three more ticks. With a writable
 destination isolated from the call, replaying just that write before the
 call gives the same full return state as writing after the call. This
 allows changes in other regions and preserves jobs queued by the call.
+For `var threshold = 2 * spacing`, the same check needs only the numeric
+binding of `spacing` to survive. Both cases reject reads captured by the
+call and frozen destinations.
 
 ### Existing proof routes
 

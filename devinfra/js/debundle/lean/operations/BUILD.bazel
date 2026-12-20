@@ -5787,6 +5787,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RecordRotation.readKeptField",
         "EsmSplit.Approaches.Operations.RecordRotation.readAfterStatement",
         "EsmSplit.Approaches.Operations.RecordRotation.writeAcross",
+        "EsmSplit.Approaches.Operations.RecordRotation.readScale",
+        "EsmSplit.Approaches.Operations.RecordRotation.dependentWrite?",
     ],
     deps = [":operations_record_rotation"],
 )

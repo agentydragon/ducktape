@@ -30,46 +30,34 @@ private def moved (source : String) : IO (Program × Program) := do
   have _normal := MachinePrivateReset.normalSwap safe (loc World.probe 18)
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
-  if first.stmt matches .decl _ _ (.obj _) then
+  let (mid,addr) ← if first.stmt matches .decl _ _ (.obj _) then do
     let some ⟨mid,addr,_⟩ := ReachedRecord.build? pair.before.ready first
       | throw (IO.userError "missing record after crossed statement")
-    let .decl .var name (.get (.var owner) (.str (.text key))) := read.stmt
-      | throw (IO.userError "expected a direct property read")
-    let some field := ReachedRecord.field? mid addr read.env owner key
-      | throw (IO.userError "missing own field")
-    let .isTrue own := decEq field.cell.region addr.region
-      | throw (IO.userError "record escaped its binding region")
-    let .isFalse nz := decEq addr.region 0 | throw (IO.userError "record in root region")
-    let .isTrue access := decEq (accessOk mid [] (outsideRegion addr.region)) true
-      | throw (IO.userError "record is reachable outside its private region")
-    let .isTrue isolated := decEq (MachinePrivateReset.safe addr.region call) true
-      | throw (IO.userError "host call can reach the record")
-    let some ⟨dest,bound,live⟩ := MachineProjection.destination? mid read.env name .var
-      | throw (IO.userError "missing writable destination")
-    let .isFalse privateDest := decEq dest.region 0 | throw (IO.userError "destination in root region")
-    let .isTrue closed := decEq (accessOk mid [] (outsideRegion dest.region)) true
-      | throw (IO.userError "destination is reachable outside its private region")
-    let .isTrue safeDest := decEq (MachinePrivateReset.safe dest.region call) true
-      | throw (IO.userError "host call can reach the destination")
-    have _across (w : World) (d : Display) (t : State w) (n : Nat) (enough : 8 ≤ n+2)
-        (ran : CoreJS.inRegion call.id (Machine.execStmt (n+2) call.env call.stmt)
-          (linkState w d mid) = .ok .normal t) :=
-      RecordRotation.writeAcross privateDest (accessOk_outsideRegion (s := linkState w d mid) closed)
-        safeDest bound live (RecordRotation.readKeptField (t := linkState w d mid) field rfl rfl read.id) ran
-        (RecordRotation.readAfterStatement field own nz access isolated n ran read.id) enough
-    let .fuel := Machine.runUnits 7 [read] mid | throw (IO.userError "read declaration finished early")
-    let .ok () done := Machine.runUnits 8 [read] mid | throw (IO.userError "read declaration failed")
-    unless done.cellAt dest == some ⟨some field.value,true⟩ do
-      throw (IO.userError "read declaration wrote the wrong value")
-    let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
-    let frozen := {mid with cells}
-    if (MachineProjection.destination? frozen read.env name .var).isSome then
-      throw (IO.userError "accepted a frozen dependent destination")
-    let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
-      | throw (IO.userError "frozen dependent destination did not throw")
-    let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
-    if MachinePrivateReset.safe addr.region capture then
-      throw (IO.userError "accepted a statement reading the protected binding")
+    pure (mid,some addr)
+  else do
+    let .ok () mid := Machine.runUnits 4 [first] pair.before.ready
+      | throw (IO.userError "missing numeric supplier")
+    pure (mid,none)
+  let some dep := RecordRotation.dependentWrite? mid addr call read
+    | throw (IO.userError "dependent transfer refused")
+  let .decl .var _ rhs := read.stmt | throw (IO.userError "missing dependent var")
+  let owner ← match rhs with
+    | .get (.var x) _ | .binary .mul _ (.var x) => pure x
+    | _ => throw (IO.userError "unexpected dependent read")
+  let dest := dep.dest
+  let .fuel := Machine.runUnits 7 [read] mid | throw (IO.userError "read declaration finished early")
+  let .ok () done := Machine.runUnits 8 [read] mid | throw (IO.userError "read declaration failed")
+  unless done.cellAt dest == some ⟨some dep.value,true⟩ do
+    throw (IO.userError "read declaration wrote the wrong value")
+  let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+  let frozen := {mid with cells}
+  if (RecordRotation.dependentWrite? frozen addr call read).isSome then
+    throw (IO.userError "accepted a frozen dependent destination")
+  let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
+    | throw (IO.userError "frozen dependent destination did not throw")
+  let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
+  if (RecordRotation.dependentWrite? mid addr capture read).isSome then
+    throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 
 private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) : IO Unit := do
