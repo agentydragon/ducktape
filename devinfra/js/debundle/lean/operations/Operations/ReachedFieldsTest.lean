@@ -24,7 +24,7 @@ private def moved (source : String) : IO (Program × Program) := do
   if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
-  let some swap := HostRotation.check? pair.before.ready call first read
+  let some swap := HostRotation.check? [] pair.before.ready call first read
     | throw (IO.userError "could not move both declarations across report")
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
@@ -42,12 +42,12 @@ private def moved (source : String) : IO (Program × Program) := do
     throw (IO.userError "read declaration wrote the wrong value")
   let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   let frozen := {mid with cells}
-  if (RecordRotation.dependentWrite? frozen addr call read).isSome then
+  if (RecordRotation.dependentWrite? [] frozen addr call read).isSome then
     throw (IO.userError "accepted a frozen dependent destination")
   let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
     | throw (IO.userError "frozen dependent destination did not throw")
   let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
-  if (HostRotation.check? pair.before.ready capture first read).isSome then
+  if (HostRotation.check? [] pair.before.ready capture first read).isSome then
     throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 
@@ -106,7 +106,32 @@ private def freshRecord : IO Unit := do
   if (HostRotation.crossing? pair.before.ready exposed record).isSome then
     throw (IO.userError "accepted a lookup of the moved record")
 
+private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : IO Unit := do
+  let source := "report(0); var props = { " ++ fields ++ " }; var chosen = " ++ expr ++ "; export { chosen };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError s!"missing machine observation for {expr}")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [call,first,read] := work.left | throw (IO.userError "missing membership rows")
+  let some h := HostRotation.check? ps pair.before.ready call first read
+    | throw (IO.userError s!"missing lookup proof for {expr}")
+  let .ok () t := Machine.runUnits h.dependent.ticks [read] h.supplier.mid
+    | throw (IO.userError "lookup exhausted its proved budget")
+  unless t.cellAt h.dependent.dest == some ⟨some v,true⟩ do throw (IO.userError "wrong key result")
+  if !ps.isEmpty && (HostRotation.check? [.objectPrototypeOwnAbsent "other"] pair.before.ready call first read).isSome then
+    throw (IO.userError "accepted an unrelated prototype promise")
+
 public def main : IO Unit := do
+  let absent := [HostPromise.objectPrototypeOwnAbsent "key"]
+  keyTest "size: 24" "props.key" absent .undef
+  keyTest "size: 24" "'key' in props" absent (.bool false)
+  keyTest "size: 24" "'key' in props ? fail() : 7" absent (.num 7)
+  keyTest "key: undefined" "'key' in props ? 7 : fail()" [] (.num 7)
   freshRecord
   let (_,q) ← moved "report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large; export { chosen };"
   exercise q "sizes" "large" (.num 2) 2

@@ -1626,6 +1626,18 @@ For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
 call and frozen destinations.
 
+For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
+data descriptor counts as present even when its value is `undefined`.
+A miss requires a checked ordinary receiver and a matching
+`object-prototype-own-absent` promise. The [statement frame](Operations/MachinePrivateReset.lean)
+preserves absence of this particular key on the root. Check the
+[receiver and root](../EsmSplit/CoreJS/PropertyReadFootprint.lean) both
+before and after the call. The lookup gives `undefined` and the membership
+test gives `false`. A literal conditional evaluates only its selected
+branch. The [machine proof](Operations/RecordRotation.lean) counts five
+expression ticks for the test and eight for the conditional, plus three
+for the declaration.
+
 [Host rotation](Operations/HostRotation.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
 results for every common suffix in the two orders. For an abrupt call

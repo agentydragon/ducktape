@@ -3,6 +3,7 @@ module
 public import Operations.MachinePrivateReset
 public import Operations.ReachedRecord
 public import Operations.JointPlacementMachine
+public import EsmSplit.CoreJS.PropertyReadFootprint
 
 public section
 
@@ -129,24 +130,126 @@ theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
   | @field root key addr _ f => exact readKeptField (t := linkState w d s) f rfl rfl id
   | scale bound live => exact readScale (t := linkState w d s) bound live id
 
+open CoreJS.Machine in
+theorem membership {w : World} {s : State w} {a : Addr} {env : Env} {x : Name}
+    {key : String} {present : Bool} (base : readVar env x s = .ok (.obj a) s)
+    (test : hasProp (.str key) (.obj a) s = .ok (.bool present) s) :
+    Reads s env (.hasProp (.str (.text key)) (.var x)) 5 (.bool present) := by
+  intro k n
+  change Machine.run (n+1+1) (.expr env (.var x), .hasBase (.str key) :: k) s = _
+  rw [Evaluates.named base]
+  exact resumeValue test k n
+
+theorem hasOwn {w : World} {s : State w} {a : Addr} {o : Obj} {key : String} {v : Val} {wr en cfg : Bool}
+    (obj : s.objAt a = some o) (ordinary : o.proxy = none) (own : o.props.lookup (.str key) = some (.data v wr en cfg)) :
+    hasProp (.str key) (.obj a) s = .ok (.bool true) s := by
+  simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, lookupProp]
+  have enough := State.objectCount_pos_of_objAt obj
+  cases count : s.objectCount with
+  | zero => simp [count] at enough
+  | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, hostConstructorLookup,
+      hostConstructorLookupStep, count, ordinary, propertyAt, obj, own, pure]
+
 /-- The read is justified on the linked snapshot and after every actual
 return of the peer, with the same value and transition count. -/
-structure DependentRead (s : State World.probe) (u : LinkedUnit) (env : Env) (e : Expr) where
+structure DependentRead (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) (env : Env) (e : Expr) where
   value : Val
-  before : ∀ w d id, Reads {linkState w d s with region := id+1} env e 5 value
-  after : ∀ w d n flow t,
+  cost : Nat
+  before : ∀ w, HostPromise.Worlds ps w → ∀ d id, Reads {linkState w d s with region := id+1} env e cost value
+  after : ∀ w, HostPromise.Worlds ps w → ∀ d n flow t,
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t →
-    ∀ id, Reads {t with region := id+1} env e 5 value
+    ∀ id, Reads {t with region := id+1} env e cost value
 
-def dependentRead? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
-    (e : Expr) → Option (DependentRead s u env e)
+/-- The receiver and its binding belong to the private region. For a
+miss we separately need the prototype promise through the peer's return. -/
+private def missing? (ps : List HostPromise) (s : State World.probe) (a : Addr)
+    (u : LinkedUnit) (env : Env) (root : Name) (key : String) :
+    Option (DependentRead ps s u env (.get (.var root) (.str (.text key))) ×
+      DependentRead ps s u env (.hasProp (.str (.text key)) (.var root))) := do
+  let ⟨cell,bound⟩ ← (env.vars.lookup root).attach
+  let ⟨o,found⟩ ← (s.objAt a).attach
+  let ⟨p,parent⟩ ← (s.objAt objectProto).attach
+  let .isTrue promised := (inferInstance : Decidable (.objectPrototypeOwnAbsent key ∈ ps)) | none
+  let .isTrue privateRow := (inferInstance : Decidable (cell.region = a.region ∧ a.region ≠ 0 ∧
+    accessOk s [] (outsideRegion a.region) ∧ MachinePrivateReset.safe a.region u)) | none
+  let .isTrue receiver := (inferInstance : Decidable (o.proto = some objectProto ∧
+    o.integerView = none ∧ o.proxy = none ∧ o.props.lookup (.str key) = none)) | none
+  let .isTrue absent := (inferInstance : Decidable (p.proto = none ∧ p.integerView = none ∧
+    p.proxy = none ∧ p.props.lookup (.str key) = none)) | none
+  let ⟨b,live⟩ ← (s.cellAt cell).attach
+  let .isTrue value := (inferInstance : Decidable (b.value = some (.obj a))) | none
+  have atState {w : World} (t : State w) (binding : t.cellAt cell = s.cellAt cell)
+      (obj : t.objAt a = s.objAt a) (rootAbsent : t.RootOwnAbsent (.str key)) (id : Nat) :
+      Reads {t with region := id+1} env (.get (.var root) (.str (.text key))) 5 .undef ∧
+      Reads {t with region := id+1} env (.hasProp (.str (.text key)) (.var root)) 5 (.bool false) := by
+    let start := {t with region := id+1}
+    have read : readVar env root start = .ok (.obj a) start := by
+      have hit : start.cellAt cell = some ⟨some (.obj a), b.mutable⟩ := by
+        rw [show start.cellAt cell = some b from binding.trans live, ← value]
+      simp only [readVar, bound, M.bind_apply, getState, hit]
+      rfl
+    have miss : AbsentProperty start a objectProto key := ⟨⟨o,obj.trans found,receiver⟩, rootAbsent⟩
+    exact ⟨Reads.member (Reads.named read) (fun n => (miss.observe (by decide) (Machine.call n)).1),
+      membership read (miss.observe (by decide) (Machine.call 0)).2⟩
+  have before (w : World) (d : Display) :=
+    atState (linkState w d s) rfl rfl ⟨p,parent,absent⟩
+  have after (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (n : Nat)
+      (flow : Flow) (t : State w)
+      (ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t) :=
+    let closed := accessOk_outsideRegion (s := linkState w d s) privateRow.2.2.1
+    let kept := MachinePrivateReset.keptRow privateRow.2.1 closed privateRow.2.2.2 n ran
+    atState t (kept.cells cell privateRow.1) (kept.objects a rfl)
+      (MachinePrivateReset.keptAbsent privateRow.2.1 closed privateRow.2.2.2 n ran
+        (key := .str key) (promise := (HostPromise.objectPrototypeOwnAbsent key).id)
+        (hw _ promised) ⟨p,parent,absent⟩)
+  return (⟨.undef, 5, fun w _ d i => (before w d i).1,
+           fun w hw d n f t ran i => (after w hw d n f t ran i).1⟩,
+    ⟨.bool false, 5, fun w _ d i => (before w d i).2,
+      fun w hw d n f t ran i => (after w hw d n f t ran i).2⟩)
+
+/-- HasProperty tests the descriptor, even for an own undefined value. -/
+private def membership? (ps : List HostPromise) (s : State World.probe) (a : Addr)
+    (u : LinkedUnit) (env : Env) (root : Name) (key : String) :
+    Option (DependentRead ps s u env (.hasProp (.str (.text key)) (.var root))) := do
+  let some f := ReachedRecord.field? s a env root key | return (← missing? ps s a u env root key).2
+  let .isTrue ok := (inferInstance : Decidable (f.cell.region = a.region ∧ a.region ≠ 0 ∧
+    accessOk s [] (outsideRegion a.region) ∧ MachinePrivateReset.safe a.region u)) | none
+  have atState {w : World} (t : State w) (binding : t.cellAt f.cell = s.cellAt f.cell)
+      (obj : t.objAt a = s.objAt a) (id : Nat) :
+      Reads {t with region := id+1} env (.hasProp (.str (.text key)) (.var root)) 5 (.bool true) := by
+    obtain ⟨mutable,live⟩ := f.binding
+    obtain ⟨o,wr,en,cfg,found,ordinary,own⟩ := f.descriptor
+    apply membership (a := a)
+    · have hit : ({t with region := id+1} : State w).cellAt f.cell = _ := binding.trans live
+      simp only [readVar, f.linked, M.bind_apply, getState, hit]
+      rfl
+    · exact hasOwn (obj.trans found) ordinary own
+  return ⟨.bool true, 5, fun w _ d => atState (linkState w d s) rfl rfl, by
+    intro w _ d n flow t ran
+    have kept := MachinePrivateReset.keptRow ok.2.1
+      (accessOk_outsideRegion (s := linkState w d s) ok.2.2.1) ok.2.2.2 n ran
+    exact atState t (kept.cells f.cell ok.1) (kept.objects a rfl)⟩
+
+def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
+    (e : Expr) → Option (DependentRead ps s u env e)
+  | .hasProp (.str (.text key)) (.var root) => do
+    membership? ps s (← a) u env root key
+  | .cond (.hasProp (.str (.text key)) (.var root)) yes no => do
+    let test ← membership? ps s (← a) u env root key
+    let ⟨.bool chosen,eq⟩ := (⟨test.value,rfl⟩ : {v // test.value = v}) | none
+    let ⟨v,hit⟩ ← (if chosen then yes else no).literalValue?.attach
+    return ⟨v,test.cost+1+2,
+      fun w hw d id => Reads.conditional (test.before w hw d id) (by rw [eq]; rfl) (Reads.literal hit),
+      fun w hw d n f t ran id => Reads.conditional (test.after w hw d n f t ran id)
+        (by rw [eq]; rfl) (Reads.literal hit)⟩
   | .get (.var root) (.str (.text key)) => do
     let some addr := a | none
-    let f ← ReachedRecord.field? s addr env root key
+    let some f := ReachedRecord.field? s addr env root key |
+      return (← missing? ps s addr u env root key).1
     if ok : f.cell.region = addr.region ∧ addr.region ≠ 0 ∧
         accessOk s [] (outsideRegion addr.region) ∧ MachinePrivateReset.safe addr.region u then
-      return ⟨f.value, fun w d => readKeptField (t := linkState w d s) f rfl rfl,
-        fun _ _ n _ _ ran => readAfterStatement f ok.1 ok.2.1 ok.2.2.1 ok.2.2.2 n ran⟩
+      return ⟨f.value, 5, fun w _ d => readKeptField (t := linkState w d s) f rfl rfl,
+        fun _ _ _ n _ _ ran => readAfterStatement f ok.1 ok.2.1 ok.2.2.1 ok.2.2.2 n ran⟩
     else none
   | .binary .mul (.num k) (.var x) => do
     let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
@@ -154,8 +257,8 @@ def dependentRead? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (e
         MachinePrivateReset.safe cell.region u then
       match live : s.cellAt cell with
       | some ⟨some (.num m), mutable⟩ =>
-        return ⟨.num (k*m), fun w d => readScale (t := linkState w d s) bound live, by
-          intro w d n flow t ran
+        return ⟨.num (k*m), 5, fun w _ d => readScale (t := linkState w d s) bound live, by
+          intro w _ d n flow t ran
           have kept := MachinePrivateReset.keptRow ok.1
             (accessOk_outsideRegion (s := linkState w d s) ok.2.1) ok.2.2 n ran
           exact readScale bound ((kept.cells cell rfl).trans live)⟩
@@ -165,16 +268,17 @@ def dependentRead? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (e
 
 /-- The actual destination is checked separately from the read. This
 certificate describes the swap on returns, not the observation on stops. -/
-structure DependentWrite (s : State World.probe) (u read : LinkedUnit) where
+structure DependentWrite (ps : List HostPromise) (s : State World.probe) (u read : LinkedUnit) where
   dest : Addr
   value : Val
   nz : dest.region ≠ 0
   closed : accessOk s [] (outsideRegion dest.region)
   safe : MachinePrivateReset.safe dest.region u
-  step : ∀ w d n, 8 ≤ n+2 →
+  ticks : Nat
+  step : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
     CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) (linkState w d s) =
       .ok .normal {(linkState w d s).assign dest value with region := 0}
-  transfer : ∀ w d n flow t, 8 ≤ n+2 →
+  transfer : ∀ w, HostPromise.Worlds ps w → ∀ d n flow t, ticks ≤ n+2 →
     CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t →
     ∃ mid, CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) (linkState w d s) =
         .ok .normal mid ∧
@@ -182,20 +286,20 @@ structure DependentWrite (s : State World.probe) (u read : LinkedUnit) where
       CoreJS.inRegion read.id (Machine.execStmt (n+2) read.env read.stmt) t =
         .ok .normal (t.assign dest value)
 
-def dependentWrite? (s : State World.probe) (a : Option Addr) (u : LinkedUnit) :
-    (read : LinkedUnit) → Option (DependentWrite s u read)
+def dependentWrite? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) :
+    (read : LinkedUnit) → Option (DependentWrite ps s u read)
   | (id, .decl .var name e, env) => do
     let ⟨dest,bound,live⟩ ← destination? s env name .var
     if ok : dest.region ≠ 0 ∧ accessOk s [] (outsideRegion dest.region) ∧
         MachinePrivateReset.safe dest.region u then
-      let rhs ← dependentRead? s a u env e
-      return ⟨dest,rhs.value,ok.1,ok.2.1,ok.2.2,by
-        intro w d n enough
-        exact ((rhs.before w d id).declarationBudget bound live.live (n+2)).trans
+      let rhs ← dependentRead? ps s a u env e
+      return ⟨dest,rhs.value,ok.1,ok.2.1,ok.2.2,rhs.cost+3,by
+        intro w hw d n enough
+        exact ((rhs.before w hw d id).declarationBudget bound live.live (n+2)).trans
           (ite_eq_right (Nat.not_lt.mpr enough)),
-        fun w d n flow t enough ran =>
+        fun w hw d n flow t enough ran =>
           writeAcross ok.1 (accessOk_outsideRegion (s := linkState w d s) ok.2.1)
-            ok.2.2 bound live (rhs.before w d id) ran (rhs.after w d n flow t ran id) enough⟩
+            ok.2.2 bound live (rhs.before w hw d id) ran (rhs.after w hw d n flow t ran id) enough⟩
     else none
   | _ => none
 

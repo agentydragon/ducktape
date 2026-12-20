@@ -39,6 +39,21 @@ theorem statementFrame {w : World} {r : Nat} {u : LinkedUnit}
   rw [scope] at frame
   exact frame
 
+/-- A permitted statement retains the promised absence of this key,
+even if it mutates other properties on the prototype. -/
+theorem keptAbsent {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
+    (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
+    (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t)
+    {key : PropertyKey} {promise : String} (offered : (key,promise) ∈ w.absentRootKeys)
+    (absent : s.RootOwnAbsent key) : t.RootOwnAbsent key := by
+  have frame := statementFrame (w := w) nz ok n
+  simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+  have preserved := frame.preserves _ (closed.withRegion (u.id+1)) ⟨ok.1.1,trivial⟩
+  obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
+  rw [done] at preserved
+  change Preserves r _ _ mid at preserved
+  exact preserved.rootOwnAbsent (Nat.succ_ne_zero _) key promise offered absent
+
 /-- A completed statement retains the entire protected row. This also
 protects a dependent read through the object stored in a binding. -/
 theorem keptRow {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}

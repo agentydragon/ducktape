@@ -5819,6 +5819,7 @@ lean_library(
         ":operations_joint_placement_machine",
         ":operations_machine_private_reset",
         ":operations_reached_record",
+        "//devinfra/js/debundle/lean:corejs_property_read_footprint",
     ],
 )
 
@@ -5827,6 +5828,8 @@ lean_proof_test(
     modules = ["Operations.RecordRotation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecordRotation.Rows.machine",
+        "EsmSplit.Approaches.Operations.RecordRotation.membership",
+        "EsmSplit.Approaches.Operations.RecordRotation.hasOwn",
         "EsmSplit.Approaches.Operations.RecordRotation.readKeptField",
         "EsmSplit.Approaches.Operations.RecordRotation.readAfterStatement",
         "EsmSplit.Approaches.Operations.RecordRotation.writeAcross",

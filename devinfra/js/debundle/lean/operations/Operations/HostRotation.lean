@@ -45,13 +45,13 @@ def crossing? (s : State World.probe) (call first : LinkedUnit) :
     return ⟨supply,ok.1,ok.2,own⟩
   else none
 
-structure Checked (s : State World.probe) (call first read : LinkedUnit) extends Crossing s call first where
-  dependent : RecordRotation.DependentWrite supplier.mid call read
+structure Checked (ps : List HostPromise) (s : State World.probe) (call first read : LinkedUnit) extends Crossing s call first where
+  dependent : RecordRotation.DependentWrite ps supplier.mid call read
 
-def check? (s : State World.probe) (call first read : LinkedUnit) :
-    Option (Checked s call first read) := do
+def check? (ps : List HostPromise) (s : State World.probe) (call first read : LinkedUnit) :
+    Option (Checked ps s call first read) := do
   let h ← crossing? s call first
-  let dep ← RecordRotation.dependentWrite? h.supplier.mid h.supplier.fresh call read
+  let dep ← RecordRotation.dependentWrite? ps h.supplier.mid h.supplier.fresh call read
   return ⟨h,dep⟩
 
 variable {s : State World.probe} {call first read : LinkedUnit} {w : World} {d : Display}
@@ -93,16 +93,16 @@ theorem cons (fuel : Nat) (u : LinkedUnit) (tail : List LinkedUnit) (start : Sta
 
 /-- Both orders feed the exact same state to the remaining rows and to
 any subsequent job checkpoint. Only the original call must have returned. -/
-theorem Checked.returned (h : Checked s call first read)
-    (enough : max h.supplier.ticks 8 ≤ n+2)
+theorem Checked.returned (h : Checked ps s call first read)
+    (hw : HostPromise.Worlds ps w) (enough : max h.supplier.ticks h.dependent.ticks ≤ n+2)
     {flow : Flow} {out : State w}
     (ran : step (n+2) call (linkState w d s) = .ok flow out) (tail : List LinkedUnit) :
     Machine.runUnits (n+2) (call :: first :: read :: tail) (linkState w d s) =
       Machine.runUnits (n+2) (first :: read :: call :: tail) (linkState w d s) := by
   have init : h.supplier.ticks ≤ n+2 := by omega
-  have readable : 8 ≤ n+2 := by omega
+  have readable : h.dependent.ticks ≤ n+2 := by omega
   obtain ⟨mid,firstRun,moved⟩ := h.supply init ran
-  obtain ⟨next,early,replay,late⟩ := h.dependent.transfer w d n flow mid readable moved
+  obtain ⟨next,early,replay,late⟩ := h.dependent.transfer w hw d n flow mid readable moved
   have build := h.supplier.run w d _ init
   change step _ read _ = _ at early late
   change step _ call _ = _ at replay
@@ -157,15 +157,15 @@ theorem Crossing.stopped (h : Crossing s call first)
 
 /-- The linked state starts with an empty checkpoint. The statement
 frame protects both private regions even if a callback enqueues jobs. -/
-theorem Checked.abrupt (h : Checked s call first read)
-    (enough : max h.supplier.ticks 8 ≤ n+2)
+theorem Checked.abrupt (h : Checked ps s call first read)
+    (hw : HostPromise.Worlds ps w) (enough : max h.supplier.ticks h.dependent.ticks ≤ n+2)
     (stops : (step (n+2) call (linkState w d s)).Abrupt)
     (tail : List LinkedUnit) :
     let left := Machine.runUnits (n+2) (call :: first :: read :: tail) (linkState w d s)
     let right := Machine.runUnits (n+2) (first :: read :: call :: tail) (linkState w d s)
     left.Abrupt ∧ right.Abrupt ∧ ∀ exit obs, Observes left exit obs ↔ Observes right exit obs := by
   have init := h.supplier.run w d (n+2) (by omega)
-  have write := h.dependent.step w d n (by omega)
+  have write := h.dependent.step w hw d n (by omega)
   change step (n+2) read _ = _ at write
   obtain ⟨moved,one⟩ := h.stopped (by omega) stops
   obtain ⟨heap',cells',eq'⟩ := assigned (linkState w d h.supplier.mid) h.dependent.dest h.dependent.value

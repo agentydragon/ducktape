@@ -85,17 +85,17 @@ theorem Crossing.rows {s call first} (h : Crossing s call first) (w : World) (d 
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
-theorem Checked.rows {s call first read} (h : Checked s call first read) (w : World) (d : Display)
-    (n : Nat) (enough : max h.supplier.ticks 8 ≤ n+2) :
+theorem Checked.rows {s call first read} (h : Checked ps s call first read) (w : World) (hw : HostPromise.Worlds ps w) (d : Display)
+    (n : Nat) (enough : max h.supplier.ticks h.dependent.ticks ≤ n+2) :
     SameAt (Machine.runUnits (n+2) [call,first,read] (linkState w d s))
       (Machine.runUnits (n+2) [first,read,call] (linkState w d s)) := by
   by_cases stop : (step (n+2) call (linkState w d s)).Abrupt
-  · obtain ⟨left,right,visible⟩ := h.abrupt enough stop []
+  · obtain ⟨left,right,visible⟩ := h.abrupt hw enough stop []
     exact ⟨fun t => iff_of_false (fun eq => by rw [eq] at left; exact left)
       (fun eq => by rw [eq] at right; exact right),visible⟩
   · cases ran : step (n+2) call (linkState w d s) with
     | ok flow t =>
-      rw [h.returned enough ran []]
+      rw [h.returned hw enough ran []]
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
@@ -134,15 +134,15 @@ def observation? (work : Prepared p q) (ps : List HostPromise) :
       exact h.rows w d n (by omega)⟩
   | [call,first,read] =>
     guard (call.stmt matches .expr (.call ..))
-    let h ← check? work.pair.before.ready call first read
+    let h ← check? ps work.pair.before.ready call first read
     let ⟨right⟩ ← (MachineExchange.checkOrdered [first,read,call] work.right).toOption
     let ⟨sched⟩ ← work.suffix.get.toOption
     return ⟨by
-      apply equivalentAt (k := max h.supplier.ticks 8)
-      intro w _ d n enough
+      apply equivalentAt (k := max h.supplier.ticks h.dependent.ticks)
+      intro w hw d n enough
       apply scheduleSame sched
       rw [← work.left_active, ← work.right_active, left, ← right.runs w n]
-      exact h.rows w d n (by omega)⟩
+      exact h.rows w hw d n (by omega)⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.HostRotation
