@@ -168,7 +168,27 @@ private def series : IO Unit := do
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError "missing observation for the full rotation")
 
+/-- The executable checks the actual chosen certificate. A legacy
+fallback returning the same public level would not pass this test. -/
+private def insertion (source : String) (ids : List Nat) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError s!"expected a saved machine observation for {source}")
+
 public def main : IO Unit := do
+  insertion "hook('x'); const tag = 'y'; export { tag };" [1]
+  insertion ("const events = {}; function record(value) { events.firstEvent = value; } " ++
+    "record('x'); const tag = 'y'; export { events, tag };") [3]
+  for form in ["class X", "const X = class", "let X = class Inner", "var X = class"] do
+    insertion ("const log = []; function note(v) { log.push(v); return v; } " ++
+      "class Base { m() { return 'base'; } static s() { return 's'; } } " ++
+      "function pick() { note('heritage'); return Base; } log.push('effect'); " ++
+      form ++ " { m() { return note('m'); } }; export { X };") [0,1,2,3,5]
   series
   strings
   let absent := [HostPromise.objectPrototypeOwnAbsent "key"]
