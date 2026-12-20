@@ -6,7 +6,7 @@ import Operations.Graph.Realization
 import Operations.Graph.Trace
 import Operations.Registration.Controls
 import Operations.Registration.Readback
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.Registration.Fixture

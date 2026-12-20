@@ -4,12 +4,12 @@ public import Operations.Machine.Checkpoint
 public import Operations.Machine.Scope.Check
 public import Operations.Ordered.Call
 public import Operations.Ordered.GlobalRead
-public import EsmSplit.CoreJS.MachineExpression
-public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.Machine.MachineExpression
+public import EsmSplit.CoreJS.Modules.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.OrderedRows
-public import EsmSplit.CoreJS.SuspendingEquivalence
-public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
+public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 @[expose] public section
 

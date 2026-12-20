@@ -1,7 +1,7 @@
 module
 
 import Operations.SeededSchedule
-import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.Modules.LinkedInput
 import EsmSplit.CoreJS.ReadOnceWorld
 
 open CoreJS EsmSplit.Approaches.Operations

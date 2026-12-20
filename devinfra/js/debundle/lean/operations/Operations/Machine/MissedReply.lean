@@ -2,7 +2,7 @@ module
 
 public import Operations.Ordered.Execution
 public import Operations.Machine.Sites
-public import EsmSplit.CoreJS.MachineJob
+public import EsmSplit.CoreJS.Machine.MachineJob
 import EsmSplit.CoreJS.LinkedRun
 
 @[expose] public section

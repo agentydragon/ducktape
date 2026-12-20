@@ -6,7 +6,7 @@ import Operations.Startup.Transfer
 import Operations.Machine.Publication
 import Operations.Machine.ReplyPrefix
 import Operations.Machine.Outer.Publication
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 import NativeJs.Input
 
 public section

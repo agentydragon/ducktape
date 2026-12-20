@@ -3,8 +3,8 @@ module
 import Operations.Machine.DenseSpread
 import Operations.Machine.Prefix
 public import Operations.Machine.Trace
-public import EsmSplit.CoreJS.HostAdmission
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Host.HostAdmission
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 

@@ -17,8 +17,8 @@ public import Operations.Machine.PathArray
 public import Operations.Machine.PathRecord
 public import Operations.Machine.Schedule
 public import Operations.Machine.Symbol
-public import EsmSplit.CoreJS.HostWriteFilter
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.Host.HostWriteFilter
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 public section
 

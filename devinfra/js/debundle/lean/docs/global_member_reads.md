@@ -60,7 +60,7 @@ alone does not establish them away.
 
 ## Existing model and the boundary
 
-[`FromESTree.reference`](../EsmSplit/CoreJS/FromESTree.lean) refuses an
+[`FromESTree.reference`](../EsmSplit/CoreJS/Lowering/FromESTree.lean) refuses an
 unrecognized global under the empty profile. The direct read hook
 [`World.hostRef`](../EsmSplit/CoreJS/World.lean) can change host state and return
 a named host identity, the exact bits of a Number, or `undefined`. The

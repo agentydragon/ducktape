@@ -5,7 +5,7 @@ public import Operations.Machine.Exchange
 public import Operations.Machine.Prefix
 public import Operations.Machine.LiteralBudget
 public import Operations.Machine.Segments
-import EsmSplit.CoreJS.HostAdmission
+import EsmSplit.CoreJS.Host.HostAdmission
 
 public section
 

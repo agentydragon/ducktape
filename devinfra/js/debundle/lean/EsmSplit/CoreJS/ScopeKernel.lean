@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ClassOps
 public import EsmSplit.CoreJS.Runtime.FunctionOps
-public import EsmSplit.CoreJS.UnitAgreement
+public import EsmSplit.CoreJS.Equivalence.UnitAgreement
 
 @[expose] public section
 

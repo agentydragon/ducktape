@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HeapNode
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Footprint.HeapNode
+public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.LinkedScheduleDifference
 
 @[expose] public section

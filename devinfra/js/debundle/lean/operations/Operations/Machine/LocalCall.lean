@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Region
 public import Operations.Machine.Declaration
 import EsmSplit.CoreJS.SuspendingFuel
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

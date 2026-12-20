@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.ClassWorld
-public import EsmSplit.CoreJS.MachineExpression
+public import EsmSplit.CoreJS.Machine.MachineExpression
 
 public section
 

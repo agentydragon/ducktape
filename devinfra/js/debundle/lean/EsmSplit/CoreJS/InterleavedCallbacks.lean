@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.CallbackPrefix
+public import EsmSplit.CoreJS.Callback.CallbackPrefix
 public import EsmSplit.CoreJS.ExternalCall
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ModuleLocation
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 
 @[expose] public section
 

@@ -1,8 +1,8 @@
 module
 
 public import Operations.Machine.Checkpoint
-public import EsmSplit.CoreJS.HostAdmission
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Host.HostAdmission
+public import EsmSplit.CoreJS.Modules.LinkWorld
 
 @[expose] public section
 

@@ -2,7 +2,7 @@ module
 
 import Operations.Graph
 import Operations.Rename
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTree.Print
 import EsmSplit.ESTreeEmit

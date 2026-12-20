@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ProgramLink
-public import EsmSplit.CoreJS.RegionFrame
+public import EsmSplit.CoreJS.Modules.ProgramLink
+public import EsmSplit.CoreJS.Footprint.RegionFrame
 
 public section
 

@@ -7,8 +7,8 @@ import Operations.Initializer.Startup
 import Operations.Initializer.WrapperCut
 import Operations.Reference
 import EsmSplit.CoreJS.AbruptRegion
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 

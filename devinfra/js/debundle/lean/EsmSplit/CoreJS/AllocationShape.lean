@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.PrimitiveLiteral
-public import EsmSplit.CoreJS.TotalInitializerShape
+public import EsmSplit.CoreJS.Transformation.Initializer.TotalInitializerShape
 
 @[expose] public section
 

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.MachineCallIsolation
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 import Operations.Startup.Transfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup

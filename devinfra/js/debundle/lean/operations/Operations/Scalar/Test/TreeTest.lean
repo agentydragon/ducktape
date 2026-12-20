@@ -2,7 +2,7 @@ module
 
 import Operations.Scalar.Joined
 import Operations.Scalar.Tree
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 
 namespace EsmSplit.Approaches.Operations.ScalarTree
 

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostPremises
+public import EsmSplit.CoreJS.Host.HostPremises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises

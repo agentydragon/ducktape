@@ -2,7 +2,7 @@ module
 
 public import Operations.Reference
 public import Operations.Graph.Replay
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Host.HostPromise
 
 public section
 

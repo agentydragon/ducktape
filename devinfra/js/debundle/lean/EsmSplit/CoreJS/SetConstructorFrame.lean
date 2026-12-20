@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.MachineArgumentFrame
+public import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
 import EsmSplit.CoreJS.StableIntrinsicDescriptor
-import EsmSplit.CoreJS.MachineExpression
+import EsmSplit.CoreJS.Machine.MachineExpression
 
 @[expose] public section
 

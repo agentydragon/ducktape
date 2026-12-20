@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.CallbackObjectReply
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Callback.CallbackObjectReply
+import EsmSplit.CoreJS.Modules.LinkWorld
 
 public section
 

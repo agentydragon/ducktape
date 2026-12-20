@@ -1,9 +1,9 @@
 module
 
-import EsmSplit.CoreJS.InitializerClosure
-import EsmSplit.CoreJS.LinkedPivotStructure
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Transformation.Initializer.InitializerClosure
+import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.InitializerCallBody
 

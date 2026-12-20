@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.KeyLookup
-public import EsmSplit.CoreJS.LinkAllocation
+public import EsmSplit.CoreJS.Modules.LinkAllocation
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section

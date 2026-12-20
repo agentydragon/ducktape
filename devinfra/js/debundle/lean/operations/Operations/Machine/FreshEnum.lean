@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.NullReceiver
 public import EsmSplit.CoreJS.FreshCell
-public import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
 

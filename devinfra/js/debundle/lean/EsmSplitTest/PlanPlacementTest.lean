@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.PlanPlacement
+import EsmSplit.CoreJS.Transformation.Split.PlanPlacement
 
 public section
 

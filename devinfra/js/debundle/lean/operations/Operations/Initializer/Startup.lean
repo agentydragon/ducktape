@@ -4,7 +4,7 @@ public import Operations.Initializer.Readback
 public import Operations.Machine.Sites
 public import Operations.NestedInitializer
 public import Operations.Reference
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

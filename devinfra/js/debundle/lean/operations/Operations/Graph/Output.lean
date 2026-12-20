@@ -3,7 +3,7 @@ module
 public import Operations.Graph
 public import Operations.Graph.Realization
 public import Operations.SpecComments
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTreeEmit
 public import EsmSplit.ModuleFiles
 

@@ -5,8 +5,8 @@ public import Operations.Machine.Prefix
 public import Operations.Machine.Segments
 public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.ExchangeScript
-public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Host.HostPromise
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

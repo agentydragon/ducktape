@@ -3,7 +3,7 @@ module
 public import Operations.Callable.Origin
 public import Operations.Callable.Source
 public import Operations.Graph.Trace
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import NativeJs.Input
 
 public section

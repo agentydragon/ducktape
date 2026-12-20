@@ -2,9 +2,9 @@ module
 
 public import Operations.Machine.NestedArray
 public import EsmSplit.CoreJS.AllocationShape
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.FreshReceiver
-public import EsmSplit.CoreJS.MachineExpression
+public import EsmSplit.CoreJS.Machine.MachineExpression
 
 public section
 

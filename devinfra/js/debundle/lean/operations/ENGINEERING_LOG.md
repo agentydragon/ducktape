@@ -319,7 +319,7 @@ succeeded at two ticks. [The machine](Operations/Test/RecordPrefixTest.lean)
 exhausts at three and finishes at four. The [empty plan comparison](https://app.buildbuddy.io/invocation/e6e102ce-a904-4f26-b250-86deb6403041)
 confirms the split at three ticks on a linked declaration.
 
-[Plan traversal](../EsmSplit/CoreJS/InteractivePath.lean) takes relative
+[Plan traversal](../EsmSplit/CoreJS/Observation/InteractivePath.lean) takes relative
 row offsets and a proof of where execution ended or how to resume the
 reached request. Following production replies recovers the original run.
 The [installed path proof](Operations/Interactive/Path.lean) uses the machine before
@@ -577,7 +577,7 @@ that behavior is modeled.
 [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
 reads the home object's prototype after the key expression runs. The
 [evaluator](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean) and the
-[machine](../EsmSplit/CoreJS/Machine.lean) now build assignment targets
+[machine](../EsmSplit/CoreJS/Machine/Machine.lean) now build assignment targets
 with [makeSuperRef](../EsmSplit/CoreJS/Runtime/EvalOps.lean). The
 [scope proof](../EsmSplit/CoreJS/ScopeKernel.lean) shows that the
 result needs no more name lookups. The [machine target proof](Operations/Machine/Scope/Reference.lean)
@@ -634,7 +634,7 @@ scope check.
 
 ## 2026-12-17: writable globals on the machine
 
-[Machine.Evaluates](../EsmSplit/CoreJS/MachineExpression.lean) counts
+[Machine.Evaluates](../EsmSplit/CoreJS/Machine/MachineExpression.lean) counts
 the transitions from an expression to its value above any saved frames.
 It carries the resulting store. [Projection](Operations/Machine/Projection.lean)
 requires that store to equal the input. A [fresh literal](../EsmSplit/CoreJS/FreshObject.lean)
@@ -671,7 +671,7 @@ saved frames, with one fewer tick and the old head removed.
 
 The [two-reader proof](../debug/queued_reaction/QueuedReaction/Resume.lean)
 uses the body's completion to identify what resolves the outer promise.
-In the [machine test](../EsmSplit/CoreJS/AwaitReactionTest.lean), a
+In the [machine test](../EsmSplit/CoreJS/Test/AwaitReactionTest.lean), a
 throwing `then` getter rejects the await wrapper before the caller writes 9. A saved catch sees that write, adds the reason 41 and returns 50.
 Awaiting the reason again leaves the outer promise pending and appends
 another job behind the existing tail. Returning the object after a
@@ -703,7 +703,7 @@ writes no output.
 
 ## 2026-12-17: cells retained at a stop
 
-[JobObservation.savedByAwait](../EsmSplit/CoreJS/JobObservation.lean)
+[JobObservation.savedByAwait](../EsmSplit/CoreJS/Observation/JobObservation.lean)
 checks every queued reaction for a direct reference from a saved frame.
 A hit proves retention without executing a job. A miss leaves indirect
 paths open. In the [saved callee test](Operations/Test/PendingCalleeTest.lean),
@@ -751,7 +751,7 @@ to the hook can expose the temporal dead zone instead.
 
 [AwaitReaction.stepJob_complete_iff](../EsmSplit/CoreJS/AwaitReaction.lean)
 and [AwaitDelivery.checkAt](Operations/AwaitDelivery.lean) use
-[`stepJob_noCapability_iff`](../EsmSplit/CoreJS/MachineJob.lean).
+[`stepJob_noCapability_iff`](../EsmSplit/CoreJS/Machine/MachineJob.lean).
 For a reaction with a handler and no result capability, the machine
 removes exactly the head before calling the handler. Its return state
 ends the step. The delivery check already requires the exact singleton
@@ -880,15 +880,15 @@ The proof for arbitrary recursive calls remains separate.
 
 [CallbackQueue.drain](Operations/Callback/Queue.lean) and
 [ReactionTrace.steps_transfer](Operations/Graph/Readback/JobPrefix.lean)
-use [the same prefix law](../EsmSplit/CoreJS/JobPrefix.lean). Each
+use [the same prefix law](../EsmSplit/CoreJS/Job/JobPrefix.lean). Each
 successful dispatch costs one unit. A short budget exhausts. The
 remaining budget runs from the exact state after the prefix, with the
 original per-call fuel.
 
-In [JobPrefixTest](../EsmSplit/CoreJS/JobPrefixTest.lean), two initial
+In [JobPrefixTest](../EsmSplit/CoreJS/Job/Test/JobPrefixTest.lean), two initial
 jobs leave a listener pending. Even a recorded callback error waits for
 the third dispatch before reporting. An escaping resolver throw in
-[MachineJobTest](../EsmSplit/CoreJS/MachineJobTest.lean) stops the drain
+[MachineJobTest](../EsmSplit/CoreJS/Machine/Test/MachineJobTest.lean) stops the drain
 at dispatch two and preserves both enqueues with extra budget. In
 [graph readback](Operations/Graph/Readback/Test/TraceTest.lean), one dispatch
 runs the waiting handler and the next reaches a blocked append. The
@@ -1036,7 +1036,7 @@ of DirectCallSchedule (285, 269 and 168 across all sources).
 
 ## 2026-12-17: passing an object to the host
 
-[CallbackHandle.send](../EsmSplit/CoreJS/CallbackHandle.lean) computes
+[CallbackHandle.send](../EsmSplit/CoreJS/Callback/CallbackHandle.lean) computes
 the slot and state that `toW` returns. A repeated address uses its first
 slot. A new address goes at the end. Earlier slots still resolve, even
 when two of them name the same object. Conversion only changes the
@@ -1136,7 +1136,7 @@ separately, using its own prefix and budget.
 
 ## 2026-12-17: local closure dispatch
 
-[Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one
+[Machine.call_local](../EsmSplit/CoreJS/Machine/MachineCall.lean) spends one
 tick to enter the closure at the actual callee address. It passes the
 receiver, arguments and stored environment to the suspending machine.
 [Constant initializers](Operations/Machine/Initializer.lean),
@@ -1146,7 +1146,7 @@ equation before proving the effects of their own bodies. The same
 step covers [installed readers](Operations/Installed/Reader.lean) and
 [retained callbacks](../EsmSplit/CoreJS/RetainedCallback.lean).
 
-[MachineCallTest](../EsmSplit/CoreJS/MachineCallTest.lean) saves
+[MachineCallTest](../EsmSplit/CoreJS/Machine/Test/MachineCallTest.lean) saves
 `g = f`, replaces `f` and updates a shared cell. The saved function
 uses the new cell value, its argument and the call receiver. The
 replacement returns zero at seven ticks and exhausts at six. An arrow
@@ -1170,7 +1170,7 @@ reached state, including the pending activation, into the suffix.
 Equal exhaustion at eight ticks does not justify treating different
 prefix scopes as identical.
 
-The [region](../EsmSplit/CoreJS/RegionFrame.lean) and
+The [region](../EsmSplit/CoreJS/Footprint/RegionFrame.lean) and
 [request](../EsmSplit/CoreJS/Request/Frame.lean) proofs now stand
 apart from recursive execution. Seven CLI modules lost both old
 dependencies. [Request.EvalFrame](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Request/EvalFrame.lean)
@@ -1191,7 +1191,7 @@ The [terminal observation proof](../EsmSplit/CoreJS/AbruptRegion.lean)
 only protects roots visible at that exit. For the machine, include the
 queue and its reachable heap before erasing a row. Even identical resumed
 values can hide different saved references, as the
-[argument test](../EsmSplit/CoreJS/MachineArgumentReadTest.lean) shows.
+[argument test](../EsmSplit/CoreJS/Machine/Test/MachineArgumentReadTest.lean) shows.
 
 ## 2026-12-17: retiring CoreJS.Schedule
 

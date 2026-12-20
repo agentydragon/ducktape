@@ -3,8 +3,8 @@ module
 public import Operations.Machine.Object
 public import Operations.Machine.Region
 public import EsmSplit.CoreJS.AllocationShape
-public import EsmSplit.CoreJS.MachineArgumentFrame
-public import EsmSplit.CoreJS.MachineStableIntrinsic
+public import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
+public import EsmSplit.CoreJS.Machine.MachineStableIntrinsic
 
 public section
 

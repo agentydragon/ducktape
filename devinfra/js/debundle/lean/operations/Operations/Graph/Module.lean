@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ModuleInput
-public import EsmSplit.CoreJS.ModuleLocation
+public import EsmSplit.CoreJS.Modules.ModuleInput
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModulePath
 

@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.CellFootprint
-public import EsmSplit.CoreJS.EntryExports
-public import EsmSplit.CoreJS.PrivateReplay
+public import EsmSplit.CoreJS.Footprint.CellFootprint
+public import EsmSplit.CoreJS.Modules.EntryExports
+public import EsmSplit.CoreJS.Private.PrivateReplay
 
 @[expose] public section
 

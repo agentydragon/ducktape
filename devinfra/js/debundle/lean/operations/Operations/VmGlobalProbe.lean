@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.GlobalResolution
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Host.HostPromise
 
 public section
 

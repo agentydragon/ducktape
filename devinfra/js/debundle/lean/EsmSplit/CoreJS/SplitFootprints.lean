@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ProgramLink
-public import EsmSplit.CoreJS.SplitProgram
+public import EsmSplit.CoreJS.Modules.ProgramLink
+public import EsmSplit.CoreJS.Transformation.Split.SplitProgram
 
 @[expose] public section
 

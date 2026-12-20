@@ -1,7 +1,7 @@
 module
 
 public import Operations.Initializer.Readback
-public import EsmSplit.CoreJS.LinkedInitializer
+public import EsmSplit.CoreJS.Transformation.Initializer.LinkedInitializer
 
 public section
 

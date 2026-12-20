@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import Operations.DispatchBudget
 
 open CoreJS CoreJS.LinkedBehavior

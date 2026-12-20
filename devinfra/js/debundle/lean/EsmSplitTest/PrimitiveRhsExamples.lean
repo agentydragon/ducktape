@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.PrimitiveRhs
 meta import EsmSplit.CoreJS.PrimitiveRhs
 

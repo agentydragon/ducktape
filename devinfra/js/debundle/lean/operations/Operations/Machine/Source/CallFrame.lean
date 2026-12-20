@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Source.Read
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

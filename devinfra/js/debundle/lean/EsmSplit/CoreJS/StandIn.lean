@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Modules.ModuleInput
 public import EsmSplit.ESTree.StandInSummary
 
 @[expose] public section

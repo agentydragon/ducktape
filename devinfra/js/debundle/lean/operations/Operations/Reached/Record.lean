@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Object
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 
 public section
 

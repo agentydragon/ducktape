@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 
 public section

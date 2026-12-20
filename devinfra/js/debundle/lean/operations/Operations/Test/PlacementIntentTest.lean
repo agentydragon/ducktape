@@ -2,7 +2,7 @@ module
 
 import Operations.Graph
 import Operations.PlacementIntent
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations

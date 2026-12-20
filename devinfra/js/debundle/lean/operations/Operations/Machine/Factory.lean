@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.NestedArray
 public import EsmSplit.CoreJS.FactoryScope
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
 

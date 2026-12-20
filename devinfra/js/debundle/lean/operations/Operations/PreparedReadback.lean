@@ -1,7 +1,7 @@
 module
 
 public import Operations.Graph.Realization
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 public section
 

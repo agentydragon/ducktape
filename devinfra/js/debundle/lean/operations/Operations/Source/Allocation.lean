@@ -1,10 +1,10 @@
 module
 
 public import Operations.Source.Installation
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.RetainedCallback
-public import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Equivalence.StateMatch
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

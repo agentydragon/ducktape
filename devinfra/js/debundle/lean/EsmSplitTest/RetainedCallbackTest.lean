@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.CallbackInitialization
-import EsmSplit.CoreJS.CallbackReentry
+import EsmSplit.CoreJS.Callback.CallbackInitialization
+import EsmSplit.CoreJS.Callback.CallbackReentry
 import EsmSplit.CoreJS.ThrowingRegistration
 
 public section

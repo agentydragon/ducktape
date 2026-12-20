@@ -4,8 +4,8 @@ import Operations.Startup.Transfer
 import Operations.Graph.RetainedReply.Readback
 import Operations.Graph.Realization
 import Operations.NormalExport
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.CheckedLink
+import EsmSplit.CoreJS.Modules.ConstructedOutput
+import EsmSplit.CoreJS.Modules.CheckedLink
 import EsmSplit.CoreJS.Run
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

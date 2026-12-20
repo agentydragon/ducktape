@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.GuardedPropertyWrite
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
-public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.Footprint.PropertyReadFootprint
 
 public section
 

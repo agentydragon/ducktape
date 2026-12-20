@@ -2,7 +2,7 @@ module
 
 import Operations.Registration.Fixture
 import Operations.Registration.Cells
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 open EsmSplit.Approaches.Operations.RegistrationFrame

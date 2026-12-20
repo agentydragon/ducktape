@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Modules.ModuleInput
 public import EsmSplit.ESTree.Node
-import EsmSplit.CoreJS.ESTreeName
+import EsmSplit.CoreJS.Lowering.ESTreeName
 
 public section
 

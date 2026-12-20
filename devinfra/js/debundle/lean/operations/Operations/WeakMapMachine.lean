@@ -1,13 +1,13 @@
 module
 
-import EsmSplit.CoreJS.MachineArgumentFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
 import Operations.Machine.CallBoundary
 public import Operations.Machine.Segments
 import Operations.Reached.Record
 import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.StateMatch
-public import EsmSplit.CoreJS.SuspendingEquivalence
-public import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.Equivalence.StateMatch
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
+public import EsmSplit.CoreJS.Host.HostPromise
 
 namespace EsmSplit.Approaches.Operations.WeakMapMachine
 

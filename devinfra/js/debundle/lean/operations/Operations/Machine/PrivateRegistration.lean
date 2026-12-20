@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.PrivateObservation
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

@@ -5,7 +5,7 @@ public import Operations.Machine.Object
 public import Operations.Machine.Region
 public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.SuspendingFuel
-import EsmSplit.CoreJS.MachineCallIsolation
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
 

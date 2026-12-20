@@ -1,7 +1,7 @@
 module
 
 public import Operations.Callable.Receiver
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 public import EsmSplit.ESTree.OutputCheck
 
 @[expose] public section

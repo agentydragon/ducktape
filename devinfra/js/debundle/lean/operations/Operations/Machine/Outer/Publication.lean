@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Outer.Rows
 public import Operations.Deployment.Startup
 public import Operations.Graph
-public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.Modules.EntryExports
 
 public section
 

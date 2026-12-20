@@ -2,7 +2,7 @@ module
 
 public import Operations.LiveClosureSource
 public import Operations.Machine.Outer.Basic
-public import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

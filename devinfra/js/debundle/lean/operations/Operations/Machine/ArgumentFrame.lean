@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.ReadArgument
-public import EsmSplit.CoreJS.MachineCallIsolation
+public import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 @[expose] public section
 

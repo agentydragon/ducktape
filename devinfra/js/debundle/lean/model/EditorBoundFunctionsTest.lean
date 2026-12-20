@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTree.Decode
 public import EsmSplit.ESTreeUnits
 

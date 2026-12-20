@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.Footprint.CellFootprint
 public import EsmSplit.CoreJS.ReadOnceWorld
 
 @[expose] public section

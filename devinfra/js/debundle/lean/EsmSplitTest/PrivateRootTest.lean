@@ -1,9 +1,9 @@
 module
 
 import EsmSplit.CoreJS.CallIsolation
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.PrivateRoot
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Private.PrivateRoot
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import Operations.Machine.Sites
 
 public section

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.Modules.OrderedLinks
 
 @[expose] public section
 

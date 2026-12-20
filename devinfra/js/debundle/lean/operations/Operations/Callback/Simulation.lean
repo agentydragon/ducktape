@@ -3,7 +3,7 @@ module
 public import Operations.Callback.Binding
 public import Operations.Graph.Trace
 public import Operations.Machine.DirectCall
-public import EsmSplit.CoreJS.Interaction
+public import EsmSplit.CoreJS.Observation.Interaction
 public import EsmSplit.CoreJS.Request.CheckpointCall
 
 @[expose] public section

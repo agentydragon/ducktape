@@ -12,17 +12,17 @@ public import Operations.PlacementIntent
 public import Operations.PublicExports
 public import Operations.Rename
 import Operations.ImportProviders
-public import EsmSplit.CoreJS.EntryExports
-public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.CoreJS.ModuleInput
-public import EsmSplit.CoreJS.ModuleLocation
-public import EsmSplit.CoreJS.OrderedLinks
-import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Modules.EntryExports
+public import EsmSplit.CoreJS.Modules.LinkedInput
+public import EsmSplit.CoreJS.Modules.ModuleInput
+public import EsmSplit.CoreJS.Modules.ModuleLocation
+public import EsmSplit.CoreJS.Modules.OrderedLinks
+import EsmSplit.CoreJS.Footprint.Reachability
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
 public import EsmSplit.ESTreeUnits
 import EsmSplit.FilePlan
-import EsmSplit.CoreJS.SplitProgram
+import EsmSplit.CoreJS.Transformation.Split.SplitProgram
 
 public section
 

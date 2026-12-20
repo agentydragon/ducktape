@@ -3,7 +3,7 @@ module
 import Operations.Schedule
 import Operations.PrivateThrow
 import Operations.PreviewReceipt
-import EsmSplit.CoreJS.SuspendingEquivalence
+import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation

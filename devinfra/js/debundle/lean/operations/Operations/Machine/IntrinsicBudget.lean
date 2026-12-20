@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Projection
-import EsmSplit.CoreJS.HostAdmission
+import EsmSplit.CoreJS.Host.HostAdmission
 
 public section
 

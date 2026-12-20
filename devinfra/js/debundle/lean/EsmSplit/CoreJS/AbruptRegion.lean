@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.AbruptObservation
-public import EsmSplit.CoreJS.JobObservation
+public import EsmSplit.CoreJS.Observation.AbruptObservation
+public import EsmSplit.CoreJS.Observation.JobObservation
 public import EsmSplit.CoreJS.Request.Frame
 
 public section

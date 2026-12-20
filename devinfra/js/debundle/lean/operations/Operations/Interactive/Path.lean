@@ -2,7 +2,7 @@ module
 
 public import Operations.Graph.Trace
 public import Operations.RequestSegment
-public import EsmSplit.CoreJS.InteractivePath
+public import EsmSplit.CoreJS.Observation.InteractivePath
 
 @[expose] public section
 

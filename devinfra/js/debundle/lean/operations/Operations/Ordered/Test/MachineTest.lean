@@ -6,7 +6,7 @@ import Operations.Reference
 import Operations.StagedLayout
 import Operations.SuspendExchange
 import Operations.Graph.Realization
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

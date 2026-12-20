@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.Outer.Basic
 public import Operations.PresentedCall
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section

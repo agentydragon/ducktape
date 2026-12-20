@@ -9,10 +9,10 @@ import Operations.Graph.Trace
 import Operations.Machine.DirectCall
 import Operations.Machine.TerminalExport
 import Operations.Reference
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.CheckedLink
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.Modules.EntryExports
+import EsmSplit.CoreJS.Modules.CheckedLink
+import EsmSplit.CoreJS.Modules.LinkedInput
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
 

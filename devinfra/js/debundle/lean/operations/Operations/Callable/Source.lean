@@ -2,7 +2,7 @@ module
 
 public import Operations.Graph.Realization
 public import EsmSplit.CoreJS.JSString
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTreeSource
 public import NativeJs.Input
 

@@ -1,7 +1,7 @@
 module
 
 public import EditorInit.Page
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 
 public section
 

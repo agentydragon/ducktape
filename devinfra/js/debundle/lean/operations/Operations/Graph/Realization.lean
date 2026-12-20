@@ -1,7 +1,7 @@
 module
 
 public import Operations.Graph
-public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.CoreJS.Modules.ConstructedOutput
 public import EsmSplit.ESTreeEmit
 public import EsmSplit.ModuleFiles
 

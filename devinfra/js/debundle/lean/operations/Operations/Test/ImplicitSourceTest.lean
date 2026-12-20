@@ -2,7 +2,7 @@ module
 
 import Operations.Machine.ArgumentSource
 import Operations.Source.Installation
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

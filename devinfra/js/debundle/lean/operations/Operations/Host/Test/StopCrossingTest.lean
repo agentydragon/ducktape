@@ -7,7 +7,7 @@ import Operations.Request.Parse
 import Operations.Reference
 import Operations.TraceObservation
 import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.JobObservation
+import EsmSplit.CoreJS.Observation.JobObservation
 import NativeJs.Input
 
 open CoreJS EsmSplit.Approaches.Operations

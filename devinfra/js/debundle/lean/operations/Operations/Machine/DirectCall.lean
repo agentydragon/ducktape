@@ -2,7 +2,7 @@ module
 
 public import Operations.Machine.Sites
 public import EsmSplit.CoreJS.ExternalCall
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

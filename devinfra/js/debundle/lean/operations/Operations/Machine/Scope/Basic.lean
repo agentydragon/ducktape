@@ -1,7 +1,7 @@
 module
 
 public import Operations.Ordered.GlobalRead
-public import EsmSplit.CoreJS.MachineCompose
+public import EsmSplit.CoreJS.Machine.MachineCompose
 
 @[expose] public section
 

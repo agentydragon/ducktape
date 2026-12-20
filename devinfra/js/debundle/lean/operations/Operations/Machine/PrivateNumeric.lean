@@ -3,7 +3,7 @@ module
 public import Operations.Machine.Outer.Ordered
 public import Operations.Machine.Sites
 public import Operations.Machine.Private
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 

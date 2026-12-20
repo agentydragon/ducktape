@@ -4,8 +4,8 @@ public import Operations.Callback.Request
 public import Operations.Display.Registration
 public import Operations.Machine.Schedule
 import EsmSplit.CoreJS.LinkedRun
-import EsmSplit.CoreJS.MachineArgumentRead
-import EsmSplit.CoreJS.MachineJob
+import EsmSplit.CoreJS.Machine.MachineArgumentRead
+import EsmSplit.CoreJS.Machine.MachineJob
 
 @[expose] public section
 

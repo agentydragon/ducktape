@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CheckpointRoots
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Footprint.Reachability
 
 @[expose] public section
 

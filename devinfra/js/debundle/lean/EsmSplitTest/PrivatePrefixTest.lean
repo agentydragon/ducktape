@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.Machine.Machine
 import Operations.Machine.Private
 import Operations.Machine.PrivateNumeric
 import Operations.Machine.DirectCall

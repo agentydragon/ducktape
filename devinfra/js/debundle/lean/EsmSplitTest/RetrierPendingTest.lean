@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.CheckedLink
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Machine.Machine
+public import EsmSplit.CoreJS.Modules.CheckedLink
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
 

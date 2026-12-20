@@ -1,9 +1,9 @@
 module
 
 public import Operations.Display.Registration
-public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.MachineCall
+public import EsmSplit.CoreJS.Footprint.Frame
+public import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

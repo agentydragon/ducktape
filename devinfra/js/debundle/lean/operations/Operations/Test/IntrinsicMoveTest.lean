@@ -4,8 +4,8 @@ import Operations.CheckpointSelection
 import Operations.IntrinsicMove
 import Operations.Rename
 import Operations.Reference
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
+import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
 

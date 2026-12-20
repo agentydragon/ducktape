@@ -19,14 +19,14 @@ public import Operations.RotationObservation
 public import Operations.WeakMapMachine
 public import Operations.Schedule.Evidence
 public import EsmSplit.CoreJS.LinkedScheduleDifference
-public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Host.HostPromise
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.WindowEnvelope
 public import EsmSplit.CoreJS.LocalPivotShape
 public import EsmSplit.CoreJS.PivotInputs
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

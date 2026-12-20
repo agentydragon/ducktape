@@ -4,7 +4,7 @@ import Operations.Graph
 import Operations.Machine.Exchange
 import Operations.Startup.Checkpoint
 import EsmSplit.CoreJS.SuspendingFuel
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 open CoreJS EsmSplit.Approaches.Operations

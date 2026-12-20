@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.CheckpointRoots
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.Request.Allocation
 
 @[expose] public section

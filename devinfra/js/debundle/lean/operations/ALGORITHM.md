@@ -104,21 +104,21 @@ whole environment in the frame that will write the reply.
 checks that an unused binding survives in only one of the two frames.
 
 The graph and [retry](../EsmSplitTest/RetrierPendingTest.lean)
-fixtures resolve exports through [the linker](../EsmSplit/CoreJS/CheckedLink.lean)
+fixtures resolve exports through [the linker](../EsmSplit/CoreJS/Modules/CheckedLink.lean)
 and compare the cells reached by the machine. Scope and initializer
-controls call [the unit matcher](../EsmSplit/CoreJS/UnitMatch.lean)
+controls call [the unit matcher](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
 and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [move test](Operations/Test/MoveTest.lean)
 checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
 `new Map()` before and after mutation in the machine trace.
 
 The [initializer wrapper test](../EsmSplitTest/InitializerCallBodyTest.lean) checks
-isolation of the private row and [the actual closure](../EsmSplit/CoreJS/InitializerClosure.lean)
+isolation of the private row and [the actual closure](../EsmSplit/CoreJS/Transformation/Initializer/InitializerClosure.lean)
 before running both declarations. Compare the machine result and state
 after installing only the private row in the source result. This includes
 the receiver, thrown object and arguments handed to an unsupported call.
 A different captured cell fails even if the cells hold the same value.
 
-[Linked initializer fixtures](../EsmSplit/CoreJS/LinkedInitializer.lean)
+[Linked initializer fixtures](../EsmSplit/CoreJS/Transformation/Initializer/LinkedInitializer.lean)
 compare the actual probe runs after clearing the generated row. Their
 [readback adapter](Operations/Initializer/Probe.lean) is test-only. The
 retired evaluator's all-world execution theorem does not apply to saved
@@ -404,7 +404,7 @@ when the last user moves. Reachability alone loses their order.
 **Align.** Map each full row to a distinct occurrence ID (unit, phase,
 substep). Check that `A,B` permute the same IDs. Choose one common row
 per ID. Compare each actual list to those rows **in its own order**
-using [SameUnits](../EsmSplit/CoreJS/UnitAgreement.lean): preserve the
+using [SameUnits](../EsmSplit/CoreJS/Equivalence/UnitAgreement.lean): preserve the
 ID and statement, receiver, home object and every lookup on `stmt.free`.
 Also check region and module context. Preserve the linked start state
 under the checked identities for every admitted world and display.
@@ -1135,13 +1135,13 @@ locality checker's input. For example, a closed string concatenation
 needs no host promise; reading `Math.PI / 2` requires the selected
 descriptor and a write local to the pivot. An ordinary enum can still
 need a separate promise about each inherited key. The
-[run-ahead tests](../EsmSplit/CoreJS/RunAheadTest.lean) exercise these
+[run-ahead tests](../EsmSplit/CoreJS/Test/RunAheadTest.lean) exercise these
 distinctions. Nomination does not establish completion, safety across
 the intervening units, or permission to publish the staged layout.
 
 ## Publication
 
-**One execution semantics (target).** Use [Machine](../EsmSplit/CoreJS/Machine.lean)
+**One execution semantics (target).** Use [Machine](../EsmSplit/CoreJS/Machine/Machine.lean)
 for the rows, suspended activations, resumption and jobs. Each statement
 gets `n`; nested calls use the remaining bound. Prove alignment and
 reached exchanges once on these rows, with one set of cuts for the
@@ -1159,7 +1159,7 @@ a site, trace its preceding units with `machineTrace` and check the site
 in the resulting pre-drain state only if that prefix returned normally.
 
 **Preview (target).** Select the observation explicitly before checking
-this same graph. [Suspending equivalence](../EsmSplit/CoreJS/SuspendingEquivalence.lean)
+this same graph. [Suspending equivalence](../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)
 compares full normal states and user-throw observations at sufficient
 bounds for `endings`; `upToStop` also compares model stops and uncaught
 engine errors. Preserve visible effects and the heap retained by queued
@@ -1715,7 +1715,7 @@ data descriptor counts as present even when its value is `undefined`.
 A miss requires a checked ordinary receiver and a matching
 `object-prototype-own-absent` promise. The [statement frame](Operations/Machine/PrivateReset.lean)
 preserves absence of this particular key on the root. Check the
-[receiver and root](../EsmSplit/CoreJS/PropertyReadFootprint.lean) both
+[receiver and root](../EsmSplit/CoreJS/Footprint/PropertyReadFootprint.lean) both
 before and after the call. The lookup gives `undefined` and the membership
 test gives `false`. A literal conditional evaluates only its selected
 branch. The [machine proof](Operations/RecordRotation.lean) counts five
@@ -1859,7 +1859,7 @@ check that the prefix and class cannot reach its region. The computed
 keys and static fields still execute in their original order.
 
 For `var MIN = Math.min` crossing the prologue, first
-[scan writes](../EsmSplit/CoreJS/HostWriteFilter.lean) to the promised
+[scan writes](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) to the promised
 bindings and properties, including aliases identified by their linked
 cells. With the remaining promises, check the same direct descriptor
 both at the start and after any normal return from the prologue.
@@ -1998,7 +1998,7 @@ Replay the closure, receiver and parameter allocations and the write in
 that order. Reserve eighteen steps for the nested call; it does not
 consume those steps in the caller.
 
-For [ordinary enums](../EsmSplit/CoreJS/MachineEnumBody.lean),
+For [ordinary enums](../EsmSplit/CoreJS/Machine/MachineEnumBody.lean),
 the fallback object inherits from `Object.prototype`. Check the
 initial absence of each key and require an absence promise for that
 key across every crossed statement. A numeric member like
@@ -2064,7 +2064,7 @@ Compose those moves before checking the common suffix. The
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
-Before projecting an exchange, [match each original unit](../EsmSplit/CoreJS/UnitMatch.lean)
+Before projecting an exchange, [match each original unit](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
 by ID, statement and scope, including the linked cell for every free name.
 The [record rotation test](Operations/Test/RecordRotationTest.lean) accepts
 reordering the original field read but rejects redirecting its import to
@@ -2179,7 +2179,7 @@ A primitive literal takes one transition to put its value on the pending
 frames. [Ordered declarations](Operations/Ordered/Execution.lean),
 [projections](Operations/Machine/Projection.lean) and
 [static fields](Operations/Machine/ClassStatic.lean) use the same
-[machine law](../EsmSplit/CoreJS/MachineExpression.lean). An empty expression
+[machine law](../EsmSplit/CoreJS/Machine/MachineExpression.lean). An empty expression
 stack still needs a tick to return the value. For a throw, use the throw frame:
 [the private-write check](Operations/PrivateThrowAudit.lean) compares the
 thrown value and reachable state, including queued callbacks. A callback
@@ -2262,7 +2262,7 @@ array contents; a stop can omit the private allocation.
 A stable property read and a call through that property have different
 machine costs. For example, reading the promised `Symbol.for` costs seven
 transitions; calling it with one string literal costs thirteen. The
-[machine law](../EsmSplit/CoreJS/MachineStableIntrinsic.lean) accounts for
+[machine law](../EsmSplit/CoreJS/Machine/MachineStableIntrinsic.lean) accounts for
 the receiver, observed property, argument and saved continuation. The
 [projection checker](Operations/Machine/Projection.lean) uses the selected
 descriptor from the effective promises; a written binding, a written
@@ -2385,7 +2385,7 @@ a successful source exercise. Each `ThrowRead` uses the successor of the
 raw throw. Rolling back either write would break the next `Reading`.
 
 The recursive evaluator and depth-indexed schedule proofs have been
-removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked
+removed. The [machine](../EsmSplit/CoreJS/Machine/Machine.lean) runs the linked
 units and drains the job queue. The [guarantee audit](../debug/guarantee_audit/README.md)
 and [sparse schedule controls](../EsmSplitTest/SparseMetadataPaddingTest.lean)
 now check the same execution model as the CLI. [Split linking](../EsmSplit/CoreJS/SplitScopes.lean)
@@ -2420,7 +2420,7 @@ The same extra region survives a throw or a stop before the block.
 The proofs use the actual links and the machine's empty job drain.
 
 The [exchange cut](Operations/Exchange/Cut.lean) checks the unchanged
-tail with [unit matching](../EsmSplit/CoreJS/UnitMatch.lean). It compares
+tail with [unit matching](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean). It compares
 captures as well as IDs and syntax. The [budget control](../EsmSplitTest/ProjectionBudgetTest.lean)
 uses the machine projection to propose a string literal, then restores
 the original row when the other side did not fold it. At four ticks the
@@ -2453,7 +2453,7 @@ The [record fixture](Operations/Test/RecordRotationTest.lean) uses
 `checkMoveSchedule` to accept a read through the original import and
 reject a redirect to an equal-valued copy. The [field fixture](Operations/Test/FieldHelperTest.lean)
 checks the class alias through `HostRotation.classAlias?`. The machine
-[enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean) still has to
+[enum proof](../EsmSplit/CoreJS/Machine/MachineEnumBody.lean) still has to
 justify each assignment and the factory's return value.
 
 An undeclared request used to send the whole batch through a second planner
@@ -2465,7 +2465,7 @@ original ordinal 2 from a new owner; omitting its empty target list or
 selecting stale ordinal 1 instead identifies the second move.
 
 A `var` destination in a swap after an async call needs to be writable at the
-swap, even if the call changed its value. The [machine frame](../EsmSplit/CoreJS/MachineCallIsolation.lean)
+swap, even if the call changed its value. The [machine frame](../EsmSplit/CoreJS/Machine/MachineCallIsolation.lean)
 preserves initialized, mutable bindings at every budget. A successful linked
 prefix transports that guard from the linked start; exhaustion does not reach
 the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a

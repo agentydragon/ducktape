@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.JobSimulation
+public import EsmSplit.CoreJS.Equivalence.JobSimulation
 public import Operations.Graph.Readback.Continuation
 public import Operations.Graph.Readback.Delivery
 

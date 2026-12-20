@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.CallbackHandle
+public import EsmSplit.CoreJS.Callback.CallbackHandle
 public import EsmSplit.CoreJS.ExternalCall
 public import EsmSplit.CoreJS.RetainedCallback
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 
 @[expose] public section
 

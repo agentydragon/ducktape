@@ -1230,7 +1230,7 @@ reparses the modules it changed. Untouched dependencies enter the graph as
 and ordinary static imports.
 
 Import cycles in the input or the output are admitted. The model links and
-evaluates them in ECMA-262 order ([module evaluation order](../EsmSplit/CoreJS/ProgramLink.lean)); the host is assumed to do the
+evaluates them in ECMA-262 order ([module evaluation order](../EsmSplit/CoreJS/Modules/ProgramLink.lean)); the host is assumed to do the
 same, with enough stack for the output's [import depth](#import-depth), which
 the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
@@ -1893,7 +1893,7 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-Every accepted move preserves both kinds of outcome ([`Equivalent .endings`](../EsmSplit/CoreJS/SuspendingEquivalence.lean)), and the
+Every accepted move preserves both kinds of outcome ([`Equivalent .endings`](../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)), and the
 guarantee composes across chained moves:
 
 - **Normal completion.** In each modeled host, if either program finishes
@@ -1962,7 +1962,7 @@ that number as the property key and writes the string `"high"` to `"4"`.
 Supply the prototype-absence promise for each of those keys. One initializer
 can mix numeric pairs and string fields. All keys must be distinct after
 number-to-string conversion, including across both kinds of assignment.
-[Enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean)
+[Enum proof](../EsmSplit/CoreJS/Machine/MachineEnumBody.lean)
 
 If each unit can throw, reordering them can change which exception escapes.
 The checker refuses this move of unit 1 (`second`) into `second.mjs`:
@@ -2111,7 +2111,7 @@ have effects. A host promise is one named assumption about the host, and all
 promises sit in one flat list. A bundle such as `ecmascript` is itself a
 promise that implies finer ones. `--host-promise ID` (repeatable, a leading
 flag in every mode) puts a promise and what it implies in force
-([`HostPromise.lean`](../EsmSplit/CoreJS/HostPromise.lean)). Each accepted
+([`HostPromise.lean`](../EsmSplit/CoreJS/Host/HostPromise.lean)). Each accepted
 move then preserves normal completion **and** uncaught exceptions
 ([Uncaught exceptions](#uncaught-exceptions)) in every host that satisfies
 them: they are the hypothesis `HostPromise.Worlds`, not axioms. Neither
@@ -2308,7 +2308,7 @@ retains the original initializers.
 `%Object.prototype%` has a null prototype and lacks the exact named own string
 property throughout initialization. Give each key separately. The reference
 world installs a write guard for each requested key.
-[Startup admission](../EsmSplit/CoreJS/HostAdmission.lean) checks both the
+[Startup admission](../EsmSplit/CoreJS/Host/HostAdmission.lean) checks both the
 named guard and the linked root. A supplied world must already have the
 guard. A read returning `undefined` cannot establish absence. Defining a
 property with that value, even temporarily through an alias, violates the

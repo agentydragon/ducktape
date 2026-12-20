@@ -1,9 +1,9 @@
 module
 
 public import Operations.Machine.Prefix
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.FunctionEntry
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Machine.MachineCall
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section

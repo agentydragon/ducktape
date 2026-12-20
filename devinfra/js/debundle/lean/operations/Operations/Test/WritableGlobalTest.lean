@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.Modules.ConstructedOutput
+import EsmSplit.CoreJS.Modules.LinkedInput
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
 import Operations.Graph

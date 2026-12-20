@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AliasPair
-public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 
 public section
 

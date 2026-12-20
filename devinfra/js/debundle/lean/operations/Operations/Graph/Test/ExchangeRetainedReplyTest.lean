@@ -8,9 +8,9 @@ import Operations.Graph.Realization
 import Operations.Graph.Trace
 import Operations.NormalExport
 import Operations.LinkedExchange
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.CheckedLink
+import EsmSplit.CoreJS.Modules.ConstructedOutput
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Modules.CheckedLink
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input

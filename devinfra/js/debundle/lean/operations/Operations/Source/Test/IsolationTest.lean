@@ -1,7 +1,7 @@
 module
 
 import Operations.Source.Isolation
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

@@ -2,7 +2,7 @@ module
 
 public import Operations.Graph.Trace
 public import Operations.Startup.Transfer
-public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 @[expose] public section
 

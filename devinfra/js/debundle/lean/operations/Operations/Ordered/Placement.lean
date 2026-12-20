@@ -2,8 +2,8 @@ module
 
 public import Operations.Ordered.Execution
 public import EsmSplit.CoreJS.LinkedScheduleDifference
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 public section
 

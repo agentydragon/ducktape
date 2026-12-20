@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInput
 public import Operations.Selector.Output
 public import Operations.Selector.Readback
 

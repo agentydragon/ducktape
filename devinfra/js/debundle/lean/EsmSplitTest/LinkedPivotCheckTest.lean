@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.LinkedPivotStructure
-meta import EsmSplit.CoreJS.LinkedPivotStructure
+import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
+meta import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 
 open CoreJS CoreJS.LinkedBehavior
 

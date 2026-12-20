@@ -3,7 +3,7 @@ module
 public import Operations.Machine.LiteralBudget
 public import Operations.Machine.Exchange
 public import Operations.Machine.RegionExchange
-import EsmSplit.CoreJS.MachineCallIsolation
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section

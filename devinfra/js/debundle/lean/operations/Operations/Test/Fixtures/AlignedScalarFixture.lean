@@ -1,7 +1,7 @@
 module
 
 public import Operations.AlignedScalarRows
-public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.CoreJS.Modules.ConstructedOutput
 public import NativeJs.Input
 
 @[expose] public section

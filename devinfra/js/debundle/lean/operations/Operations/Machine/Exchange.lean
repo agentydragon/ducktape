@@ -12,9 +12,9 @@ public import Operations.Machine.Segments
 public import Operations.Machine.Writer
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.CellsAgree
+public import EsmSplit.CoreJS.Footprint.CellsAgree
 public import EsmSplit.CoreJS.ExchangeScript
-public import EsmSplit.CoreJS.UnitMatch
+public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 public section
 

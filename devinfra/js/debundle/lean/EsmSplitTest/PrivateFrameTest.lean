@@ -1,8 +1,8 @@
 module
 
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.LinkedPivotStructure
+import EsmSplit.CoreJS.Modules.LinkWorld
+import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 
 open CoreJS CoreJS.LinkedBehavior
 

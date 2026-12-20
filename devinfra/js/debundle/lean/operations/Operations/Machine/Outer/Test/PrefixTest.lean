@@ -2,7 +2,7 @@ module
 
 import Operations.Graph
 import Operations.Machine.Outer.Lexical
-import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations

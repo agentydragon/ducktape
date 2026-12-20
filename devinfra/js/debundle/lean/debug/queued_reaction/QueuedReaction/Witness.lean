@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.AbruptRegion
-public import EsmSplit.CoreJS.JobObservation
-public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Observation.JobObservation
+public import EsmSplit.CoreJS.Machine.Machine
+public import EsmSplit.CoreJS.Footprint.Reachability
 
 @[expose] public section
 
