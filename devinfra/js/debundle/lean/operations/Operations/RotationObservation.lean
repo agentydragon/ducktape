@@ -2,6 +2,7 @@ module
 
 public import Operations.HostRotation
 public import Operations.MachineBaseClass
+public import Operations.MachineCollection
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.SuspendingEquivalence
@@ -313,6 +314,17 @@ private def localBudget? (s : State World.probe) : (u : LinkedUnit) →
     let budget ← MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u
     return ⟨budget,loc⟩
 
+private def declaration? (work : Prepared p q) (ps : List HostPromise) (first : LinkedUnit) :
+    Option (MachineCollection.Declaration ps work.pair.before.ready first) := do
+  let ready := work.pair.before.ready
+  if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _)) then
+    let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
+    let h ← MachineCollection.check? kept ready first
+    return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
+  let ⟨budget,loc⟩ ← localBudget? ready first
+  return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
+    (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
 def window? (work : Prepared p q) (ps : List HostPromise) :
@@ -322,19 +334,20 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
   let peers := work.right.drop (pre.length + 1)
   guard (!peers.isEmpty)
   let ready := work.pair.before.ready
-  let ⟨budget,loc⟩ ← localBudget? ready first
+  let h ← declaration? work ps first
   let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
     (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
   let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) work.left).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) work.right).toOption
   let ⟨sched⟩ ← work.suffix.get.toOption
   return ⟨by
-    apply equivalentAt (k := budget.threshold)
-    intro w _ d n enough
+    apply equivalentAt (k := h.ticks)
+    intro w hw d n enough
     apply scheduleSame sched
     rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
-    have init := (budget.run (n+2) w trivial d).trans (ite_eq_right (show ¬ n+2 < budget.threshold by omega))
-    exact insertion pre peers (loc w _) init (accessOk_outsideRegion ok.1) (initial _ _ _ _) sched.root ok.2⟩
+    have init := h.step w hw d (n+2) (by omega)
+    exact insertion pre peers (h.localStep w hw _) init (accessOk_outsideRegion ok.1)
+      (initial _ _ _ _) sched.root ok.2⟩
 
 /-- A captured binding may have incoming edges from the first
 private closure. Exclude both declarations when closing the window. -/

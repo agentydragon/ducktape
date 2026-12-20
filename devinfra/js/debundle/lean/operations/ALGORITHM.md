@@ -1734,6 +1734,19 @@ first log call. [The controls](math_member_test.mjs) require the
 matching method promise and reject a shadowed receiver and a write
 through an alias. No call of the saved method is assumed safe.
 
+For [empty collection constructors](Operations/MachineCollection.lean),
+check that the effective promises preserve the global constructor.
+The seven expression transitions include GetValue, the empty argument
+list and construction with the resolved constructor as newTarget.
+Only then allocate and check publication of the resulting object. In
+`{ pointers: new Map(), center: null, distance: null }` the outer record
+already exists during construction. Resume the remaining property
+definitions on the store containing the first property write.
+The [collection tests](intrinsic_collection_test.mjs) exercise all four
+constructors and reject missing promises and iterable arguments.
+[The certificate test](Operations/ReachedFieldsTest.lean) checks the
+machine observation for both standalone and nested construction.
+
 The same [single crossing](Operations/HostRotation.lean) also handles
 a fresh record moved ahead of `var saved = Object.defineProperty`.
 It checks the lookup's captures against the private region. A successful
