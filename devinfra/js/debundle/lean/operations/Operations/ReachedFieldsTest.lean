@@ -192,6 +192,8 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("const read = () => value; const keys = new WeakSet([]); " ++
+    "const sample = () => value; const value = 7; export { read, sample };") [2,3] [.ecmascript]
   insertion ("console.log('before'); var observer = n => helper(n); var alias = observer; " ++
     "console.log('between'); var helper = n => n * 2; export { alias, helper };") [4]
   insertion ("report(0); const table = [{ id: 'first', items: ['a', 'b'] }]; " ++

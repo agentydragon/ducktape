@@ -1764,6 +1764,13 @@ Each statement may use only captures in that set. This also protects
 the helper from calls after the alias has been published. Calling
 `alias` early or passing it to the host fails the capture check.
 
+For [two readers of the same value](capture_group_test.mjs), the
+first reader can stay behind with a `WeakSet` construction. Move that
+reader to the front of the candidate order. Execute it in both orders
+and check the other reader and the captured value against the remaining
+statements. An early call of the first reader exposes the captured
+value and fails this check.
+
 If the reader is already first in both orders, run it once and
 apply the same two-region check in the resulting store. For example,
 `class Reader { make() { return new Item(); } }` captures `Item`.

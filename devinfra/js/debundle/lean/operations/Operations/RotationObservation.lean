@@ -539,6 +539,30 @@ private def eitherWay? (work : Prepared p q) (ps : List HostPromise)
     rw [← work.left_active, ← work.right_active]
     exact runs w hw d n (by omega)⟩
 
+/-- An early reader closes over one of the moved bindings. Run that
+reader first in both orders and isolate the remaining peers from it. -/
+private def retained? (work : Prepared p q) (ps : List HostPromise) (rows : List LinkedUnit) :
+    (peers : List LinkedUnit) → Option (Rotation ps work.pair.before.ready (peers ++ rows) (rows ++ peers))
+  | [] => none
+  | a :: tail => do
+    guard (!tail.isEmpty)
+    let ⟨one,⟨front⟩⟩ ← block? work ps rows work.pair.before.ready [a]
+    let setup ← MachinePrefix.prefixBudget? work.pair.before.ready [a]
+    let ⟨two,⟨move⟩⟩ ← block? work ps tail setup.next rows
+    return ⟨max one (max setup.threshold two),⟨by
+      intro w hw d n enough
+      have back := (front w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) tail)
+      change SameAt
+        ((Machine.runUnits (n+2) (rows ++ [a]) >>= fun _ => Machine.runUnits (n+2) tail) _)
+        ((Machine.runUnits (n+2) ([a] ++ rows) >>= fun _ => Machine.runUnits (n+2) tail) _) at back
+      rw [← MachineExchange.append,← MachineExchange.append,List.append_assoc,List.append_assoc [a]] at back
+      apply SameAt.trans _ back.symm
+      change SameAt (Machine.runUnits (n+2) ([a] ++ (tail ++ rows)) _) _
+      rw [MachineExchange.append _ [a],MachineExchange.append _ [a]]
+      have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+      simp only [M.bind_apply, start]
+      exact move w hw d n (by omega)⟩⟩
+
 def group? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
   let first :: _ := ys | none
@@ -547,7 +571,7 @@ def group? (work : Prepared p q) (ps : List HostPromise) :
   guard (!peers.isEmpty && rows.length ≥ 2)
   let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ rows) xs).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ peers) ys).toOption
-  let ⟨ticks,⟨runs⟩⟩ ← block? work ps peers work.pair.before.ready rows
+  let ⟨ticks,⟨runs⟩⟩ ← block? work ps peers work.pair.before.ready rows <|> retained? work ps rows peers
   return ⟨ticks,⟨by
     intro w hw d n enough
     rw [← right.runs w n, ← left.runs w n]
