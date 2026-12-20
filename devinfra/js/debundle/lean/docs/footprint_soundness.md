@@ -23,7 +23,7 @@ free-name coverage; it does not prove the semantic correctness of either fronten
 
 ## Semantic interface
 
-[`MovesSound`](../EsmSplit/CoreJS/Move.lean) separates the semantic premise
+[`MovesSound`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Move.lean) separates the semantic premise
 from the procedure that establishes it. For each bundle scope produced by a
 successful `declareTops` allocation and each execution bound, every allowed pair
 must commute in both directions. Using an actual allocation trace preserves the

@@ -840,7 +840,7 @@ and identities.
 
 An initializer may read bindings of other statements, such as an index object
 over moved tables. Lean then also protects each read binding's region
-([`LinkedPivotReads.lean`](../EsmSplit/CoreJS/LinkedPivotReads.lean)): no
+([`LinkedPivotRead.lean`](Operations/LinkedPivotRead.lean)): no
 crossed unit may capture a binding there, and the linked state may hold no
 pointer into it. Before the moved declaration, only the region's own
 allocation-only declaration may touch it. So crossed code cannot write the
@@ -857,7 +857,7 @@ effectful prologue, then the index object over both.
 
 A declaration reading a fixed-key path such as `o.k.j`, or Number arithmetic over bindings, can run
 ahead when Lean knows the value in both schedules
-([`PrefixProjection.lean`](../EsmSplit/CoreJS/PrefixProjection.lean)):
+([machine projection](Operations/MachineProjection.lean)):
 `o` holds a record literal with distinct static keys. Each lookup must resolve
 to its own data property, and the last lookup must return a primitive literal.
 Each intermediate property must hold a fresh record literal with distinct
@@ -1217,8 +1217,7 @@ reparses the modules it changed. Untouched dependencies enter the graph as
 and ordinary static imports.
 
 Import cycles in the input or the output are admitted. The model links and
-evaluates them in ECMA-262 order ("Programs" in
-[`Eval.lean`](../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
+evaluates them in ECMA-262 order ([module evaluation order](../EsmSplit/CoreJS/ProgramLink.lean)); the host is assumed to do the
 same, with enough stack for the output's [import depth](#import-depth), which
 the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
@@ -1874,8 +1873,7 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-Every accepted move preserves both kinds of outcome (`Preserves` in
-[`ThrowEquivalent.lean`](../EsmSplit/CoreJS/ThrowEquivalent.lean)), and the
+Every accepted move preserves both kinds of outcome ([`Equivalent .endings`](../EsmSplit/CoreJS/SuspendingEquivalence.lean)), and the
 guarantee composes across chained moves:
 
 - **Normal completion.** In each modeled host, if either program finishes
@@ -1926,7 +1924,7 @@ A subclass or enum IIFE can run ahead of several independent declarations
 when the checker proves the reverse move of each declaration. Each check
 uses the prefix left by the preceding exchange. Enum assignments can still
 invoke inherited setters or throw. An initializer that reads one of the
-crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
+crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](Operations/LinkedPivotPlacement.lean)
 and [adjacent exchange tests](adjacent_exchange_test.mjs).
 
 An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`

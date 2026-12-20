@@ -11,7 +11,7 @@ from the actual source, the authored ownership and import priority, and the
 independently reread output. It must retain the original public export names
 and their live cells, including aliases. The operations CLI proves, in every
 modeled world that satisfies the host premises, one of three levels (the verdict's
-`guarantee`, [`Strength`](../EsmSplit/CoreJS/ThrowEquivalent.lean)):
+`guarantee`, [`Strength`](../EsmSplit/CoreJS/SuspendingEquivalence.lean)):
 
 - `all-outcomes`: equal complete run results at every fuel, `unknown` endings and
   their states included;

@@ -54,8 +54,7 @@ identifying the layout, entry, assumptions and evidence for all of:
    Transfer both states at those same parameters [through readback](#publication).
    Equality alone permits two identical throws, stops or exhausted runs.
 
-**Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for pivot audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
+**Current checks.** An intermediate [ordered placement](Operations/OrderedPlacement.lean)
 always preserves order, captures and exports. With certified scopes it
 also preserves both machine checkpoints at zero and from two ticks on.
 At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
@@ -1439,18 +1438,11 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
-**Projected record reads.** The linked pivot check used to learn a receiver
-from a failed move, rerun both projections, then try a factory if the direct
-receiver did not suffice. A second record read could fail after the first
-was established. [Receiver preparation](../EsmSplit/CoreJS/RecordReceiver.lean)
-now indexes earlier calls and captures in each linked order. Only reads
-whose rows cross another row request receiver facts.
-[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) checks their
-frames through the original rows. When proposed replacements disagree on a
-unit, both sides retain the original statement at that ID using the same
-prepared facts. Only the selected rows enter the projected schedule check.
-Its existing sufficient bound still applies; this path does not prove
-agreement of the suspending machine at smaller budgets.
+**Projected record reads.** The [record comparison](Operations/RecordRotation.lean)
+checks the [reached receiver](Operations/ReachedRecord.lean), not just
+the value at the property. The [machine projection](Operations/MachineProjection.lean)
+keeps the original operands and their transition costs. Matching values
+at a large budget cannot justify a substitution at smaller budgets.
 [The budget test](../ProjectionBudgetTest.lean) folds a string addition:
 at four ticks the literal finishes and the addition runs out of fuel.
 At 32 ticks both initialize the same linked export.
@@ -2348,13 +2340,18 @@ costs six ticks per property plus six for setup and publication. The
 [boundary test](Operations/ReachedFieldsTest.lean) checks the last short budget
 and the effects retained when publication throws.
 
-[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) still uses
-[EvalFrame](../EsmSplit/CoreJS/EvalFrame.lean) for allocation-only field
-expressions and for evaluating the arguments of an unreplaced `Set`.
 Once the arguments have been evaluated, [the machine constructor proof](../EsmSplit/CoreJS/SetConstructorFrame.lean)
 preserves the earlier state through construction.
 
 ## Design updates
+
+The recursive evaluator and depth-indexed schedule proofs have been
+removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked
+units and drains the job queue. The [guarantee audit](../debug/guarantee_audit/README.md)
+and [sparse schedule controls](../SparseMetadataPaddingTest.lean)
+now check the same execution model as the CLI. [Split linking](../EsmSplit/CoreJS/SplitScopes.lean)
+and [placement](Operations/OrderedPlacement.lean) remain separate from
+the proof of execution.
 
 [Await handlers](../EsmSplit/CoreJS/AwaitQueue.lean) use the active
 region directly: the first allocation preserves the heap and cell row

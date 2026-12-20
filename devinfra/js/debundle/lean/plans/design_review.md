@@ -62,7 +62,7 @@ paths and the Rust comparison separately under E.
 - [ ] **A2. Promise.** Name [`HostPromise`](../EsmSplit/CoreJS/HostPromise.lean) assumptions so readers can distinguish them from JavaScript promises. Account for CLI spellings.
 - [ ] **A3. Unknown.** Distinguish a model gap, a declined world request and an absent binding. Test each through the verdict, including the difference between a missing name and an unanswered lookup.
 - [x] **A4. Proof vocabulary.** The [glossary and README link](https://github.com/agentydragon/ducktape/pull/23612) distinguish proof frames from continuations.
-- [ ] **A5. Guarantee names.** Map [`Strength`](../EsmSplit/CoreJS/ThrowEquivalent.lean) labels to their exact claims. Give D1 its own verdict only once proved.
+- [ ] **A5. Guarantee names.** Map [`Strength`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean) labels to their exact claims. Give D1 its own verdict only once proved.
 
 ## B. CoreJS and ECMAScript
 
@@ -74,7 +74,7 @@ paths and the Rust comparison separately under E.
 - [ ] **B5. Primitives.** Separate language operations, built-in calls, ambient access and replay helpers in [`Prim`](../EsmSplit/CoreJS/Syntax.lean). Start with one overlapping dispatch path (C5).
 - [ ] **B6. Logging.** Represent `console.log` as an interaction. Test argument order and a throwing replacement before retiring `State.out` users.
 - [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.
-- [x] **B8. Module order.** [`Program.evalOrder`](../EsmSplit/CoreJS/Eval.lean) documents synchronous traversal, live cells in cycles, uncaught throw and the exclusion of top-level await.
+- [x] **B8. Module order.** [`Program.evalOrder`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean) documents synchronous traversal, live cells in cycles, uncaught throw and the exclusion of top-level await.
 - [ ] **B9. Spec names.** Apply the [modeling rule](../README.md#modeling-an-ecmascript-algorithm) to `baseConstructorResult` and host property access. State each shortcut and its guard.
 - [x] **B10. Initial conformance subset.** The [model tests](../model/README.md#test262-execution) run pinned Test262 cases for Proxy get/set, catch/throw, errors, property definition and string code points. The diagnostics test distinguishes unsupported cases from mismatches. Expand with each model change and keep the Node comparisons.
 

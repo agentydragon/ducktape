@@ -3054,16 +3054,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_graph_open_call",
-    srcs = ["Operations/GraphOpenCall.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-    ],
-)
-
-lean_library(
     name = "operations_batch_selection",
     testonly = True,
     srcs = ["Operations/BatchSelection.lean"],
@@ -5304,16 +5294,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_seed_read_run",
-    srcs = ["Operations/SeedReadRun.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_cell_assignment",
-    ],
-)
-
-lean_library(
     name = "pivot_observation",
     testonly = True,
     srcs = ["Operations/PivotObservation.lean"],
@@ -7023,33 +7003,16 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "operations_ordered_publication",
-    testonly = False,
-    srcs = ["Operations/OrderedPublication.lean"],
-    module_system = True,
-    deps = [
-        ":operations_deployment_startup",
-        ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_entry_exports",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-    ],
-)
-
 lean_proof_test(
     name = "ordered_publication_axioms_test",
     modules = [
         "Operations.Graph",
-        "Operations.OrderedPublication",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.orderedLinks",
-        "EsmSplit.Approaches.Operations.GraphState.orderedPublication",
-        "EsmSplit.Approaches.Operations.GraphState.orderedClient",
     ],
     deps = [
         ":operations_graph",
-        ":operations_ordered_publication",
     ],
 )
 
@@ -8372,25 +8335,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_node_vm_typeof",
-    testonly = True,
-    srcs = ["Operations/NodeVmTypeof.lean"],
-    module_system = True,
-    deps = [
-        ":operations_node_vm",
-        "//devinfra/js/debundle/lean:corejs_evaluator_frame",
-        "//devinfra/js/debundle/lean:corejs_global_resolution",
-    ],
-)
-
-lean_proof_test(
-    name = "node_vm_typeof_axioms_test",
-    modules = ["Operations.NodeVmTypeof"],
-    required_theorems = ["EsmSplit.Approaches.Operations.nodeVm_typeof_prefix"],
-    deps = [":operations_node_vm_typeof"],
-)
-
-lean_library(
     name = "operations_callable_source",
     testonly = True,
     srcs = ["Operations/CallableSource.lean"],
@@ -8603,29 +8547,6 @@ lean_proof_test(
     deps = [":operations_machine_presented_call"],
 )
 
-lean_library(
-    name = "operations_startup_presentation",
-    testonly = True,
-    srcs = ["Operations/StartupPresentation.lean"],
-    module_system = True,
-    deps = [
-        ":operations_presented_call",
-        ":operations_recursive_source",
-    ],
-)
-
-lean_proof_test(
-    name = "startup_presentation_axioms_test",
-    modules = ["Operations.StartupPresentation"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.StartupPresentation.Checked.normal",
-        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_machine",
-        "EsmSplit.Approaches.Operations.StartupPresentation.invoke_unique",
-        "EsmSplit.Approaches.Operations.StartupPresentation.run_stock",
-    ],
-    deps = [":operations_startup_presentation"],
-)
-
 test_runner(
     name = "startup_presentation_runner",
     src = "Operations/StartupPresentationTest.lean",
@@ -8721,29 +8642,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_shared_presentation",
         "//devinfra/js/debundle/lean/operations:shared_presentation_runner",
     ],
-)
-
-lean_library(
-    name = "operations_recursive_shared_presentation",
-    testonly = True,
-    srcs = ["Operations/RecursiveSharedPresentation.lean"],
-    module_system = True,
-    deps = [
-        ":operations_shared_presentation",
-        ":operations_source_replay_world",
-        ":operations_startup_presentation",
-    ],
-)
-
-lean_proof_test(
-    name = "recursive_shared_presentation_axioms_test",
-    modules = ["Operations.RecursiveSharedPresentation"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.preserves",
-        "EsmSplit.Approaches.Operations.SharedPresentation.inspect",
-        "EsmSplit.Approaches.Operations.SharedPresentation.orderedReadback",
-    ],
-    deps = [":operations_recursive_shared_presentation"],
 )
 
 test_runner(
@@ -8934,37 +8832,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_recursive_source",
-    testonly = True,
-    srcs = ["Operations/RecursiveSource.lean"],
-    module_system = True,
-    deps = [
-        ":operations_live_closure_source",
-        "//devinfra/js/debundle/lean:corejs_eval_fuel",
-        "//devinfra/js/debundle/lean:corejs_evaluator_frame",
-        "//devinfra/js/debundle/lean:corejs_split",
-    ],
-)
-
-lean_proof_test(
-    name = "recursive_source_axioms_test",
-    modules = ["Operations.RecursiveSource"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.LiveClosureSource.callSite_stock",
-        "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
-        "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
-        "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
-        "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
-        "EsmSplit.Approaches.Operations.RecursiveSource.call_return",
-        "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
-        "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
-        "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
-        "EsmSplit.Approaches.Operations.RecursiveSource.run_stock",
-    ],
-    deps = [":operations_recursive_source"],
-)
-
-lean_library(
     name = "operations_source_installation",
     testonly = True,
     srcs = ["Operations/SourceInstallation.lean"],
@@ -8981,28 +8848,6 @@ lean_proof_test(
     modules = ["Operations.SourceInstallation"],
     required_theorems = ["EsmSplit.Approaches.Operations.SourceReplayWorld.check"],
     deps = [":operations_source_installation"],
-)
-
-lean_library(
-    name = "operations_source_replay_world",
-    testonly = True,
-    srcs = ["Operations/SourceReplayWorld.lean"],
-    module_system = True,
-    deps = [
-        ":operations_recursive_source",
-        ":operations_source_installation",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
-    ],
-)
-
-lean_proof_test(
-    name = "source_replay_world_axioms_test",
-    modules = ["Operations.SourceReplayWorld"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceReplayWorld.ordered",
-        "EsmSplit.Approaches.Operations.SourceReplayWorld.Certified.preserves",
-    ],
-    deps = [":operations_source_replay_world"],
 )
 
 lean_library(
@@ -9150,28 +8995,6 @@ assert_no_deps(
 )
 
 lean_library(
-    name = "operations_recursive_allocation",
-    testonly = True,
-    srcs = ["Operations/RecursiveAllocation.lean"],
-    module_system = True,
-    deps = [
-        ":operations_recursive_source",
-        ":operations_source_allocation",
-    ],
-)
-
-lean_proof_test(
-    name = "recursive_allocation_axioms_test",
-    modules = ["Operations.RecursiveAllocation"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.call",
-        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.dispatched",
-        "EsmSplit.Approaches.Operations.SourceAllocation.Live.transfer",
-    ],
-    deps = [":operations_recursive_allocation"],
-)
-
-lean_library(
     name = "operations_machine_source_read",
     testonly = True,
     srcs = ["Operations/MachineSourceRead.lean"],
@@ -9230,29 +9053,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_source_prefix",
         "//devinfra/js/debundle/lean/operations:operations_machine_source_read",
     ],
-)
-
-lean_library(
-    name = "operations_source_read_frame",
-    testonly = True,
-    srcs = ["Operations/SourceReadFrame.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_source_read",
-        ":operations_recursive_source",
-        "//devinfra/js/debundle/lean:corejs_move_local",
-    ],
-)
-
-lean_proof_test(
-    name = "source_read_frame_axioms_test",
-    modules = ["Operations.SourceReadFrame"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceReadFrame.single",
-        "EsmSplit.Approaches.Operations.SourceReadFrame.preserves",
-        "EsmSplit.Approaches.Operations.SourceReadFrame.step_local",
-    ],
-    deps = [":operations_source_read_frame"],
 )
 
 lean_library(
@@ -9394,61 +9194,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_source_call_frame",
-    testonly = True,
-    srcs = ["Operations/SourceCallFrame.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_source_call_frame",
-        ":operations_recursive_source",
-        ":operations_source_method",
-        ":operations_source_read_frame",
-    ],
-)
-
-lean_proof_test(
-    name = "source_call_frame_axioms_test",
-    modules = ["Operations.SourceCallFrame"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.step?",
-    ],
-    deps = [":operations_source_call_frame"],
-)
-
-lean_library(
-    name = "operations_source_startup_origin",
-    testonly = True,
-    srcs = ["Operations/SourceStartupOrigin.lean"],
-    module_system = True,
-    deps = [
-        ":operations_recursive_allocation",
-        ":operations_source_call_frame",
-        ":operations_source_link_origin",
-        ":operations_source_method",
-        ":operations_source_read_frame",
-    ],
-)
-
-lean_proof_test(
-    name = "source_startup_origin_axioms_test",
-    modules = ["Operations.SourceStartupOrigin"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Position.resume",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.created",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.dispatched",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.machineRead",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.carried?",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.startup?",
-    ],
-    deps = [":operations_source_startup_origin"],
-)
-
-lean_library(
     name = "operations_source_isolation",
     testonly = True,
     srcs = ["Operations/SourceIsolation.lean"],
@@ -9497,32 +9242,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_source_isolation",
         "//devinfra/js/debundle/lean/operations:source_isolation_test_runner",
     ],
-)
-
-lean_library(
-    name = "operations_source_evidence_replay",
-    testonly = True,
-    srcs = ["Operations/SourceEvidenceReplay.lean"],
-    module_system = True,
-    deps = [
-        ":operations_recursive_source",
-        ":operations_source_installation",
-        ":operations_source_isolation",
-    ],
-)
-
-lean_proof_test(
-    name = "source_evidence_replay_axioms_test",
-    modules = ["Operations.SourceEvidenceReplay"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.dispatch",
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.normal",
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.privateCall?",
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.privateCall_isSome",
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write",
-        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame",
-    ],
-    deps = [":operations_source_evidence_replay"],
 )
 
 lean_library(
@@ -9686,16 +9405,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_graph_retained_reply",
-    srcs = ["Operations/GraphRetainedReply.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
-    ],
-)
-
-lean_library(
     name = "operations_graph_retained_reply_readback",
     srcs = ["Operations/GraphRetainedReplyReadback.lean"],
     module_system = True,
@@ -9714,50 +9423,21 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean/operations:operations_graph_retained_reply_readback"],
 )
 
-lean_library(
-    name = "operations_graph_retained_reply_readback_recursive",
-    srcs = ["Operations/GraphRetainedReplyReadbackRecursive.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph_open_call",
-        ":operations_graph_retained_reply",
-        ":operations_graph_retained_reply_readback",
-    ],
-)
-
 lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
     modules = [
         "Operations.Graph",
-        "Operations.GraphRetainedReply",
         "Operations.GraphRetainedReplyReadback",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.apply_batch_frame",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
         "EsmSplit.Approaches.Operations.GraphState.init_promises",
-        "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
-        "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
-        "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
-        "EsmSplit.Approaches.Operations.GraphState.applyAll_replyCheckpoints",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.Readback.orderedTransfer",
     ],
     deps = [
-        ":operations_graph_retained_reply",
         ":operations_graph_retained_reply_readback",
     ],
-)
-
-lean_proof_test(
-    name = "operations_graph_retained_reply_readback_recursive_axioms_test",
-    modules = ["Operations.GraphRetainedReplyReadbackRecursive"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.GraphState.Readback.retainedReplies",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_transfer",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_retainedReplies",
-    ],
-    deps = [":operations_graph_retained_reply_readback_recursive"],
 )
 
 lean_library(
@@ -9873,28 +9553,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:callback_delivery_test_runner",
         "//devinfra/js/debundle/lean/operations:operations_callback_delivery",
     ],
-)
-
-lean_library(
-    name = "operations_recursive_callback_delivery",
-    testonly = True,
-    srcs = ["Operations/RecursiveCallbackDelivery.lean"],
-    module_system = True,
-    deps = [
-        ":operations_retained_delivery",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
-    ],
-)
-
-lean_proof_test(
-    name = "recursive_callback_delivery_axioms_test",
-    modules = ["Operations.RecursiveCallbackDelivery"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.CallbackDelivery.deliver",
-        "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.prepend",
-        "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.rethrow",
-    ],
-    deps = [":operations_recursive_callback_delivery"],
 )
 
 lean_library(
@@ -11790,31 +11448,6 @@ assert_no_deps(
     ],
 )
 
-lean_library(
-    name = "operations_implicit_source",
-    testonly = True,
-    srcs = ["Operations/ImplicitSource.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_coercion",
-        ":operations_recursive_source",
-    ],
-)
-
-lean_proof_test(
-    name = "implicit_source_axioms_test",
-    modules = ["Operations.ImplicitSource"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.ImplicitSource.binary_frame",
-        "EsmSplit.Approaches.Operations.ImplicitSource.binary_le",
-        "EsmSplit.Approaches.Operations.ImplicitSource.checked_eq",
-        "EsmSplit.Approaches.Operations.ImplicitSource.conversion_eq",
-        "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exact",
-        "EsmSplit.Approaches.Operations.ImplicitSource.stock",
-    ],
-    deps = [":operations_implicit_source"],
-)
-
 test_runner(
     name = "implicit_source_runner",
     src = "Operations/ImplicitSourceTest.lean",
@@ -11878,31 +11511,6 @@ assert_no_deps(
 )
 
 lean_library(
-    name = "operations_argument_source",
-    testonly = True,
-    srcs = ["Operations/ArgumentSource.lean"],
-    module_system = True,
-    deps = [
-        ":operations_implicit_source",
-        ":operations_machine_argument_source",
-    ],
-)
-
-lean_proof_test(
-    name = "argument_source_axioms_test",
-    modules = ["Operations.ArgumentSource"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throw",
-        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throwWith",
-        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_frame",
-        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_stock",
-        "EsmSplit.Approaches.Operations.ArgumentSource.split_args",
-        "EsmSplit.Approaches.Operations.ArgumentSource.stock",
-    ],
-    deps = [":operations_argument_source"],
-)
-
-lean_library(
     name = "operations_machine_return_argument",
     testonly = True,
     srcs = ["Operations/MachineReturnArgument.lean"],
@@ -11923,28 +11531,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ReturnArgument.stock",
     ],
     deps = [":operations_machine_return_argument"],
-)
-
-lean_library(
-    name = "operations_return_argument",
-    testonly = True,
-    srcs = ["Operations/ReturnArgument.lean"],
-    module_system = True,
-    deps = [":operations_argument_source"],
-)
-
-lean_proof_test(
-    name = "return_argument_axioms_test",
-    modules = ["Operations.ReturnArgument"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.ArgumentSource.invokeWith_stock",
-        "EsmSplit.Approaches.Operations.ReturnArgument.call_binary",
-        "EsmSplit.Approaches.Operations.ReturnArgument.call_stock",
-        "EsmSplit.Approaches.Operations.ReturnArgument.run_stock",
-        "EsmSplit.Approaches.Operations.ReturnArgument.site_stock",
-        "EsmSplit.Approaches.Operations.ReturnArgument.wrapper",
-    ],
-    deps = [":operations_return_argument"],
 )
 
 lean_library(
@@ -12006,29 +11592,6 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_source_calls",
         "//devinfra/js/debundle/lean/operations:return_argument_runner",
     ],
-)
-
-lean_library(
-    name = "operations_fresh_source",
-    testonly = True,
-    srcs = ["Operations/FreshSource.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_fresh_source",
-        ":operations_return_argument",
-    ],
-)
-
-lean_proof_test(
-    name = "fresh_source_axioms_test",
-    modules = ["Operations.FreshSource"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.FreshSource.Entry.conversion",
-        "EsmSplit.Approaches.Operations.FreshSource.Entry.fresh",
-        "EsmSplit.Approaches.Operations.FreshSource.Independent.result",
-        "EsmSplit.Approaches.Operations.FreshSource.Ordinary.result",
-    ],
-    deps = [":operations_fresh_source"],
 )
 
 test_runner(

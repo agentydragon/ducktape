@@ -36,7 +36,7 @@ each crossed unit in the reverse direction. [`runsAhead`](../../EsmSplit/CoreJS/
 defines which units qualify. Passing this filter still leaves the proof obligations below.
 
 - Original proof (retired): `checkLinkedSchedules` → `checkRuns` → `checkMove`. A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
-- `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
+- `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
 - Setup-time host and runtime calls in the original trials:
   - `new X()` of other host values under `open-world-references`: world talk (`Told.host` with `construct`).
   - The `__commonJS` and `__toESM` exports in `chunk-BLPUKQJE.js` still come from an opaque stand-in. The `__publicField` export in `chunk-DIC2VAWC.js` now links to the actual wrapper and writer (E).
@@ -157,7 +157,7 @@ represent the proof-only array with its original per-element fuel budget.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
-No-argument `new X()` runs ahead under `ecmascript` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
+No-argument `new X()` runs ahead under `ecmascript` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
 ### E. `__publicField` static fields
 
