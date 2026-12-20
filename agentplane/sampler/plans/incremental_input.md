@@ -78,8 +78,7 @@ What each hop does and still lacks:
 1. **Sampler:** interrupts a cancelled call's response with `response.interrupt` and keeps the socket
    when the provider acknowledges in time ([SPEC](../SPEC.md)). Unverified: that LiteLLM relays the
    acknowledgement and that the ChatGPT backend sends it through CLIProxyAPI. Reads between calls to
-   answer pings: LiteLLM's uvicorn closes a socket after an unanswered 20 s ping. Unverified on
-   staging: that the `lost` continuation outcome stops (Session `817d2644` lost 2 of 4 on Dec 19).
+   answer pings: LiteLLM's uvicorn closes a socket after an unanswered 20 s ping.
 2. **LLM ingress:** relays the handshake with the Session's attribution
    ([README](../../llm_ingress/README.md#responses-websockets)). Step and attempt IDs cannot be
    handshake headers, and LiteLLM drops them from frames (step 3).
@@ -134,6 +133,13 @@ of the next 44 had one or two. All had usage data and none were marked as errors
 The operator accepted Astra as representative of the shared subscription path.
 This checks Session grouping and incremental input, not the exact headers CLIProxyAPI
 forwards. Step and attempt attribution remains open (`SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
+
+The Sampler rolled onto WebSocket continuation for every subscription route at 2026-12-19
+22:35 UTC. By 2026-12-20 02:55 UTC only Astra 6.3 had Sampler calls, and
+`sampler_provider_continuations_total` counted 4,711 continued, 29 full and 3 lost. All three
+losses came 1 to 5 minutes after LLM ingress rolled at 22:47, ending the sockets it relayed; none
+came later. Before the Sampler read between calls, Luna Session `817d2644` lost both calls that
+followed 36 to 41 s idle.
 
 ## Anthropic message threads
 
