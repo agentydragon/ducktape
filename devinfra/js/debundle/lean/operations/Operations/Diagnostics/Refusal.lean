@@ -1,7 +1,7 @@
 module
 
 public import Operations.Graph.Identity
-public import Operations.ScheduleReport
+public import Operations.Schedule.Report
 
 public section
 

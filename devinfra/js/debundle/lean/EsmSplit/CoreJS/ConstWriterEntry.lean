@@ -1,10 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.CellAssignment
-import EsmSplit.CoreJS.SyntaxMatch
-public import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.MachineCall
+import EsmSplit.CoreJS.Equivalence.SyntaxMatch
+public import EsmSplit.CoreJS.Machine.Machine
+import EsmSplit.CoreJS.Machine.MachineCall
 import EsmSplit.CoreJS.BindingUpdate
 
 public section

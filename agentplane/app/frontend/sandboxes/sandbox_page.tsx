@@ -26,6 +26,7 @@ import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
 import { sessionActivityFresh } from "../sessions/thread_status";
+import { pendingThread } from "../sessions/authored_client";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsTable } from "../sessions/sandbox_threads";
 import { useThreadsLive } from "../sessions/live";
@@ -234,14 +235,24 @@ export function SandboxPage({
     }
   }
 
-  async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
+  async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
     if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
     }
     const threadId = crypto.randomUUID();
-    // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
+    if (authored) {
+      const id = crypto.randomUUID();
+      sessionStorage.setItem(pendingThread(threadId), id);
+      spec.instructions += [
+        "",
+        "Your conversation with the operator is in authored Thread " + id + ".",
+        "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
+        "Publish progress and answers with threads__post_message. Use threads__edit_message to correct your own posts. Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+      ].join("\n");
+    }
+    // Only the independent IDs survive reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
     beginSessionCreate(threadId, name);
     setLaunching(false);
@@ -616,7 +627,8 @@ export function SandboxPage({
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
-                onCreate={(spec, setupScript) => void createThread(spec, setupScript)}
+                offerAuthored={frontendConfig?.authoredThreads}
+                onCreate={(spec, setupScript, authored) => void createThread(spec, setupScript, authored)}
                 onClose={() => setLaunching(false)}
                 onError={setError}
               />

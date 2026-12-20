@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.Host.HostProfile
 public import EsmSplit.CoreJS.Syntax
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype

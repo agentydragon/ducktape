@@ -284,7 +284,7 @@ async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) ->
             "exec",
             "-i",
             *runtime,
-            "github-observer",
+            "notifications",
             "subscribe",
             "create",
             "--request-file",

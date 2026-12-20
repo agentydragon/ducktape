@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Footprint.Frame
 public import EsmSplit.CoreJS.Runtime.FunctionOps
 
 public section

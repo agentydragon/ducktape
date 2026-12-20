@@ -1,8 +1,8 @@
 module
 
 public import Operations.BatchSelection
-public import Operations.SelectorReadback
-import all Operations.SelectorReadback
+public import Operations.Selector.Readback
+import all Operations.Selector.Readback
 import all Operations.Graph
 
 public section

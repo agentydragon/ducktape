@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.CoreJS.LinkedInputCensus
+public import EsmSplit.CoreJS.Modules.LinkedInput
+public import EsmSplit.CoreJS.Modules.LinkedInputCensus
 public import EsmSplit.CoreJS.Run
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 public import EsmSplit.ESTree.Decode

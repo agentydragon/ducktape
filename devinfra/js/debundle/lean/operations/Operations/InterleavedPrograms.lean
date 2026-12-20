@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineDirectCall
+public import Operations.Machine.DirectCall
 public import EsmSplit.CoreJS.InterleavedCallbacks
 
 @[expose] public section

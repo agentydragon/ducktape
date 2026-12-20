@@ -1,5 +1,17 @@
 # Agentplane frontend
 
+## Authored Threads
+
+When enabled, a central sampler launch offers an unchecked authored Thread option. The app
+pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
+and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+
+The messenger at `/t/:id` reads authored messages directly. Its title links to `/t`. Only the author
+can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
+until the draft changes. Session activity and Interrupt require a matching subscription.
+Inspect Session opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+Disabling the launch option leaves these links available.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
@@ -297,7 +309,11 @@ to an older generation, it is labeled as last progress and its blocker and error
 The new Sandbox form fetches retained volumes automatically on open and after volume creation.
 Workspace and harness store pickers share the inventory. A failed read offers a retry without
 blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,
-including attached and deleting ones, with links to the attached Sandboxes.
+including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
+offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
+deleted after confirming its full ID and storage details. The service rechecks attachment and claim
+ownership. The page refreshes after each attempt and offers a retry for unfinished deletions,
+including claims still terminating. It never retries a deletion automatically.
 
 The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer

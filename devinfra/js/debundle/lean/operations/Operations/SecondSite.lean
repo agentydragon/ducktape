@@ -1,6 +1,6 @@
 module
 
-public import Operations.OrderedDelivery
+public import Operations.Ordered.Delivery
 
 @[expose] public section
 

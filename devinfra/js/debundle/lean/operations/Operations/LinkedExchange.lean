@@ -2,10 +2,10 @@ module
 
 public import Operations.EffectBridge
 public import Operations.KeptCrossing
-public import Operations.MachinePrefix
-public import Operations.MachineLiveBindings
-public import Operations.MachinePrivateReset
-public import Operations.MachineRegionExchange
+public import Operations.Machine.Prefix
+public import Operations.Machine.LiveBindings
+public import Operations.Machine.PrivateReset
+public import Operations.Machine.RegionExchange
 
 public section
 

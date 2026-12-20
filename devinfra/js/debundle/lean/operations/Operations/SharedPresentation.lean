@@ -1,8 +1,8 @@
 module
 
-public import Operations.DisplayMove
-public import Operations.MachineCheckpoint
-public import Operations.OrderedPlacement
+public import Operations.Display.Move
+public import Operations.Machine.Checkpoint
+public import Operations.Ordered.Placement
 public import Operations.PresentedCall
 
 public section

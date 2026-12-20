@@ -3,7 +3,7 @@ module
 public import Operations.JointPlacementMachine
 public import Operations.NullaryWriter
 public import Operations.NumericCall
-public import Operations.MachineCapture
+public import Operations.Machine.Capture
 public import EsmSplit.CoreJS.BindingUpdate
 
 public section

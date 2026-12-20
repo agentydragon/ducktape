@@ -270,3 +270,7 @@ export async function createVolume(request: CreateVolumeRequest): Promise<Volume
     await environmentJSON(volumesPath, environmentPost("POST", toJsonString(CreateVolumeRequestSchema, request)))
   );
 }
+
+export async function deleteVolume(uid: string): Promise<void> {
+  await environmentJSON(`${volumesPath}/${encodeURIComponent(uid)}`, { method: "DELETE" });
+}

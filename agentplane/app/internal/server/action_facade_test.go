@@ -41,6 +41,7 @@ type generatedEnvironmentService struct {
 	authorization       []string
 	created             *environmentpb.CreateEnvironmentRequest
 	deleted             string
+	deletedVolume       string
 	recordTarget        string
 	identityChange      *environmentpb.SetEnvironmentIdentityRequest
 	diagnosticsTarget   string
@@ -62,6 +63,15 @@ func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, req
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.deleted = request.GetEnvironmentUid()
+	return &emptypb.Empty{}, nil
+}
+
+func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	if err != nil || peer != peertls.AppURI {
+		return nil, status.Error(codes.Unauthenticated, "App SVID is required")
+	}
+	s.deletedVolume = request.GetUid()
 	return &emptypb.Empty{}, nil
 }
 
@@ -106,6 +116,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
 	for _, operation := range []struct{ method, url, body, path string }{
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
+		{http.MethodDelete, "/upstream/environments/v1/volumes/volume-uid", "", "v1/volumes/volume-uid"},
 		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
 		{http.MethodGet, "/upstream/environments/v1/environment-uids/sandbox-uid:identity-record", "", "v1/environment-uids/sandbox-uid:identity-record"},
 		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentityUid":"actor-uid"}`, "v1/environment-uids/sandbox-uid:identity"},
@@ -119,6 +130,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s %s = %d: %s", operation.method, operation.url, response.Code, response.Body.String())
 		}
+	}
+	if service.deletedVolume != "volume-uid" {
+		t.Fatalf("DeleteVolume UID = %q", service.deletedVolume)
 	}
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
 		service.deleted != "sandbox-uid" ||

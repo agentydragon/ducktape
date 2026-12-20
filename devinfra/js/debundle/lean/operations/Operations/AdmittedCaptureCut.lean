@@ -1,8 +1,8 @@
 module
 
-public import Operations.CommonValidator
-public import Operations.MachineCapture
-public import Operations.ReachedCallEffects
+public import Operations.Common.Validator
+public import Operations.Machine.Capture
+public import Operations.Reached.CallEffects
 
 public section
 

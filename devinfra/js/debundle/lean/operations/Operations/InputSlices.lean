@@ -1,7 +1,7 @@
 module
 
-public import Operations.CallablePromotion
-public import Operations.CallableReceiver
+public import Operations.Callable.Promotion
+public import Operations.Callable.Receiver
 public import EsmSplit.ModulePath
 
 public section

@@ -1,40 +1,41 @@
 module
 
-public import Operations.ScheduleReport
-public import Operations.Deployment
-public import Operations.DeploymentRequest
-public import Operations.DeploymentStartup
-public import Operations.StartupTransfer
-public import Operations.Discover
-public import Operations.Graph
-public import Operations.GraphOutput
-public import Operations.PreviewReceipt
-public import Operations.GraphRealization
-public import Operations.GraphTrace
-public import Operations.FrameMap
-public import Operations.SpecComments
-public import Operations.FreshGlobal
-public import Operations.Move
-public import Operations.NodeVm
-public import Operations.OperationLog
-public import Operations.OrderedDelivery
-public import Operations.Receipt
-public import Operations.Reference
-public import Operations.RegistrationConfig
-public import Operations.Resolved
-public import Operations.SelectorCandidates
-public import Operations.SelectorCoverage
-public import Operations.SelectorOutput
-public import Operations.SelectorReadback
-public import Operations.SelectorRealization
-public import Operations.SelectorResolution
-public import Operations.SelectorSpecTree
-public import Operations.UnitTrace
-public import Hash.Sha256.Fast
-public import Hash.Sha256.Hex
-public import EsmSplit.CoreJS.ConstructedOutput
-public import EsmSplit.ESTreeUnits
-public import EsmSplit.ModuleFiles
+import Operations.Reporting.Guarantee
+import Operations.Cli.Args
+import Operations.Schedule.Report
+import Operations.Deployment.Basic
+import Operations.Deployment.Request
+import Operations.Deployment.Startup
+import Operations.Startup.Transfer
+import Operations.Discover
+import Operations.Graph
+import Operations.Graph.Output
+import Operations.PreviewReceipt
+import Operations.Graph.Realization
+import Operations.Graph.Trace
+import Operations.Application.Publish
+import Operations.SpecComments
+import Operations.FreshGlobal
+import Operations.Move
+import Operations.NodeVm
+import Operations.Request.Parse
+import Operations.Ordered.Delivery
+import Operations.Receipt
+import Operations.Reference
+import Operations.Registration.Config
+import Operations.Resolved
+import Operations.Selector.Candidates
+import Operations.Selector.Coverage
+import Operations.Selector.Output
+import Operations.Selector.Readback
+import Operations.Selector.Realization
+import Operations.Selector.Resolution
+import Operations.Selector.SpecTree
+import Operations.UnitTrace
+import Hash.Sha256.Fast
+import Hash.Sha256.Hex
+import EsmSplit.ESTreeUnits
+import EsmSplit.ModuleFiles
 
 public section
 
@@ -43,9 +44,6 @@ open EsmSplit.ModuleFiles
 open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
-
-private def verdict (status : String) (fields : List (String × Json)) : Json :=
-  Json.mkObj (("status", .str status) :: fields)
 
 /-- The module name of a dependency-free input at path `name`: its first operation's module.
 An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
@@ -62,38 +60,6 @@ private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α 
   | .error refused => do
     refusal.set (some refused)
     throw (IO.userError (toString refused))
-
-/-- Pair the levels of the accepted operations with their numbers. -/
-private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
-  (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
-
-/-- What an accepted move or batch proved, and how much of it the reference run covers. -/
-private structure Proved where
-  operation : Nat
-  strength : Strength
-  coverage : Coverage
-
-private def Proved.toJson (p : Proved) : Json :=
-  Json.mkObj [("operation", Lean.toJson p.operation), ("level", .str p.strength.label),
-    ("coverage", .str p.coverage.label)]
-
-/-- The verdict's guarantee report: each accepted move or batch, and the reference run. -/
-private structure Report where
-  strength : Strength
-  proved : List Proved
-  reference : Json
-  startupBlocker : Option String := none
-  allOutcomesFailure : Option AllOutcomesFailure := none
-
-/-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps original display w fuel)
-    (strength : Strength) (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat)
-    (levels : List (Nat × Level)) (world : String) : Report :=
-  { strength, proved := levels.map fun (operation, strength, moves) =>
-      let linked := moves.flatMap ids
-      let complete := linked.length == (moves.map (·.units.length)).sum
-      { operation, strength, coverage := if complete then run.coverage linked else .unknown }
-    reference := run.toJson locate world }
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
 private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : List Nat :=
@@ -363,66 +329,6 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
       return ⟨(⟨state, report, source⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
         fun h => False.elim (partialLog h)⟩
 
-/-- The modules on the ES module linker's depth-first stack at its deepest, entry first
-(the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
-nested modules; the model has no stack limit. -/
-private partial def deepestImportChain (program : CoreJS.Program) : List String :=
-  let rec visit (m : String) (stack : List String) : StateM (Std.HashSet String × List String) Unit := do
-    if (← get).1.contains m then return
-    let stack := m :: stack
-    modify fun (entered, best) => (entered.insert m, if stack.length > best.length then stack else best)
-    for dep in ((program.find m).map (·.imports.map (·.source))).getD [] do
-      visit dep stack
-  ((visit program.entry []).run ({}, [])).2.2.reverse
-
-/-- Refuse an output whose import depth exceeds `limit` (`--max-import-depth`). An emit-time
-check outside the proof: it states a host requirement, not a modeled behavior. -/
-private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except String Unit
-  | none => pure ()
-  | some limit =>
-    let chain := deepestImportChain program
-    if chain.length ≤ limit then pure ()
-    else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
-
-private def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
-    (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
-
-private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
-    (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
-
-private def publish (layout : OutputLayout) (out work : System.FilePath)
-    (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
-    (post : Readback → Except String CoreJS.Program → Prop)
-    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
-        layout.standIns layout.program layout.literalWriter actual →
-      Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
-      (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
-        (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap))) := do
-  let program := layout.program
-  let parts := layout.parts
-  let nodes := layout.nodes
-  IO.ofExcept (checkImportDepth program maxImportDepth)
-  let result ← certifyOutput parts out work
-    (collectConstructorOffsets := frameMap.isSome)
-    fun readback => do
-      let files := layout.restoredFiles readback
-      let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
-        let raw := layout.physical absentKeys emptyMap files
-        let ⟨actual, read⟩ ← GraphRealization.verifyDecode readback raw layout.standIns program layout.literalWriter
-        let ⟨evidence⟩ ← checkReadback readback actual read
-        return ⟨readback, read.writes, (congrArg (post readback) read.finished).mp evidence⟩
-      if verified.isOk then
-        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
-      pure verified
-  IO.ofExcept result
-
 /-- The AST route has no files to reread. A physical result must retain
 the readback of the same checked graph, including for a deployment replay. -/
 private inductive StartupEntry (sink : ReportSink) : Bool → CoreJS.Program → Json → Prop where
@@ -487,7 +393,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink) (inp
       IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
         state.Readback sink.placementOnly actual ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink true layout.program level }) := do
-    let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
+    let ⟨both⟩ ← layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => ((state.Readback sink.placementOnly actual ∧ post actual) ∧ previewPost actual) ∧ selection tree actual)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
@@ -569,36 +475,6 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   publishGraph guarantees graph files out work maxImportDepth
     (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
     (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
-
-/-- A refusal: the operation's number (from 1), its request, why it was
-refused and, for a batch, the implicated moves. -/
-private def refusalJson (refused : LogRefusal) (request : Json) : Json :=
-  Json.mkObj ([("operation", Lean.toJson refused.operation), ("request", request)] ++ refused.refusal.fields)
-
-/-- Validated authored-spec options. -/
-private structure ResolvedArgs where
-  config : String
-  modulesRoot : String
-  modulesManifest : Option System.FilePath := none
-  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
-  chunks : Array String := #[]
-
-/-- Raw command-line options before the input mode has been validated. -/
-private structure RawResolvedArgs where
-  specConfig : Option String := none
-  modulesRoot : Option String := none
-  modulesManifest : Option System.FilePath := none
-  chunks : Array String := #[]
-
-private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
-  let some config := raw.specConfig | throw "expected --spec-config"
-  let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
-  pure {
-    config
-    modulesRoot
-    modulesManifest := raw.modulesManifest
-    chunks := raw.chunks
-  }
 
 /-- Inline policies and empty priorities alone are no-ops on untouched
 dependencies. Every loaded module and import row requires resolution. -/
@@ -875,113 +751,6 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   applyResolved promises name root out work files tree certified.reverse chunkModules
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
-
-private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
-  | "--sequential" :: _ | "--exclude" :: _ => throw "authored specs require one complete batch; edit the spec instead"
-  | "--spec-config" :: file :: rest => do
-    if acc.specConfig.isSome then throw "--spec-config can be specified only once"
-    resolvedArgs { acc with specConfig := some file } rest
-  | "--modules-root" :: dir :: rest => do
-    if acc.modulesRoot.isSome then throw "--modules-root can be specified only once"
-    resolvedArgs { acc with modulesRoot := some dir } rest
-  | "--modules-manifest" :: file :: rest => do
-    if acc.modulesManifest.isSome then throw "--modules-manifest can be specified only once"
-    resolvedArgs { acc with modulesManifest := some file } rest
-  | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
-  | rest => pure (acc, rest)
-
-private def usage : String :=
-  "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
-    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
-    "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
-    "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
-      "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
-      "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
-
-/-- The verdict field listing every host promise in force: the given ones and what they imply. -/
-private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
-  .arr (a.entries.map fun (p, impliedBy) =>
-    Json.mkObj [("id", .str p.id), ("text", .str p.text),
-      ("impliedBy", match impliedBy with | some id => .str id | none => .null)]).toArray
-
-/-- Leading flags. -/
-private structure Flags where
-  placementOnly : Bool := false
-  frameMap : Bool := false
-  reportExchanges : Bool := false
-  standIns : Bool := true
-  keepGoing : Bool := false
-  /-- `--renames=on|off`, for authored selector inputs. -/
-  renames : Option Bool := none
-  host : CoreJS.HostPromises := {}
-  deployment : Option System.FilePath := none
-  freshGlobals : List String := []
-  absentGlobals : List String := []
-  errorRealm : Option CoreJS.ErrorRealmSnapshot := none
-  allowCompilation : Bool := false
-  callback : Option System.FilePath := none
-  /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
-  emptyMap : Bool := false
-  /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
-  maxImportDepth : Option Nat := none
-  /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
-  referenceBudgetMs : UInt32 := 20000
-
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
-`--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
-private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
-  | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
-  | "--frame-map" :: rest => flags { acc with frameMap := true } rest
-  | "--report-exchanges" :: rest => flags { acc with reportExchanges := true } rest
-  | "--lower-all" :: rest => flags { acc with standIns := false } rest
-  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
-  | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
-  | "--renames=on" :: rest => flags { acc with renames := some true } rest
-  | "--renames=off" :: rest => flags { acc with renames := some false } rest
-  | "--host-promise" :: id :: rest => do
-    flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
-  | "--reference-string-compilation" :: rest => do
-    if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
-    flags { acc with allowCompilation := true } rest
-  | "--reference-absent-global" :: name :: rest => do
-    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
-    if acc.absentGlobals.contains name then throw "duplicate absent global name"
-    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
-  | "--reference-fresh-global" :: key :: rest => do
-    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
-    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
-    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
-  | "--reference-error-realm" :: name :: rest => do
-    if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
-    let snapshot ← match name with
-      | "node" => pure CoreJS.ErrorRealmSnapshot.node
-      | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
-      | _ => throw "expected --reference-error-realm node or standard"
-    flags { acc with errorRealm := some snapshot } rest
-  | "--callback-registration" :: file :: rest => do
-    if acc.callback.isSome then throw "--callback-registration can be specified only once"
-    flags { acc with callback := some file } rest
-  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
-  | "--deployment" :: file :: rest => do
-    if acc.deployment.isSome then throw "--deployment can be specified only once"
-    flags { acc with deployment := some file } rest
-  | ["--deployment"] => throw "expected --deployment FILE.json"
-  | "--max-import-depth" :: n :: rest => do
-    let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
-    flags { acc with maxImportDepth := some limit } rest
-  | "--reference-budget-ms" :: n :: rest => do
-    let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
-    if h : ms < UInt32.size then
-      flags { acc with referenceBudgetMs := UInt32.ofNatLT ms h } rest
-    else
-      throw s!"--reference-budget-ms exceeds {UInt32.size - 1}: {n}"
-  | arg :: rest =>
-    if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
-    else pure (acc, arg :: rest)
-  | [] => pure (acc, [])
 
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when every operation is accepted, 2 when `--keep-going`

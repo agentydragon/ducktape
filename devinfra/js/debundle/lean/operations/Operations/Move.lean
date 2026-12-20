@@ -2,7 +2,7 @@ module
 
 public import Operations.Request.Operation
 public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.ModuleLocation
+public import EsmSplit.CoreJS.Modules.ModuleLocation
 public import EsmSplit.CoreJS.PrimitiveRhs
 public import EsmSplit.CoreJS.StatementSummary
 public import EsmSplit.CoreJS.Strength

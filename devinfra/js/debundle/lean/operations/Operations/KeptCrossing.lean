@@ -1,7 +1,7 @@
 module
 
 public import Operations.IsolatedInitializer
-public import Operations.MachineExchange
+public import Operations.Machine.Exchange
 
 public section
 

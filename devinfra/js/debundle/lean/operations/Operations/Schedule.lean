@@ -4,29 +4,29 @@ public import Operations.DenseDecision
 public import Operations.JointDecision
 public import Operations.LinkedExchange
 public import Operations.LinkedPivotPlacement
-public import Operations.MachineLiteralScript
-public import Operations.MachineBatch
-public import Operations.MachineCapture
-public import Operations.MachineExchange
-public import Operations.ExchangeTransfer
-public import Operations.MachineRegExp
-public import Operations.MachineSchedule
+public import Operations.Machine.LiteralScript
+public import Operations.Machine.Batch
+public import Operations.Machine.Capture
+public import Operations.Machine.Exchange
+public import Operations.Exchange.Transfer
+public import Operations.Machine.RegExp
+public import Operations.Machine.Schedule
 public import Operations.SeedReadPivot
-public import Operations.OrderedPlacement
+public import Operations.Ordered.Placement
 public import Operations.PrivateThrowAudit
-public import Operations.ProjectedStop
+public import Operations.Projected.Stop
 public import Operations.RotationObservation
 public import Operations.WeakMapMachine
-public import Operations.ScheduleEvidence
+public import Operations.Schedule.Evidence
 public import EsmSplit.CoreJS.LinkedScheduleDifference
-public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Host.HostPromise
+public import EsmSplit.CoreJS.Modules.LinkWorld
 public import EsmSplit.CoreJS.WindowEnvelope
 public import EsmSplit.CoreJS.LocalPivotShape
 public import EsmSplit.CoreJS.PivotInputs
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
-public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 public section
 

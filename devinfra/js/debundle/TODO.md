@@ -18,24 +18,39 @@ a second priority queue.
 
 ### Remaining dispatch order
 
-**First, check publication correctness for plain libraries.** Follow the
-[Operations priorities](lean/operations/PLAN.md#current-priorities). Look for
-accepted splits that change observable effects, extend the [feature ladder](lean/operations/FEATURE_LADDER.md)
-and fix refusals of safe layouts. Rerun the [complete minified workloads](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles),
-including Marked. Verify [Zod recovery](lean/integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-and try an unseen library. Keep [host interaction](lean/operations/PLAN.md#deferred-work)
-separate. Use the [acceptance audit](docs/acceptance_gaps.md) for selector follow-ups.
+1. **Check publication correctness on new inputs.** Compare source and
+   emitted modules in fresh Node processes. Start with live cells, indirect
+   writes, closures, throws and queued jobs. Reduce any accepted difference
+   to a standalone regression. The [trust boundary](lean/operations/debug/plain_trust/README.md)
+   includes parsing and scope resolution shared by both reads.
+2. **Split a previously untested library.** Acorn, Marked and Zod are
+   [existing controls](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+   Use a complete minified entry, a handwritten layout and a public client.
+   Report source ownership separately from certification. Record the first
+   blocker on the unchanged input and reproduce it independently.
+3. **Close the gap between fixtures and publication.** Follow the
+   [Operations priorities](lean/operations/PLAN.md#current-priorities) for
+   staged verification, exchange checks and evidence for a finite caller.
+   Grow the [feature ladder](lean/operations/FEATURE_LADDER.md#safe-layouts-still-to-certify)
+   with a nearby unsafe control for each safe layout.
+4. **Explain resource limits at the failing operation.** The
+   [CLI](lean/operations/README.md#certified-startup) distinguishes an
+   export mismatch, a missing proof, a source stop and exhausted machine
+   fuel or time. Some internal limits still appear as missing semantics.
+   For example, [string replacement](lean/EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean)
+   reports its work limit through a model stop. Preserve the source range,
+   operation and exhausted resource through the verdict.
 
-**Explain refusals.** A long replacement template and an unsupported pattern
-can both produce `unimplemented host function String.prototype.replace`.
-Preserve the reason at the failing check and identify the source operation.
-Distinguish an exhausted bound from missing semantics and a missing proof
-of safe reordering. A refusal alone does not imply a move is unsafe.
+Keep [host interaction](lean/operations/PLAN.md#deferred-work) separate.
+Use the [acceptance audit](docs/acceptance_gaps.md) as a historical
+inventory and verify each candidate against the current implementation.
 
-1. **Excalidraw smoke coverage.** Exercise post-startup locale, font-subsetting
-   and file-system imports. Capture a representative editor state with
-   `VisualPage.capture()` for PR review. See the [public corpus and current
-   browser checks](excalidraw/README.md).
+### Browser follow-up
+
+**Excalidraw smoke coverage.** Exercise post-startup locale, font-subsetting
+and file-system imports. Capture a representative editor state with
+`VisualPage.capture()` for PR review. See the [public corpus and current
+browser checks](excalidraw/README.md).
 
 ### Selector outcome diagnostics
 

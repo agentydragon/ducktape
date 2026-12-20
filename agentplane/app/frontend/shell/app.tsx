@@ -18,6 +18,8 @@ import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { VolumesPage } from "../sandboxes/volumes";
 import { SandboxList } from "../sandboxes/list";
+import { AuthoredRoute, ThreadIndex } from "../sessions/authored";
+import { pendingThread, threadPath } from "../sessions/authored_client";
 import { ThreadPage } from "../sessions/page";
 import { Settings, type SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
@@ -76,7 +78,10 @@ export function SandboxRoute(): JSX.Element {
       key={name}
       name={name}
       onBack={() => void navigate("/sandboxes")}
-      onOpenThread={(threadId) => void navigate(`/threads/${encodeURIComponent(threadId)}`)}
+      onOpenThread={(threadId) => {
+        const pending = sessionStorage.getItem(pendingThread(threadId));
+        void navigate(pending ? threadPath(pending, threadId) : "/threads/" + encodeURIComponent(threadId));
+      }}
     />
   );
 }
@@ -161,6 +166,8 @@ function AppRoutes(): JSX.Element {
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
       <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+      <Route path="/t" element={<ThreadIndex />} />
+      <Route path="/t/:id" element={<AuthoredRoute />} />
       <Route path="/threads/:threadId" element={<ThreadRoute settingsOpen={settingsTab !== null} />} />
       <Route path="*" element={<Home />} />
     </Routes>

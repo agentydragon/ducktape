@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.JobObservation
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Observation.JobObservation
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Request.Allocation
 
 @[expose] public section

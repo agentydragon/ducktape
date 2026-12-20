@@ -1,7 +1,7 @@
 module
 
 public import Operations.BatchSelection
-public import Operations.SelectorReadback
+public import Operations.Selector.Readback
 
 public section
 namespace EsmSplit.Approaches.Operations.PreferredChoice

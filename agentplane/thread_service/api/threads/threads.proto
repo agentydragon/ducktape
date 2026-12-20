@@ -3,18 +3,31 @@ syntax = "proto3";
 package agentplane.thread_service.api.threads;
 
 import "agentplane/proto/identity.proto";
+import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb";
 
 service ThreadService {
-  rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
+  rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
+    option (google.api.http) = {post: "/v1/threads" body: "*"};
+  }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
-  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
-  rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse);
-  rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse);
-  rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse);
-  rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse);
+  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
+    option (google.api.http) = {get: "/v1/threads"};
+  }
+  rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
+    option (google.api.http) = {get: "/v1/threads/{thread_id}"};
+  }
+  rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
+    option (google.api.http) = {get: "/v1/threads/{thread_id}/messages/{message_id}"};
+  }
+  rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
+    option (google.api.http) = {post: "/v1/threads/{thread_id}/messages" body: "*"};
+  }
+  rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
+    option (google.api.http) = {post: "/v1/threads/{thread_id}/messages/{message_id}:edit" body: "*"};
+  }
   rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse);
 }
 

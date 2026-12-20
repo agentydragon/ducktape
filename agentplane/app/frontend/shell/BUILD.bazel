@@ -129,6 +129,8 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:list",
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sandboxes:sandbox_page",
+        "//agentplane/app/frontend/sessions:authored",
+        "//agentplane/app/frontend/sessions:authored_client",
         "//agentplane/app/frontend/sessions:draft_presence",
         "//agentplane/app/frontend/sessions:home",
         "//agentplane/app/frontend/sessions:live",

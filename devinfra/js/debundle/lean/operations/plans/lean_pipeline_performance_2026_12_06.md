@@ -165,7 +165,7 @@ another; measure each change on the actual workload with output comparison.
    candidate. Reusing linked scopes across candidates is outside this change.
    Neither workload showed an isolated speedup.
 2. **Reuse selector projections for unsplit statements — implemented.**
-   [`sourceContext`](../Operations/SelectorCandidates.lean) reuses the
+   [`sourceContext`](../Operations/Selector/Candidates.lean) reuses the
    statement projection and its features for an unchanged unit. Split
    declarators still get their own projections, and the two indexes retain
    their own positions. Tana used less CPU in all five rounds.

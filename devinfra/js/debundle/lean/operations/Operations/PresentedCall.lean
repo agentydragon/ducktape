@@ -1,8 +1,8 @@
 module
 
-public import Operations.CallablePromotion
-public import Operations.DisplayWriter
-public import Operations.SourcePresentation
+public import Operations.Callable.Promotion
+public import Operations.Display.Writer
+public import Operations.Source.Presentation
 
 public section
 

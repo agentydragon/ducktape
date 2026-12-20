@@ -309,3 +309,28 @@ def cleanup_namespaces() -> list[str]:
     return sorted(
         {"haku-sandbox", "haku-console", "ducktape-flux", *(NAMESPACE_DIAGNOSTICS.keys() - {"agentplane-staging"})}
     )
+
+
+def bind_accounts(scope: Construct, namespace: str, accounts: dict[str, Sequence[KubernetesGrant]]) -> None:
+    """Own a single binding per role and scope, independent of any agent's lifetime."""
+    holders: defaultdict[KubernetesGrant, list[k8s.Subject]] = defaultdict(list)
+    for account, grants in sorted(accounts.items()):
+        subject = Subject("ServiceAccount", account, namespace).k8s()
+        for grant in dict.fromkeys(grants):
+            holders[grant].append(subject)
+    for grant, subjects in holders.items():
+        ref = grant.role_ref
+        role = k8s.RoleRef(api_group=RBAC_GROUP, kind=ref.kind, name=ref.name)
+        name = f"agentplane-accounts-{ref.name}"
+        if isinstance(grant, RoleBindingGrant):
+            k8s.KubeRoleBinding(
+                scope,
+                f"{grant.namespace}-{name}",
+                metadata=k8s.ObjectMeta(name=name, namespace=grant.namespace),
+                role_ref=role,
+                subjects=subjects,
+            )
+        else:
+            k8s.KubeClusterRoleBinding(
+                scope, name, metadata=k8s.ObjectMeta(name=name), role_ref=role, subjects=subjects
+            )

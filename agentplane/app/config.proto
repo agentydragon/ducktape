@@ -120,6 +120,7 @@ message Settings {
     (buf.validate.field).string.pattern = "\\S"
   ];
   // Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  ThreadServicePeer thread_service = 49;
   EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
   string policy_service_target = 20 [
     (buf.validate.field).required = true,
@@ -227,6 +228,16 @@ message ActionFederation {
 }
 
 // The Sandbox Controller's EnvironmentService, reached with the app SVID.
+message ThreadServicePeer {
+  option (buf.validate.message).cel = {
+    id: "thread_service.peers"
+    message: "thread_service must present the App SVID to Threads"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/threads' && this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  string target = 1 [(buf.validate.field).required = true];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
 message EnvironmentServicePeer {
   option (buf.validate.message).cel = {
     id: "environment_service.server_uri"

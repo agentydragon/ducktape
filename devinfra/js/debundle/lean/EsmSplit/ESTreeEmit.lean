@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Modules.ModuleInput
 public import EsmSplit.CoreJS.Syntax
 public import EsmSplit.ESTree.ClassSelf
 public import EsmSplit.ESTree.Map

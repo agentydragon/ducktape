@@ -370,9 +370,7 @@ def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) 
 
 
 def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:
-    """No rendered binding names an account or its namespace, so beyond what every ServiceAccount
-    holds, an account's RoleBindings are what the Policy Controller expands its grants' role sets
-    to (`test_identity_catalog` checks it may bind each)."""
+    """Direct and group permissions must equal the previous account grants."""
     accounts = [
         doc["metadata"]["name"]
         for doc in rendering.resources
@@ -387,7 +385,7 @@ def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:
                 ("Group", f"system:serviceaccounts:{_ACCOUNTS_NAMESPACE}", ""),
             }
         )
-        assert direct == set(), name
+        assert direct == rendering.rbac.bound(rendering.rbac.account_roles(_ACCOUNTS_NAMESPACE, name)), name
 
 
 def test_rule_coverage_is_not_role_name_equality() -> None:
@@ -474,6 +472,15 @@ def test_aggregation_is_not_silently_ignored() -> None:
     )
     with pytest.raises(AssertionError, match="aggregated"):
         rbac.rules("ClusterRole", "aggregate", None)
+
+
+def test_static_bindings_match_live_grant_catalog(rendering: Rendering) -> None:
+    for grant in rendering.rbac.grants:
+        account = grant["serviceAccount"]
+        namespace, name = account["namespace"], account["name"]
+        assert rendering.rbac.native_account_roles(namespace, name) == rendering.rbac.account_roles(namespace, name), (
+            name
+        )
 
 
 if __name__ == "__main__":

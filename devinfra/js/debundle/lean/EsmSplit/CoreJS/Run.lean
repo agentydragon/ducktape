@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.FromESTree
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Lowering.FromESTree
+public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.ShowVal
 public import EsmSplit.ESTreeUnits

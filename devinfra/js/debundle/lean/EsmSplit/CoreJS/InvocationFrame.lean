@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.AsyncPrefixFrame
 public import EsmSplit.CoreJS.BindingFrame
 public import EsmSplit.CoreJS.CallDispatch
-public import EsmSplit.CoreJS.HostFrame
+public import EsmSplit.CoreJS.Host.HostFrame
 public import EsmSplit.CoreJS.Request.Call
 public import EsmSplit.CoreJS.Request.Property
 import EsmSplit.CoreJS.KeyLookup

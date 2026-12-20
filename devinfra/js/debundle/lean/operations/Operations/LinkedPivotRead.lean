@@ -1,9 +1,9 @@
 module
 
-public import Operations.MachineDeclaration
-public import Operations.MachineReadWindow
-public import Operations.MachineRegion
-public import EsmSplit.CoreJS.LinkedPivotStructure
+public import Operations.Machine.Declaration
+public import Operations.Machine.ReadWindow
+public import Operations.Machine.Region
+public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 
 public section
 

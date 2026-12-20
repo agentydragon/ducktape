@@ -1,7 +1,7 @@
 module
 
 public import Operations.EarlierMove
-public import Operations.ProjectedSchedule
+public import Operations.Projected.Schedule
 
 public section
 
