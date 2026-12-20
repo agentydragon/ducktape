@@ -3385,6 +3385,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_collection_site",
+    srcs = ["EsmSplit/CoreJS/CollectionSite.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_program_link",
+        ":corejs_runtime_ecmascript_collections",
+    ],
+)
+
+lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     module_system = True,
@@ -3510,7 +3520,7 @@ executable_test(
     src = "EsmSplit/CoreJS/LinkedPivotIntrinsicTest.lean",
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_check",
+        ":corejs_local_pivot_shape",
         ":corejs_stable_intrinsic_recognition",
     ],
 )
@@ -8376,7 +8386,7 @@ test_runner(
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
-        ":corejs_linked_behavior",
+        ":corejs_checked_link",
         ":corejs_linked_input",
         ":corejs_machine",
         ":estree_units",

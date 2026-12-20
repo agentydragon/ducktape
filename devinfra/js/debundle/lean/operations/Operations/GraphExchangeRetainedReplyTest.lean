@@ -10,7 +10,7 @@ import Operations.NormalExport
 import Operations.LinkedExchange
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input

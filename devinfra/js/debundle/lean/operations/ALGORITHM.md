@@ -104,6 +104,14 @@ whole environment in the frame that will write the reply.
 [The suspension control](Operations/MachineScopeStatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
+The graph and [retry](../RetrierPendingTest.lean)
+fixtures resolve exports through [the linker](../EsmSplit/CoreJS/CheckedLink.lean)
+and compare the cells reached by the machine. Scope and initializer
+controls call [the unit matcher](../EsmSplit/CoreJS/UnitMatch.lean)
+and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [move test](Operations/MoveTest.lean)
+checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
+`new Map()` before and after mutation in the machine trace.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`

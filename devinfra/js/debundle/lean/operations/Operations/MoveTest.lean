@@ -12,9 +12,10 @@ import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
 import Operations.DeploymentStartup
+import EsmSplit.CoreJS.CollectionSite
 import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.StableIntrinsicDescriptor
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
