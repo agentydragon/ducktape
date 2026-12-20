@@ -51,3 +51,17 @@ Verify both endpoints belong to the intended cluster. Never supply URLs on argv.
    successful create/idle/resume, claim reuse and a new revision above the old
    high-water mark. Repeat the verified procedure on staging before removing
    source credentials. Reader queries must use the environment_records schema.
+
+## Retiring the old database
+
+Keep the frozen database through the agreed retention window. Before merging
+retirement, verify the source Database resource has reclaim policy retain,
+all grant Jobs succeeded, no source connections remain, and every replica
+uses the Sessions credential. Restore a post-switch backup in isolation:
+verify both migration histories, record counts and revision allocation,
+and exercise template lookup, claim reuse and watch reconnect. Record the
+restore point and results with the rollout.
+
+Retirement removes provisioning, grant Jobs and the source secret. Confirm
+both former roles are NOLOGIN and the retained archive is inaccessible to
+the reader. Physical deletion requires a separate archive disposal decision.

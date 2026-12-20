@@ -86,7 +86,7 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    retire_environment_shadow: bool = False
+    retire_environment_database: bool = False
     database_reader: Mapping[Database, tuple[str, ...]] | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
@@ -105,6 +105,8 @@ class Db(Construct):
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
         databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        if props.retire_environment_database:
+            databases.remove(Database.ENVIRONMENTS)
         roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
@@ -112,14 +114,14 @@ class Db(Construct):
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.retire_environment_shadow or props.database_reader is not None:
+        if props.retire_environment_database or props.database_reader is not None:
             grant_network_policy(self, cluster)
-        if props.retire_environment_shadow:
-            # Keep a NOLOGIN tombstone while the owner revokes existing grants.
-            auxiliary_roles.append(
-                ClusterSpecManagedRoles(name=SHADOW_ROLE, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
+        if props.retire_environment_database:
+            # Retain ownership of the frozen archive without issuing login credentials.
+            auxiliary_roles.extend(
+                ClusterSpecManagedRoles(name=name, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
+                for name in (SHADOW_ROLE, Database.ENVIRONMENTS)
             )
-            grant_job(self, cluster=cluster, database=Database.ENVIRONMENTS, role=SHADOW_ROLE, tables=())
         if props.database_reader is not None:
             _role_credentials(
                 self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
@@ -137,9 +139,9 @@ class Db(Construct):
                     self,
                     cluster=cluster,
                     database=database,
-                    tables=() if database == Database.ENVIRONMENTS else props.database_reader[database],
+                    tables=props.database_reader[database],
                     records=props.database_reader[Database.ENVIRONMENTS]
-                    if database == Database.SESSION_DISPATCHER
+                    if props.retire_environment_database and database == Database.SESSION_DISPATCHER
                     else (),
                 )
         if props.http_body_monitor:
@@ -265,8 +267,8 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds the Identity records, and the Environments database will
-                # hold the Sandbox records.
+                # Controller's database holds Identity records. Preserve both locations for Sandbox
+                # records throughout the database move.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
                     if role
