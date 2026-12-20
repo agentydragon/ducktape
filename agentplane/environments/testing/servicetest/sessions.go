@@ -2,6 +2,7 @@ package servicetest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -17,10 +18,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Sessions serves production EnvironmentService handlers over TLS to the exact Sessions service SVID with the roles
-// deployment grants the Session Dispatcher: service reader and wake executor. Identities resolve through policy, the
-// PolicyService of namespace; wakeServiceCallers are the services whose automatic wake Environments accepts.
-func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture, records Records, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
+// ControlPlane exposes the same Environment handlers over the embedded Sessions
+// capability and the external listener, backed by the same records and policy.
+type ControlPlane struct {
+	Sessions environmentservice.Sessions
+	App      environmentpb.EnvironmentServiceClient
+	Remote   environmentpb.EnvironmentServiceClient
+}
+
+func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture, records Records, wakeServiceCallers []string) ControlPlane {
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
@@ -42,8 +48,12 @@ func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
+	connection := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}, peertls.SessionsURI)
-	return environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.SessionsURI))
+	}, peertls.SessionsURI, peertls.AppURI)
+	return ControlPlane{
+		Sessions: environmentservice.NewSessions(service, methods, 5*time.Second),
+		App:      environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI)),
+		Remote:   environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.SessionsURI)),
+	}
 }
