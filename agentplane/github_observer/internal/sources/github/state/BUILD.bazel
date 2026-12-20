@@ -13,6 +13,7 @@ go_library(
         "ingest.go",
         "lock_metrics.go",
         "mergeability.go",
+        "nudge.go",
         "pr.go",
         "reconcile.go",
         "refresh_health.go",

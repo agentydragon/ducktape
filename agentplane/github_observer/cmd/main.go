@@ -137,6 +137,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: s.GetGithub()}
 	providers := map[string]sources.Provider{}
 	var webhookHandler http.Handler
+	hints := &hintServer{}
 	if c.githubEnabled() {
 		if publisher.Mode == "app" {
 			if err := githubFanout.CatchUp(ctx, int64(app.GetAppId())); err != nil {
@@ -150,6 +151,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
 			durations.AppMergeabilityRecheck(app),
 			publisher)
+		hints.state, hints.appID = sharedState, int64(app.GetAppId())
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app, durations.SourceFailureRetry(s))
 		if err != nil {
 			return err
@@ -173,6 +175,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	methods[readspb.GitHubReads_GetRepositoryVisibility_FullMethodName] = reads
+	methods[readspb.GitHubHints_Nudge_FullMethodName] = reads
 	visibility, err := publicrepo.NewVisibility(publicrepo.GitHubAPIBaseURL)
 	if err != nil {
 		return err
@@ -190,6 +193,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
 	healthpb.RegisterHealthServer(grpcServer, health)
+	readspb.RegisterGitHubHintsServer(grpcServer, hints)
 	readspb.RegisterGitHubReadsServer(grpcServer, &publicrepo.Server{Visibility: visibility})
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
