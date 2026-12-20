@@ -209,6 +209,8 @@ func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequi
 	for _, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
 			switch binding.Kind {
+			case catalog.Threads:
+				needs.Threads = true
 			case catalog.History:
 				needs.History = true
 			case catalog.SessionDispatcher:
@@ -240,6 +242,7 @@ func (c *config) validateSessionDelegation() error {
 	needs := c.delegatedPeerRequirements()
 	return requirePeers("the service Actions and orchestration caller_identity profiles",
 		calledPeer{"session_delegation_dispatcher", c.settings.GetSessionDelegationDispatcher(), needs.Dispatcher},
+		calledPeer{"thread_service", c.settings.GetThreadService(), needs.Threads},
 		calledPeer{"session_delegation_history", c.settings.GetSessionDelegationHistory(), needs.History},
 	)
 }

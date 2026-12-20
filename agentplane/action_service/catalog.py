@@ -28,6 +28,7 @@ SERVICE_PROFILE_PEERS_BY_GROUP = {
             )
         },
     },
+    "threads": {name: set() for name in ("read_thread", "read_message", "post_message", "edit_message")},
     "history": {
         name: {"session_service_history"}
         for name in ("get_session_summary", "read_session_events", "read_turns", "wait_for_turn")
@@ -38,6 +39,7 @@ SERVICE_PROFILE_PEERS_BY_GROUP = {
 EXECUTOR_KIND_BY_GROUP = {
     "environments": executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENTS,
     "sessions": executor_kind_pb2.EXECUTOR_KIND_SESSION_DISPATCHER,
+    "threads": executor_kind_pb2.EXECUTOR_KIND_THREADS,
     "history": executor_kind_pb2.EXECUTOR_KIND_HISTORY,
 }
 
