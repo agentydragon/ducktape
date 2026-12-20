@@ -194,8 +194,8 @@ type SandboxTargets struct {
 	InboxTags []string `json:"inboxTags,omitempty" proto:"3"`
 }
 
-// SandboxTarget matches every supplied field. Legacy name-only targets follow replacements.
-// +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a Sandbox UID or legacy name."
+// SandboxTarget requires a UID. A supplied name must also match.
+// +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify a Sandbox UID."
 type SandboxTarget struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty" proto:"1"`
@@ -204,21 +204,21 @@ type SandboxTarget struct {
 	UID types.UID `json:"uid,omitempty" proto:"2"`
 }
 
-// Valid rejects an unconstrained reference. Name-only targets are legacy dynamic selectors.
+// Valid rejects unpinned targets.
 func (t SandboxTarget) Valid() bool {
-	return t.Name != "" || t.UID != ""
+	return t.UID != "" && t.UID != UnresolvedCredentialUID
 }
 
 // Matches keeps both constraints on previously issued name-and-UID grants.
 func (t SandboxTarget) Matches(name string, uid types.UID) bool {
-	return t.Valid() && (t.Name == "" || t.Name == name) && (t.UID == "" || t.UID == uid)
+	return t.Valid() && (t.Name == "" || t.Name == name) && t.UID == uid
 }
 
 // EnvironmentSelector matches a Sandbox when every field it names matches. Rules match when any
 // one of their selectors matches.
 // +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name a Sandbox or a bound Identity."
 type EnvironmentSelector struct {
-	// Sandbox matches one Sandbox by UID or legacy name.
+	// Sandbox matches one Sandbox by UID.
 	Sandbox *SandboxTarget `json:"sandbox,omitempty" proto:"1"`
 	// BoundIdentity matches a Sandbox whose spec.identity names this Identity when the rule is checked.
 	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty" proto:"2"`

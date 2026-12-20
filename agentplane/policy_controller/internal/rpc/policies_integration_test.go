@@ -139,8 +139,8 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	check := func(set *policypb.PolicySet, want string) {
 		t.Helper()
-		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity().GetUid(); got != want {
-			t.Fatalf("bound UID = %q, want %q", got, want)
+		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want || got.GetName() != "" {
+			t.Fatalf("bound Identity = %v, want only UID %q", got, want)
 		}
 	}
 	check(created.GetPolicySet(), uid)
@@ -150,16 +150,13 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	replacement := create()
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
 	spec.Rules[0].Operations = []string{"resume"}
-	changed, err := f.provider.UpdatePolicySet(ctx, update)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(changed.GetPolicySet(), uid)
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "name-only edit cannot adopt the replacement", err, codes.FailedPrecondition)
 	bound.Uid = uid
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "stale explicit target", err, codes.NotFound)
 	bound.Uid = replacement
-	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	changed, err := f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}

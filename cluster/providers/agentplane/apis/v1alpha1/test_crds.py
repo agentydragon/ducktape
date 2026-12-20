@@ -217,10 +217,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         action("github_repository", owner="owner", repository="repo"),
         action("github_public_repository"),
         action("home_assistant_entity_control", entities={"light.office": ["turn_on"]}),
-        inbox({"sandboxes": [{"name": "coordinator"}, pinned]}),
+        inbox({"sandboxes": [pinned]}),
         inbox({"allSandboxes": True}),
-        inbox({"inboxTags": ["test-group"], "sandboxes": [{"name": "coordinator"}]}),
-        environment([{"sandbox": {"name": "worker"}}]),
+        inbox({"inboxTags": ["test-group"], "sandboxes": [pinned]}),
         environment(
             [
                 {
@@ -237,7 +236,7 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         environment(
             [{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["read", "resume", "bind_session"]
         ),
-        environment([{"sandbox": {"name": "worker"}}, {"boundIdentity": {"self": True}}]),
+        environment([{"sandbox": pinned}, {"boundIdentity": {"self": True}}]),
     )
     for index, rule in enumerate(rules):
         created = await create(f"policy-{index}", rule)
@@ -269,6 +268,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         inbox({"allSandboxes": False}),
         inbox({"inboxTags": []}),
         inbox({"inboxTags": [""]}),
+        inbox({"sandboxes": [{"name": "coordinator"}]}),
+        environment([{"sandbox": {"name": "worker"}}]),
         inbox({"sandboxes": [{"name": "dev-1", "uid": "dev-1"}]}),
         inbox({"allSandboxes": True}, hosts=["api.example.com"]),
         {"type": "session_inbox_access", "operations": ["read_transcript"], "targets": {"allSandboxes": True}},

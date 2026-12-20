@@ -319,41 +319,17 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	return nil
 }
 
-// pinEnvironmentIdentities resolves new targets under the policy writer lock.
-// A name-only edit must never grant a same-name replacement. Require an
-// explicit UID if the previous selector was unpinned or ambiguous.
+// Names are authoring inputs. Never infer an existing rule's Identity
+// from a name after its original target has been replaced.
 func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicySetSpec) error {
-	prior := map[string]string{}
-	var unnamed bool
-	if previous != nil {
-		for _, rule := range previous.Rules {
-			for _, selector := range rule.Environments {
-				if b := selector.BoundIdentity; b != nil && !b.Self {
-					if b.Name == "" {
-						unnamed = true
-						continue
-					}
-					if uid, seen := prior[b.Name]; seen && uid != b.UID {
-						prior[b.Name] = ""
-					} else {
-						prior[b.Name] = b.UID
-					}
-				}
-			}
-		}
-	}
 	for _, rule := range spec.Rules {
 		for _, selector := range rule.Environments {
 			b := selector.BoundIdentity
 			if b == nil || b.Self {
 				continue
 			}
-			if uid, seen := prior[b.Name]; (seen || unnamed) && b.UID == "" {
-				if uid == "" {
-					return status.Errorf(codes.FailedPrecondition, "specify the bound Identity UID for %q", b.Name)
-				}
-				b.UID = uid
-				continue
+			if previous != nil && b.UID == "" {
+				return status.Error(codes.FailedPrecondition, "supply the bound Identity UID explicitly")
 			}
 			expected := uuid.Nil
 			if b.UID != "" {
@@ -373,7 +349,7 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 			if err != nil {
 				return err
 			}
-			b.UID = uid.String()
+			b.Name, b.UID = "", uid.String()
 		}
 	}
 	return nil
