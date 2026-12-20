@@ -837,7 +837,7 @@ settles it, including shared input confirmations and lifecycle effects.
 
 ## Notification diagnostics
 
-The Notifications drawer follows the Notification Service's generated Session-addressed inbox,
+The Notifications drawer follows the Session Dispatcher's generated Session-addressed inbox,
 entry-summary and subscription watches for the loaded Threads. The app authenticates the browser
 operator and proxies each generated gRPC/HTTP route with the app's service SVID. The
 browser consumes generated protobuf types. Summaries include the first 100 retained unacknowledged

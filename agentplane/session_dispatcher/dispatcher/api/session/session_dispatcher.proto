@@ -156,7 +156,7 @@ service SessionDispatcher {
   rpc DeliverProviderObservation(DeliverProviderObservationRequest) returns (DeliverProviderObservationResponse) {}
 
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
-  // Event appends are for Dispatcher service callers (the Notification Service) and carry the provenance
+  // Event appends are for Dispatcher service callers (GitHub Observer and Actions) and carry the provenance
   // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with

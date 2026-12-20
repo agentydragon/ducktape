@@ -22,7 +22,7 @@ import "agentplane/proto/identity.proto";
 // An Identity caller is admitted while a live PolicyBinding names that Identity incarnation, and acts as that
 // incarnation: it owns the requests it submits, and a later Identity of the same name owns none of them. A workload
 // acts for its own Identity and sees only the requests that Identity submitted, whichever Pod or external
-// Connection submitted them. The exception is a service reader (the Notification Service's service SVID): it may
+// Connection submitted them. The exception is a service reader with an explicit service SVID grant: it may
 // list, get, watch and read the events of every caller's requests. An operator's bearer is the OIDC token the
 // integration app forwards for the operator, verified as for `OperatorActionService`. An operator reads every
 // caller's requests and also sees what a workload is not shown, `McpHealth.detail` and the binding diagnostics of

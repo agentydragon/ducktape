@@ -1,4 +1,4 @@
-"""Run the production Notification service against a caller-owned database."""
+"""Run the production GitHub Observer against a caller-owned database."""
 
 from __future__ import annotations
 

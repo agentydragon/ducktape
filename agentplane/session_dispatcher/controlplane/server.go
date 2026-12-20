@@ -269,7 +269,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	providers, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI, peertls.ThreadsURI})
+	providers, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.NotificationsURI, peertls.ActionsURI, peertls.ThreadsURI})
 	if err != nil {
 		return err
 	}
