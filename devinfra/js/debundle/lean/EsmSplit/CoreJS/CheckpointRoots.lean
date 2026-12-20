@@ -15,6 +15,30 @@ structure CheckpointRoots {W : World} (A : HeapNode → Prop) (s : State W) : Pr
 
 variable {W : World} {A : HeapNode → Prop} {s : State W} {hidden : Addr}
 
+/-- Only the selected handler, the capability and the argument are
+retained when a reaction becomes a job. -/
+theorem PromiseReaction.job_safe {reaction : PromiseReaction} {value : Val}
+    (stored : ∀ node ∈ reaction.nodes, A node) (safe : SafeVal A value) (kind : ReactionType) :
+    ∀ node ∈ (reaction.job kind value).nodes, A node := by
+  intro node edge
+  simp only [PromiseReaction.job, Job.nodes, List.mem_append] at edge
+  rcases edge with retained | argument
+  · apply stored
+    simp only [PromiseReaction.nodes, List.mem_append]
+    cases kind
+    · exact Or.inl retained
+    · exact Or.imp Or.inl id retained
+  · exact safe node argument
+
+/-- Batch insertion retains all old jobs and only adds the supplied roots. -/
+theorem CheckpointRoots.append (roots : CheckpointRoots A s) (jobs : List Job)
+    (safe : ∀ job ∈ jobs, ∀ node ∈ job.nodes, A node) :
+    CheckpointRoots A {s with jobs := s.jobs ++ jobs.toArray} := by
+  refine ⟨?_,roots.errors⟩
+  intro job mem
+  have member : job ∈ s.jobs ∨ job ∈ jobs := by simpa using mem
+  exact member.elim (roots.queued job) (safe job)
+
 /-- A host enqueue retains only the decoded callback. Recover its roots
 from the incoming handle table, before dispatching any pending work. -/
 theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback reply t}
@@ -25,13 +49,7 @@ theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback rep
   case inr => simp [perform, M.bind_apply, stopped] at ran
   simp only [perform, M.bind_apply, decoded] at ran
   cases ran
-  refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
-  intro job mem
-  change job ∈ s.jobs ++ [Job.microtask v].toArray at mem
-  have member : job ∈ s.jobs ∨ job = Job.microtask v := by simpa using mem
-  rcases member with old | rfl
-  · exact roots.queued job old
-  · exact safe
+  exact ⟨roots.append [.microtask v] (by simpa [Job.nodes, SafeVal] using safe),access.withCheckpoint _ _⟩
 
 /-- Dispatch removes the head before the handler starts. All other
 roots, including earlier reports, are still admitted. -/

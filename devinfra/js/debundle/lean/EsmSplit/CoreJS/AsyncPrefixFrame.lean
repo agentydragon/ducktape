@@ -61,24 +61,13 @@ theorem settlePending_roots {s : State W} {cells A promise obj reactions value}
     (safe : SafeVal A value) (reject : Bool) :
     (settlePending promise reactions reject value s).StateOutcome (CheckpointRoots A) := by
   let kind : ReactionType := if reject then .reject else .fulfill
-  refine ⟨?_, roots.errors⟩
-  intro job mem
-  have member : job ∈ s.jobs ∨ job ∈ reactions.map (·.job kind value) := by
-    change job ∈ s.jobs ++ (reactions.map (·.job kind value)).toArray at mem
-    simpa using mem
-  rcases member with old | added
-  · exact roots.queued job old
+  refine ⟨(roots.append (reactions.map (·.job kind value)) ?_).queued, roots.errors⟩
+  intro job added
   obtain ⟨reaction, saved, rfl⟩ := List.mem_map.mp added
+  apply PromiseReaction.job_safe _ safe
   intro node edge
-  simp only [PromiseReaction.job, Job.nodes, List.mem_append] at edge
-  rcases edge with retained | argument
-  · refine access.closed _ _ hp (.obj found (Obj.promise_nodes slot ?_))
-    refine List.mem_flatMap.mpr ⟨reaction, saved, ?_⟩
-    simp only [PromiseReaction.nodes, List.mem_append]
-    cases reject
-    · exact Or.inl retained
-    · exact Or.imp Or.inl id retained
-  · exact safe node argument
+  exact access.closed _ _ hp (.obj found (Obj.promise_nodes slot
+    (List.mem_flatMap.mpr ⟨reaction, saved, edge⟩)))
 
 /-- Failed reads and nonpending slots leave the checkpoint alone. -/
 theorem settle_roots {s : State W} {cells A promise value}
