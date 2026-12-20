@@ -11,7 +11,7 @@ from python.runfiles import Runfiles
 
 def _image_entries() -> dict[str, tarfile.TarInfo]:
     runfiles = Runfiles.CreateOrRaise()
-    entries = {}
+    entries: dict[str, tarfile.TarInfo] = {}
     for layer in ("PACKAGE_LAYER", "LAYOUT_LAYER"):
         with tarfile.open(runfiles.Rlocation(os.environ[layer])) as tar:
             entries |= {posixpath.normpath(entry.name): entry for entry in tar.getmembers()}
