@@ -36,6 +36,7 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -394,6 +395,9 @@ class Actions(Construct):
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,
+                    github_observer=_peer(
+                        github_observer.service(env.namespace), NOTIFICATIONS_URI, _PEER_TIMEOUT_SECONDS
+                    ),
                     session_dispatcher=dispatcher_peer,
                     history_service=history_peer,
                     session_delegation_dispatcher=delegated_dispatcher_peer,
@@ -637,6 +641,7 @@ class Actions(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
+                github_observer.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 *([self.dispatcher.egress()] if dispatcher_egress else []),
                 *([self.history.egress()] if history_egress else []),

@@ -543,8 +543,9 @@ Its effective action-policy view comes from the Action Service's generated `Watc
 response. The Python
 `policies/resources` parser remains in cdk8s policy authoring and Python test support; Python Pydantic
 models are used by test clients, not by the app runtime. Policy resolution and admission remain in the
-Go informer and provider. Staging's network policy admits `api.github.com:443` for the Go provider's
-public-repository lookup.
+Go informer and provider. Actions calls [GitHub Observer](../github_observer/README.md#reads-for-actions)
+over mTLS for anonymous repository visibility. If the peer is missing or cannot confirm public
+visibility, the public-repository rule cannot auto-approve the request.
 
 The end-to-end proof is `//agentplane/system_tests/suites/mcp:test_services`, which creates the set and binding
 for the Sandbox it launches through the Environments `EnvironmentService` (see [the system tests README](../system_tests/README.md))

@@ -19,7 +19,7 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "notifications"
@@ -164,7 +164,7 @@ class GitHubObserver(Construct):
             "network-policy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=endpoint.pods.selector,
-            ingress=[],
+            ingress=[Pods.for_app(namespace=env.namespace, name="actions").admit(endpoint.pod_port)],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),

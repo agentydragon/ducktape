@@ -1181,6 +1181,7 @@ py_test(
         ":conftest",
         ":environment",
         ":environment_service",
+        ":github_observer",
         ":history_service",
         ":mcp_edge",
         ":mounted_settings",

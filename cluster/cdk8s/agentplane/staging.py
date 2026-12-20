@@ -1071,10 +1071,6 @@ def environment() -> Environment:
                 EgressRule.to_fqdns("api.githubcopilot.com", "github.com"),
                 # Claude and Codex publish their public CIMD documents at these origins.
                 EgressRule.to_fqdns("claude.ai", "chatgpt.com"),
-                # `github_public_repository` policies confirm a repository is public with an
-                # unauthenticated Go GitHub REST lookup (agentplane/action_service/internal/admission/policies/visibility.go); no credential
-                # rides this path.
-                EgressRule.to_fqdns("api.github.com"),
                 kubectl_passthrough_mcp.SERVICE.egress(),
                 # Linking probes the Kubernetes MCP server's public URL for its OAuth metadata.
                 cilium.egress_via_gateway("kubectl-passthrough-mcp.allegedly.works"),

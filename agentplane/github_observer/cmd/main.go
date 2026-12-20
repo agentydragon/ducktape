@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
@@ -165,6 +168,15 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	// A worker that stops ends the process, so a ready replica's workers are running.
 	health := probes.New(db, hub)
 	methods := auth.HealthMethods()
+	reads, err := auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		return err
+	}
+	methods[readspb.GitHubReads_GetRepositoryVisibility_FullMethodName] = reads
+	visibility, err := publicrepo.NewVisibility(publicrepo.GitHubAPIBaseURL)
+	if err != nil {
+		return err
+	}
 	serverOptions := append(methods.ServerOptions(options.RequestTimeout), observability.GRPCServerOption())
 	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), peertls.NotificationsURI)
 	if err != nil {
@@ -178,6 +190,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
 	healthpb.RegisterHealthServer(grpcServer, health)
+	readspb.RegisterGitHubReadsServer(grpcServer, &publicrepo.Server{Visibility: visibility})
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 

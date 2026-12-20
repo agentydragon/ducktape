@@ -14,6 +14,34 @@ with the current set, then sends changes and removals. On reconnect the client
 rebuilds the set. Local refreshes keep active follows alive and retry temporary
 failures. Both providers require a Dispatcher with streaming support.
 
+## Reads for Actions
+
+The [GitHubReads RPC](api/reads.proto) admits only the Actions service SVID. For
+`github_public_repository`, Observer asks GitHub anonymously. Concurrent requests for the same
+repository share one in-flight lookup. Each later decision requires fresh evidence. A missing
+peer, timeout, redirect or rate limit leaves the rule unmatched. No installation permissions
+or webhook state can prove public visibility.
+
+The [linked reader](linked/reader.go) runs inside Actions against the MCP connection recorded
+on the approval request. It reads label colors and resolves a branch to one commit before reading
+file baselines. Actions checks the account before and after the read and rechecks the pending
+push receipt before displaying the comparison. A GitHub App installation can see a different
+set of repositories, so it cannot stand in for the operator.
+
+### TODO: Further Actions integration
+
+- [ ] After a successful mutation, have Actions send a best-effort refresh hint to Observer with
+      the repository, affected ref or PR and returned SHA when available. Coalesce duplicates,
+      verify against GitHub, and keep webhook and periodic repair paths for lost or reordered hints.
+      Hint delivery failures must never retry a mutation or change the Action result.
+- [ ] Expose watched PRs, branch heads and commit checks through scoped reads with observation
+      time, revision and freshness. Keep mutation preconditions at execution time.
+- [ ] Define account-scoped delegation before serving private previews remotely. Cover account
+      changes and revocation, and isolate caches and request budgets by credential scope.
+- [ ] Measure anonymous rate limits and share retry budgets across replicas without extending
+      the lifetime of public evidence. Evaluate shared GitHub App authentication and execution
+      separately from approval policy.
+
 ## TODO: Retire the old service name
 
 - [ ] Update the [GitHub client](internal/sources/github/client/client.go), [process fixture](testing/notification_process.py)

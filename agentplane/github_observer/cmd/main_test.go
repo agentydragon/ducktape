@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -59,7 +61,8 @@ var acceptanceWorkloads *acceptanceWorkloadSet
 
 // running is a served GitHub Observer over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
-	health healthpb.HealthClient
+	health  healthpb.HealthClient
+	callers grpcmethods.Connections
 	// url is the service's HTTP listener base URL, used for the signed GitHub webhook.
 	url        string
 	rpcAddress string
@@ -158,11 +161,13 @@ func restart(t *testing.T, tune func(*config)) running {
 	healthConnection := anonymous
 	if ca != nil {
 		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.NotificationsURI)
+		calls["actions"] = ca.Connect(t, address, peertls.ActionsURI, peertls.NotificationsURI)
 		calls[sandboxName] = healthConnection
 		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI)
 	}
 	return running{
-		health: healthpb.NewHealthClient(healthConnection),
+		health:  healthpb.NewHealthClient(healthConnection),
+		callers: calls,
 
 		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, stop: server.Stop,
 	}
@@ -280,5 +285,23 @@ func TestOnlyConfiguredGitHubServesTheSignedWebhookBesideGRPC(t *testing.T) {
 	}
 	if got := postWebhook(t, start(t, nil), ""); got != http.StatusNotFound {
 		t.Errorf("a ping without GitHub configured = %d, want 404", got)
+	}
+}
+
+func TestOnlyActionsCanRequestVisibility(t *testing.T) {
+	service := start(t, nil)
+	defer service.stop()
+	// A malformed target distinguishes reaching the handler from rejection by
+	// the admission interceptor without contacting GitHub.
+	for caller, conn := range service.callers {
+		_, err := readspb.NewGitHubReadsClient(conn).GetRepositoryVisibility(t.Context(), &readspb.Repository{}, grpc.WaitForReady(true))
+		code := status.Code(err)
+		if caller == "actions" {
+			if code != codes.InvalidArgument {
+				t.Errorf("Actions did not reach handler: %v", err)
+			}
+		} else if code != codes.Unauthenticated && code != codes.PermissionDenied {
+			t.Errorf("caller %q: expected rejection, got %v", caller, err)
+		}
 	}
 }

@@ -53,7 +53,7 @@ type GitHubPublicRepository struct{}
 func (GitHubRepository) Type() store.PolicyKind       { return store.PolicyGitHubRepository }
 func (GitHubPublicRepository) Type() store.PolicyKind { return store.PolicyGitHubPublicRepository }
 
-func (k GitHubRepository) evaluate(_ context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+func (k GitHubRepository) evaluate(_ context.Context, action store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	target, mismatch := targetRepository(action.Name, arguments)
 	if mismatch != nil {
 		return *mismatch
@@ -69,7 +69,7 @@ func (k GitHubRepository) evaluate(_ context.Context, action store.ActionIdentit
 	}
 }
 
-func (GitHubPublicRepository) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility *Visibility) Outcome {
+func (GitHubPublicRepository) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility Visibility) Outcome {
 	target, mismatch := targetRepository(action.Name, arguments)
 	if mismatch != nil {
 		return *mismatch
