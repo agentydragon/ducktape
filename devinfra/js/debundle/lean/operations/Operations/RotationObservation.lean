@@ -412,6 +412,87 @@ private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : 
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
+private def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
+  r == 0 || peers.any (fun u => u.id+1 == r)
+
+private def peerNode (peers : List LinkedUnit) (node : HeapNode) : Bool :=
+  peerRegion peers node.addr.region
+
+private def peerSafe (peers : List LinkedUnit) (u : LinkedUnit) : Bool :=
+  (u.env.capture u.stmt.free).nodes.all (peerNode peers) && MachineScope.supported u.stmt
+
+open CoreJS.Machine in
+private theorem peerFrame {peers : List LinkedUnit} {u : LinkedUnit} {r : Nat} {R : Addr → Prop}
+    (away : Away r R (fun x => peerNode peers x = true))
+    (ok : peerSafe peers u) (n : Nat) (w : World) :
+    let A := fun x => peerNode peers x = true
+    ReachFrame (fun g => peerRegion peers g = true) r R [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  simp only [peerSafe, Bool.and_eq_true] at ok
+  let A := fun x => peerNode peers x = true
+  have frames := machineFrames (W := w) (G := fun g => peerRegion peers g = true) (n+2) away
+    (by intro addr h; exact h.2) (by intro addr h; exact h.2)
+    (by intro i; simp [peerNode,peerRegion,HeapNode.addr])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp ok.1
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ safe => safe.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
+  exact frame
+
+private structure Across (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
+    (row : LinkedUnit) where
+  ticks : Nat
+  next : State World.probe
+  run : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
+    step (n+2) row (linkState w d s) = .ok .normal (linkState w d next)
+  move : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
+    SameAt (Machine.runUnits (n+2) (peers ++ [row]) (linkState w d s))
+      (Machine.runUnits (n+2) peers (linkState w d next))
+
+private def reading? (peers : List LinkedUnit) : (row : LinkedUnit) →
+    Option (PLift (∀ w n, Local (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
+      (Machine.execStmt n row.env row.stmt : M w Flow)))
+  | (id,.decl kind x e,env) => do
+    let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
+    let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (fun c => peerNode peers (.cell c) ≠ true) env e
+    return ⟨fun w => MachineRegion.declaration (arg w)
+      (fun _ found => LinkedBehavior.inRegion_owns own found) kind⟩
+  | _ => none
+
+private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
+    (s : State World.probe) (row : LinkedUnit) : Option (Across ps s peers row) := do
+  if ok : accessOk s [] (outsideRegion (row.id+1)) ∧
+      s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)) then
+    if let some h := declaration? work ps s row then
+      return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
+        window peers (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion ok.1)
+          (initial _ _ _ _) ok.2.1 ok.2.2⟩
+  let .isTrue ok := (inferInstance : Decidable (peerRegion peers (row.id+1) ≠ true ∧
+    accessOk s [] (peerNode peers) ∧ s.region = 0 ∧ peers.all (peerSafe peers))) | none
+  let ⟨localStep⟩ ← reading? peers row
+  let b ← MachinePrefix.ordinary? false s row
+  have run (w : World) (d : Display) (n : Nat) (enough : b.threshold ≤ n+2) :
+      step (n+2) row (linkState w d s) = .ok .normal (linkState w d b.next) :=
+    (b.run _ w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))
+  return ⟨b.threshold,b.next,fun w _ => run w,by
+    intro w _ d n enough
+    have away : Away (row.id+1) (fun c => peerNode peers (.cell c) ≠ true)
+        (fun x => peerNode peers x = true) := by
+      refine ⟨?_,fun _ allowed read => read allowed⟩
+      intro x allowed eq
+      unfold peerNode at allowed
+      exact ok.1 (eq ▸ allowed)
+    refine framedWindow (G := fun g => peerRegion peers g = true) peers (localStep w _)
+      (run w d n enough) away (accessOk_sound ok.2.1) (by constructor <;> simp [linkState]) ok.2.2.1 ?_
+    intro u mem
+    have inside : peerRegion peers (u.id+1) = true :=
+      by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
+    exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
+      peerFrame away (List.all_eq_true.mp ok.2.2.2 u mem) n w⟩⟩
+
 /-- Each private initializer runs on the state left by its predecessors.
 Recheck access from every peer after each allocation and publication. -/
 private def block? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
@@ -421,16 +502,12 @@ private def block? (work : Prepared p q) (ps : List HostPromise) (peers : List L
         (Machine.runUnits (n+2) (rows ++ peers) (linkState w d s))))
   | [] => some ⟨0,⟨by simp only [List.append_nil,List.nil_append]; exact fun _ _ _ _ _ => .refl _⟩⟩
   | row :: tail => do
-    let h ← declaration? work ps s row
-    let .isTrue ok := (inferInstance : Decidable (accessOk s [] (outsideRegion (row.id+1)) ∧
-      s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)))) | none
+    let h ← across? work ps peers s row
     let ⟨cost,⟨rest⟩⟩ ← block? work ps peers h.next tail
     return ⟨max h.ticks cost,⟨by
       intro w hw d n enough
-      have run := h.step w hw d (n+2) (by omega)
-      change step (n+2) row _ = _ at run
-      have one := window peers (h.localStep w hw _) run (accessOk_outsideRegion ok.1)
-        (initial _ _ _ _) ok.2.1 ok.2.2
+      have run := h.run w hw d n (by omega)
+      have one := h.move w hw d n (by omega)
       have more := one.bind (fun _ => Machine.runUnits (n+2) tail)
       change SameAt
         ((Machine.runUnits (n+2) (peers ++ [row]) >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d s))
@@ -656,11 +733,46 @@ private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUni
       exact allowed.2
     · constructor <;> simp [linkState]⟩⟩
 
+/-- Move a reader together with its aliases to the front on both
+sides, then compare the helper in the store reached by these rows. -/
+private def aliases? (work : Prepared p q) (ps : List HostPromise) (xs ys : List LinkedUnit) :
+    Option (Rotation ps work.pair.before.ready xs ys) := do
+  let call :: a :: tail := xs | none
+  let some b := tail.getLast? | none
+  let copies := tail.takeWhile (fun row => row.stmt matches .decl _ _ (.var _))
+  guard (!copies.isEmpty)
+  let rows := a :: copies
+  let middle := tail.dropLast.drop copies.length
+  let peers := call :: middle
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (([call] ++ rows) ++ (middle ++ [b])) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (([b,call] ++ rows) ++ middle) ys).toOption
+  let ⟨one,⟨up⟩⟩ ← block? work ps [call] work.pair.before.ready rows
+  let setup ← MachinePrefix.prefixBudget? work.pair.before.ready rows
+  let ⟨two,⟨move⟩⟩ ← block? work ps peers setup.next [b]
+  let ⟨three,⟨down⟩⟩ ← block? work ps [b,call] work.pair.before.ready rows
+  return ⟨max (max one two) (max three setup.threshold),⟨by
+    intro w hw d n enough
+    rw [← left.runs w n, ← right.runs w n]
+    have l := (up w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) (middle ++ [b]))
+    have r := (down w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) middle)
+    rw [MachineExchange.append _ ([call] ++ rows),MachineExchange.append _ ([b,call] ++ rows)]
+    apply l.trans
+    apply SameAt.trans _ r.symm
+    change SameAt
+      ((Machine.runUnits (n+2) (rows ++ [call]) >>= fun _ => Machine.runUnits (n+2) (middle ++ [b])) _)
+      ((Machine.runUnits (n+2) (rows ++ [b,call]) >>= fun _ => Machine.runUnits (n+2) middle) _)
+    rw [← MachineExchange.append,← MachineExchange.append,List.append_assoc,List.append_assoc rows [b,call]]
+    rw [MachineExchange.append _ rows,MachineExchange.append _ rows]
+    have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+    simp only [M.bind_apply, start]
+    exact move w hw d n (by omega)⟩⟩
+
 /-- Move the reader before the call if necessary, then gather the
 captured declaration. If only the latter is moved, check the reverse
 insertion of the reader into its original slot in the target. -/
 def captured? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  if let some h := aliases? work ps xs ys then return h
   let some b := xs.getLast? | none
   let call :: tail := xs | none
   let first :: _ := ys | none

@@ -1756,6 +1756,14 @@ target, move the reader over both the call and the helper. This last
 step checks that neither can access the reader's binding. The common
 suffix, including any use of the helper, runs in the same store.
 
+When `var alias = observer;` follows the reader, gather the two
+declarations together on each side. The alias reads a binding outside
+the regions of the statements it crosses. Check that the global region
+and those statements' regions form a closed set in the current store.
+Each statement may use only captures in that set. This also protects
+the helper from calls after the alias has been published. Calling
+`alias` early or passing it to the host fails the capture check.
+
 If the reader is already first in both orders, run it once and
 apply the same two-region check in the resulting store. For example,
 `class Reader { make() { return new Item(); } }` captures `Item`.
