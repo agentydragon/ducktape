@@ -32,7 +32,6 @@ def main() -> None:
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
-    parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
 
@@ -43,8 +42,6 @@ def main() -> None:
         command.append("--frame-map")
     if args.placement_only:
         command.append("--placement-only")
-    if args.keep_going:
-        command.append("--keep-going")
     if args.deployment is not None:
         command.extend(["--deployment", str(args.deployment)])
     for promise in args.host_promise:
@@ -55,14 +52,10 @@ def main() -> None:
     for chunk, path in args.chunk:
         command.extend(["--chunk", f"{chunk}={aliases.get(path, path)}"])
     result = subprocess.run([*command, args.entry, args.out], stdout=subprocess.PIPE, check=False)
-    statuses = {0: "accepted"}
-    if args.keep_going:
-        statuses[2] = "partial"
-    expected_status = statuses.get(result.returncode)
-    if expected_status is None:
+    if result.returncode != 0:
         raise RuntimeError(f"Operations exited {result.returncode}\n{result.stdout.decode(errors='replace')}")
     verdict = json.loads(result.stdout)
-    if verdict["status"] != expected_status:
+    if verdict["status"] != "accepted":
         raise RuntimeError(f"Operations exited {result.returncode} with verdict {verdict['status']!r}")
     if not (args.out / args.entry.name).is_file():
         raise RuntimeError(f"Operations did not publish {args.entry.name}")

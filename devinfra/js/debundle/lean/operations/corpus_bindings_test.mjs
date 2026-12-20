@@ -362,7 +362,7 @@ for (const [entry, marker] of [
   ["class.mjs", "C"],
 ]) {
   test(`extract the prefix of ${entry} without moving an effect ahead of the default export`, async () => {
-    const split = runSpec("bindings_default", { entry, config: "prefix.yaml", exclude: ["main::end"] });
+    const split = runSpec("bindings_default", { entry, config: "prefix.yaml", modules: ["start.yaml"] });
     const api = await split.importOutput();
     assert.equal(api.order, (await split.importOutput("main/start.mjs")).order);
     for (const mod of [await import(split.entry), api]) {
