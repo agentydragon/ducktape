@@ -11039,9 +11039,9 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_linked_exchange",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 

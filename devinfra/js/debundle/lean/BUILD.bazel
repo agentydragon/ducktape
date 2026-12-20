@@ -3168,9 +3168,10 @@ executable_test(
     src = "ProjectionBudgetTest.lean",
     module_system = True,
     deps = [
+        ":corejs_link_world",
         ":corejs_machine",
-        ":corejs_prefix_projection",
         ":corejs_unit_match",
+        "//devinfra/js/debundle/lean/operations:operations_machine_projection",
     ],
 )
 

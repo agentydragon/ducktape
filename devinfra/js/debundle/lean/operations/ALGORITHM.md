@@ -2356,6 +2356,13 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The [exchange cut](Operations/ExchangeCut.lean) checks the unchanged
+tail with [unit matching](../EsmSplit/CoreJS/UnitMatch.lean). It compares
+captures as well as IDs and syntax. The [budget control](../ProjectionBudgetTest.lean)
+uses the machine projection to propose a string literal, then restores
+the original row when the other side did not fold it. At four ticks the
+literal finishes while the original addition exhausts its budget.
+
 The [order-preserving constructor](Operations/OrderPreservingSplit.lean)
 checks placement, then compares linked starts and requires machine
 evidence for the scopes of the active rows. At one tick it checks the
