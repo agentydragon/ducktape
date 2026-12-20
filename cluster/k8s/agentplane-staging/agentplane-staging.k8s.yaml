@@ -6290,37 +6290,37 @@ data:
     models:
       models:
         - model: antigravity/ant-messages/claude-opus-4-6-thinking
-          display_name: Claude Opus 4.6 (Thinking) — Google Antigravity
+          display_name: Claude Opus 4.6 (Thinking)
           reasoning_efforts:
             - low
             - medium
             - high
         - model: antigravity/ant-messages/claude-sonnet-4-6
-          display_name: Claude Sonnet 4.6 (Thinking) — Google Antigravity
+          display_name: Claude Sonnet 4.6 (Thinking)
           reasoning_efforts:
             - low
             - medium
             - high
         - model: antigravity/ant-messages/gemini-3-flash
-          display_name: Gemini 3 Flash — Google Antigravity
+          display_name: Gemini 3 Flash
           reasoning_efforts:
             - low
             - medium
             - high
         - model: antigravity/ant-messages/gemini-3.5-flash-lite
-          display_name: Gemini 3.5 Flash-Lite — Google Antigravity
+          display_name: Gemini 3.5 Flash-Lite
           reasoning_efforts:
             - low
             - medium
             - high
         - model: antigravity/ant-messages/gemini-3.8-flash-high
-          display_name: Gemini 3.8 Flash (High) — Google Antigravity
+          display_name: Gemini 3.8 Flash (High)
           reasoning_efforts:
             - low
             - medium
             - high
         - model: chatgpt-sub/oai-responses/gpt-6-luna
-          display_name: GPT-6 Luna — ChatGPT
+          display_name: GPT-6 Luna
           reasoning_efforts:
             - low
             - medium
@@ -6328,7 +6328,7 @@ data:
             - xhigh
             - max
         - model: chatgpt-sub/oai-responses/gpt-6.2-sol
-          display_name: GPT-6.2 Sol — ChatGPT
+          display_name: GPT-6.2 Sol
           reasoning_efforts:
             - low
             - medium
@@ -6336,7 +6336,7 @@ data:
             - xhigh
             - max
         - model: chatgpt-sub/oai-responses/gpt-6.1-terra
-          display_name: GPT-6.1 Terra — ChatGPT
+          display_name: GPT-6.1 Terra
           reasoning_efforts:
             - low
             - medium
@@ -6344,7 +6344,7 @@ data:
             - xhigh
             - max
         - model: chatgpt-sub/oai-responses/gpt-6.3-astra
-          display_name: GPT-6.3 Astra — ChatGPT
+          display_name: GPT-6.3 Astra
           reasoning_efforts:
             - low
             - medium
@@ -6352,7 +6352,7 @@ data:
             - xhigh
             - max
         - model: openai/oai-responses/gpt-6.2-astra
-          display_name: GPT-6.2 Astra — OpenAI API
+          display_name: GPT-6.2 Astra
           reasoning_efforts:
             - low
             - medium
@@ -6360,7 +6360,7 @@ data:
             - xhigh
             - max
         - model: openai/oai-responses/gpt-6.2-sol
-          display_name: GPT-6.2 Sol — OpenAI API
+          display_name: GPT-6.2 Sol
           reasoning_efforts:
             - low
             - medium
@@ -6368,7 +6368,7 @@ data:
             - xhigh
             - max
         - model: openai/oai-responses/gpt-6.1-terra
-          display_name: GPT-6.1 Terra — OpenAI API
+          display_name: GPT-6.1 Terra
           reasoning_efforts:
             - none
             - low
@@ -6377,7 +6377,7 @@ data:
             - xhigh
             - max
         - model: openai/oai-responses/gpt-6-luna
-          display_name: GPT-6 Luna — OpenAI API
+          display_name: GPT-6 Luna
           reasoning_efforts:
             - none
             - low
@@ -6386,7 +6386,7 @@ data:
             - xhigh
             - max
         - model: anthropic-api/ant-messages/claude-opus-5-5
-          display_name: Opus 5.5 — Anthropic API
+          display_name: Opus 5.5
           reasoning_efforts:
             - low
             - medium
@@ -6394,7 +6394,7 @@ data:
             - xhigh
             - max
         - model: anthropic-api/ant-messages/claude-sonnet-5-5
-          display_name: Sonnet 5.5 — Anthropic API
+          display_name: Sonnet 5.5
           reasoning_efforts:
             - low
             - medium
@@ -6402,7 +6402,7 @@ data:
             - xhigh
             - max
         - model: anthropic-api/ant-messages/claude-haiku-5-5
-          display_name: Haiku 5.5 — Anthropic API
+          display_name: Haiku 5.5
           reasoning_efforts:
             - low
             - medium
@@ -6410,7 +6410,7 @@ data:
             - xhigh
             - max
         - model: anthropic-api/ant-messages/claude-fable-5-2
-          display_name: Fable 5.2 — Anthropic API
+          display_name: Fable 5.2
           reasoning_efforts:
             - low
             - medium
@@ -6418,7 +6418,7 @@ data:
             - xhigh
             - max
         - model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-          display_name: Qwen4 35B-A3B NVFP4 (1M) — Basalt Chat Completions
+          display_name: Qwen4 35B-A3B NVFP4 (1M) Chat Completions
           reasoning_efforts:
             - high
           default_reasoning_effort: high
@@ -6462,6 +6462,40 @@ data:
           - antigravity/ant-messages/gemini-3-flash
           - antigravity/ant-messages/gemini-3.5-flash-lite
           - antigravity/ant-messages/gemini-3.8-flash-high
+      route_groups:
+        - id: antigravity
+          display_name: Google Antigravity
+          models:
+            - antigravity/ant-messages/claude-opus-4-6-thinking
+            - antigravity/ant-messages/claude-sonnet-4-6
+            - antigravity/ant-messages/gemini-3-flash
+            - antigravity/ant-messages/gemini-3.5-flash-lite
+            - antigravity/ant-messages/gemini-3.8-flash-high
+        - id: chatgpt-sub
+          display_name: ChatGPT
+          models:
+            - chatgpt-sub/oai-responses/gpt-6-luna
+            - chatgpt-sub/oai-responses/gpt-6.2-sol
+            - chatgpt-sub/oai-responses/gpt-6.1-terra
+            - chatgpt-sub/oai-responses/gpt-6.3-astra
+        - id: openai
+          display_name: OpenAI API
+          models:
+            - openai/oai-responses/gpt-6.2-astra
+            - openai/oai-responses/gpt-6.2-sol
+            - openai/oai-responses/gpt-6.1-terra
+            - openai/oai-responses/gpt-6-luna
+        - id: anthropic-api
+          display_name: Anthropic API
+          models:
+            - anthropic-api/ant-messages/claude-opus-5-5
+            - anthropic-api/ant-messages/claude-sonnet-5-5
+            - anthropic-api/ant-messages/claude-haiku-5-5
+            - anthropic-api/ant-messages/claude-fable-5-2
+        - id: basalt
+          display_name: Basalt
+          models:
+            - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
     thread_presets:
       finance-agent-codex:
         title: Finance agent / Codex

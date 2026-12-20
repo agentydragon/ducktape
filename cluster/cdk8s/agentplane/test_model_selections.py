@@ -10,6 +10,7 @@ from cluster.cdk8s.agentplane.model_selections import (
     RUNNER_CONTEXT_OVERRIDES,
     STAGING_APP_MODELS,
     HarnessRoutes,
+    chat_completions_id,
     model_configs,
     staging_app_models_for_backend,
 )
@@ -48,6 +49,40 @@ def test_central_sampler_selection_is_opt_in() -> None:
     assert session_pb2.HARNESS_CENTRAL_SAMPLER not in catalog.harnesses
 
 
+def test_model_picker_groups_offered_routes_by_provider() -> None:
+    catalog = model_catalog(STAGING_APP_MODELS, central_sampler_enabled=True)
+    offered_routes = (*STAGING_APP_MODELS.all, *STAGING_APP_MODELS.central_sampler_chat)
+    expected_group_ids = list(dict.fromkeys(route.upstream.provider.value for route in offered_routes))
+    assert [group.id for group in catalog.route_groups] == expected_group_ids
+    provider_names = {
+        Provider.ANTIGRAVITY: "Google Antigravity",
+        Provider.CHATGPT: "ChatGPT",
+        Provider.OPENAI: "OpenAI API",
+        Provider.ANTHROPIC_API: "Anthropic API",
+        Provider.TABBYAPI: "TabbyAPI",
+        Provider.BASALT: "Basalt",
+    }
+    providers = {route.upstream.provider for route in offered_routes}
+    assert {group.id: group.display_name for group in catalog.route_groups} == {
+        provider.value: provider_names[provider] for provider in providers
+    }
+
+    expected_models = {
+        provider.value: {route.id for route in STAGING_APP_MODELS.all if route.upstream.provider is provider}
+        for provider in Provider
+    }
+    expected_display_names = {route.id: route.display_name for route in STAGING_APP_MODELS.all}
+    for route in STAGING_APP_MODELS.central_sampler_chat:
+        model_id = chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+        expected_models[route.upstream.provider.value].add(model_id)
+        expected_display_names.setdefault(model_id, f"{route.display_name} Chat Completions")
+    assert {group.id: set(group.models) for group in catalog.route_groups} == {
+        group_id: expected_models[group_id] for group_id in expected_group_ids
+    }
+    assert sum(len(group.models) for group in catalog.route_groups) == len(catalog.models)
+    assert {option.model: option.display_name for option in catalog.models} == expected_display_names
+
+
 @pytest.mark.parametrize("backend", [Backend.TABBYAPI, Backend.BASALT])
 def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
     assert QWEN4_CHAT_ROUTES == (QWEN4_35B_A3B, BASALT_QWEN4)
@@ -65,7 +100,7 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
         assert BASALT_QWEN4.id in catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER]
         assert {route.id for route in TABBY_ROUTES}.isdisjoint(option_ids)
         [option] = [option for option in catalog.models if option.model == BASALT_QWEN4.id]
-        assert option.display_name.endswith("— Basalt Chat Completions")
+        assert option.display_name == f"{BASALT_QWEN4.display_name} Chat Completions"
         assert option.reasoning_efforts == ["high"]
         assert option.default_reasoning_effort == "high"
     else:

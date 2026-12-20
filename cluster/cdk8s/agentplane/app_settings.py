@@ -21,7 +21,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption
+from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption, RouteGroup
 
 # The names of the objects other modules create. `settings()` below grants the public-coder
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
@@ -72,12 +72,6 @@ _PICKER_PROVIDER_NAMES = {
 }
 
 
-def _picker_model_name(route: Route) -> str:
-    """Append the serving provider to every Agentplane picker entry."""
-    provider = _PICKER_PROVIDER_NAMES[route.upstream.provider]
-    return f"{route.display_name} — {provider}"
-
-
 def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
     efforts = route.reasoning_efforts
     if route in models.claude and route in models.codex:
@@ -86,15 +80,29 @@ def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
 
 
 def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> ModelCatalog:
-    options = {
-        route.id: ModelOption(
-            model=route.id,
-            display_name=_picker_model_name(route),
-            reasoning_efforts=_reasoning_efforts(route, models),
+    options: dict[str, ModelOption] = {}
+    option_routes: dict[str, Route] = {}
+
+    def add_option(
+        route: Route,
+        model_id: str,
+        display_name: str,
+        reasoning_efforts: list[str] | None = None,
+        replace_existing: bool = True,
+    ) -> None:
+        if not replace_existing and model_id in options:
+            return
+        options[model_id] = ModelOption(
+            model=model_id,
+            display_name=display_name,
+            reasoning_efforts=reasoning_efforts if reasoning_efforts is not None else _reasoning_efforts(route, models),
             default_reasoning_effort=route.default_reasoning_effort,
         )
-        for route in models.all
-    }
+        option_routes[model_id] = route
+
+    for route in models.all:
+        add_option(route, route.id, route.display_name)
+
     harnesses = {
         session_pb2.HARNESS_CLAUDE: [route.id for route in models.claude],
         session_pb2.HARNESS_CODEX: [route.id for route in models.codex],
@@ -103,16 +111,26 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
         sampler_ids = [route.id for route in models.central_sampler]
         for route in models.central_sampler_chat:
             model_id = chat_completions_id(route, models.central_sampler)
-            if model_id not in options:
-                options[model_id] = ModelOption(
-                    model=model_id,
-                    display_name=f"{_picker_model_name(route)} Chat Completions",
-                    reasoning_efforts=list(route.reasoning_efforts),
-                    default_reasoning_effort=route.default_reasoning_effort,
-                )
+            add_option(
+                route,
+                model_id,
+                f"{route.display_name} Chat Completions",
+                reasoning_efforts=list(route.reasoning_efforts),
+                replace_existing=False,
+            )
             sampler_ids.append(model_id)
         harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER] = sampler_ids
-    return ModelCatalog(models=list(options.values()), harnesses=harnesses)
+    grouped_models: dict[Provider, list[str]] = {}
+    for model_id, route in option_routes.items():
+        grouped_models.setdefault(route.upstream.provider, []).append(model_id)
+    return ModelCatalog(
+        models=list(options.values()),
+        route_groups=[
+            RouteGroup(id=provider.value, display_name=_PICKER_PROVIDER_NAMES[provider], models=model_ids)
+            for provider, model_ids in grouped_models.items()
+        ],
+        harnesses=harnesses,
+    )
 
 
 def runtime_catalog(
