@@ -19,14 +19,16 @@ _LABELS = {"app.kubernetes.io/name": "database-reader-grants"}
 _CA_VOLUME = "/etc/postgres-tls"
 
 
-def grant_sql(tables: Sequence[str], *, role: str = READER_ROLE) -> str:
+def grant_sql(tables: Sequence[str], *, role: str = READER_ROLE, schema: str = "public") -> str:
+    if schema not in {"public", "environment_records"}:
+        raise ValueError("Unexpected reader schema")
     if re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", role) is None:
         raise ValueError("Expected an unquoted PostgreSQL role name")
     if any(re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name) is None for name in tables):
         raise ValueError(f"Expected unquoted PostgreSQL table names, got {tables!r}")
     table_literals = ", ".join(f"'{name}'" for name in tables)
     schema_grant = (
-        f"GRANT USAGE ON SCHEMA public TO {role};" if tables else f"REVOKE USAGE ON SCHEMA public FROM {role};"
+        f"GRANT USAGE ON SCHEMA {schema} TO {role};" if tables else f"REVOKE USAGE ON SCHEMA {schema} FROM {role};"
     )
     # Lock the relation before checking its owner and kind. A view can read from a table that
     # the view's caller cannot, so allow only ordinary and partitioned tables.
@@ -41,20 +43,20 @@ def grant_sql(tables: Sequence[str], *, role: str = READER_ROLE) -> str:
             relation_name name;
         BEGIN
             FOREACH relation_name IN ARRAY allowed LOOP
-                EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                EXECUTE format('LOCK TABLE ONLY {schema}.%I IN ACCESS SHARE MODE', relation_name);
                 IF NOT EXISTS (
                     SELECT 1 FROM pg_class
-                    WHERE oid = to_regclass(format('public.%I', relation_name))
+                    WHERE oid = to_regclass(format('{schema}.%I', relation_name))
                       AND relowner = current_user::regrole
                       AND relkind IN ('r', 'p')
                 ) THEN
-                    RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                    RAISE EXCEPTION '{schema}.% must be a table owned by %', relation_name, current_user;
                 END IF;
-                EXECUTE format('GRANT SELECT ON TABLE public.%I TO {role}', relation_name);
+                EXECUTE format('GRANT SELECT ON TABLE {schema}.%I TO {role}', relation_name);
             END LOOP;
             FOR relation_name IN
                 SELECT relname FROM pg_class
-                WHERE relnamespace = 'public'::regnamespace
+                WHERE relnamespace = '{schema}'::regnamespace
                   AND relowner = current_user::regrole
                   AND relkind IN ('r', 'p', 'v', 'm', 'f')
                   AND relname <> ALL(allowed)
@@ -63,7 +65,7 @@ def grant_sql(tables: Sequence[str], *, role: str = READER_ROLE) -> str:
                       WHERE grantee = '{role}'::regrole AND privilege_type = 'SELECT'
                   )
             LOOP
-                EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM {role}', relation_name);
+                EXECUTE format('REVOKE SELECT ON TABLE {schema}.%I FROM {role}', relation_name);
             END LOOP;
         END
         $grants$;
@@ -82,7 +84,13 @@ def grant_network_policy(scope: Construct, cluster: PostgresRef) -> None:
 
 
 def grant_job(
-    scope: Construct, *, cluster: PostgresRef, database: Database, tables: Sequence[str], role: str = READER_ROLE
+    scope: Construct,
+    *,
+    cluster: PostgresRef,
+    database: Database,
+    tables: Sequence[str],
+    role: str = READER_ROLE,
+    records: Sequence[str] = (),
 ) -> None:
     # TODO: Consider moving reader grants and revocations into each service's Goose migrations
     # so they change alongside the tables and we can retire these psql Jobs. Account for
@@ -92,9 +100,10 @@ def grant_job(
     if role != READER_ROLE:
         name += "-" + role.replace("_", "-")
     # Embed the transaction in the Job template so each allowlist change re-runs provisioning.
+    record_grants = grant_sql(records, role=role, schema="environment_records") if records else ""
     script = (
         "until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'\n"
-        f"{grant_sql(tables, role=role)}"
+        f"{grant_sql(tables, role=role)}{record_grants}"
         "SQL\ndo\n  sleep 5\ndone\n"
     )
     k8s.KubeJob(

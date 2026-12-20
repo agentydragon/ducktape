@@ -1410,6 +1410,43 @@ spec:
               END
               $grants$;
               COMMIT;
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA environment_records TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['environment_template', 'environment_template_create_key', 'environments_goose_version', 'sandbox_record']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY environment_records.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('environment_records.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'environment_records.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE environment_records.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'environment_records'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE environment_records.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
               SQL
               do
                 sleep 5
@@ -1742,10 +1779,10 @@ spec:
               BEGIN;
               SET LOCAL search_path = pg_catalog;
               SET LOCAL standard_conforming_strings = on;
-              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              REVOKE USAGE ON SCHEMA public FROM agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['environment_template', 'environment_template_create_key', 'environments_goose_version', 'sandbox_record']::name[];
+                  allowed constant name[] := ARRAY[]::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -2254,7 +2291,7 @@ metadata:
 spec:
   cluster:
     name: postgres
-  databaseReclaimPolicy: delete
+  databaseReclaimPolicy: retain
   extensions:
     - ensure: present
       name: pg_stat_statements

@@ -109,7 +109,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   key: uri
-                  name: postgres-environments
+                  name: postgres-session-dispatcher
             - name: AGENTPLANE_ENVIRONMENTS_CONFIG_FILE
               value: /etc/agentplane-environments/config.yaml
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE
