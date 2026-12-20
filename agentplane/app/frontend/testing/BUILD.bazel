@@ -67,6 +67,7 @@ ts_library(
     name = "connect_proto",
     srcs = ["connect_proto.ts"],
     tsconfig = TSCONFIG,
+    deps = ["//:node_modules/@connectrpc/connect"],
 )
 
 ts_library(
