@@ -1,5 +1,7 @@
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane/thread_service:__subpackages__"])
@@ -34,4 +36,24 @@ py_proto_library_with_mypy_stubs(
         ":config_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
+)
+
+pkg_tar(
+    name = "service_binary_layer",
+    srcs = ["//agentplane/thread_service/cmd:thread-service"],
+    package_dir = "/usr/local/bin",
+)
+
+oci_image(
+    name = "service_image",
+    base = "@distroless_static_debian13_linux_amd64",
+    entrypoint = ["/usr/local/bin/thread-service"],
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [
+        ":service_binary_layer",
+        "//agentplane/grpc/healthprobe:binary_layer",
+    ],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+    workdir = "/",
 )

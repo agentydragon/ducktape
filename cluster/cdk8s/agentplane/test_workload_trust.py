@@ -29,6 +29,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from cluster.cdk8s.agentplane import egress, mounted_settings, runner_gateway, staging
 from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
@@ -235,6 +236,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
         SANDBOX_CONTROLLER_URI,
+        THREADS_URI,
     }
     assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], POLICY_CONTROLLER_URI)

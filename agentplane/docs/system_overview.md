@@ -53,7 +53,7 @@ flowchart LR
         runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
-        threads[Authored Threads · not yet deployed]
+        threads[Authored Threads · staging]
         threads -->|Identity and workload checks| policy
         threads -->|Optional notification provider gRPC| gw
         threads --> threaddb[(Threads PostgreSQL)]
@@ -272,7 +272,8 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 
 - **Sessions and Threads.** A Session is a runner's raw Event stream; a Thread is its conversation
   view, folded by the History Service. Runners push Events to the History Service, the only way into
-  retained history.
+  retained history. Separately, the staging Threads service stores explicitly authored messages
+  and revisions in its own database. It delivers changes to subscribed Sessions over mTLS.
 - **Runner control uses native gRPC.** Every Environments proxy replica independently dials each current
   Runtime's private server using mTLS and opens a state watch. Its calls carry the live
   Sandbox UID, accepted workload Pod UID and observed Runtime boot ID. The Sandbox Controller's

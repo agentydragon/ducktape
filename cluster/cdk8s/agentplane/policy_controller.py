@@ -22,6 +22,7 @@ from agentplane.net.peertls.config import (
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
 from agentplane.policy_controller import config_pb2
 from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
@@ -130,6 +131,7 @@ class PolicyController(Construct):
                     EGRESS_PROXY_URI,
                     GATEWAY_SESSIONS_URI,
                     HISTORY_SERVICE_URI,
+                    *([THREADS_URI] if THREADS_URI in workload_reader_namespaces else []),
                     LLM_INGRESS_URI,
                     MCP_EDGE_URI,
                     SANDBOX_CONTROLLER_URI,

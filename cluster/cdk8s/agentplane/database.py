@@ -105,6 +105,8 @@ class Db(Construct):
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
         databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        if not env.threads:
+            databases.remove(Database.THREADS)
         if props.retire_environment_database:
             databases.remove(Database.ENVIRONMENTS)
         roles = [role for role in databases if role != Database.APP]
@@ -272,7 +274,13 @@ class Db(Construct):
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
                     if role
-                    in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS, Database.SESSION_DISPATCHER}
+                    in {
+                        Database.THREADS,
+                        Database.CENTRAL_SAMPLER,
+                        Database.POLICY,
+                        Database.ENVIRONMENTS,
+                        Database.SESSION_DISPATCHER,
+                    }
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

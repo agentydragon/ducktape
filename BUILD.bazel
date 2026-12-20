@@ -26,6 +26,7 @@
 # gazelle:resolve py agentplane.policy_controller.config_pb2 //agentplane/policy_controller:config_pb2
 # gazelle:resolve py agentplane.sampler.config_pb2 //agentplane/sampler:config_pb2
 # gazelle:resolve py agentplane.sandboxes.runtimeconfig.catalog_pb2 //agentplane/sandboxes/runtimeconfig:catalog_pb2
+# gazelle:resolve py agentplane.thread_service.config_pb2 //agentplane/thread_service:config_pb2
 # gazelle:resolve py agentplane.session_dispatcher.config_pb2 //agentplane/session_dispatcher:config_pb2
 # gazelle:resolve py cluster.providers.agentplane.internal.policyservice.config_pb2 //cluster/providers/agentplane/internal/policyservice:config_pb2
 # Most .gitignore patterns are handled by .bazelignore (root-level directories)
