@@ -8,15 +8,26 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/google/uuid"
 )
 
 // Migration 25 handles the old generated grant shape only. A wrong name can
 // make a live UID inert, so check every pair under the policy writer lock.
 func retireGrantNames(ctx context.Context, tx *sql.Tx) error {
+	return migrateGrantNames(ctx, tx, false)
+}
+
+// Migration 26 keeps the original name and UID of a missing set. Its live
+// siblings still grant independently, so they can shed their verified names.
+func retireMixedGrantNames(ctx context.Context, tx *sql.Tx) error {
+	return migrateGrantNames(ctx, tx, true)
+}
+
+func migrateGrantNames(ctx context.Context, tx *sql.Tx, mixed bool) error {
 	if _, err := tx.ExecContext(ctx, "SELECT revision FROM identity_revision FOR UPDATE"); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+policyColumns+` FROM policy_object p
+	query := `SELECT ` + policyColumns + ` FROM policy_object p
 		WHERE p.kind = 'PolicyBinding' AND p.identity_owned
 		  AND p.identity_uid <> '00000000-0000-0000-0000-000000000000'
 		  AND p.object #>> '{metadata,labels,agentplane.allegedly.works/identity-uid}' = p.identity_uid::text
@@ -24,15 +35,29 @@ func retireGrantNames(ctx context.Context, tx *sql.Tx) error {
 		  AND EXISTS (SELECT FROM identity i WHERE i.uid = p.identity_uid AND i.deleted_at IS NULL
 		              AND i.name = p.object #>> '{spec,subject,identity,name}')
 		  AND NOT EXISTS (SELECT FROM policy_create_key k WHERE k.record_uid = p.uid)
-		  AND json_array_length(p.object #> '{spec,policySetRefs}') > 0
-		  AND NOT EXISTS (
+		  AND json_array_length(p.object #> '{spec,policySetRefs}') > 0`
+	var sets, names map[string]string
+	if mixed {
+		live, err := referenceCatalog(ctx, tx)
+		if err != nil {
+			return err
+		}
+		sets = live[Set]
+		names = make(map[string]string, len(sets))
+		for name, uid := range sets {
+			names[uid] = name
+		}
+	} else {
+		query += ` AND NOT EXISTS (
 		      SELECT FROM json_array_elements(p.object #> '{spec,policySetRefs}') ref
 		      WHERE NOT EXISTS (
 		          SELECT FROM policy_object s WHERE s.kind = 'PolicySet'
 		            AND s.name = ref->>'name' AND s.uid::text = ref->>'uid'
 		            AND s.uid <> '00000000-0000-0000-0000-000000000000'
 		      )
-		  )`)
+		  )`
+	}
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return err
 	}
@@ -50,9 +75,12 @@ func retireGrantNames(ctx context.Context, tx *sql.Tx) error {
 	}
 	writer := &PolicyTx{ctx: ctx, tx: tx}
 	for _, record := range grants {
-		doc, err := withoutGrantNames(record.Object)
+		doc, err := withoutGrantNames(record.Object, sets, names)
 		if err != nil {
 			return fmt.Errorf("remove names from grant %q: %w", record.Name, err)
+		}
+		if doc == nil {
+			continue
 		}
 		record.Object = doc
 		if err := writer.Update(&record); err != nil {
@@ -65,7 +93,7 @@ func retireGrantNames(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func withoutGrantNames(raw json.RawMessage) (json.RawMessage, error) {
+func withoutGrantNames(raw json.RawMessage, sets, names map[string]string) (json.RawMessage, error) {
 	var object, spec, subject, identity rawPolicyObject
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return nil, err
@@ -82,14 +110,44 @@ func withoutGrantNames(raw json.RawMessage) (json.RawMessage, error) {
 	delete(identity, "name")
 	subject["identity"] = identity.encode()
 	spec["subject"] = subject.encode()
-	var refs []rawPolicyObject
+	var refs []json.RawMessage
 	if err := spec.decodeField("policySetRefs", &refs); err != nil {
 		return nil, err
 	}
 	encoded := make([][]byte, len(refs))
-	for i, ref := range refs {
+	var verified int
+	for i, raw := range refs {
+		var ref rawPolicyObject
+		if err := json.Unmarshal(raw, &ref); err != nil {
+			return nil, err
+		}
+		if sets != nil {
+			var name, pin string
+			if err := ref.decodeField("name", &name); err != nil {
+				return nil, err
+			}
+			if err := ref.decodeField("uid", &pin); err != nil {
+				return nil, err
+			}
+			uid, err := uuid.Parse(pin)
+			if name == "" || err != nil || uid == uuid.Nil || uid.String() != pin {
+				return nil, nil
+			}
+			if sets[name] != pin {
+				// Skip conflicting pairs, including same-name replacements.
+				if sets[name] != "" || names[pin] != "" {
+					return nil, nil
+				}
+				encoded[i] = raw
+				continue
+			}
+		}
+		verified++
 		delete(ref, "name")
 		encoded[i] = ref.encode()
+	}
+	if sets != nil && (verified == 0 || verified == len(refs)) {
+		return nil, nil
 	}
 	spec["policySetRefs"] = append(append([]byte{'['}, bytes.Join(encoded, []byte(","))...), ']')
 	object["spec"] = spec.encode()
