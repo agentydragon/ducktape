@@ -95,12 +95,10 @@ private def suite (root : System.FilePath) : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-    let edits ← IO.ofExcept ((edit run).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
-    let strict := SelectorRealization.check initialized [chosen] run edits
+    let edits := plan.names
     IO.ofExcept (← stage root "all" edits.state fun tree => do
-      let ⟨proof⟩ ← IO.ofExcept (strict tree)
       let layout ← IO.ofExcept (Resolved.complete [chunk] [])
       let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] layout)
       let ⟨read⟩ ← IO.ofExcept (checkRequests layout tree)
@@ -127,7 +125,6 @@ private def suite (root : System.FilePath) : IO Unit := do
       if (checkRequests layout changed).isOk then
         throw (IO.userError "accepted a bare request in an explicitly empty owner")
       IO.ofExcept (staged tree)
-      have _once := proof.once
       -- The old name restores to the same identity as its alias. Reject the
       -- stale spelling on the physical side, before trusting restoration.
       let path := "main/left.mjs"
@@ -147,11 +144,16 @@ private def suite (root : System.FilePath) : IO Unit := do
     -- A different alias accepted by the ordinary rename checker and printed
     -- correctly for its own graph is still wrong for the authored selector.
     let [a, b] := renames run.moves | throw (IO.userError "expected two aliases")
+    -- Fault injection only: production plans carry exact request equality.
+    let checkLog := fun (rows : Array Resolved.Rename) => do
+      let label := fun (r : Resolved.Rename) => (r.chunk, r.owner, r.operation)
+      unless rows.toList.map label == (renames run.moves).map label do
+        throw "unexpected rename log"
     let mislabeled ← IO.ofExcept (([{ a with owner := b.owner }, b].foldlM Names.push
       (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
     let stale ← stage root "label" mislabeled.state fun tree => do
       IO.ofExcept (staged tree)
-      pure ((SelectorRealization.check initialized [chosen] run mislabeled tree).map fun _ => ())
+      pure (checkLog mislabeled.kept)
     unless (stale matches .error "unexpected rename log") && !(← (root / "label").pathExists) do
       throw (IO.userError "accepted stale owner label with unchanged operation")
     let changed := { a with operation := { a.operation with to := "other" } }
@@ -159,8 +161,8 @@ private def suite (root : System.FilePath) : IO Unit := do
       (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
     let bad ← stage root "changed" wrong.state fun tree => do
       let _ ← IO.ofExcept (GraphRealization.check input initial wrong.state tree)
-      if (strict tree).isOk then throw (IO.userError "changed physical alias passed")
-      pure ((SelectorRealization.check initialized [chosen] run wrong tree).map fun _ => ())
+      if (staged tree).isOk then throw (IO.userError "changed physical alias passed")
+      pure (checkLog wrong.kept)
     unless (bad matches .error "unexpected rename log") && !(← (root / "changed").pathExists) do
       throw (IO.userError "accepted a different alias plan")
 

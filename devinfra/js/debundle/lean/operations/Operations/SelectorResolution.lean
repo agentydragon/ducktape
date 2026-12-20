@@ -233,11 +233,6 @@ def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidat
     throw { reason := "private helpers changed an authored selector" }
   return ((modules, expanded, finalReceipt), saved)
 
-def resolveWithHelpers (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
-    Except SelectorRefusal Stage :=
-  if input.modules.any (·.spec.privateHelpers) then (resolveStages files file input).map Prod.fst
-  else originalStage files file input
-
 def executable (input : GraphInput) (file : String) : List Nat :=
   match input.files.find? (·.1.name == file) with
   | none => []

@@ -244,13 +244,10 @@ private def checkOriginDiagnostics : IO Unit := do
       matchSource := "function run(value) { return { result: EXPR }; }"
       kind := .bindings ⟨.local "run", #[]⟩ }] } }
   let spec := { specFor "run" with modules := #[missing] }
-  let .error fromResolver := SelectorResolution.resolveWithHelpers files entry spec |
-    throw (IO.userError "missing selector resolved")
   let .error fromOrigins := SelectorResolution.certifyWithOriginsDetailed files entry spec |
     throw (IO.userError "missing selector certified")
   let some diagnostics := fromOrigins.selectorFailure | throw (IO.userError "missing selector diagnostics")
-  unless fromResolver.reason == fromOrigins.reason && fromResolver.selectorFailure == some diagnostics &&
-      diagnostics.compress.contains "no_match" do throw (IO.userError "lost original no-match outcome")
+  unless diagnostics.compress.contains "no_match" do throw (IO.userError "lost original no-match outcome")
   let .error mismatch := SelectorResolution.certifyWithOriginsDetailed files "absent.mjs" (specFor "run") |
     throw (IO.userError "accepted origin from a different file")
   unless mismatch.reason == "main: selector decisions belong to another source" && mismatch.selectorFailure.isNone do
