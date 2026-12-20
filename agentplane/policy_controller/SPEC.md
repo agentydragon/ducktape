@@ -43,7 +43,8 @@ transaction that writes the referring record. A supplied UID must match the live
 An edit that omits a UID preserves the existing pin for that name. To adopt a replacement,
 submit its UID explicitly. Retrying a keyed create returns the original record.
 
-A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
+A missing Identity or an unknown UID-only target rejects the write. A missing
+set referenced by name alone gets the all-zero UUID and grants
 nothing, even if a set later appears under that name. A missing or empty stored UID
 also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
 same-named replacement. Supply a live UID explicitly to repair the reference.
@@ -52,8 +53,9 @@ Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) be
 rolling out readers that require pins. A matching ownership label cannot substitute
 for an Identity subject UID.
 
-PolicyBindings carry ordered `policySetRefs` and ServiceAccountGrants carry ordered
-`roleSetRefs`. Each entry pairs a display name with the exact target UID. Supply a
+PolicyBindings can identify both `subject.identity` and each ordered `policySetRefs`
+entry by UID alone. When a name is also present, both fields must match.
+ServiceAccountGrants still use ordered `roleSetRefs` with names and UIDs. Supply a
 name alone on creation to resolve it under the writer lock. On edit, an
 omitted UID preserves the previous pin for that name. Conflicting pins for the same
 name are invalid. A stored binding or grant without direct references grants
@@ -61,7 +63,8 @@ nothing. Repair requires explicit UIDs.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
 and 4. Crossplane declarations can still specify names and lookup policy. Follow
-the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers.
+the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers
+and [check the stored references](README.md#uid-only-policybindings) afterward.
 
 ## Grants
 
