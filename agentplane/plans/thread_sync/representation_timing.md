@@ -1,8 +1,9 @@
 # Thread sync: standard patterns and when to replace Electric
 
-This is a design comparison, not a decision to start a replacement. The operator's open questions
-are [whether and when to replace Electric](../task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream)
-and [what History should store and render](../task_dag.md#journal_representation_design--history-as-stored-journals).
+The [preferred sequence](../task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream)
+is to [simplify History storage](../task_dag.md#journal_representation_design--history-as-stored-journals)
+first, then migrate the Session inspector to History gRPC. This comparison keeps the earlier
+fold-based alternative available if Electric's costs change.
 The [thread requirements](../../docs/thread_sync_requirements.md) and [moving-window candidate](option_moving_window.md)
 remain the contracts and detailed fold-based design to evaluate. The alternatives below use
 protobuf for an in-house protocol, as the operator expects; this does not prescribe protobuf binary
@@ -120,16 +121,11 @@ can manage requests and cancellation, but cannot supply revision matching or aut
 | Cost and risk           | Must build and operate the missing delta/watch contract now; the current row and body schema may later be replaced. A proto wrapper alone does not make the protocol representation-neutral.                                                   | The timing and outcome of the journal decision are unscheduled; Electric's sync constraints and operational costs continue in the meantime. Native journals exist today, but a per-kind read-time journal view and fold retirement do not. |
 | Work reusable in either | Browser paging and scroll behavior, transport adapter, identity/auth boundary, reconnection and expiry semantics, contract tests, and operational measurements can carry forward **if** their messages do not encode fold-specific identities. | The same work can be specified and tested against a small prototype now, without deciding storage or rolling out a replacement.                                                                                                            |
 
-**Recommendation:** do a bounded prototype now, before committing to either migration date. Use
-protobuf messages and the existing app facade, and compare the current fold plus a standard
-TanStack Query client against a journal-backed mock at the same reader boundary. Then decide whether
-its measured Electric savings justify shipping over the fold before the journal decision. This
-keeps an earlier migration available without assuming that the eventual journal view has the same
-rows, cursors, or body references. Until that evidence changes the decision, retain the DAG's
-recommendation to build the production replacement once against the chosen History representation.
-If Electric incidents or its measured cost make waiting unacceptable, the fold implementation is
-a reasonable intermediate deployment with explicit retirement criteria; a journal rewrite is not a
-prerequisite to the prototype.
+**Recommendation:** prototype against the simplified Journal records once their shape is known.
+Start with History's existing event reads and live follow through the app facade. Check the
+contract below before adding a dedicated window API. If Electric incidents or measured costs
+justify an earlier migration, compare a fold-based prototype with a journal-backed mock at the
+same reader boundary. Set retirement criteria for any interim fold implementation.
 
 ## Contract the prototype must prove
 

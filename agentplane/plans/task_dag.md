@@ -2778,8 +2778,8 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    THREAD_SYNC_WITHOUT_ELECTRIC[Decision, unscheduled: replace Electric with our own thread stream]
-    JOURNAL_REPRESENTATION_DESIGN -. what the stream follows .-> THREAD_SYNC_WITHOUT_ELECTRIC
+    THREAD_SYNC_WITHOUT_ELECTRIC[Decision, unscheduled: History gRPC stream for the Journal view]
+    JOURNAL_REPRESENTATION_DESIGN -. choose the Journal records first .-> THREAD_SYNC_WITHOUT_ELECTRIC
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3022,10 +3022,12 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Decision, unscheduled.** The operator prefers a History-owned API for browser Thread sync.
-Maintaining Electric alongside History RPCs leaves two read interfaces for the same data.
+**Direction (operator, 2026-12-20), unscheduled.** Prefer to simplify History toward raw
+Journal records first, then replace Electric with History-owned gRPC reads and a resumable
+server stream through the app's browser watch facade. This task covers the Session inspector.
+The [authored Thread trial](thread_spike.md) can proceed independently.
 Defer [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size)
-until the browser has migrated. The representation and timing remain open.
+until the browser has migrated.
 
 Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
@@ -3044,17 +3046,15 @@ requirement row where Electric is short. The [timing comparison](thread_sync/rep
 weighs building over the current fold against waiting for the journal decision, and describes the
 standard pagination, protobuf and watch contracts to prototype.
 
-Coupled to [`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals): if History becomes harness journal storage rendered per kind,
-the synced fold tables, and Electric's job, go away, and the stream should follow journal records
-instead of fold rows.
+**Decision after [Journal design](#journal_representation_design--history-as-stored-journals):**
+can `ReadSessionEvents` and `FollowSession` serve the inspector with bounded reads and gap-free
+reconnects, or does it need a dedicated window API? Prefer reusing the existing RPCs if they
+meet the [sync requirements](../docs/thread_sync_requirements.md). Keep Electric serving the
+current projection until its readers have migrated.
 
-The operator, 2026-11-17 13:21 UTC, on the same direction: "and we could possibly also get rid of
-electric" ([`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals)).
-
-**Recommendation:** replace Electric with a History server stream reached through the existing app
-watch facade, and build it once against whichever History representation is chosen rather than
-first over the fold tables. **Question for review:** build the replacement now over the fold, or
-after the History representation decision, over journal records?
+**Exit:** document the selected contract and demonstrate authorized backfill, live follow and
+reconnect across a concurrent append, including denial after access is revoked. Identify the
+cutover and rollback point before retiring the Electric proxy, deployment and replication slot.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
