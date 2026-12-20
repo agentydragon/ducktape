@@ -92,6 +92,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 		envCalls int
 	}{
 		"requested":           {state: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, envCalls: 1},
+		"target gone":         {budget: fakeBudget{err: ErrTargetGone}, state: environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, code: codes.NotFound},
 		"budget exhausted":    {budget: fakeBudget{delay: 30 * time.Second}, state: environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED, retryAt: true},
 		"budget unavailable":  {budget: fakeBudget{err: errors.New("test budget storage down")}, state: environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, code: codes.Unavailable},
 		"Environments failed": {callErr: status.Error(codes.PermissionDenied, "test denial"), state: environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, code: codes.PermissionDenied, envCalls: 1},

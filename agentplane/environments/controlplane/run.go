@@ -4,7 +4,6 @@ package controlplane
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"time"
 
@@ -20,7 +19,6 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
-	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
@@ -42,53 +40,29 @@ func (c Config) Run(ctx context.Context) error {
 	return c.run(ctx, "environments")
 }
 
-// RunEmbedded follows the one-way publication without restarting Sessions.
-// Stop and join the old manager (including LISTEN and streaming RPCs) before
-// binding the same endpoints and taking a new controller snapshot.
+// SharesDatabase distinguishes the published Sessions store from standalone
+// controller fixtures, which supply a separate Environment connection.
+func (c Config) SharesDatabase(sessions string) bool {
+	return c.databaseURL == sessions
+}
+
+// RunEmbedded requires a published schema when using the Sessions database.
 func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
-	db, err := postgres.Open(ctx, sessions, 1, 1)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	raw, err := recordstore.PublishedURL(ctx, db, sessions)
-	if err != nil {
-		return err
-	}
-	if raw == "" {
-		if sessions == c.databaseURL {
-			return fmt.Errorf("Environment records not published")
-		}
-		old, stop := context.WithCancel(ctx)
-		defer stop()
-		done := make(chan error, 1)
-		previous := c
-		go func() { done <- previous.run(old, "sessions") }()
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for raw == "" {
-			select {
-			case err := <-done:
-				return err
-			case <-ctx.Done():
-				stop()
-				return <-done
-			case <-ticker.C:
-				raw, err = recordstore.PublishedURL(ctx, db, sessions)
-				if err != nil {
-					raw = ""
-				}
-			}
-		}
-		stop()
-		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+	if c.SharesDatabase(sessions) {
+		db, err := postgres.Open(ctx, sessions, 1, 0)
+		if err != nil {
 			return err
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+		defer db.Close()
+		raw, err := recordstore.PublishedURL(ctx, db, sessions)
+		if err != nil {
+			return err
 		}
+		if raw == "" {
+			return fmt.Errorf("Environment records not published")
+		}
+		c.databaseURL = raw
 	}
-	c.databaseURL = raw
 	return c.run(ctx, "sessions")
 }
 
@@ -122,8 +96,6 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	}
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
 	options := ctrl.Options{
-		// Controller names remain registered globally after manager shutdown.
-		Controller:             ctrlconfig.Controller{SkipNameValidation: new(fleet == "sessions")},
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
 		HealthProbeBindAddress: s.GetHealthProbeBindAddress(),

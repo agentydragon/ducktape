@@ -16,7 +16,19 @@ environment_template_changes do not overlap agentplane_dispatcher_dispatch,
 agentplane_dispatcher_session, agentplane_dispatcher_mailbox or
 agentplane_dispatcher_provider. Notifications are hints, not change capture.
 
-## Handoff gates
+## After publication
+
+Staging completed the handoff and retired the standalone database login.
+Sessions opens the published schema at startup. Automatic wake reservations
+lock the target row until the budget debit commits. A deleting or missing
+target costs no budget. The subsequent wake still rechecks policy and the
+generation; if it advances the generation, a concurrent delete must wait for
+a fresh suspension.
+
+## Historical handoff gates
+
+These steps describe the migration build (#26806). Current Sessions images
+omit the migration command and the publication watcher.
 
 Run `/usr/local/bin/recordmove` in one updated Sessions container before
 removing its old database credential. The two service secrets are injected

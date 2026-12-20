@@ -2,8 +2,12 @@ package wake
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrTargetGone means teardown won before the reservation could commit.
+var ErrTargetGone = errors.New("wake target is deleting or absent")
 
 // WakeBudgetKey is whose budget a wake attempt spends. Identities use the Sandbox namespace and their
 // name and UID; service requesters use their exact SPIFFE ID.

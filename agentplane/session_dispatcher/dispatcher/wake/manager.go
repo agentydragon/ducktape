@@ -45,6 +45,11 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
 	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), generation+1)
+	if errors.Is(err, ErrTargetGone) {
+		result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
+		result.Error = status.New(codes.NotFound, "Sandbox is deleting or absent").Proto()
+		return result, nil
+	}
 	if err != nil {
 		return failed(generation, status.New(codes.Unavailable, "shared wake budget is unavailable")), nil
 	}

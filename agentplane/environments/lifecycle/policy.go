@@ -241,8 +241,7 @@ func stoppingAssessment(view *sandboxapi.Sandbox) *environmentlifecyclepb.WakeAs
 
 func idleSuspensionAtCurrentGeneration(view *sandboxapi.Sandbox) bool {
 	return view.Spec.Running && view.Status.OperatingMode == sandboxapi.OperatingModeSuspended &&
-		view.Status.SuspendedBy != nil && *view.Status.SuspendedBy == observedstate.SuspendedByIdle &&
-		view.Status.SuspendedAtWakeGeneration != nil && *view.Status.SuspendedAtWakeGeneration == view.Spec.WakeGeneration
+		view.IdleAtCurrentGeneration()
 }
 
 // identityWakeAssessment authorizes the Sandbox's currently bound Identity under the existing
