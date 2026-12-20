@@ -13,6 +13,7 @@ go_library(
         "resources.go",
         "runtime_assignments.go",
         "service.go",
+        "sessions.go",
         "templates.go",
         "volumes.go",
         "watch.go",

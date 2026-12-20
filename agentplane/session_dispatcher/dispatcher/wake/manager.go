@@ -11,20 +11,24 @@ import (
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type Executor interface {
+	WakeEnvironment(context.Context, *environmentpb.WakeEnvironmentRequest, ...grpc.CallOption) (*environmentpb.WakeEnvironmentResponse, error)
+}
 type Manager struct {
-	environments environmentpb.EnvironmentServiceClient
+	environments Executor
 	// namespace is the Sandbox namespace, which also scopes Identity budgets.
 	namespace string
 	budget    WakeBudget
 }
 
-func NewManager(environments environmentpb.EnvironmentServiceClient, namespace string, budget WakeBudget) (*Manager, error) {
+func NewManager(environments Executor, namespace string, budget WakeBudget) (*Manager, error) {
 	if environments == nil || namespace == "" || budget == nil {
 		return nil, errors.New("EnvironmentService client, Sandbox namespace and shared wake budget are required")
 	}

@@ -214,3 +214,23 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		t.Fatalf("delegated Action inherited operator authority: %v", err)
 	}
 }
+
+func TestEmbeddedSessionsRequiresMethodAndRole(t *testing.T) {
+	const read = environmentpb.EnvironmentService_GetEnvironment_FullMethodName
+	const wake = environmentpb.EnvironmentService_WakeEnvironment_FullMethodName
+	rule, err := auth.Services([]string{peertls.SessionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []Sessions{
+		NewSessions(&Service{}, auth.Methods{read: rule, wake: rule}, time.Second),
+		NewSessions(&Service{serviceReaders: sets.New(peertls.SessionsURI), wakeExecutors: sets.New(peertls.SessionsURI)}, auth.Methods{environmentpb.EnvironmentService_ListEnvironments_FullMethodName: rule}, time.Second),
+	} {
+		if _, err := c.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{}); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("get: %v", err)
+		}
+		if _, err := c.WakeEnvironment(t.Context(), &environmentpb.WakeEnvironmentRequest{}); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("wake: %v", err)
+		}
+	}
+}
