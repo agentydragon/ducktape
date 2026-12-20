@@ -2341,7 +2341,7 @@ A reference in an earlier closure can prevent that isolation. Try
 postponing the closure until after the exchange in both orders. Check
 each postponement as a move in its own right, including completion of
 the closure declaration. Then check the original move with the closure
-in the common suffix. Look through at most two such detours. This
+in the common suffix. Look through at most seven such detours. This
 allows `var first = () => last()` before `var last = () => 3` when
 the intervening code cannot reach `first`. Calling `first()` there
 prevents postponement, whether the declaration of `first` is in the
@@ -2384,6 +2384,12 @@ for that allocation and binding write. For a nested record containing
 `!0`, use the same module's closed unary operand proof at the reached
 store, including both additional machine transitions. In both cases
 a call that reads the destination still prevents the move.
+
+If a hoisted reader observes a destination such as `saved` in
+`var saved = make`, follow the incoming references in the store
+reached after initializing `make`. Protect these observers together
+with the source and destination during replay. Calling the reader
+between the two declarations breaks the isolation check.
 
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only

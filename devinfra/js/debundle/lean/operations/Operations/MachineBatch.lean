@@ -178,7 +178,10 @@ private def withInputs? (check : One ps s) (left inputs right peers : List Prepa
     grind only)
   let start ← complete? s (units inputs)
   let keep := fun r => r = row.unit.id+1 ∨ r ∈ inputs.map (fun i => i.unit.id+1)
-  let swap ← replay? ps start.next (left ++ right) peers row.unit keep
+  let swap ← replay? ps start.next (left ++ right) peers row.unit keep <|> (do
+    let hidden ← observerClosure? start.next (row.unit.id+1)
+    guard (!hidden.isEmpty)
+    replay? ps start.next (left ++ right) peers row.unit (fun r => keep r ∨ r ∈ hidden))
   return ⟨max move.ticks (max start.threshold swap.ticks),by
     intro w hw d n enough tail
     have a := move.runs w hw d n (by omega) (units right ++ units peers ++ row.unit :: tail)
@@ -338,7 +341,7 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     let direct : One ps s := fun pre peers row h =>
       move? work ps s root incoming pre peers row.unit (fun u mem => h u (List.mem_append_left _ mem))
     let usingInputs : One ps s := fun a b x h => direct a b x h <|> inputs? direct a b x h
-    let checked ← eitherSide (checkMove usingInputs 2) pre move.crossed move.pivot (by
+    let checked ← eitherSide (checkMove usingInputs 7) pre move.crossed move.pivot (by
       intro u mem
       apply scope
       rw [move.split]
