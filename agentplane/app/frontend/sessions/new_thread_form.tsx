@@ -6,7 +6,7 @@ import { create } from "@bufbuild/protobuf";
 import { listModels, listSandboxPresets } from "../app_config/client";
 import type { ListModelsResponse } from "../../app_service_pb";
 import type { ThreadPreset } from "../../public_config_pb";
-import { effortSelectionForModel, harnessOptions, modelsForHarness } from "./model_catalog";
+import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
 import { displayableError } from "../transport/client";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
@@ -51,7 +51,10 @@ export function NewThreadForm({
   // Create-form offerings; existing threads retain their harness and model.
   const [harness, setHarness] = useState<Harness>(Harness.CLAUDE);
   const [modelCatalog, setModelCatalog] = useState<ListModelsResponse | null>(null);
-  const models = useMemo(() => (modelCatalog ? modelsForHarness(modelCatalog, harness) : []), [modelCatalog, harness]);
+  const { models, data, labels, renderOption } = useMemo(
+    () => modelPicker(modelCatalog, harness),
+    [modelCatalog, harness]
+  );
   const [model, setModel] = useState<string | null>(null);
   const reportError = useEffectEvent(onError);
 
@@ -153,7 +156,11 @@ export function NewThreadForm({
             />
             <Select
               label="Model"
-              data={models.map((option) => ({ value: option.model, label: option.displayName }))}
+              w={renderOption ? 280 : undefined}
+              maw="100%"
+              title={model ? labels.get(model) : undefined}
+              data={data}
+              renderOption={renderOption}
               value={model}
               onChange={setModel}
             />

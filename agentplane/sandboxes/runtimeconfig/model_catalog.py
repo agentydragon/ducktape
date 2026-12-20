@@ -46,11 +46,22 @@ class ModelOption(BaseModel):
         )
 
 
+class RouteGroup(BaseModel):
+    """An ordered picker section, independent of routing and harness eligibility."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    display_name: str
+    models: list[str]
+
+
 class ModelCatalog(BaseModel):
     """Configured model routes and the harnesses that can use them."""
 
     model_config = ConfigDict(extra="forbid")
 
+    route_groups: list[RouteGroup] = Field(default_factory=list)
     models: list[ModelOption]
     harnesses: dict[HarnessField, list[str]]
 
@@ -68,6 +79,8 @@ class ModelCatalog(BaseModel):
 
     def config(self) -> catalog_pb2.ModelCatalog:
         message = catalog_pb2.ModelCatalog(models=[option.config() for option in self.models])
+        for group in self.route_groups:
+            message.route_groups.add(id=group.id, display_name=group.display_name, models=group.models)
         for harness, models in self.harnesses.items():
             message.harnesses[session_pb2.Harness.Name(harness)].extend(models)
         return message

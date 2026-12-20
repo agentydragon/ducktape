@@ -237,6 +237,11 @@ Check status and retain their original input.
   ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
   Dispatcher owns delivery.
 
+The new Thread form and the composer group model choices by the catalog’s route groups.
+Show only routes offered by the selected harness and omit empty groups. The closed picker
+includes the group name. Group order never changes the default route or the active Session’s
+model or reasoning effort. A catalog without groups gives a flat picker.
+
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
 effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
 in that toolbar; Resume Sandbox replaces the two send controls when needed.

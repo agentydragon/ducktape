@@ -238,6 +238,23 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 			func(s map[string]any) { section(section(s, "models"), "harnesses")["HARNESS_CLAUDE"] = []string{} },
 			"offer at least one model",
 		},
+		"unknown grouped model": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-z"}},
+				}
+			},
+			"model_catalog.route_groups",
+		},
+		"model in two groups": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-a"}},
+					map[string]any{"id": "local", "display_name": "Local", "models": []string{"model-a"}},
+				}
+			},
+			"model_catalog.route_groups",
+		},
 		"unknown model": {
 			func(s map[string]any) {
 				section(section(s, "models"), "harnesses")["HARNESS_CODEX"] = []string{"model-z"}
