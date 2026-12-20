@@ -774,21 +774,28 @@ dependency, repeats an entry, lists the module itself, or names no current modul
 the planned layout before `GraphState.check`; inside a batch, a list may name a later target. -/
 private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
     Except Refused (Array GraphPart) := do
-  let names := (state.together parts).modules.map (·.name)
+  let names := Std.HashSet.ofList ((state.together parts).modules.map (·.name))
   parts.mapM fun part => do
     if part.declared.isEmpty then return part
     let modules ← part.modules.mapM fun m => do
       let some order := part.declared[m.name]? | return m
-      if let some entry := order.find? fun source => order.count source > 1 then
+      -- Scan backwards to preserve the earliest repeated entry (a,b,b,a → a).
+      let mut listed : Std.HashSet String := {}
+      let mut duplicate := none
+      for source in order.reverse do
+        if listed.contains source then duplicate := some source
+        listed := listed.insert source
+      if let some entry := duplicate then
         throw { reason := s!"{m.name}: imports: {entry} is listed more than once" }
-      if order.contains m.name then
+      if listed.contains m.name then
         throw { reason := s!"{m.name}: imports: lists the module itself" }
       -- Named imports, and an original module's own side-effect imports, are dependencies.
       -- Other bare imports only order the module, so a list may drop them.
       let required := m.imports.filter fun req =>
         !req.names.isEmpty || (m.name == part.file.name && part.original.imports.any (·.source == req.source))
-      for source in (required.map (·.source)).eraseDups do
-        unless order.contains source do
+      for req in required do
+        let source := req.source
+        unless listed.contains source do
           let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
           let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
           let readerOrdinals ← readers.mapM fun id => do

@@ -2,6 +2,7 @@ module
 
 public import Operations.Application.PublishGraph
 public import Operations.Discover
+import Operations.Graph.SourceIndex
 public import Operations.Resolved
 public import Operations.Selector.Candidates
 public import Operations.Selector.Coverage
@@ -262,10 +263,13 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := declaredChunks tree
-  unless Resolved.ChunkModule.lookup chunkModules tree.config.mainChunkId == some name do
+  -- First binding wins, as in ChunkModule.lookup.
+  let bindings := chunkModules.foldr (fun c index => index.insert c.chunk c.module)
+    ({} : Std.HashMap String String)
+  unless bindings[tree.config.mainChunkId]? == some name do
     throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
   let boundSources ← sources.mapM fun chunk => do
-    let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
@@ -277,11 +281,13 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     | .error failure =>
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
+  let byFile := files.sourceIndex
   let mut certified : List (CertifiedChunk tree files) := []
   for chunk in sources do
-    let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
-    let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
+    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some item := byFile.get? file
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
+    let source := item.file
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
     let modules := modulesFor tree chunk
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)

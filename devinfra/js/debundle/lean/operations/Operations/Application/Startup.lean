@@ -30,11 +30,16 @@ def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO �
     throw (IO.userError (toString refused))
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
-private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : List Nat :=
-  match state.parts.toList.find? (·.modules.any (·.name == move.source)) with
-  | some part => move.units.map fun unit =>
-      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat
-  | none => []
+private def GraphState.unitIds (state : GraphState) : MoveOperation → List Nat := Id.run do
+  let mut owners : Std.HashMap String GraphUnitId := {}
+  for part in state.parts do
+    for m in part.modules do
+      unless owners.contains m.name do owners := owners.insert m.name part.base
+  return fun move =>
+    match owners[move.source]? with
+    | some base => move.units.map fun unit =>
+        (GraphUnitId.forOrdinal base (FileUnitOrdinal.ofNat unit)).toNat
+    | none => []
 
 private def GraphState.locate (state : GraphState) (id : Nat) : Option ReferenceLocation :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) =>
