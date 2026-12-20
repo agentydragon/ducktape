@@ -148,11 +148,16 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
       | [] | [_] | _ :: _ :: _ => first | exact arrayStep env kind x m _ _ rfl | exact arrayStep env kind x m _ _ (sparse _)
 
 /-- Allocate only once all dense elements have returned. -/
+theorem arrayValuesKind (kind : DeclKind) (env : Env) (x : Name) (vs : List Val) (n : Nat) :
+    (Machine.run (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env kind x]) : M w Ret) =
+      arrayRun env kind x (arrayObject vs) (n+1) := by
+  match vs with
+  | [] | [_] | _ :: _ :: _ => exact arrayStep env kind x n _ _ rfl
+
 theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
     (Machine.run (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) : M w Ret) =
       arrayRun env .const x (arrayObject vs) (n+1) := by
-  match vs with
-  | [] | [_] | _ :: _ :: _ => exact arrayStep env .const x n _ _ rfl
+  exact arrayValuesKind .const env x vs n
 
 /-- A singleton lexical element reads its live cell before allocating.
 A throw unwinds the argument, array and declaration frames. -/

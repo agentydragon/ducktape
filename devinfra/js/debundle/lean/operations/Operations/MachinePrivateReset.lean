@@ -83,15 +83,15 @@ theorem privateFrame {w : World} {r : Nat} {u : LinkedUnit}
       (Machine.execStmt (n+2) u.env u.stmt : M w Flow) :=
   privateFrameWith (withinAway nz other) roots supported n
 
-theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
+theorem keptPrivateFromAccess {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
     (nz : r ≠ 0) (other : u.id+1 ≠ r)
-    (closed : accessOk s [] (reachable u))
+    (closed : Access [] (Within u) s)
     (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
     (supported : MachineScope.supported u.stmt) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
     IsolatedInitializer.Kept r s t := by
   have frame := privateFrame (w := w) nz other roots supported n
-  have kept := frame.preserves _ ((accessOk_sound closed).withRegion (u.id+1)) ⟨other,Or.inr rfl⟩
+  have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨other,Or.inr rfl⟩
   obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
   rw [done] at kept
   change Preserves r _ _ mid at kept
@@ -102,6 +102,15 @@ theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : 
   · intro a region
     change mid.objAt a = s.objAt a
     simp only [State.objAt, region, kept.heap]
+
+theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
+    (nz : r ≠ 0) (other : u.id+1 ≠ r)
+    (closed : accessOk s [] (reachable u))
+    (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
+    (supported : MachineScope.supported u.stmt) (n : Nat)
+    (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
+    IsolatedInitializer.Kept r s t :=
+  keptPrivateFromAccess nz other (accessOk_sound closed) roots supported n ran
 
 /-- A permitted statement retains the promised absence of this key,
 even if it mutates other properties on the prototype. -/
