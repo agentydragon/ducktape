@@ -1165,7 +1165,9 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
 async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes")
     await view.page.get_by_role("button", name="Choose Workspace volume").click()
-    await expect(view.page.get_by_role("table", name="Available volumes")).to_be_visible()
+    picker = view.page.get_by_role("table", name="Available volumes")
+    await expect(picker).to_be_visible()
+    await expect(picker.get_by_role("button", name="Delete")).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -1175,7 +1177,22 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     await expect(view.page.get_by_text("Available", exact=True)).to_be_visible()
     table = view.page.get_by_role("table", name="Retained volumes")
     await expect(table.get_by_role("link", name="ready-sandbox")).to_have_attribute("href", "#/sandboxes/ready-sandbox")
+    uid = "98f6fba0-f271-4533-a721-b15667023ab1"
+    delete = table.get_by_role("button", name=f"Delete volume {uid}", exact=True)
+    await expect(delete).to_be_visible()
+    await expect(table.get_by_role("button", name="Delete")).to_have_count(1)
     await view.capture(target=view.page.locator("#app"))
+    await delete.click()
+    dialog = view.page.get_by_role("dialog", name="Delete retained volume?")
+    await expect(dialog.get_by_text(uid)).to_be_visible()
+    await view.capture(name="confirm_volume_deletion", target=dialog)
+    await dialog.get_by_role("button", name="Cancel").click()
+    await expect(dialog).to_have_count(0)
+    await delete.click()
+    await dialog.get_by_role("button", name="Delete volume", exact=True).click()
+    await expect(dialog).to_have_count(0)
+    await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
+    await expect(table.get_by_text(uid[:8], exact=True)).to_have_count(0)
 
 
 @DESKTOP_AND_MOBILE

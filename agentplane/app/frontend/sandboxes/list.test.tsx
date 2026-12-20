@@ -11,6 +11,7 @@ import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults 
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
+import { VolumesPage } from "./volumes";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./sandbox_status";
@@ -547,6 +548,63 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
   if (!button) throw new Error(label);
   return button;
 }
+
+it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {
+  const rows = ["Pending", "Bound", "Lost", "Missing", "Unknown", "Replaced", "Provisioning", "Terminating"].map(
+    (backingState) => create(VolumeSchema, { request: { uid: backingState }, claimUid: "pinned", backingState })
+  );
+  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
+    ...rows,
+    create(VolumeSchema, {
+      request: { uid: "attached" },
+      claimUid: "pinned",
+      backingState: "Bound",
+      environmentUid: "sandbox",
+    }),
+    create(VolumeSchema, { request: { uid: "no-pin" }, backingState: "Bound" }),
+  ]);
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  expect([...container.querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(
+    ["Pending", "Bound", "Lost", "Missing"].map((uid) => "Delete volume " + uid)
+  );
+});
+
+it("refreshes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
+  const request = { uid: "volume-a", purpose: "Workspace" };
+  vi.mocked(sandboxClient.listVolumes)
+    .mockResolvedValueOnce([create(VolumeSchema, { request, claimUid: "pinned", backingState: "Bound" })])
+    .mockResolvedValueOnce([
+      create(VolumeSchema, { request, claimUid: "pinned", backingState: "Terminating", deleting: true }),
+    ])
+    .mockResolvedValue([]);
+  const remove = vi
+    .spyOn(sandboxClient, "deleteVolume")
+    .mockRejectedValueOnce(new Error("PVC still terminating"))
+    .mockResolvedValue(undefined);
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  const confirm = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (button) => button.textContent === "Delete volume"
+    )!;
+  await act(async () => volumeButton(container, "Delete volume volume-a").click());
+  expect(remove).not.toHaveBeenCalled();
+  await act(async () => confirm().click());
+  expect(remove).toHaveBeenCalledExactlyOnceWith("volume-a");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("PVC still terminating");
+  await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
+  await act(async () => confirm().click());
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain("No retained volumes.");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
 
 it("recovers both volume pickers after a failed inventory read", async () => {
   vi.mocked(sandboxClient.listVolumes).mockRejectedValueOnce(new Error("Unavailable"));
