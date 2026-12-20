@@ -20,6 +20,7 @@ go_library(
         "//agentplane/action_service/internal/linkage",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
+        "//agentplane/github_observer/linked",
         "//agentplane/observability",
         "@com_github_modelcontextprotocol_go_sdk//mcp",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",

@@ -109,8 +109,8 @@ message EnvironmentService {
 
   option (buf.validate.message).cel = {
     id: "environment_service.listener"
-    message: "configure rpc or shared_listener_only; runtime_proxy requires rpc"
-    expression: "this.shared_listener_only ? !has(this.rpc) && !has(this.runtime_proxy) : has(this.rpc)"
+    message: "configure either rpc or shared_listener_only"
+    expression: "this.shared_listener_only != has(this.rpc)"
   };
 
   agentplane.identity.auth.listener.Listener rpc = 1;
@@ -216,8 +216,8 @@ message RuntimeProxy {
 message RuntimeGatewaySettings {
   option (buf.validate.message).cel = {
     id: "runtime_gateway.peer_identities"
-    message: "Runtime gateway must use its RuntimeProxy SVID to reach the Sandbox Controller and Runtime"
-    expression: "this.environments_tls.server_uri == 'spiffe://agentplane/sandbox-controller' && this.environments_tls.client_uri == 'spiffe://agentplane/runtime-proxy' && has(this.runner_security.mtls)"
+    message: "Runtime gateway must use its RuntimeProxy SVID to reach EnvironmentService and Runtime"
+    expression: "this.environments_tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher'] && this.environments_tls.client_uri == 'spiffe://agentplane/runtime-proxy' && has(this.runner_security.mtls)"
   };
 
   agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
@@ -226,7 +226,7 @@ message RuntimeGatewaySettings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // RuntimeProxy SVID verifies the Sandbox Controller and authenticates this gateway.
+  // RuntimeProxy SVID verifies the configured EnvironmentService peer and authenticates this gateway.
   agentplane.net.peertls.ClientTLS environments_tls = 3 [(buf.validate.field).required = true];
   // File-backed mutual TLS to each Runtime's expected peer identity.
   agentplane.net.peertls.Security runner_security = 4 [(buf.validate.field).required = true];

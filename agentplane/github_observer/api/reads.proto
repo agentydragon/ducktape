@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package agentplane.github_observer.v1;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb";
+
+// Anonymous evidence only. Never use installation or linked-account access here.
+service GitHubReads {
+  rpc GetRepositoryVisibility(Repository) returns (RepositoryVisibility) {}
+}
+
+message Repository {
+  string owner = 1;
+  string name = 2;
+}
+
+message RepositoryVisibility {
+  // False includes missing repositories. Unknown visibility is an RPC error.
+  bool public = 1;
+}
+
+// Best effort only. A hint carries no observation, credentials or authority to
+// create a watch. Success does not imply the target exists or was refreshed.
+service GitHubHints {
+  rpc Nudge(RefreshHint) returns (NudgeResponse) {}
+}
+
+message RefreshHint {
+  Repository repository = 1;
+  oneof target {
+    string branch = 2;
+    int64 pull_request = 3;
+    int64 conversation = 4;
+    int64 reviews = 5;
+    int64 inline_comments = 6;
+  }
+}
+
+message NudgeResponse {}

@@ -3,87 +3,43 @@ package mcpexec
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/linked"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-var (
-	githubLabelColor     = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
-	githubCommitSHA      = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
-	githubDownloadedText = regexp.MustCompile(`^successfully downloaded (?:text|empty) file(?: \(SHA: [0-9a-fA-F]{40}\))?$`)
-)
-
 func (e *Executor) GitHubPushFilesPreview(ctx context.Context, owner, repo, branch string, paths []string) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse {
-	return readPreview(ctx, e, accountPreview, func(ctx context.Context, p previewSession) *operator_action_servicepb.GetGitHubPushFilesPreviewResponse {
-		heads := readOfferedSummaries(ctx, p, []string{"refs/heads/" + branch}, "get_commit", func(ref string) map[string]any {
-			return map[string]any{"owner": owner, "repo": repo, "sha": ref, "detail": "none"}
-		}, func(_ string, result *mcp.CallToolResult) *string {
-			var commit struct{ SHA string }
-			if !parsePreviewObject(result, &commit) || !githubCommitSHA.MatchString(commit.SHA) {
-				return nil
-			}
-			return &commit.SHA
-		})
-		if len(heads) != 1 {
-			return nil
-		}
-		sha := *heads[0]
-		files := readOfferedSummaries(ctx, p, paths, "get_file_contents", func(path string) map[string]any {
-			return map[string]any{"owner": owner, "repo": repo, "path": path, "sha": sha}
-		}, func(path string, result *mcp.CallToolResult) *operator_action_servicepb.GitHubPushFileBaseline {
-			return githubPushFileBaseline(result, owner, repo, sha, path)
-		})
-		return &operator_action_servicepb.GetGitHubPushFilesPreviewResponse{BaseCommitSha: sha, Files: files}
+	snapshot := readPreview(ctx, e, accountPreview, func(ctx context.Context, p previewSession) *linked.Snapshot {
+		reader := linked.Reader{Repo: linked.Repository{Owner: owner, Name: repo}, Call: p.call}
+		return reader.BranchFiles(ctx, branch, paths)
 	})
-}
-
-func githubPushFileBaseline(result *mcp.CallToolResult, owner, repo, sha, path string) *operator_action_servicepb.GitHubPushFileBaseline {
-	if len(result.Content) != 2 {
+	if snapshot == nil {
 		return nil
 	}
-	// The success marker distinguishes literal files from symlink targets, directory
-	// listings, similar-path suggestions and download links.
-	message, ok := result.Content[0].(*mcp.TextContent)
-	if !ok || !githubDownloadedText.MatchString(message.Text) {
-		return nil
+	response := &operator_action_servicepb.GetGitHubPushFilesPreviewResponse{BaseCommitSha: snapshot.CommitSHA}
+	for _, file := range snapshot.Files {
+		response.Files = append(response.Files, &operator_action_servicepb.GitHubPushFileBaseline{Path: file.Path, Content: file.Content})
 	}
-	embedded, ok := result.Content[1].(*mcp.EmbeddedResource)
-	if !ok || embedded.Resource == nil {
-		return nil
-	}
-	resource := embedded.Resource
-	uri, err := url.Parse(resource.URI)
-	if err != nil || uri.Scheme != "repo" || !strings.EqualFold(uri.Host, owner) || uri.User != nil ||
-		uri.RawQuery != "" || uri.Fragment != "" {
-		return nil
-	}
-	repository, file, ok := strings.Cut(strings.TrimPrefix(uri.Path, "/"), "/")
-	if !ok || !strings.EqualFold(repository, repo) || file != "sha/"+sha+"/contents/"+path ||
-		len(resource.Blob) != 0 || len(resource.Text) > 64*1024 || strings.ContainsRune(resource.Text, 0) {
-		return nil
-	}
-	return &operator_action_servicepb.GitHubPushFileBaseline{Path: path, Content: resource.Text}
+	return response
 }
 
 func (e *Executor) GitHubLabelSummaries(ctx context.Context, owner, repo string, names []string) []*operator_action_servicepb.GitHubLabelSummary {
-	return readSummaries(ctx, e, names, "get_label", func(name string) map[string]any {
-		return map[string]any{"owner": owner, "repo": repo, "name": name}
-	}, func(name string, result *mcp.CallToolResult) *operator_action_servicepb.GitHubLabelSummary {
-		var label struct {
-			Name  string
-			Color string
-		}
-		if !parsePreviewObject(result, &label) || !strings.EqualFold(name, label.Name) || !githubLabelColor.MatchString(label.Color) {
-			return nil
-		}
-		return &operator_action_servicepb.GitHubLabelSummary{Name: name, Color: label.Color}
+	return readPreview(ctx, e, accountPreview, func(ctx context.Context, p previewSession) []*operator_action_servicepb.GitHubLabelSummary {
+		reader := linked.Reader{Repo: linked.Repository{Owner: owner, Name: repo}, Call: p.call}
+		return parallelSummaries(names, func(name string) *operator_action_servicepb.GitHubLabelSummary {
+			label := reader.Label(ctx, name)
+			if label == nil {
+				return nil
+			}
+			return &operator_action_servicepb.GitHubLabelSummary{Name: label.Name, Color: label.Color}
+		})
 	})
 }
 
@@ -369,30 +325,43 @@ func readSummaries[T any](ctx context.Context, e *Executor, ids []string, name s
 }
 
 func readOfferedSummaries[T any, ID any](ctx context.Context, p previewSession, ids []ID, name string, arguments func(ID) map[string]any, summary func(ID, *mcp.CallToolResult) *T) []*T {
+	return parallelSummaries(ids, func(id ID) *T {
+		result := p.call(ctx, name, arguments(id))
+		if result == nil {
+			return nil
+		}
+		return summary(id, result)
+	})
+}
+
+func (p previewSession) call(ctx context.Context, name string, arguments map[string]any) *mcp.CallToolResult {
 	tool, offered := p.tools[name]
 	if !offered {
 		return nil
 	}
 	e, s := p.executor, p.session
+	args, err := json.Marshal(arguments)
+	if err != nil || !tool.matches(ctx, args) {
+		return nil
+	}
+	e.mu.Lock()
+	usable := e.current == s && !s.failed && !e.draining
+	e.mu.Unlock()
+	if !usable || ctx.Err() != nil {
+		return nil
+	}
+	result, err := s.client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
+	if err != nil || result.IsError {
+		return nil
+	}
+	return result
+}
+
+func parallelSummaries[T any, ID any](ids []ID, read func(ID) *T) []*T {
 	results := make([]*T, len(ids))
 	var calls sync.WaitGroup
 	for i, id := range ids {
-		calls.Go(func() {
-			args, err := json.Marshal(arguments(id))
-			if err != nil || !tool.matches(ctx, args) {
-				return
-			}
-			e.mu.Lock()
-			usable := e.current == s && !s.failed && !e.draining
-			e.mu.Unlock()
-			if !usable || ctx.Err() != nil {
-				return
-			}
-			result, err := s.client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
-			if err == nil && !result.IsError {
-				results[i] = summary(id, result)
-			}
-		})
+		calls.Go(func() { results[i] = read(id) })
 	}
 	calls.Wait()
 	summaries := make([]*T, 0, len(results))

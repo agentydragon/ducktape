@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -588,16 +590,30 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer unsubscribe()
 	}
+	var visibility policies.ObserverVisibility
+	var hintClient readspb.GitHubHintsClient
+	var hints githubHints
+	if peer := c.settings.GetGithubObserver(); peer != nil {
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("GitHub Observer: %w", err)
+		}
+		defer conn.Close()
+		visibility.Client = readspb.NewGitHubReadsClient(conn)
+		hintClient = readspb.NewGitHubHintsClient(conn)
+		hints = make(githubHints, 1)
+		for key, group := range c.actionGroups.Groups() {
+			if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
+				byGroup[key] = hintingExecutor{Executor: supervisors[key], contracts: binding.PresentationContracts, hints: hints}
+			}
+		}
+	}
+
 	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
 	dispatcher, err := worker.New(requests, actions, worker.DefaultTiming())
 	if err != nil {
 		return err
 	}
-	visibility, err := policies.NewVisibility(policies.GitHubAPIBaseURL, policies.VisibilityTTL)
-	if err != nil {
-		return err
-	}
-
 	policyInformer, err := informer.New(policyClient, policy, c.settings.GetPolicyNamespace(), identities)
 	if err != nil {
 		return err
@@ -661,6 +677,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))
 	working, drain := context.WithCancel(ctx)
 	var supervising sync.WaitGroup
+	if hintClient != nil {
+		supervising.Go(func() { hints.run(working, hintClient) })
+	}
 	if orchestrationDispatcher != nil {
 		supervising.Go(func() {
 			subscriptions.Run(working, db, orchestrationDispatcher, requestTimeout(c.settings.GetSessionDispatcher()))

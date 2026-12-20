@@ -48,13 +48,18 @@ func (f *Fixture) seedLegacyBinding(t *testing.T, name string, spec policyapi.Po
 	err := f.records.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
 		for i, ref := range binding.Spec.PolicySetRefs {
 			if ref.UID != "" {
+				binding.Spec.PolicySetRefs[i].Name = ""
 				continue
 			}
 			set, err := tx.Policy(identitystore.Set, ref.Name)
 			if err != nil && !errors.Is(err, identitystore.ErrPolicyNotFound) {
 				return err
 			}
-			binding.Spec.PolicySetRefs[i].UID = set.UID.String()
+			if errors.Is(err, identitystore.ErrPolicyNotFound) {
+				// Model a target deleted after admission.
+				set.UID = uuid.New()
+			}
+			binding.Spec.PolicySetRefs[i] = policyapi.SetReference{UID: set.UID.String()}
 		}
 		data, err := json.Marshal(binding)
 		if err != nil {

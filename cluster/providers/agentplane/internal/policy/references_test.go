@@ -432,15 +432,26 @@ func TestServiceAccountGrantDesiredResolvesRoleSets(t *testing.T) {
 		t.Fatalf("observed grant = %v, %v, want %v", observed.Spec, err, want)
 	}
 
+	// After storage migration only the UID survives. Status loss must
+	// force fresh verification against that UID before following edits.
+	observed.Spec.RoleSetRefs[0].Name = ""
+	cr.Status.RoleSetNames = nil
+	if _, err := ops.Desired(ctx, cr, observed.Spec); err != nil {
+		t.Fatal(err)
+	}
 	service.roleSets["read"] = "replacement"
 	service.roleSets["write"] = "role-set-2"
 	cr.Spec.ForProvider.RoleSets = []string{"write", "read"}
 	got, err = ops.Desired(ctx, cr, observed.Spec)
-	want.RoleSetRefs = []*resourcepb.SetReference{{Name: "write", Uid: "role-set-2"}, {Name: "read", Uid: "role-set-1"}}
-	if err != nil || !proto.Equal(got, want) || service.lookups["roleSet/read"] != 1 {
+	want.RoleSetRefs = []*resourcepb.SetReference{{Uid: "role-set-2"}, {Uid: "role-set-1"}}
+	if err != nil || !proto.Equal(got, want) || service.lookups["roleSet/read"] != 2 {
 		t.Fatalf("adding a role set changed the stored pin or order: %v, %v, lookups %v", got, err, service.lookups)
 	}
 
+	cr.Status.RoleSetNames = nil
+	if _, err := ops.Desired(ctx, cr, got); err == nil {
+		t.Fatal("lost status adopted a replacement RoleSet")
+	}
 	cr.Spec.ReferencePolicies = &v1alpha1.ServiceAccountGrantReferencePolicies{
 		RoleSets: map[string]v1alpha1.ReferencePolicy{"read": {Resolve: v1alpha1.ReferenceResolveAlways}},
 	}

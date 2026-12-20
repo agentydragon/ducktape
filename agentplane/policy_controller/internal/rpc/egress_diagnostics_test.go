@@ -12,12 +12,13 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) identitystore.PolicyRecord {
 	t.Helper()
 	set := policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4, UID: "set-uid"},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4, UID: types.UID("uid-" + name)},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
 	}
 	object, err := json.Marshal(set)
@@ -81,9 +82,9 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 	}
 	binding := &policypb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
 		PolicySetRefs: []*resourcepb.SetReference{
-			{Name: "postgres-only", Uid: "set-uid"},
-			{Name: "invalid-postgres", Uid: "set-uid"},
-			{Name: "invalid-http", Uid: "set-uid"},
+			{Uid: "uid-postgres-only"},
+			{Uid: "uid-invalid-postgres"},
+			{Uid: "uid-invalid-http"},
 		},
 	}}
 	project(binding)

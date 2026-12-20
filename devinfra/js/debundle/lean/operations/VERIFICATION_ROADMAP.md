@@ -33,11 +33,12 @@ machine agreement at every budget.
    ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
-3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
-   interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
-   the evaluator results agree in every admitted world, for every common
-   display and bound. This includes equal stops. The proof audit interprets
-   the evidence without requiring the CLI to rerun the recursive evaluator.
+3. **Saved schedule guarantee.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
+   interprets the checked schedule. Exact exchanges agree at every machine
+   budget before and after draining jobs. Weaker exchanges retain either
+   this family or a machine observation at the displayed strength. An
+   ordered placement with a checked scope also requires agreement at
+   the initial tick.
    For physical preview, run `certified_startup_test`: the ordered move
    publishes machine evidence on staged output; the weak WeakMap move keeps
    its placement verdict without machine evidence. Neither certifies startup.
@@ -142,7 +143,7 @@ side and changed export name. Audit the two witnesses with
 `private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
 Other schedule dependencies still reach `Eval`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
-`legacy_holds_axioms_test` for the remaining replay and pivot audits and
+`legacy_holds_axioms_test` for the saved machine guarantees and
 the first-tick condition in `OrderedPlacement.holds`.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact

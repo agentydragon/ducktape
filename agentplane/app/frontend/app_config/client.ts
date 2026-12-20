@@ -36,11 +36,7 @@ function knownHarness(harness: Harness): Harness {
 }
 
 export async function listModels(): Promise<ListModelsResponse> {
-  const response = fromJsonString(
-    ListModelsResponseSchema,
-    await appConfigClient.getText("/models?include_route_groups=true"),
-    readOptions
-  );
+  const response = fromJsonString(ListModelsResponseSchema, await appConfigClient.getText("/models"), readOptions);
   for (const offer of response.harnesses) knownHarness(offer.harness);
   return response;
 }

@@ -33,8 +33,8 @@ typed recipe route adds four text columns.
 
 ## GitHub notifications — remaining payload work
 
-Typed commit and PR observations ([migration 41](../notification_service/migrations/notifications/00041_github_commit_observations.sql),
-[migration 42](../notification_service/migrations/notifications/00042_github_pr_observations.sql))
+Typed commit and PR observations ([migration 41](../github_observer/migrations/notifications/00041_github_commit_observations.sql),
+[migration 42](../github_observer/migrations/notifications/00042_github_pr_observations.sql))
 now carry comparisons and filters; staging has both.
 
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
@@ -48,14 +48,14 @@ now carry comparisons and filters; staging has both.
   Preserve immutable event and subscription-time values. Once predicates use typed columns,
   test plain JSON for externally authored content through every copy.
 
-[Schema](../notification_service/migrations/notifications/00036_baseline.sql) ·
-[Commit comparison](../notification_service/internal/sources/github/state/commit.go) ·
-[PR comparison](../notification_service/internal/sources/github/state/pr.go) ·
-[Lifecycle reads](../notification_service/internal/sources/github/state/mergeability.go) ·
-[Filters](../notification_service/internal/sources/github/filters/filters.go) ·
-[Snapshots](../notification_service/internal/sources/github/publication/subscription.go) ·
-[Retention](../notification_service/internal/sources/github/publication/fanout/retention.go) ·
-[Delivery fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
+[Schema](../github_observer/migrations/notifications/00036_baseline.sql) ·
+[Commit comparison](../github_observer/internal/sources/github/state/commit.go) ·
+[PR comparison](../github_observer/internal/sources/github/state/pr.go) ·
+[Lifecycle reads](../github_observer/internal/sources/github/state/mergeability.go) ·
+[Filters](../github_observer/internal/sources/github/filters/filters.go) ·
+[Snapshots](../github_observer/internal/sources/github/publication/subscription.go) ·
+[Retention](../github_observer/internal/sources/github/publication/fanout/retention.go) ·
+[Delivery fanout](../github_observer/internal/sources/github/publication/fanout/deliveries.go)
 
 ## App — keep pending logins together
 
