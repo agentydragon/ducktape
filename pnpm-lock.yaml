@@ -34,6 +34,12 @@ importers:
       '@codemirror/view':
         specifier: ^6.44.2
         version: 6.44.2
+      '@connectrpc/connect':
+        specifier: ^2.4.2
+        version: 2.4.2(@bufbuild/protobuf@2.17.0)
+      '@connectrpc/connect-web':
+        specifier: ^2.4.2
+        version: 2.4.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.2(@bufbuild/protobuf@2.17.0))
       '@electric-sql/client':
         specifier: 1.5.28
         version: 1.5.28
@@ -489,6 +495,17 @@ packages:
 
   '@codemirror/view@6.44.2':
     resolution: {integrity: sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==}
+
+  '@connectrpc/connect-web@2.4.2':
+    resolution: {integrity: sha512-HTWIF8yQkJJ0vK1bBNfVultO7dnmKkc3xuG6ByOhqtCld3BEfntAJzFDRInDEDgey3+kh1s/87EV8sfWCdWRjg==}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.7.0
+      '@connectrpc/connect': 2.4.2
+
+  '@connectrpc/connect@2.4.2':
+    resolution: {integrity: sha512-ohZcxVOCxUsBfb7j6odZFsJivykWRkqCQLv76tOlBp+3ni35SRiIqLcFZoUjB1NmzHLzuYNE5lzx5Q2Jg0QEqg==}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.7.0
 
   '@electric-sql/client@1.5.28':
     resolution: {integrity: sha512-b0cym3YWXL6PbQmEF0xDRsLt2xgXX46stvOSRAIXRPAP6dLZIHZL0o0HxeTdsZ27L3PbIg6Pw6KnyanRVGtWPA==}
@@ -4997,6 +5014,15 @@ snapshots:
       crelt: 1.0.7
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
+
+  '@connectrpc/connect-web@2.4.2(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.4.2(@bufbuild/protobuf@2.17.0))':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+      '@connectrpc/connect': 2.4.2(@bufbuild/protobuf@2.17.0)
+
+  '@connectrpc/connect@2.4.2(@bufbuild/protobuf@2.17.0)':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
 
   '@electric-sql/client@1.5.28':
     dependencies:

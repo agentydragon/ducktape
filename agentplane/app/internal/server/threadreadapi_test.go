@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
@@ -137,6 +138,66 @@ func (f *threadMetadataChangesFake) Connected() bool { return f.connected.Load()
 
 func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {
 	return f.updates, func() { close(f.unsubscribed) }, nil
+}
+
+func TestThreadMetadataConnect(t *testing.T) {
+	fixture := testauth.New(t)
+	changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
+	changes.connected.Store(true)
+	row := threads.Thread{ID: uuid.New(), CreatedAt: time.Now()}
+	server := newHTTPServer(fixture.Auth)
+	handler := threadhttp.NewHandler(threadhttp.Dependencies{
+		Store: &threadReadStoreFake{rows: []threads.Thread{row}}, Updates: changes, DrainDone: server.DrainDone(),
+	})
+	if err := handler.RegisterRoutes(server); err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server.Handler(fixture.Auth))
+	t.Cleanup(httpServer.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	base := httpServer.URL + "/upstream/app"
+	list := connect.NewClient[apppb.ListThreadMetadataRequest, apppb.ListThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_ListThreadMetadata_FullMethodName)
+	watch := connect.NewClient[apppb.WatchThreadMetadataRequest, apppb.WatchThreadMetadataResponse](httpServer.Client(), base+apppb.AppService_WatchThreadMetadata_FullMethodName)
+	request := connect.NewRequest(&apppb.ListThreadMetadataRequest{})
+	if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("unauthenticated list: %v", err)
+	}
+	fixture.Authorize(&http.Request{Header: request.Header()})
+	page, err := list.CallUnary(ctx, request)
+	if err != nil || len(page.Msg.Threads) != 1 || page.Msg.Threads[0].ThreadId != row.ID.String() {
+		t.Fatalf("list: %v, %v", page, err)
+	}
+	request.Msg.Limit = threads.MaxPage + 1
+	if _, err := list.CallUnary(ctx, request); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("oversized page: %v", err)
+	}
+
+	subscribe := connect.NewRequest(&apppb.WatchThreadMetadataRequest{})
+	fixture.Authorize(&http.Request{Header: subscribe.Header()})
+	stream, err := watch.CallServerStream(ctx, subscribe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for _, connected := range []bool{true, false} {
+		if !connected {
+			changes.connected.Store(false)
+			changes.updates <- struct{}{}
+		}
+		if !stream.Receive() || stream.Msg().Changed == nil || stream.Msg().UpdatesConnected != connected {
+			t.Fatalf("watch: expected connected=%t, got %v, %v", connected, stream.Msg(), stream.Err())
+		}
+	}
+	server.BeginDrain()
+	if stream.Receive() || stream.Err() != nil {
+		t.Fatalf("drained watch: %v, %v", stream.Msg(), stream.Err())
+	}
+	select {
+	case <-changes.unsubscribed:
+	case <-ctx.Done():
+		t.Fatal("watch did not unsubscribe")
+	}
 }
 
 func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {

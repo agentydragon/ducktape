@@ -2,9 +2,9 @@ module
 
 public import Operations.GraphTrace
 public import Operations.LinkedExchange
-public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.UnitMatch
 
 @[expose] public section
 

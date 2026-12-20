@@ -64,6 +64,28 @@ function observeZodRealm(context, previous) {
   return { bindings, error, errorProto, methods };
 }
 
+function transformItems({ z }) {
+  const seen = [];
+  const item = z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value) => {
+      seen.push(value);
+      return value.toUpperCase();
+    });
+  const { safeParse } = z.object({ items: z.array(item) });
+  const first = safeParse({ items: [" a "] });
+  const bad = safeParse({ items: ["b", "  "] });
+  const last = safeParse({ items: [" c "] });
+  return {
+    first: first.data,
+    invalid: bad.error.issues.map(({ path, code }) => [path, code]),
+    last: last.data,
+    seen,
+  };
+}
+
 function validateTimes(api) {
   const schema = api.z.object({
     name: api.z.string().min(2),
@@ -219,6 +241,34 @@ const entry = path.join(emitted, path.basename(input));
 const observe = library === "zod" ? observeZodRealm : undefined;
 const graph = await entryGraph(entry, { observe });
 assert.ok(graph.modules.size > 1, "entry did not load a split");
+if (library === "acorn") {
+  function parseModule({ parse }) {
+    const options = { ecmaVersion: 2022, sourceType: "module", locations: true };
+    assert.throws(() => parse("export const missing = ;", options), { name: "SyntaxError", pos: 23 });
+    const comments = [];
+    const source = "// π\r\nexport const π = input?.value ?? 0";
+    const program = parse(source, {
+      ...options,
+      onComment(block, text, start, end, loc) {
+        comments.push([block, text, start, end, loc.line, loc.column]);
+      },
+    });
+    const { id, init } = program.body[0].declaration.declarations[0];
+    return {
+      comments,
+      binding: [id.name, id.loc.start.line, id.loc.start.column],
+      expression: [init.left.type, init.left.expression.property.name, init.operator, init.right.value],
+    };
+  }
+  const original = await entryGraph(input);
+  const parsed = parseModule(original.api);
+  assert.deepEqual(parsed, {
+    comments: [[false, " π", 0, 4, 1, 0]],
+    binding: ["π", 2, 13],
+    expression: ["ChainExpression", "value", "??", 0],
+  });
+  assert.deepEqual(parseModule(graph.api), parsed);
+}
 if (library === "semver") {
   const checkRanges = ({ semver }) => [
     semver.valid("1.0.0-beta.2"),
@@ -244,6 +294,15 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false, { name: ["invalid_type"] }, { name: ["taken"] }]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const transformed = structuredClone(transformItems(original.api));
+  assert.deepEqual(transformed, {
+    first: { items: ["A"] },
+    invalid: [[["items", 1], "too_small"]],
+    last: { items: ["C"] },
+    seen: ["a", "b", "c"],
+  });
+  assert.deepEqual(structuredClone(transformItems(graph.api)), transformed);
 
   const locales = localizedIssues(original.api);
   assert.equal(locales.fr[0], "adresse e-mail invalide");

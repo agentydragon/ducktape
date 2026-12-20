@@ -67,7 +67,7 @@ The exchange theorem now allows reads from named foreign objects as well as bind
 each successful run to change only its own allocation region. If neither unit reads the
 other's region, `localWithObjects_inRegion_commute` transports both successful runs,
 including their results and final heap. Abrupt completion requires an additional argument.
-[Exchange proof](../../EsmSplit/CoreJS/Move.lean)
+[Exchange proof](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Move.lean)
 
 The JSX fixture isolates the prototype reads that make icon initialization order observable.
 Installing a throwing inherited `key` or `ref` getter before the call changes a successful
@@ -105,7 +105,7 @@ def inferCall? (facts : FactSet) (f : Func) (env : Env) : Option (Σ' S, PLift (
   - reads of parameters and captured cells (`var`: always readable; `let`/`const`: initialized per `Facts`);
   - `===`/`!==`/`void 0`/`typeof`, conditionals, `in`, `for…in` over a fresh own-region object, `""+x` on primitives;
   - calls of closures that already have facts. Facts compose bottom-up over the call graph, and recursion is refused.
-- Fuel: `bound` is explicit; below it both sides are `.fuel`, as in `completionChecked_sound` ([`ThrowPivot.lean`](../../EsmSplit/CoreJS/ThrowPivot.lean)).
+- Fuel: `bound` is explicit; below it both sides are `.fuel`, as in the former `completionChecked_sound`.
 - **Init facts**: the same pass on a CommonJS body or helper call gives a postcondition instead: "if it returns normally, `W.createContext` is a data property holding the closure of part p, with captured cells `mf`, `gf`".
 
 ### 3. Heap facts and why they stay true
@@ -117,7 +117,7 @@ def inferCall? (facts : FactSet) (f : Func) (env : Env) : Option (Σ' S, PLift (
 | closure code and captured cells            | `W.forwardRef`'s closure = part p, env ∋ `wf`          | `code_stable`: only `alloc` writes internal slots                                                                                              |
 | ordinary writable property                 | `W.createContext`, `W.memo`, `Jn.jsx`                  | § 4                                                                                                                                            |
 
-The first three are evaluator-wide invariants by fuel induction, of the same shape as [`EvaluatorFrame.lean`](../../EsmSplit/CoreJS/EvaluatorFrame.lean). World requests go through the model's own operations (`Request/*`), so they are covered too.
+The first three are evaluator-wide invariants by fuel induction, of the same shape as [`EvaluatorFrame.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/EvaluatorFrame.lean). World requests go through the model's own operations (`Request/*`), so they are covered too.
 
 The unit that establishes a fact (the first call of `require_react()`, editor 331) must be in the pivot's `pre`. This is a `cellReady`-style check over the linked schedule, so it holds across chunks: unit ids and regions are global.
 
@@ -142,7 +142,7 @@ Where any case fails, moves that read `P` are refused, naming the writer or the 
 
 ### 5. The pivot rule
 
-New arm in `checkMove` ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)), before the `nonLocalAllocation` refusal:
+Original proposal for the retired `checkMove`, before the `nonLocalAllocation` refusal:
 
 ```lean
 -- `x = callee(args)`, `x = (0, ns.k)(args)`, `x = ns.default.k(args)`; the callee resolves through heap facts
@@ -156,7 +156,7 @@ theorem factAgree … : RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++
 ```
 
 - Normal outcomes:
-  - `runUnits_pivot` ([`LinkedPivot.lean`](../../EsmSplit/CoreJS/LinkedPivot.lean)) with per-unit commutation.
+  - `runUnits_pivot` ([`LinkedPivot.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/LinkedPivot.lean)) with per-unit commutation.
   - Crossed units that can't reach the footprint commute via `KeptPivot.frame`.
   - Crossed units with `LocalIn` facts commute via `localIn_units_commute`.
   - Any crossed unit that may write the footprint is excluded by § 4.

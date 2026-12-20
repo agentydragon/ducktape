@@ -286,8 +286,8 @@ Each JSON row names the suite, full `id` and expectation (`expect`). The
 [runner](test262_conformance.mjs) checks the full paths, so exchanging
 `get/call-parameters.js` and `set/call-parameters.js` fails before execution.
 Every `pass` case must succeed. [`test262_inventory_test`](test262_inventory_test.mjs)
-runs the separate `unsupported` control through that same runner and checks
-the specific CoreJS stop. A newly passing control needs review and promotion
+runs both `unsupported` controls through that same runner and checks
+the specific CoreJS stops. A newly passing control needs review and promotion
 to a required suite. The inventory makes no claim about unlisted cases.
 
 Each suite writes `test.outputs/test262.jsonl` with the full CoreJS reply
@@ -368,5 +368,11 @@ directly, together with the primitive arguments.
 
 [`test262_catch_throw_test`](BUILD.bazel) checks propagation out of a
 bindingless catch, primitive values across loop and catch completion, and
-mutation of the original object through a catch binding. It does not check
-engine-error identity.
+mutation of the original object through a catch binding. It also checks
+how a normal, returning or throwing `finally` preserves or overrides a
+pending completion. It does not check engine-error identity.
+
+In the separate `optional-catch-binding-lexical.js` control, both Node
+realms throw `ReferenceError` for `y` outside its catch block. CoreJS
+leaves that global lookup unanswered. The inventory test requires that
+specific stop after parsing and lowering.

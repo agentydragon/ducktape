@@ -554,6 +554,15 @@ test("a loop nest beyond the budget is given up", () => {
     valuesLeaf,
     ["--placement-only", "--reference-budget-ms", "300"]
   );
+  const strict = split(
+    { "entry.mjs": `const early = { k: 1 }; ${work} export const result = early;` },
+    [0],
+    valuesLeaf,
+    ["--reference-budget-ms", "300"],
+    1
+  );
+  assert.equal(strict.startupBlocker, "reference-timeout");
+  assert.equal(verdict.startupBlocker, undefined);
   assert.equal(verdict.reference.end, "budget");
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });

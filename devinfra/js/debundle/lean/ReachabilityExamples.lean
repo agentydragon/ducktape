@@ -1,6 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.Request.EvalFrame
+public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.ReadOnceWorld
+public import EsmSplit.CoreJS.Request.ConversationFrame
 import Std.Data.String.ToNat
 
 public section
@@ -182,46 +184,46 @@ theorem initializer_read_not_away :
 
 /-- This concrete separated state is covered by the actual request theorem, including mutation and returned handles. -/
 theorem separated_request (req : Request) (hreq : req.bindingOrKeys = true) :
-    (perform (callFn 0) (construct 0) 0 [some external] req
+    (perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] req
           (bindingState (some (.bool false)) true)).Accessible
       [some external] onlyBinding (fun _ => True) :=
-  (perform_bindingOrKeys (G := fun _ => True) bindingAway (callFn 0) (construct 0) 0 req
+  (perform_bindingOrKeys (G := fun _ => True) bindingAway (Machine.call 0) (fun f => Machine.construct 0 f f) 0 req
     hreq).accessible _ bindingAccess ⟨by decide, trivial⟩
 
 theorem mutable_write :
-    perform (callFn 0) (construct 0) 0 [some external] (.writeVar 0 (.prim (.bool true)))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.writeVar 0 (.prim (.bool true)))
         (bindingState (some (.bool false)) true) =
       .ok (.value (.prim .undef)) (bindingState (some (.bool true)) true) :=
   rfl
 
 theorem immutable_write :
-    perform (callFn 0) (construct 0) 0 [some external] (.writeVar 0 (.prim (.bool true)))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.writeVar 0 (.prim (.bool true)))
         (bindingState (some (.bool false)) false) =
       .throw (.error .type "assignment to constant variable")
         (bindingState (some (.bool false)) false) :=
   rfl
 
 theorem initialize_tdz :
-    perform (callFn 0) (construct 0) 0 [some external] (.initVar 0 (.prim (.bool true)))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.initVar 0 (.prim (.bool true)))
         (bindingState none false) =
       .ok (.value (.prim .undef)) (bindingState (some (.bool true)) false) :=
   rfl
 
 theorem tdz_read_caught :
-    attempt (perform (callFn 0) (construct 0) 0 [some external] (.readVar 0))
+    attempt (perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.readVar 0))
         (bindingState none false) =
       .ok (.error (.error .reference "cannot access a binding before initialization"))
         (bindingState none false) :=
   rfl
 
 theorem forged_handle :
-    perform (callFn 0) (construct 0) 0 [some external] (.initVar 0 (.handle 0))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.initVar 0 (.handle 0))
         (bindingState none true) =
       .unknown (.model "the world names an object it was not handed") (bindingState none true) :=
   rfl
 
 theorem missing_binding :
-    perform (callFn 0) (construct 0) 0 [some external] (.readVar 1) (bindingState none true) =
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external] (.readVar 1) (bindingState none true) =
       .unknown (.model "the world names a binding the code was not handed") (bindingState none true) :=
   rfl
 
@@ -234,7 +236,7 @@ def keysObject : Obj :=
 
 /-- Own-key enumeration returns keys in order without executing a getter. -/
 theorem keys_without_callback :
-    perform (callFn 0) (construct 0) 0 [] (.keys (.handle 0)) (objectState keysObject) =
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [] (.keys (.handle 0)) (objectState keysObject) =
       .ok (.keys ["z", "accessor", "a"]) (objectState keysObject) := by
   have notIndex (key : String) (c : Char) (mem : c ∈ key.toList)
       (invalid : ¬ (c.isDigit = true ∨ c = '_')) : arrayIndex? key = none := by
@@ -268,7 +270,7 @@ theorem keys_without_callback :
 
 /-- A reachable object is still not a valid world handle until the interpreter has actually handed it out. -/
 theorem forged_existing_object :
-    perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
         (aliasState false) =
       .unknown (.model "the world names an object it was not handed") (aliasState false) :=
   rfl
@@ -323,29 +325,29 @@ private theorem outsideAway : Away 1 (fun a => a.region = 1) outside := by
 /-- The alias-publication example starts in a separated closed envelope and retains it after all three requests. -/
 theorem publish_alias_accessible :
     ((do
-            let _ ← perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
+            let _ ← perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
             let _ ←
-              perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩]
+              perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩]
                   (.initVar 1 (.handle 0))
-            perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 1))
+            perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 1))
           (aliasState false)).Accessible
       [some external, some ⟨0, 1⟩] outside (fun _ => True) :=
-  (publish_alias_frame (G := fun _ => True) outsideAway (callFn 0) (construct 0) 0 0 1 0).accessible
+  (publish_alias_frame (G := fun _ => True) outsideAway (Machine.call 0) (fun f => Machine.construct 0 f f) 0 0 1 0).accessible
     _ aliasAccess ⟨by decide, trivial⟩
 
 /-- The composed actual requests publish one handle, store its alias, and reuse that handle on the final read. -/
 theorem publish_alias :
     (do
-          let _ ← perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
+          let _ ← perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
           let _ ←
-            perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
-          perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 1))
+            perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
+          perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 1))
         (aliasState false) =
       .ok (.value (.handle 0)) (aliasState true) := by
   let handed : State readOnceWorld :=
     { aliasState false with world := { state := false, handed := #[external] } }
   have hread :
-    perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 0)
         (aliasState false) =
       .ok (.value (.handle 0)) handed := by
     change (toW (.obj external) >>= fun w => pure (Told.value w)) (aliasState false) = _
@@ -353,12 +355,12 @@ theorem publish_alias :
     simp only [toW, aliasState, Bool.false_eq_true, ↓reduceIte, Array.findIdx?_empty]
     rfl
   have hinit :
-    perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
         handed =
       .ok (.value (.prim .undef)) (aliasState true) :=
     rfl
   have halias :
-    perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 1) (aliasState true) =
+    perform (Machine.call 0) (fun f => Machine.construct 0 f f) 0 [some external, some ⟨0, 1⟩] (.readVar 1) (aliasState true) =
       .ok (.value (.handle 0)) (aliasState true) := by
     change (toW (.obj external) >>= fun w => pure (Told.value w)) (aliasState true) = _
     rw [M.bind_apply]
@@ -370,16 +372,20 @@ theorem publish_alias :
 /-- The read-once world can receive an object handle or catch a TDZ error from the
 same request. Both outcomes retain the envelope for its final reply. -/
 theorem readOnce_conversation {r R cells A} (away : Away r R A) (n code : Nat) (told : Told) :
-    ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M readOnceWorld Val) := by
-  apply converse_reachFrame
-  intro k _ req ⟨msg, seen, issued⟩
-  cases seen
-  · have h : req = .readVar 0 := issued.symm
-    subst req
-    exact perform_bindingOrKeys away _ _ _ _ rfl
-  · have h : req = .done (.prim .undef) := issued.symm
-    subst req
-    exact reachFrame_unknown r R cells A _ _
+    ReachFrame G r R cells A (SafeVal A) (Machine.converse n code cells told : M readOnceWorld Val) := by
+  induction n generalizing told with
+  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
+  | succ n ih =>
+    rw [Machine.converse]
+    refine conversationStep_reachFrame _ _ told ?_ ih
+    rintro req ⟨seen, issued⟩
+    cases seen
+    · have h : req = .readVar 0 := issued.symm
+      subst req
+      exact perform_bindingOrKeys away _ _ _ _ rfl
+    · have h : req = .done (.prim .undef) := issued.symm
+      subst req
+      exact reachFrame_unknown r R cells A _ _
 
 end ReachabilityExamples
 

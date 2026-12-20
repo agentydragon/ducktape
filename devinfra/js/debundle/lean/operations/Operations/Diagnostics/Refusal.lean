@@ -107,9 +107,10 @@ def PrimaryCause.label : PrimaryCause → String
   | .ownedDependency => "owned-dependency"
   | .direct => "direct"
 
-/-- The checker phase that determines whether an authored-import hint would be redundant. -/
+/-- The refusing checker phase. Import-list failures already explain the request. -/
 inductive RefusalKind where
   | importList
+  | publicExports
   | other
   deriving BEq
 
@@ -147,7 +148,10 @@ def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
-  ("reason", .str r.reason) ::
+  let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export-mismatch")]
+    else if r.scheduleFailure.isSome then [("blocker", Lean.Json.str "schedule-proof")]
+    else []
+  ("reason", .str r.reason) :: blocker ++
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++

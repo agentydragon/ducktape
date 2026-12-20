@@ -72,7 +72,7 @@ An unanswered read ends as `unknown`.
 unknown results alone does not establish the real program's subsequent
 effects. The ordinary constructor currently refuses structural/host options.
 
-[`resolveGlobal` and `readGlobal`](../EsmSplit/CoreJS/Eval.lean) already model
+[`resolveGlobal` and `readGlobal`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean) already model
 lexical shadowing, object-backed bindings and getters for a supplied **complete
 ordinary** global environment. They are not wired into the current expression
 evaluator and `runProgram`; a partial or exotic host object cannot be silently
@@ -86,7 +86,7 @@ describes broader environment work.
    require the source and output to execute the same original operation with
    the same lexical/import cells and host context. Existing
    [`OpaqueInput`](../EsmSplit/CoreJS/OpaqueInput.lean) and
-   [`OrderedRegion`](../EsmSplit/CoreJS/OrderedRegion.lean) are ingredients,
+   [`OrderedRegion`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/OrderedRegion.lean) are ingredients,
    not this completed constructor. Its receipt must identify the original
    unit, owner, order, captures and checked output; a changed cell or changed
    operation must refuse. Prove correspondence for normal, thrown and unknown

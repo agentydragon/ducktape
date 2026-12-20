@@ -4,6 +4,20 @@ import path from "node:path";
 import { replay } from "../operations_ladder/replay.mjs";
 
 function consume(api) {
+  const seen = [];
+  const custom = new api.Marked({
+    walkTokens(token) {
+      if (token.type === "text") {
+        seen.push(token.text);
+        token.text = token.text.toUpperCase();
+      }
+    },
+  });
+  const render = custom.parseInline;
+  assert.equal(render("**one**"), "<strong>ONE</strong>");
+  assert.equal(api.parseInline("**one**"), "<strong>one</strong>");
+  assert.equal(render("*two*"), "<em>TWO</em>");
+  assert.deepEqual(seen, ["one", "two"]);
   return {
     exports: Object.keys(api),
     block: api.parse("# Heading\n\n- **one**\n- [two](https://example.org)\n"),

@@ -1,7 +1,6 @@
 /**
- * A streamed HTTP response, followed for as long as a page needs it: the one reader under the app's
- * event streams (`live_stream.ts`) and service watches (`watch_stream.ts`), which differ only in how
- * the body splits into frames.
+ * Event streams, gateway watches and Connect streams share one retry loop. Each transport
+ * delivers decoded frames and receives a fresh abort signal for each attempt.
  *
  * The request goes through `fetchWithLogin`, so a 401 sends the browser to log in and nothing is
  * retried. A connection that ends for any other reason -- a refusal, a dropped network, a malformed
@@ -29,13 +28,16 @@ export function backoff(retries: number): number {
   return ceiling / 2 + (Math.random() * ceiling) / 2;
 }
 
-export interface ReaderHandlers<F> {
+export interface ReaderHandlers<F> extends FrameHandlers<F> {
   /** The `Accept` header of each request. */
   accept: string;
   /** Splits the decoded body into frames; erroring it ends the connection. */
   frames: (body: ReadableStream<string>) => ReadableStream<F>;
   /** A response was accepted and frame delivery is starting. */
   onOpen?: () => void;
+}
+
+export interface FrameHandlers<F> {
   /** Abort and retry if the initial frame does not arrive within this many milliseconds. */
   initialFrameTimeoutMs?: number;
   /** Which applied frame ends the initial timeout. By default, the first frame ends it. */
@@ -53,17 +55,29 @@ export interface ReaderHandlers<F> {
 /** Follows `url` until the returned function is called. */
 export function followResponse<F>(
   url: string | (() => string),
-  {
-    accept,
-    frames,
-    onOpen,
-    initialFrameTimeoutMs,
-    initialFrameReady,
-    idleTimeoutMs,
-    onFrame,
-    onConnection,
-    onError,
-  }: ReaderHandlers<F>
+  { accept, frames, onOpen, ...handlers }: ReaderHandlers<F>
+): () => void {
+  return followFrames<F>(async (signal, deliver) => {
+    const response = await fetchWithLogin(typeof url === "string" ? url : url(), {
+      signal,
+      headers: { Accept: accept },
+    });
+    if (!response.ok) throw await HttpError.fromResponse(response);
+    if (response.body === null) throw new Error("the response has no body");
+    onOpen?.();
+    const reader = frames(response.body.pipeThrough(new TextDecoderStream())).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      deliver(value);
+    }
+  }, handlers);
+}
+
+/** Share cancellation, connection state and retry policy across HTTP and Connect streams. */
+export function followFrames<F>(
+  readFrames: (signal: AbortSignal, deliver: (frame: F) => void) => Promise<void>,
+  { initialFrameTimeoutMs, initialFrameReady, idleTimeoutMs, onFrame, onConnection, onError }: FrameHandlers<F>
 ): () => void {
   const initialTimeoutMessage = initialFrameReady
     ? "stream did not reach its initial checkpoint"
@@ -87,17 +101,7 @@ export function followResponse<F>(
         : window.setTimeout(() => attempt.abort(new Error(initialTimeoutMessage)), initialFrameTimeoutMs);
     let idleTimeout: number | undefined;
     try {
-      const response = await fetchWithLogin(typeof url === "string" ? url : url(), {
-        signal: attempt.signal,
-        headers: { Accept: accept },
-      });
-      if (!response.ok) throw await HttpError.fromResponse(response);
-      if (response.body === null) throw new Error("the response has no body");
-      onOpen?.();
-      const reader = frames(response.body.pipeThrough(new TextDecoderStream())).getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
+      await readFrames(attempt.signal, (value) => {
         if (connection.phase !== "live") {
           retries = 0;
           report({ phase: "live", since: Date.now() });
@@ -113,7 +117,7 @@ export function followResponse<F>(
             () => attempt.abort(new Error("stream stopped sending frames")),
             idleTimeoutMs
           );
-      }
+      });
     } finally {
       window.clearTimeout(initialTimeout);
       window.clearTimeout(idleTimeout);

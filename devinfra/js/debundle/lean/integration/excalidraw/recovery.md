@@ -148,7 +148,7 @@ Under `--host-promise ecmascript`, the implied fact `unreplaced-WeakMap`
 makes the binding read return `%WeakMap%` without effects. The zero-argument
 construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration
-([IntrinsicInitializer.lean](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)).
+([IntrinsicInitializer.lean](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/IntrinsicInitializer.lean)).
 The retired `WeakMapBoundary` proof showed that the object record cannot
 carry the native brand. Without the fact,
 `new` of any other identity is world talk (`Told.host` with `construct`). That is
@@ -184,11 +184,11 @@ module bindings it references (including in closures), and which bindings the
 original entry exports. Apply the following filters in order. These are candidate
 selection counts, not 158 independently rejected Lean runs.
 
-| Filter                                               | Units | Example and reason                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hoisted function declarations                        |    25 | Moving the full angle module reached `degreesToRadians`. The structural move rule expects a local allocating declaration; a hoisted function is already present before evaluation. [Lean refusal](https://app.buildbuddy.io/invocation/10de4651-3fb8-4976-9254-126dd29cafb6)                                                                                                            |
-| An earlier source unit refers to the binding         |    42 | `isFreeDrawElement` captures `isFreeDrawElementType`. The [move checker](../../EsmSplit/CoreJS/LinkedPivotCheck.lean) requires earlier units to have no access to the moved region. A reference in a deferred body counts. [Lean refusal](https://app.buildbuddy.io/invocation/69a56768-5f93-452b-8a9d-8ea7727ea7fd)                                                                    |
-| Needs a private binding that would stay in the entry |    91 | Iterate to a fixed point: if a selected unit needs a private entry binding whose owner cannot move with it, drop that unit and revisit its consumers. The [scroll comparison][exports] found three extra editor exports when moving `calculateScrollCenter` with `centerScrollOn`. Moving only `centerScrollOn` kept the export names. Neither preview certified the emitted artifacts. |
+| Filter                                               | Units | Example and reason                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------- | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hoisted function declarations                        |    25 | Moving the full angle module reached `degreesToRadians`. The structural move rule expects a local allocating declaration; a hoisted function is already present before evaluation. [Lean refusal](https://app.buildbuddy.io/invocation/10de4651-3fb8-4976-9254-126dd29cafb6)                                                                                                                                                    |
+| An earlier source unit refers to the binding         |    42 | `isFreeDrawElement` captures `isFreeDrawElementType`. The [move checker](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/LinkedPivotCheck.lean) requires earlier units to have no access to the moved region. A reference in a deferred body counts. [Lean refusal](https://app.buildbuddy.io/invocation/69a56768-5f93-452b-8a9d-8ea7727ea7fd) |
+| Needs a private binding that would stay in the entry |    91 | Iterate to a fixed point: if a selected unit needs a private entry binding whose owner cannot move with it, drop that unit and revisit its consumers. The [scroll comparison][exports] found three extra editor exports when moving `calculateScrollCenter` with `centerScrollOn`. Moving only `centerScrollOn` kept the export names. Neither preview certified the emitted artifacts.                                         |
 
 This left 114 candidates. The Rust gate and Lean then checked concrete subsets.
 The following blockers came from those runs:
@@ -233,7 +233,7 @@ new RegExp(`^[^${r7}]*[${U7}]`);
 ```
 
 `linkedTemplate` converts each substitution to a string before adding the
-next cooked segment. [StringInitializer](../../EsmSplit/CoreJS/StringInitializer.lean)
+next cooked segment. [StringInitializer](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/StringInitializer.lean)
 proves the result and absence of effects **given the values of the reads**.
 The two inputs are module `var` cells in different regions from the result.
 A move proof still needs to show the corresponding writes have run in both

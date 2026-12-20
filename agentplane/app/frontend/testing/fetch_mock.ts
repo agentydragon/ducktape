@@ -9,7 +9,8 @@ export type Route = [
     match: RegExpMatchArray,
     query: URLSearchParams,
     signal: AbortSignal | undefined,
-    body: string | undefined
+    body: string | undefined,
+    binaryBody: Uint8Array | undefined
   ) => unknown,
 ];
 
@@ -29,6 +30,12 @@ interface Ledger {
 const ledger: Ledger = { pending: [], violations: [] };
 (window as unknown as { __visualNetworkLedger__: Ledger }).__visualNetworkLedger__ = ledger;
 
+function bodyBytes(body: BodyInit | null | undefined): Uint8Array | undefined {
+  if (body instanceof Uint8Array) return new Uint8Array(body);
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  return undefined;
+}
+
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(
     typeof input === "string" ? input : input instanceof Request ? input.url : input.href,
@@ -42,13 +49,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     for (const [routeMethod, pattern, answer] of routes) {
       const match = url.pathname.match(pattern);
       if (routeMethod !== method || !match) continue;
-      const requestBody =
-        typeof init?.body === "string"
-          ? init.body
-          : input instanceof Request && input.body !== null
-            ? await input.clone().text()
-            : undefined;
-      const body = answer(match, url.searchParams, signal, requestBody);
+      let requestBody = typeof init?.body === "string" ? init.body : undefined;
+      let binaryBody = bodyBytes(init?.body);
+      if (init?.body == null && input instanceof Request && input.body !== null) {
+        const request = input.clone();
+        const contentType = new Headers(init?.headers ?? request.headers).get("content-type") ?? "";
+        if (contentType.includes("proto")) binaryBody = new Uint8Array(await request.arrayBuffer());
+        else requestBody = await request.text();
+      }
+      const body = answer(match, url.searchParams, signal, requestBody, binaryBody);
       if (body === UNANSWERED) {
         return new Promise<Response>((_resolve, reject) => {
           if (signal) signal.addEventListener("abort", () => reject(signal.reason), { once: true });
