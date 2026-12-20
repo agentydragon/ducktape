@@ -150,7 +150,7 @@ private partial def modulePaths (dir : System.FilePath) (parentPath : String) : 
     | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
   return names
 
-private def compareDirectory
+def compareDirectory
     (parts : List (OutputPart × Thunk (Except String ESTree.OutputCheck.Original)))
     (dir : System.FilePath) (collectConstructorOffsets : Bool := false) : IO Readback := do
   unless (← dir.symlinkMetadata).type == .dir do

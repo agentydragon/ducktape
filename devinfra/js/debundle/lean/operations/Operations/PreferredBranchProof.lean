@@ -2,8 +2,7 @@ module
 
 public import Operations.BatchSelection
 public import Operations.Selector.Readback
-import all Operations.Selector.Readback
-import all Operations.Graph
+import Operations.Graph
 
 public section
 namespace EsmSplit.Approaches.Operations.PreferredBranchProof
@@ -56,15 +55,13 @@ theorem plain_execution {ps entry input attempt}
   have right := (GraphState.inspectBatch_checked seen).2.1.entry
   have entryEq := left.trans right.symm
   have shape := (GraphState.inspectBatch_parts seen).1
-  rw [shape] at entryEq
+  rw [GraphState.checked_program, shape] at entryEq
   change run.state.entry = s.entry at entryEq
   have program : run.state.checked.program = attempt.program := by
-    rw [shape]
-    change CoreJS.Program.mk run.state.entry (run.state.parts.toList.flatMap _) = _
+    rw [GraphState.checked_program, shape]
     rw [entryEq, state, parts]
   refine ⟨run, ok, state ▸ chose, log, state ▸ parts, ?_⟩
-  change run.state.checked.program.loaded.flatMap _ = _
-  rw [program]
+  rw [GraphState.startupUnits_checked, program]
 
 end EsmSplit.Approaches.Operations.PreferredBranchProof
 end

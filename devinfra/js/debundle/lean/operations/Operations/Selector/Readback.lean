@@ -10,7 +10,7 @@ namespace EsmSplit.Approaches.Operations.SelectorReadback
 open Resolved
 
 /-- Preserve the frozen chunk rows in one atomic batch. -/
-def operations (steps : List Step) : List Operation :=
+@[expose] def operations (steps : List Step) : List Operation :=
   if steps.isEmpty then [] else [Step.batch steps]
 
 structure Selection (initial : GraphState) (existing : List String) where
@@ -23,7 +23,7 @@ variable {initial : GraphState} {existing : List String}
 def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
-def execute (initial : GraphState) (existing : List String) (steps : List Step) :
+@[expose] def execute (initial : GraphState) (existing : List String) (steps : List Step) :
     Except LogRefusal (Selection initial existing × Array (Option Level)) :=
   match ran : applyAll (leveled (·.layout.strength) (·.apply · existing))
       (initial, #[]) (operations steps) with
