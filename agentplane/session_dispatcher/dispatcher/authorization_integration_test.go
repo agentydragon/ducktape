@@ -136,7 +136,13 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(Methods(rule).ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	methods := Methods(rule)
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods[dispatcherpb.SessionDispatcher_SetupThreadSubscription_FullMethodName] = appOnly
+	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
 	dial := func(uri string) dispatcherpb.SessionDispatcherClient {

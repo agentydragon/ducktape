@@ -7,9 +7,11 @@ import (
 	"os"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
@@ -17,7 +19,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/delivery"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
@@ -86,7 +90,22 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	if err != nil {
 		return err
 	}
-	failed := make(chan error, 1)
+	failed := make(chan error, 2)
+	if d := c.GetDispatcher(); d != nil {
+		if d.GetTls().GetClientUri() != peertls.ThreadsURI || d.GetTls().GetServerUri() != peertls.SessionDispatcherURI {
+			return errors.New("dispatcher requires Threads client and Dispatcher server SVIDs")
+		}
+		conn, err := svidclient.Dial(d.GetTarget(), timeout, peertls.ClientTLSFromConfig(d.GetTls()))
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		provider := delivery.Provider{DB: db, Client: notificationprovider.Client{Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn)}}
+		work, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
+		go func() { defer close(done); failed <- provider.Run(work, d.GetReconcileTimeout().AsDuration()) }()
+	}
 	go func() { failed <- server.Serve(l) }()
 	err = graceful.Wait(ctx, failed)
 	h.Shutdown()
