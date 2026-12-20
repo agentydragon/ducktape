@@ -49,14 +49,44 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// API binds the same authenticated handlers on the legacy and combined listeners.
+// Each listener owns its credentials and health service. Runtime proxy calls stay separate.
+type API struct {
+	methods    auth.Methods
+	management environmentpb.EnvironmentServiceServer
+	authority  environmentruntimepb.LifecycleAuthorityServer
+	drain      watchDrain
+}
+
+func (s *Server) API() API { return s.api }
+
+func (a API) AddMethods(dst auth.Methods) error {
+	for method := range a.methods {
+		if _, exists := dst[method]; exists {
+			return fmt.Errorf("duplicate RPC authorization rule: %s", method)
+		}
+	}
+	maps.Copy(dst, a.methods)
+	return nil
+}
+
+func (a API) WatchOption() grpc.ServerOption {
+	return grpc.ChainStreamInterceptor(a.drain.StreamInterceptor)
+}
+
+func (a API) Register(server *grpc.Server) {
+	environmentpb.RegisterEnvironmentServiceServer(server, a.management)
+	environmentruntimepb.RegisterLifecycleAuthorityServer(server, a.authority)
+}
+
 type Server struct {
+	api          API
 	settings     *environmentsconfig.EnvironmentService
 	server       *grpc.Server
 	watches      *reader.Watches
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
-	watchDrain   watchDrain
 	// rows answers Sandbox reads.
 	rows    *recordstore.Store
 	mu      sync.RWMutex
@@ -168,13 +198,16 @@ func New(
 			return nil, err
 		}
 	}
-	allMethods := auth.HealthMethods()
-	maps.Copy(allMethods, methods)
 	proxyRule, err := auth.Services([]string{peertls.RuntimeProxyURI})
 	if err != nil {
 		return nil, err
 	}
-	allMethods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
+	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
+	api := API{methods: methods, management: service, authority: &lifecycleAuthority{objects: objects, namespace: namespace, records: records}, drain: newWatchDrain()}
+	allMethods := auth.HealthMethods()
+	if err := api.AddMethods(allMethods); err != nil {
+		return nil, err
+	}
 	if proxy != nil {
 		proxyMethods, err := proxy.server.Methods()
 		if err != nil {
@@ -182,13 +215,11 @@ func New(
 		}
 		maps.Copy(allMethods, proxyMethods)
 	}
-	drain := newWatchDrain()
-	options := append(allMethods.ServerOptions(0), grpc.ChainStreamInterceptor(drain.StreamInterceptor),
+	options := append(allMethods.ServerOptions(0), api.WatchOption(),
 		grpc.Creds(credentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	server := grpc.NewServer(options...)
-	environmentpb.RegisterEnvironmentServiceServer(server, service)
-	environmentruntimepb.RegisterLifecycleAuthorityServer(server, &lifecycleAuthority{objects: objects, namespace: namespace, records: records})
+	api.Register(server)
 	if proxy != nil {
 		proxy.server.RegisterProxy(server)
 	}
@@ -197,7 +228,7 @@ func New(
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	return &Server{
 		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
-		watchDrain: drain, rows: records,
+		api: api, rows: records,
 	}, nil
 }
 
@@ -294,7 +325,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.policyHealth.MarkDraining()
 	s.rpcHealth.Shutdown()
 	cancel()
-	s.watchDrain.drain()
+	s.api.drain.drain()
 	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, s.server)
