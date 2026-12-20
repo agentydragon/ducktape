@@ -7366,6 +7366,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.NamedSlices.check",
         "EsmSplit.Approaches.Operations.NamedSlices.projectSlices",
         "EsmSplit.Approaches.Operations.NamedSlices.deliver",
+        "EsmSplit.Approaches.Operations.SelectorRealization.checkRequests",
         "EsmSplit.Approaches.Operations.SelectorRealization.sound",
         "EsmSplit.Approaches.Operations.SelectorRealization.check",
         "EsmSplit.Approaches.Operations.SelectorRealization.stage",

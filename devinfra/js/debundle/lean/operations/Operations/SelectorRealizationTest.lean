@@ -133,6 +133,18 @@ private def suite (root : System.FilePath) : IO Unit := do
       (SelectorCoverage.noneRefused run) edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
+      let _ ← IO.ofExcept (checkRequests [chunk] [] tree)
+      -- The two equal constants commute. Only the exact request order
+      -- distinguishes these layouts, including extra bare edges.
+      for row in ( [[.module "right", .module "left"], [.module "left"],
+          [.module "left", .module "right", .module "extra"]] : List (List Resolved.ImportEntry)) do
+        let changed := { chunk with placement := { placement with chunkImports := some row } }
+        if (checkRequests [changed] [] tree).isOk then
+          throw (IO.userError "accepted a different authored entry row")
+      let redirect ← IO.ofExcept (NativeJs.resolveSource "import './right.mjs'; export const first = 7;")
+      let changed := {tree with files := tree.files.insert "main/left.mjs" redirect.program}
+      if (checkRequests [chunk] [] changed).isOk then
+        throw (IO.userError "accepted a bare request in an explicitly empty owner")
       IO.ofExcept (staged tree)
       have _once := proof.once
       -- The old name restores to the same identity as its alias. Reject the
