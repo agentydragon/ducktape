@@ -281,13 +281,6 @@ theorem toKey_literal {k : JSString} {name : String} (h : k.toString? = some nam
   · unfold toKey at hu; simp [toStr, bind, Except.bind, pure, Except.pure, h, lift] at hu
   · rw [h] at hn; cases hn; exact hok
 
-/-- A value `ToPropertyKey` converts to a string key: a primitive other than
-a symbol or a string with an isolated surrogate. -/
-def Val.keyable : Val → Bool
-  | .undef | .null | .bool _ | .num _ => true
-  | .str s => s.toString?.isSome
-  | _ => false
-
 theorem toKey_keyable {v : Val} (h : v.keyable = true) (s : State W) :
     ∃ name, toKey v s = .ok (.str name) s := by
   cases v <;> simp only [Val.keyable, Bool.false_eq_true] at h
@@ -311,11 +304,6 @@ theorem Keyed.of_cells {s s' : State W} {env names} (h : Keyed s env names)
 theorem Keyed.sub {s : State W} {env names names'} (h : Keyed s env names)
     (sub : ∀ x ∈ names', x ∈ names) : Keyed s env names' :=
   fun x hx => h x (sub x hx)
-
-/-- An initializer whose value is `keyable`: a primitive literal other than a
-string with an isolated surrogate, or literal arithmetic. -/
-def Expr.keyLiteral (e : Expr) : Bool :=
-  e.isLiteral && e.keyTotal || e.literalArithmetic
 
 theorem keyLiteral_keyable {e : Expr} (h : e.keyLiteral = true) {n : Nat} {env : Env}
     {s t : State W} {v : Val} (run : evalExpr n env e s = .ok v t) : v.keyable = true := by

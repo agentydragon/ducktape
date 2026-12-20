@@ -52,9 +52,7 @@ def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
-    service = find_resource(
-        staging_manifests, "Service", environment_service.environments_service(staging.ENV.namespace).name
-    )
+    service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     return f"{service['metadata']['name']}.{service['metadata']['namespace']}.svc.cluster.local:{port['port']}"
 
@@ -213,7 +211,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
     assert port["targetPort"] in {entry["containerPort"] for entry in container["ports"]}
 
 
-def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
+def test_actions_environment_peer_shares_dispatcher_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
@@ -225,14 +223,14 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     assert peer.tls.client_uri in receiver.service_launchers
     assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
-    certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert settings.HasField("session_dispatcher")
     assert settings.HasField("session_delegation_dispatcher")
     for dispatcher in (settings.session_dispatcher, settings.session_delegation_dispatcher):
-        assert dispatcher.target != peer.target
+        assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
@@ -322,7 +320,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     settings = ParseDict(mounted_settings.app(staging_manifests), app_config.Settings())
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
-    certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     app_certificate = find_resource(staging_manifests, "Certificate", f"{app.NAME}-workload")
     assert app_certificate["spec"]["uris"] == [peer.tls.client_uri]
@@ -332,7 +330,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert peer.tls.client_uri in receiver.service_managers
     assert peer.tls.client_uri in receiver.service_operators
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
-    assert settings.session_dispatcher_target != peer.target
+    assert settings.session_dispatcher_target == peer.target
 
 
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
@@ -436,9 +434,9 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     settings = ParseDict(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
-    assert settings.environments_target == controller_settings.runner_gateway_target
+    assert settings.environments_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
     assert settings.environments_tls.client_uri == GATEWAY_RUNTIME_PROXY_URI
-    assert settings.environments_tls.server_uri == SANDBOX_CONTROLLER_URI
+    assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
     pod = find_resource(staging_manifests, "Deployment", name)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False

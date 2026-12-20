@@ -1,7 +1,7 @@
 module
 
 import Operations.MachinePresentedCall
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

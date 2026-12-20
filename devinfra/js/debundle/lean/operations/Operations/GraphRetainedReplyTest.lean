@@ -5,7 +5,7 @@ import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
 import Operations.NormalExport
 import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.CoreJS.Run
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

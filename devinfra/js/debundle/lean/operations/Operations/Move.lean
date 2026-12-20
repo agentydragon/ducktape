@@ -1,5 +1,6 @@
 module
 
+public import Operations.Request.Operation
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.ModuleLocation
 public import EsmSplit.CoreJS.PrimitiveRhs
@@ -21,25 +22,6 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 open CoreJS.LinkedBehavior
-
-/-- How a move's target orders its static imports (README § Import order). -/
-inductive ImportOrder where
-  /-- Checked once, when the target is created: exactly its dependencies, in order. -/
-  | exact (order : List String)
-  /-- The target's declared import list, part of the layout: kept with the module and checked
-  after every graph operation (`GraphPart.declared`). Entries it does not read are bare imports. -/
-  | declared (order : List String)
-  deriving Repr, DecidableEq
-
-def ImportOrder.order : ImportOrder → List String
-  | .exact order | .declared order => order
-
-structure MoveOperation where
-  source : String
-  target : String
-  units : List Nat
-  importOrder : ImportOrder := .exact []
-  deriving Repr, DecidableEq
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome

@@ -284,7 +284,7 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
         _assert_mounted_tls(staging_manifests, mounts, tls, APP_URI)
 
     peer = settings["environment_service"]
-    assert peer["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert peer["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert peer["tls"]["client_uri"] == APP_URI
     _assert_mounted_tls(staging_manifests, mounts, peer["tls"], APP_URI)
 

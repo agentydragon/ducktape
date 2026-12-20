@@ -56,9 +56,13 @@ type API struct {
 	sharedHealth    *health.Server
 	dispatcherReady chan struct{}
 	methods         auth.Methods
-	management      environmentpb.EnvironmentServiceServer
+	management      *environmentservice.Service
 	authority       environmentruntimepb.LifecycleAuthorityServer
 	drain           watchDrain
+}
+
+func (a API) Sessions(timeout time.Duration) environmentservice.Sessions {
+	return environmentservice.NewSessions(a.management, a.methods, timeout)
 }
 
 func (s *Server) API() API { return s.api }
