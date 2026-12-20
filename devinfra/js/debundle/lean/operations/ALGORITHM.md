@@ -54,8 +54,7 @@ identifying the layout, entry, assumptions and evidence for all of:
    Transfer both states at those same parameters [through readback](#publication).
    Equality alone permits two identical throws, stops or exhausted runs.
 
-**Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for pivot audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
+**Current checks.** An intermediate [ordered placement](Operations/OrderedPlacement.lean)
 always preserves order, captures and exports. With certified scopes it
 also preserves both machine checkpoints at zero and from two ticks on.
 At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
@@ -141,6 +140,15 @@ but a different sum and a nested call fail this check. The machine
 [writer proof](Operations/HostExchangeWriter.lean) and its
 [controls](Operations/HostExchangeTest.lean) exercise the exchange
 independently of recursive call and suffix proofs.
+
+The [undefined call guard](../EsmSplit/CoreJS/UndefinedCall.lean)
+checks a binding call with ordinary variable arguments. With an active
+heap region, the machine takes four transitions per argument and ten
+more to enter the binding statement, read the callee, dispatch and unwind
+the type error. A leading local declaration adds five transitions.
+[The field test](Operations/FieldHelperTest.lean) checks the installed
+method and its live `lookup` binding. An argument getter can run before
+the type error, so the guard rejects it.
 
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
@@ -1437,18 +1445,11 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
-**Projected record reads.** The linked pivot check used to learn a receiver
-from a failed move, rerun both projections, then try a factory if the direct
-receiver did not suffice. A second record read could fail after the first
-was established. [Receiver preparation](../EsmSplit/CoreJS/RecordReceiver.lean)
-now indexes earlier calls and captures in each linked order. Only reads
-whose rows cross another row request receiver facts.
-[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) checks their
-frames through the original rows. When proposed replacements disagree on a
-unit, both sides retain the original statement at that ID using the same
-prepared facts. Only the selected rows enter the projected schedule check.
-Its existing sufficient bound still applies; this path does not prove
-agreement of the suspending machine at smaller budgets.
+**Projected record reads.** The [record comparison](Operations/RecordRotation.lean)
+checks the [reached receiver](Operations/ReachedRecord.lean), not just
+the value at the property. The [machine projection](Operations/MachineProjection.lean)
+keeps the original operands and their transition costs. Matching values
+at a large budget cannot justify a substitution at smaller budgets.
 [The budget test](../ProjectionBudgetTest.lean) folds a string addition:
 at four ticks the literal finishes and the addition runs out of fuel.
 At 32 ticks both initialize the same linked export.
@@ -2346,13 +2347,82 @@ costs six ticks per property plus six for setup and publication. The
 [boundary test](Operations/ReachedFieldsTest.lean) checks the last short budget
 and the effects retained when publication throws.
 
-[Prefix projection](../EsmSplit/CoreJS/PrefixProjection.lean) still uses
-[EvalFrame](../EsmSplit/CoreJS/EvalFrame.lean) for allocation-only field
-expressions and for evaluating the arguments of an unreplaced `Set`.
 Once the arguments have been evaluated, [the machine constructor proof](../EsmSplit/CoreJS/SetConstructorFrame.lean)
 preserves the earlier state through construction.
 
 ## Design updates
+
+The recursive evaluator and depth-indexed schedule proofs have been
+removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked
+units and drains the job queue. The [guarantee audit](../debug/guarantee_audit/README.md)
+and [sparse schedule controls](../SparseMetadataPaddingTest.lean)
+now check the same execution model as the CLI. [Split linking](../EsmSplit/CoreJS/SplitScopes.lean)
+and [placement](Operations/OrderedPlacement.lean) remain separate from
+the proof of execution.
+
+[Await handlers](../EsmSplit/CoreJS/AwaitQueue.lean) use the active
+region directly: the first allocation preserves the heap and cell row
+bounds needed for the second. The FIFO and retained-frame proofs still
+check the actual allocated handlers. Object identity, strict arguments
+and WeakSet proofs use the shared allocation frame.
+
+The [custom move](../CustomMoveExample.lean) swaps two Boolean expression
+statements even though the generic syntax test refuses the inversion.
+[Linked scopes](../EsmSplit/CoreJS/SplitScopes.lean) give both statements
+their original IDs in the requested order. The machine proof compares
+every budget, including exhaustion, then applies the same job drain.
+
+The [guarantee audit](../debug/guarantee_audit/README.md) compares
+machine runs. A missing import and an infinite loop agree on normal
+results and user throws. Only the import reaches a stop. A missing
+binding and a user throw of the same message have different exits.
+The [reachability examples](../ReachabilityExamples.lean) exercise the
+machine call and construction functions, including reuse of a handed
+object through two bindings.
+
+[Padding a sparse schedule](../SparseMetadataPaddingTest.lean) with a
+trailing empty block preserves the live address of `x` but adds a heap
+region. At two machine ticks the declaration finishes and the block
+exhausts the budget. At eight ticks both finish with different states.
+The same extra region survives a throw or a stop before the block.
+The proofs use the actual links and the machine's empty job drain.
+
+The [exchange cut](Operations/ExchangeCut.lean) checks the unchanged
+tail with [unit matching](../EsmSplit/CoreJS/UnitMatch.lean). It compares
+captures as well as IDs and syntax. The [budget control](../ProjectionBudgetTest.lean)
+uses the machine projection to propose a string literal, then restores
+the original row when the other side did not fold it. At four ticks the
+literal finishes while the original addition exhausts its budget.
+
+The [order-preserving constructor](Operations/OrderPreservingSplit.lean)
+checks placement, then compares linked starts and requires machine
+evidence for the scopes of the active rows. At one tick it checks the
+original first actions, including inert declarations. Equal states before
+jobs give equal results after the drain at every budget. This also supplies
+the normal-completion guarantee. The [constructor fixture](../OrderPreservingSplitTest.lean)
+uses that same comparison for source IDs 0 and 2, checks the partial state
+after an unbound read, and rejects an export redirected to another cell
+that holds 42.
+
+[Statement footprints and order](../EsmSplit/CoreJS/SplitFootprints.lean)
+depend on the plan and the syntax of each linked declaration. Both the
+[ordered split](../OrderedRegionTest.lean) and the
+[retained reader](../HostDispatchClientTest.lean) check these premises
+before running the machine. The ordered split checks the exported
+result cell and partial state after a throw, and rejects a reversed
+provider order even when the same statements are present.
+
+The [schedule checker](Operations/Schedule.lean) uses the same machine
+proofs whether the caller supplies programs or a checked pair of links.
+The recursive pivot checker and its separate completion, class-alias
+and enum proofs have been removed. A refusal from `pivotFailure` explains
+a failed exchange; it supplies no evidence for moving a declaration.
+The [record fixture](Operations/RecordRotationTest.lean) uses
+`checkMoveSchedule` to accept a read through the original import and
+reject a redirect to an equal-valued copy. The [field fixture](Operations/FieldHelperTest.lean)
+checks the class alias through `HostRotation.classAlias?`. The machine
+[enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean) still has to
+justify each assignment and the factory's return value.
 
 An undeclared request used to send the whole batch through a second planner
 that rebuilt each intermediate layout. A batch now requires a request list

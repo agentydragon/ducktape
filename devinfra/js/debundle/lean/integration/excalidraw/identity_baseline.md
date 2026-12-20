@@ -55,7 +55,7 @@ A check over files can prove equality of the two finite artifact maps. Any
 observation defined only on that map has equal results by substitution. This
 needs neither a syntax restriction nor a host profile. It does not prove
 successful linking or a public live-cell claim: for example, CoreJS's
-[`SameExports`](../../EsmSplit/CoreJS/LinkedBehavior.lean) requires a successful
+[`SameExports`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/LinkedBehavior.lean) requires a successful
 export resolution on both sides. Reflexivity of modeled execution, even if
 lowering succeeds, adds no evidence of a split.
 

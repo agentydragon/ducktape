@@ -1,31 +1,13 @@
 module
 
-public import EsmSplit.CoreJS.CapturedRun
-public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeyLookup
 public import EsmSplit.CoreJS.LinkAllocation
-public import EsmSplit.CoreJS.Scope
-public import EsmSplit.CoreJS.SplitProgram
+public import EsmSplit.CoreJS.ScopeKernel
+public import EsmSplit.CoreJS.SplitFootprints
 
 @[expose] public section
 
-/-!
-# CoreJS: a split that keeps the order of the statements ends as the bundle does
-
-`order_kept_preserves`: two programs that hold the same statements under the same identities, run them in the same
-order, the order of the identities, and give every statement a scope that agrees with its scope in the other program
-on the names it mentions, end the same way for every world: the same result, in the same state. A bundle and a
-split of it that keeps the order are two such programs.
-
-**What `≈` is here: equality.** The result of a run is how it ended (normally, with a thrown value, at unknown code)
-and the state it ended in: what was printed, the state of the world, every object and every binding. The theorem
-says the two results are equal. Nothing is related up to a renaming, because a statement allocates in the region of
-its identity whatever module it is in, and a closure keeps only the bindings of the names its code can mean.
-What differs between the programs, the scopes of their modules, is not part of a result.
-
-`splitProgram` builds the split of a bundle from its plan. `valid_order_kept_preserves`,
-at the end, is the theorem for it: a split that `Valid` accepts and that keeps the order ends as its bundle does.
--/
+/-! Linking a plan with the same statement identities and lexical bindings. -/
 
 namespace CoreJS
 
@@ -130,38 +112,6 @@ theorem sorted_units {us : List LinkedUnit} (h : us.Pairwise fun a b => a.1 ≤ 
     (us.mergeSort fun a b => decide (a.1 ≤ b.1)) = us :=
   List.mergeSort_of_pairwise (h.imp fun hab => by simpa using hab)
 
-/-- Two programs whose scopes agree run the same way, for every bound on the depth and every world. -/
-theorem run_same {P P' : Program} (hregions : P.regions = P'.regions) (htops : P.tops = P'.tops)
-    (hscopes : ScopesAgree P P') (n : Nat) : runProgram W display n P = runProgram W display n P' := by
-  unfold runProgram
-  rw [← hregions]
-  refine congrFun (?_ : _ = _) _
-  rw [link_bind, link_bind, ← htops]
-  refine M.bind_congr rfl fun _ => M.bind_congr_ok fun s frames s' hframes => ?_
-  obtain ⟨L, L', hL, hL', hsame, hsorted⟩ := hscopes frames (declareTops_names _ hframes)
-  have hsorted' : (unitsOf L').Pairwise fun a b => a.1 ≤ b.1 := by
-    have h := (List.pairwise_map (f := fun u : LinkedUnit => u.1) (R := fun a b => a ≤ b)).2 hsorted
-    rw [sameUnit_ids hsame] at h
-    exact List.pairwise_map.1 h
-  rw [hL, hL']
-  show
-    (initFunctions ((unitsOf L).mergeSort fun a b => decide (a.1 ≤ b.1)) >>= fun _ =>
-          runUnits n (unitsOf L))
-        s' =
-      (initFunctions ((unitsOf L').mergeSort fun a b => decide (a.1 ≤ b.1)) >>= fun _ =>
-          runUnits n (unitsOf L'))
-        s'
-  rw [sorted_units hsorted, sorted_units hsorted', initFunctions_same hsame, runUnits_same n hsame]
-
-/-- **A split that keeps the order ends as the bundle does.** Two programs that have the same statements under the
-same identities (`htops`, with `hregions`) and whose scopes agree end the same way: each ends with `r` exactly when
-the other does, `r` being how the run ended and the whole state it ended in. For every world. -/
-theorem order_kept_preserves {P P' : Program} (hregions : P.regions = P'.regions)
-    (htops : P.tops = P'.tops) (hscopes : ScopesAgree P P') :
-    (∀ r, Ends W display P r → Ends W display P' r) ∧ (∀ r, Ends W display P' r → Ends W display P r) :=
-  ⟨fun _ ⟨n, hn, hr⟩ => ⟨n, run_same hregions htops hscopes n ▸ hn, hr⟩, fun _ ⟨n, hn, hr⟩ =>
-    ⟨n, (run_same hregions htops hscopes n).symm ▸ hn, hr⟩⟩
-
 /-! ## The split of a bundle by a plan
 
 `splitProgram` is the modeled program for the modules of a plan: for every glue import the
@@ -169,7 +119,7 @@ names it takes, each under the name its source exports it by; the module's state
 bundle, which become their identities; and what the module exports, by its glue and by `export` statements of its
 own.
 
-Two facts connect `order_kept_preserves` to a plan that `Valid` accepts.
+Two facts connect the linked program to a plan that `Valid` accepts.
 
 - `split_holds_statements` is about lists only: a plan that runs the statements in the bundle's order gives a program
   with the bundle's statements under their identities. `Program.evalOrder` of the split is `ModulePlan.evalOrder`: the
@@ -187,41 +137,6 @@ prove correspondence with JavaScript source or output bytes.
 `AssignsHome` is not a hypothesis of this model theorem; the trusted lowering must
 account for assignments to imported bindings (`Target.frozen`).
 -/
-
-/-- The plan runs the statements in the bundle's order. -/
-def OrderKept (ss : List Stmt) (P : EsmSplit.ModulePlan) : Prop :=
-  P.execOrder = List.range ss.length
-
-instance (ss : List Stmt) (P : EsmSplit.ModulePlan) : Decidable (OrderKept ss P) := by
-  unfold OrderKept; infer_instance
-
-/-- The footprints say what the text says: a statement's `defs` are the names it declares, and every name it
-mentions is one of those or among its `eager` and `lazy` names. -/
-def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.UnitSummaries) : Prop :=
-  B.length = ss.length ∧
-    ∀ i s,
-      ss[i]? = some s →
-        (∀ x, x ∈ (B.stmt i).defs ↔ x ∈ s.bindings.map (·.1)) ∧
-          ∀ x ∈ s.free, x ∈ (B.stmt i).defs ∨ x ∈ (B.stmt i).eager ++ (B.stmt i).lazy
-
-/-- A decidable, statement-by-statement characterization of `FootprintsOfSyntax`. -/
-theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.UnitSummaries) :
-    FootprintsOfSyntax ss B ↔
-      B.length = ss.length ∧
-        ∀ i (h : i < ss.length),
-          (∀ x ∈ (B.stmt i).defs, x ∈ ss[i].bindings.map (·.1)) ∧
-            (∀ x ∈ ss[i].bindings.map (·.1), x ∈ (B.stmt i).defs) ∧
-            ∀ x ∈ ss[i].free, x ∈ (B.stmt i).defs ∨ x ∈ (B.stmt i).eager ++ (B.stmt i).lazy := by
-  unfold FootprintsOfSyntax
-  refine and_congr Iff.rfl ⟨fun h i hi => ?_, fun h i s hs => ?_⟩
-  · have := h i ss[i] (List.getElem?_eq_getElem hi)
-    exact ⟨fun x hx => (this.1 x).1 hx, fun x hx => (this.1 x).2 hx, this.2⟩
-  · obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.1 hs
-    obtain ⟨h1, h2, h3⟩ := h i hi
-    exact ⟨fun x => ⟨h1 x, h2 x⟩, h3⟩
-
-instance (ss : List Stmt) (B : EsmSplit.UnitSummaries) : Decidable (FootprintsOfSyntax ss B) :=
-  decidable_of_iff _ (footprintsOfSyntax_iff ss B).symm
 
 /-! ## The statements of the split -/
 
@@ -980,17 +895,6 @@ theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : Es
     rw [← hkeys0] at h
     exact
       (List.pairwise_map (R := fun a b => a.1 ≤ b.1) (f := fun u : LinkedUnit => (u.1, u.2.1))).1 h
-
-/-- **A split that `Valid` accepts and that keeps the order ends as its bundle does**, in every world, when the
-footprints say what the text says. -/
-theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
-    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
-    (hfootprints : FootprintsOfSyntax ss B) (horder : OrderKept ss P) :
-    (∀ r, Ends W display (Program.single ss) r → Ends W display (splitProgram ss B P) r) ∧
-      (∀ r, Ends W display (splitProgram ss B P) r → Ends W display (Program.single ss) r) :=
-  order_kept_preserves (split_holds_statements (orderKept_perm horder)).1
-    (split_holds_statements (orderKept_perm horder)).2
-    (split_scopes_agree hvalid hfootprints horder)
 
 end CoreJS
 

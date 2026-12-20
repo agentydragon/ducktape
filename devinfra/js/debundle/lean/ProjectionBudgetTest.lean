@@ -1,19 +1,37 @@
 module
 
+import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.PrefixProjection
 import EsmSplit.CoreJS.UnitMatch
+import Operations.MachineProjection
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- The same prepared proof may emit the original row. Its sufficient depth
-for string folding is not an all-budget equality of machine configurations. -/
+open EsmSplit.Approaches.Operations
+
+/-- Propose a literal using the reached machine operands. The mask can keep
+an original row even when the projection succeeds. -/
+private def prepare (s : State World.probe) (rows : List LinkedUnit) :
+    Std.HashSet Nat → List LinkedUnit :=
+  let proposed := rows.map fun u =>
+    match u with
+    | (id, .decl kind x e, env) =>
+      match MachineProjection.project .empty s env e with
+      | some result =>
+        match result.value with
+        | .str text => (id, .decl kind x (.str text), env)
+        | _ => u
+      | none => u
+    | _ => u
+  fun keep => rows.zipWith (fun u v => if keep.contains u.id then u else v) proposed
+
+/-- Equal values at sufficient fuel need not have equal machine costs. -/
 public def main : IO Unit := do
   let stmt := Stmt.decl .const "x" (.binary .add (.str "a") (.str "b"))
   let p : Program := ⟨"main", [⟨"main", [], [(0, stmt)], [("x", "x")]⟩]⟩
   let linked ← IO.ofExcept (checkLink p)
   let rows := unitsOf linked.linked
-  let ⟨emit, _, _⟩ := PrefixProjection.prepareRows true [] {} linked.ready rows
+  let emit := prepare linked.ready rows
   let proposed := emit {}
   let keep := unmatchedUnitIds rows proposed
   let original := emit keep
@@ -32,7 +50,7 @@ public def main : IO Unit := do
   let pair : Program := ⟨"main", [⟨"main", [], [(0, stmt), (1, stmtY)], [("x", "x"), ("y", "y")]⟩]⟩
   let pairLink ← IO.ofExcept (checkLink pair)
   let pairRows := unitsOf pairLink.linked
-  let ⟨emitPair, _, _⟩ := PrefixProjection.prepareRows true [] {} pairLink.ready pairRows
+  let emitPair := prepare pairLink.ready pairRows
   let proposals := emitPair {}
   let mixed := emitPair (({} : Std.HashSet Nat).insert 0)
   let changed := unmatchedUnitIds pairRows mixed
