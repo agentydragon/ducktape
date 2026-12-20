@@ -1,8 +1,18 @@
-import { create } from "@bufbuild/protobuf";
+// @vitest-environment happy-dom
+import { connectProtoResponse } from "../testing/connect_proto";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EnvironmentRuntimeLifecycleBlockerKind, EnvironmentRuntimeLifecycleMode } from "../../../proto/session_pb";
-import { CreateEnvironmentRequestSchema, RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
+import {
+  CreateEnvironmentRequestSchema,
+  RuntimeAdmission,
+  CreateVolumeRequestSchema,
+  DeleteVolumeRequestSchema,
+  ListVolumesRequestSchema,
+  ListVolumesResponseSchema,
+  VolumeSchema,
+} from "../../../environments/v1/environment_service_pb";
 
 import {
   launchEnvironment,
@@ -11,6 +21,8 @@ import {
   suspendEnvironment,
   deleteEnvironment,
   deleteVolume,
+  createVolume,
+  listVolumes,
   getEnvironmentIdentityRecord,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
@@ -19,14 +31,61 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("deletes only the requested retained volume by UID", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(Response.json({}));
+it("pages through retained volumes and sends mutations once over binary Connect", async () => {
+  const volume = create(CreateVolumeRequestSchema, {
+    uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+    purpose: "Workspace",
+    storageClass: "ssd",
+    layout: "DirectoryTree",
+    capacityBytes: 9007199254740993n,
+  });
+  const created = create(VolumeSchema, { request: volume, claimUid: "pinned" });
+  const calls: string[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("content-type")).toBe("application/proto");
+    expect(request.headers.get("Connect-Protocol-Version")).toBe("1");
+    const path = new URL(request.url).pathname;
+    const prefix = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
+    expect(path.startsWith(prefix)).toBe(true);
+    const method = path.slice(prefix.length);
+    calls.push(method);
+    const body = new Uint8Array(await request.arrayBuffer());
+    switch (method) {
+      case "CreateVolume":
+        expect(fromBinary(CreateVolumeRequestSchema, body)).toEqual(volume);
+        return connectProtoResponse(toBinary(VolumeSchema, created));
+      case "ListVolumes": {
+        const { afterUid } = fromBinary(ListVolumesRequestSchema, body);
+        expect(afterUid).toBe(calls.length === 2 ? "" : volume.uid);
+        const page = create(
+          ListVolumesResponseSchema,
+          afterUid ? { volumes: [{ claimUid: "second" }] } : { volumes: [created], nextAfterUid: volume.uid }
+        );
+        return connectProtoResponse(toBinary(ListVolumesResponseSchema, page));
+      }
+      case "DeleteVolume":
+        expect(fromBinary(DeleteVolumeRequestSchema, body).uid).toBe(volume.uid);
+        return connectProtoResponse(new Uint8Array());
+      default:
+        throw new Error(path);
+    }
+  });
   vi.stubGlobal("fetch", fetchMock);
-  await deleteVolume("98f6fba0-f271-4533-a721-b15667023ab1");
-  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    "/upstream/environments/v1/volumes/98f6fba0-f271-4533-a721-b15667023ab1",
-    { method: "DELETE" }
-  );
+  expect(await createVolume(volume)).toEqual(created);
+  expect((await listVolumes()).map((v) => v.claimUid)).toEqual(["pinned", "second"]);
+  await deleteVolume(volume.uid);
+  expect(calls).toEqual(["CreateVolume", "ListVolumes", "ListVolumes", "DeleteVolume"]);
+});
+
+it("surfaces an unconfirmed deletion without replaying it over JSON", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(Response.json({ code: "unavailable", message: "PVC still terminating" }, { status: 503 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(deleteVolume("volume-a")).rejects.toMatchObject({ rawMessage: "PVC still terminating" });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {

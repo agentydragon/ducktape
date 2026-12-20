@@ -1,6 +1,7 @@
 import { create, fromJson, toJsonString, type JsonObject } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 
+import { binaryClient } from "../transport/connect";
 import { fetchJson, HttpError } from "../transport/client";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import type { Identity } from "../../../proto/identity_pb";
@@ -10,9 +11,7 @@ import {
   GetEnvironmentResourcesResponseSchema,
   type GetEnvironmentResourcesResponse,
   type EnvironmentResourceSummary,
-  CreateVolumeRequestSchema,
-  ListVolumesResponseSchema,
-  VolumeSchema,
+  EnvironmentService,
   type Volume,
   type CreateVolumeRequest,
   CreateEnvironmentRequestSchema,
@@ -249,28 +248,23 @@ export async function setEnvironmentIdleSuspend(target: EnvironmentRef, seconds:
   );
 }
 
-const volumesPath = "/upstream/environments/v1/volumes";
+const environments = binaryClient(EnvironmentService, "/upstream/environments");
+
 export async function listVolumes(): Promise<Volume[]> {
   const volumes: Volume[] = [];
-  let after = "";
+  let afterUid = "";
   do {
-    const page = fromJson(
-      ListVolumesResponseSchema,
-      await environmentJSON(volumesPath + (after ? "?after_uid=" + encodeURIComponent(after) : ""))
-    );
+    const page = await environments.listVolumes({ afterUid });
     volumes.push(...page.volumes);
-    after = page.nextAfterUid;
-  } while (after);
+    afterUid = page.nextAfterUid;
+  } while (afterUid);
   return volumes;
 }
 
-export async function createVolume(request: CreateVolumeRequest): Promise<Volume> {
-  return fromJson(
-    VolumeSchema,
-    await environmentJSON(volumesPath, environmentPost("POST", toJsonString(CreateVolumeRequestSchema, request)))
-  );
+export function createVolume(request: CreateVolumeRequest): Promise<Volume> {
+  return environments.createVolume(request);
 }
 
 export async function deleteVolume(uid: string): Promise<void> {
-  await environmentJSON(`${volumesPath}/${encodeURIComponent(uid)}`, { method: "DELETE" });
+  await environments.deleteVolume({ uid });
 }

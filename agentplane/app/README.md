@@ -382,6 +382,14 @@ draft leaves both branches available.
 
 ### Inventory snapshots
 
+The Volumes page and Sandbox form use binary Connect for `ListVolumes`, `CreateVolume` and
+`DeleteVolume` under `/upstream/environments/agentplane.environments.v1.EnvironmentService/`.
+App accepts only these three Connect procedures on this upstream and requires an operator browser
+session. They share the JSON gateway's App SVID, native gRPC connection and unary deadline.
+Deploy the App handlers to every replica before publishing the browser bundle. Keep the existing
+`/upstream/environments/v1/volumes` routes available for older tabs and keep the Connect handlers
+during a frontend rollback. The browser never replays a failed mutation over another transport.
+
 The shared Sandbox inventory uses the generated EnvironmentService watch through
 `/upstream/environments/v1/environments:watch`. Protobuf snapshot chunks replace the inventory
 when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The

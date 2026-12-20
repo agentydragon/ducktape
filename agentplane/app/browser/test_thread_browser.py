@@ -116,6 +116,35 @@ async def review_thread_browser(
         yield browser
 
 
+async def test_retained_volume_lifecycle_over_binary_connect(browser_app: BrowserApp, page: Page) -> None:
+    prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
+
+    def check_binary(response: Response) -> None:
+        assert response.ok, response.status
+        assert response.request.method == "POST"
+        assert response.request.headers["content-type"] == "application/proto"
+        assert response.headers["content-type"] == "application/proto"
+
+    async with browser_app as (app, ingress):
+        await app.login(page)
+        async with page.expect_response(prefix + "ListVolumes") as listing:
+            await page.goto(f"{ingress.url}/#/sandboxes")
+        check_binary(await listing.value)
+        await page.get_by_text("Create a retained volume", exact=True).click()
+        await page.get_by_label("Storage class", exact=True).fill("test-storage")
+        async with page.expect_response(prefix + "CreateVolume") as creating:
+            await page.get_by_role("button", name="Create volume", exact=True).click()
+        check_binary(await creating.value)
+
+        await page.goto(f"{ingress.url}/#/volumes")
+        row = page.get_by_role("row").filter(has_text="test-storage")
+        await row.get_by_role("button", name="Delete volume").click()
+        async with page.expect_response(prefix + "DeleteVolume") as deleting:
+            await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
+        check_binary(await deleting.value)
+        await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
+
+
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     review_view: VisualPage,
     browser_app: BrowserApp,

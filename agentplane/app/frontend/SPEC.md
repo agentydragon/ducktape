@@ -306,6 +306,8 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
+The browser uses binary Connect to list, create and delete retained volumes. It follows the
+server's volume UID cursor through all pages and never retries mutations over JSON.
 The new Sandbox form fetches retained volumes automatically on open and after volume creation.
 Workspace and harness store pickers share the inventory. A failed read offers a retry without
 blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,

@@ -1169,6 +1169,11 @@ async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(picker).to_be_visible()
     await expect(picker.get_by_role("button", name="Delete")).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
+    await view.page.get_by_text("Create a retained volume", exact=True).click()
+    await view.page.get_by_label("Storage class", exact=True).fill("test-storage")
+    await view.page.get_by_label("Capacity (GiB)", exact=True).fill("42")
+    await view.page.get_by_role("button", name="Create volume", exact=True).click()
+    await expect(picker.get_by_text("test-storage", exact=True)).to_be_visible()
 
 
 @DESKTOP_AND_MOBILE
