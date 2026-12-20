@@ -121,7 +121,7 @@ func run() error {
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:      runtimeProxy,
 		ServiceDelegation: delegation,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
 	if err != nil {
 		return err
 	}
