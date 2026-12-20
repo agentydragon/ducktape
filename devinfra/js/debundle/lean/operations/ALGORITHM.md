@@ -1638,6 +1638,16 @@ branch. The [machine proof](Operations/RecordRotation.lean) counts five
 expression ticks for the test and eight for the conditional, plus three
 for the declaration.
 
+A private literal declaration can [cross a sequence of statements](Operations/RotationObservation.lean).
+For `hook("x"); const tag = "y"`, first check that the entire linked
+window stays outside the binding's region. Replay each returning
+statement with that region initialized, carrying the reachable heap,
+queued jobs and job errors into the next check. At a throw or stop,
+compare the visible snapshot there. When the window returns normally,
+the delayed declaration restores equality of the complete state.
+The [literal crossing tests](literal_host_crossing_test.mjs) include
+a call that records an event and the unsafe `hook(() => tag)` case.
+
 [Host rotation](Operations/HostRotation.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
 results for every common suffix in the two orders. For an abrupt call

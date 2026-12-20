@@ -168,7 +168,22 @@ private def series : IO Unit := do
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError "missing observation for the full rotation")
 
+/-- The tag test exercises a normal return after a write and an
+unanswered call. In both cases make sure the actual move saved a proof. -/
+private def tag (source : String) (id : Nat) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let move := Operation.move ⟨"entry.mjs","tag.mjs",[id],.exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "expected a saved machine observation for tag")
+
 public def main : IO Unit := do
+  tag "hook('x'); const tag = 'y'; export { tag };" 1
+  tag ("const events = {}; function record(value) { events.firstEvent = value; } " ++
+    "record('x'); const tag = 'y'; export { events, tag };") 3
   series
   strings
   let absent := [HostPromise.objectPrototypeOwnAbsent "key"]

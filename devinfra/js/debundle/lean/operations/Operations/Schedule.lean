@@ -99,6 +99,7 @@ including its captures. The three-row host rotation checks its own cut. -/
 private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (steps : Thunk (Option (List Nat))) :
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  if let some hit := HostRotation.window? work ps then return hit
   match work.left with
   | (_, .expr (.call ..), _) :: _ :: _ :: _ => HostRotation.observation? work ps
   | [(_, .decl .var _ (.get ..), _),(_, .decl .const _ (.obj _), _)] =>
