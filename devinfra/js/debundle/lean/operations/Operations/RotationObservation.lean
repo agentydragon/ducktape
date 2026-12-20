@@ -433,22 +433,44 @@ private def block? (work : Prepared p q) (ps : List HostPromise) (peers : List L
       rw [List.cons_append, cons _ row, M.bind_apply, run]
       exact rest w hw d n (by omega)⟩⟩
 
-def group? (work : Prepared p q) (ps : List HostPromise) :
+private abbrev Rotation (ps : List HostPromise) (s : State World.probe) (xs ys : List LinkedUnit) :=
+  (ticks : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
+    SameAt (Machine.runUnits (n+2) xs (linkState w d s)) (Machine.runUnits (n+2) ys (linkState w d s)))
+
+/-- The local declaration may be advanced or delayed. Keep the original
+link pair, write filter and suffix in either direction. -/
+private def eitherWay? (work : Prepared p q) (ps : List HostPromise)
+    (check : ∀ xs ys, Option (Rotation ps work.pair.before.ready xs ys)) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let first :: _ := work.right | none
-  let peers := work.left.takeWhile (·.id != first.id)
-  let rows := work.left.drop peers.length
-  guard (!peers.isEmpty && rows.length ≥ 2)
-  let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ rows) work.left).toOption
-  let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ peers) work.right).toOption
-  let ⟨ticks,⟨runs⟩⟩ ← block? work ps peers work.pair.before.ready rows
+  let proof : Option (Rotation ps work.pair.before.ready work.left work.right) := do
+    if let some h := check work.left work.right then return h
+    let ⟨ticks,⟨back⟩⟩ ← check work.right work.left
+    return ⟨ticks,⟨by
+      intro w hw d n enough
+      have h := back w hw d n enough
+      exact ⟨fun _ => (h.normal _).symm,fun _ _ => (h.visible _ _).symm⟩⟩⟩
+  let ⟨ticks,⟨runs⟩⟩ ← proof
   let ⟨sched⟩ ← work.suffix.get.toOption
   return ⟨by
     apply equivalentAt (k := ticks)
     intro w hw d n enough
     apply scheduleSame sched
-    rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
+    rw [← work.left_active, ← work.right_active]
     exact runs w hw d n (by omega)⟩
+
+def group? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let first :: _ := ys | none
+  let peers := xs.takeWhile (·.id != first.id)
+  let rows := xs.drop peers.length
+  guard (!peers.isEmpty && rows.length ≥ 2)
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ rows) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ peers) ys).toOption
+  let ⟨ticks,⟨runs⟩⟩ ← block? work ps peers work.pair.before.ready rows
+  return ⟨ticks,⟨by
+    intro w hw d n enough
+    rw [← right.runs w n, ← left.runs w n]
+    exact runs w hw d n enough⟩⟩
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
@@ -522,26 +544,24 @@ def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
 def window? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let some first := work.left.getLast? | none
-  let pre := work.right.takeWhile (·.id != first.id)
-  let peers := work.right.drop (pre.length + 1)
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let some first := xs.getLast? | none
+  let pre := ys.takeWhile (·.id != first.id)
+  let peers := ys.drop (pre.length + 1)
   guard (!peers.isEmpty)
   let ready := work.pair.before.ready
   let h ← declaration? work ps ready first
   let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
     (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
-  let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) work.left).toOption
-  let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) work.right).toOption
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) ys).toOption
   let ⟨sched⟩ ← work.suffix.get.toOption
-  return ⟨by
-    apply equivalentAt (k := h.ticks)
+  return ⟨h.ticks,⟨by
     intro w hw d n enough
-    apply scheduleSame sched
-    rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
-    have init := h.step w hw d (n+2) (by omega)
+    rw [← right.runs w n, ← left.runs w n]
+    have init := h.step w hw d (n+2) enough
     exact insertion pre peers (h.localStep w hw _) init (accessOk_outsideRegion ok.1)
-      (initial _ _ _ _) sched.root ok.2⟩
+      (initial _ _ _ _) sched.root ok.2⟩⟩
 
 /-- A captured binding may have incoming edges from the first
 private closure. Exclude both declarations when closing the window. -/

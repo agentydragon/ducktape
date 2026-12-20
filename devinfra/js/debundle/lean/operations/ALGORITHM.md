@@ -1658,6 +1658,16 @@ the delayed declaration restores equality of the complete state.
 The [literal crossing tests](literal_host_crossing_test.mjs) include
 a call that records an event and the unsafe `hook(() => tag)` case.
 
+Check the [rotation](Operations/RotationObservation.lean) in either
+direction. For example, moving a class ahead of a literal declaration
+also delays the literal past the class. Check the literal as the private
+declaration and the class as the intervening statement. Keep the source
+and candidate links, written host reads and common suffix in their
+original order. Reverse only the equivalences of normal returns and
+visible exits of the checked slices. The same argument applies to a
+block of literals crossing an [enum initializer](adjacent_exchange_test.mjs)
+whose first assignment may invoke a setter.
+
 For a declaration inserted after a common prefix, compare the two
 schedules to the same run with the declaration first. This requires the
 prefix to pass the frame check too. In the [class examples](class_definitions_test.mjs),
