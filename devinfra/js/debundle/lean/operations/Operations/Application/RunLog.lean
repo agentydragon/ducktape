@@ -1,5 +1,6 @@
 module
 
+import Operations.Application.Profile
 public import Operations.Application.PublishGraph
 public import Operations.Discover
 public import Operations.Ordered.Delivery
@@ -44,7 +45,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
     (expected : Option (List Nat) := none) :
     IO (CheckedLog guarantees.toCheckContext promises entry input requests existing keepGoing expected) := do
   IO.ofExcept (Operation.checkEntry entry requests)
-  let start ← IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
+  let start ← timedStage "link" fun _ => IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
     match GraphState.init promises entry input with
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
@@ -64,7 +65,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
           requireAccepted
           let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
           return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
-      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      let ⟨report, source⟩ ← timedStage "startup" fun _ => state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
       if expected.isNone then requireAccepted
       return ⟨start.val, ⟨state, report, source⟩, refused, start.property,
         by rw [if_pos partialLog]; exact GraphState.applyKeepGoing_accepted run,
@@ -74,7 +75,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
     | .error why => ofLog refusal (.error why)
     | .ok (state, levels) =>
       record []
-      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)
+      let ⟨report, source⟩ ← timedStage "startup" fun _ => state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)
       return ⟨start.val, ⟨state, report, source⟩, [], start.property,
         by rw [if_neg partialLog]; exact GraphState.applyAll_accepted run,
         fun h => False.elim (partialLog h)⟩
@@ -85,7 +86,7 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO (Completion guarantees.toCheckContext true) := do
-  let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
+  let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
@@ -98,10 +99,10 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
   let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
   let entry := { entry with name }
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root standIns (requests.flatMap (·.modules))
+  let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied, partialRun⟩ ←
-    checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
+    timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
   let accepted := if keepGoing then acceptedOperations requests refused else requests
   have strict : OrderedDelivery.Accepted promises name files requests existing keepGoing graph.val := by
     intro atomic

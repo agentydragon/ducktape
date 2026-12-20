@@ -2945,6 +2945,14 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_application_profile",
+    testonly = False,
+    srcs = ["Operations/Application/Profile.lean"],
+    module_system = True,
+    deps = [],
+)
+
+lean_library(
     name = "operations_application_startup",
     testonly = False,
     srcs = ["Operations/Application/Startup.lean"],
@@ -2973,6 +2981,7 @@ lean_library(
     srcs = ["Operations/Application/PublishGraph.lean"],
     module_system = True,
     deps = [
+        ":operations_application_profile",
         ":operations_application_publish",
         ":operations_application_startup",
         ":operations_graph_output",
@@ -2990,6 +2999,7 @@ lean_library(
     srcs = ["Operations/Application/RunLog.lean"],
     module_system = True,
     deps = [
+        ":operations_application_profile",
         ":operations_application_publish_graph",
         ":operations_discover",
         ":operations_operation_log",
@@ -3005,6 +3015,7 @@ lean_library(
     srcs = ["Operations/Application/RunAuthored.lean"],
     module_system = True,
     deps = [
+        ":operations_application_profile",
         ":operations_application_publish_graph",
         ":operations_discover",
         ":operations_graph_source_index",

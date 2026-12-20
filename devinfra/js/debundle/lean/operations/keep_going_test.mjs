@@ -12,11 +12,21 @@ const entry = path.join(fixture, "entry.mjs");
 const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function operations(args, { certified = false } = {}) {
+function operations(args, { certified = false, profile = false } = {}) {
   const flags = certified ? [] : ["--placement-only"];
-  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, DEBUNDLE_PROFILE: profile ? "1" : "0" },
+  });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
+  if (profile) {
+    for (const stage of ["parse", "discover", "link", "startup", "log", "publish"]) {
+      assert.match(run.stderr, new RegExp(`^debundle-profile ${stage} [0-9]+ ns$`, "m"));
+    }
+  } else {
+    assert.doesNotMatch(run.stderr, /debundle-profile/);
+  }
   return { status: run.status, verdict: JSON.parse(run.stdout) };
 }
 
@@ -162,7 +172,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
     "retry-accepted",
     verdict.checks.map((check) => check.request)
   );
-  const replay = operations([input, accepted, strict], { certified: true });
+  const replay = operations([input, accepted, strict], { certified: true, profile: true });
   assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
   assert.deepEqual(tree(out), tree(strict));
 
