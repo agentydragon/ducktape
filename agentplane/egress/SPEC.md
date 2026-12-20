@@ -147,8 +147,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   for the account. What the proxy may impersonate is its RBAC: `impersonate` on `serviceaccounts`
   in one accounts namespace. Which subjects act as an account is which subjects hold a use rule:
   a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
-  hold one, each by a binding of its own, and nothing else ties a subject to an account; the
-  account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
+  hold one, each by a binding of its own, and nothing else ties a subject to an account; static
+  Kubernetes bindings decide what the account may do, not who acts as it. Revocation
   of a subject's use rule also ends that subject's active requests that depend on it. Other holders
   continue acting as the account. The account's own roles are revoked when their RoleBindings go.
   The decision records the impersonated account beside the subject, and the API server's audit log

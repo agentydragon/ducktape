@@ -17,11 +17,9 @@ import (
 
 type referenceService struct {
 	policypb.PolicyServiceClient
-	grant       *resourcepb.ServiceAccountGrantSpec
 	identities  map[string]string
 	policySets  map[string]string
 	credentials map[string]string
-	roleSets    map[string]string
 	lookupErr   map[string]error
 	lookups     map[string]int
 }
@@ -70,20 +68,6 @@ func (f *referenceService) GetEgressCredential(_ context.Context, in *policypb.G
 	return &policypb.GetEgressCredentialResponse{Record: &policypb.EgressCredential{
 		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
 	}}, nil
-}
-
-func (f *referenceService) GetKubernetesRoleSet(_ context.Context, in *policypb.GetKubernetesRoleSetRequest, _ ...grpc.CallOption) (*policypb.GetKubernetesRoleSetResponse, error) {
-	uid, err := f.lookup("roleSet", in.GetName(), f.roleSets)
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.GetKubernetesRoleSetResponse{Record: &policypb.KubernetesRoleSet{
-		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
-	}}, nil
-}
-
-func (f *referenceService) GetServiceAccountGrant(context.Context, *policypb.GetServiceAccountGrantRequest, ...grpc.CallOption) (*policypb.GetServiceAccountGrantResponse, error) {
-	return &policypb.GetServiceAccountGrantResponse{Record: &policypb.ServiceAccountGrant{Spec: f.grant}}, nil
 }
 
 func TestResolveReferenceUIDPolicies(t *testing.T) {
@@ -404,64 +388,6 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	}
 }
 
-func TestServiceAccountGrantDesiredResolvesRoleSets(t *testing.T) {
-	ctx := context.Background()
-	cr := &v1alpha1.ServiceAccountGrant{Spec: v1alpha1.ServiceAccountGrantSpec{ForProvider: v1alpha1.ServiceAccountGrantParameters{
-		ServiceAccount: policyapi.ServiceAccountTarget{Namespace: "team", Name: "reader"}, RoleSets: []string{"read"},
-	}}}
-	service := &referenceService{roleSets: map[string]string{"read": "role-set-1"}}
-	ops := serviceAccountGrantOperations(service)
-	got, err := ops.Desired(ctx, cr, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := &resourcepb.ServiceAccountGrantSpec{
-		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "team", Name: "reader"},
-		RoleSetRefs:    []*resourcepb.SetReference{{Name: "read", Uid: "role-set-1"}},
-	}
-	if !proto.Equal(got, want) {
-		t.Fatalf("resolved grant = %v, want %v", got, want)
-	}
-
-	service.grant = proto.CloneOf(want)
-	if err := addLegacyProjection(service.grant, want.RoleSetRefs); err != nil {
-		t.Fatal(err)
-	}
-	observed, err := ops.Get(ctx, "grant", "")
-	if err != nil || !proto.Equal(observed.Spec, want) {
-		t.Fatalf("observed grant = %v, %v, want %v", observed.Spec, err, want)
-	}
-
-	// After storage migration only the UID survives. Status loss must
-	// force fresh verification against that UID before following edits.
-	observed.Spec.RoleSetRefs[0].Name = ""
-	cr.Status.RoleSetNames = nil
-	if _, err := ops.Desired(ctx, cr, observed.Spec); err != nil {
-		t.Fatal(err)
-	}
-	service.roleSets["read"] = "replacement"
-	service.roleSets["write"] = "role-set-2"
-	cr.Spec.ForProvider.RoleSets = []string{"write", "read"}
-	got, err = ops.Desired(ctx, cr, observed.Spec)
-	want.RoleSetRefs = []*resourcepb.SetReference{{Uid: "role-set-2"}, {Uid: "role-set-1"}}
-	if err != nil || !proto.Equal(got, want) || service.lookups["roleSet/read"] != 2 {
-		t.Fatalf("adding a role set changed the stored pin or order: %v, %v, lookups %v", got, err, service.lookups)
-	}
-
-	cr.Status.RoleSetNames = nil
-	if _, err := ops.Desired(ctx, cr, got); err == nil {
-		t.Fatal("lost status adopted a replacement RoleSet")
-	}
-	cr.Spec.ReferencePolicies = &v1alpha1.ServiceAccountGrantReferencePolicies{
-		RoleSets: map[string]v1alpha1.ReferencePolicy{"read": {Resolve: v1alpha1.ReferenceResolveAlways}},
-	}
-	got, err = ops.Desired(ctx, cr, got)
-	want.RoleSetRefs[1].Uid = "replacement"
-	if err != nil || !proto.Equal(got, want) {
-		t.Fatalf("Always resolved grant = %v, %v, want %v", got, err, want)
-	}
-}
-
 func TestCrossplaneProjectionPreservesReferenceOrderAndDuplicates(t *testing.T) {
 	params := v1alpha1.PolicyBindingParameters{
 		PolicySets:    []string{"second", "first", "second"},
@@ -476,18 +402,6 @@ func TestCrossplaneProjectionPreservesReferenceOrderAndDuplicates(t *testing.T) 
 	if !slices.Equal(params.PolicySets, []string{"second", "first", "second"}) ||
 		params.PolicySetUIDs["second"] != "uid-second" || params.PolicySetUIDs["first"] != "uid-first" {
 		t.Fatalf("projected declaration = %+v", params)
-	}
-
-	grant := v1alpha1.ServiceAccountGrantParameters{
-		RoleSets:    []string{"read", "write", "read"},
-		RoleSetUIDs: map[string]string{"read": "uid-read", "write": "uid-write"},
-	}
-	if err := grant.ProjectReferences(); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(grant.RoleSets, []string{"read", "write", "read"}) ||
-		grant.RoleSetUIDs["read"] != "uid-read" || grant.RoleSetUIDs["write"] != "uid-write" {
-		t.Fatalf("name-only declaration changed during projection: %+v", grant)
 	}
 }
 
