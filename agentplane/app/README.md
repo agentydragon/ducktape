@@ -696,6 +696,13 @@ the namespace does not hold is refused with 422 before the Sandbox exists.
 The form records the picked preset in the URL (`/#/?preset=<name>`) so a launch form can be linked
 to.
 
+The browser requests `/upstream/app-config/v1/models?include_route_groups=true` for ordered
+picker sections. Each group names its member route IDs. Harness offers still control eligibility
+and defaults. Requests without the flag get a flat list with group-qualified labels so open
+tabs running the older ProtoJSON decoder can keep loading models. Deploy catalog readers
+before publishing `route_groups` in settings. For rollback, remove the groups from settings
+before reverting the readers.
+
 A Sandbox takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
 `AppService.GetSandboxForm` returns a sorted snapshot of the PolicySet names visible to the app and

@@ -37,7 +37,9 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 			},
 		},
 		Settings: &appconfig.Settings{
-			Models: &catalogconfig.ModelCatalog{Models: []*catalogconfig.ModelOption{{
+			Models: &catalogconfig.ModelCatalog{RouteGroups: []*catalogconfig.RouteGroup{{
+				Id: proto.String("local"), DisplayName: proto.String("Local"), Models: []string{"model-a"},
+			}}, Models: []*catalogconfig.ModelOption{{
 				Model: proto.String("model-a"), DisplayName: proto.String("Model A"), ReasoningEfforts: []string{"low", "high"},
 				DefaultReasoningEffort: proto.String("high"),
 			}}},
@@ -94,7 +96,11 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}{
 		{
 			path: "/upstream/app-config/v1/models",
-			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
+			want: `{"models":[{"model":"model-a","displayName":"Model A — Local","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
+		},
+		{
+			path: "/upstream/app-config/v1/models?include_route_groups=true",
+			want: `{"grouping":{"groups":[{"id":"local","displayName":"Local","models":["model-a"]}]},"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{
 			path: "/upstream/app-config/v1/presets",
