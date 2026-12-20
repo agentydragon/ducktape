@@ -327,6 +327,12 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
         created = await create(name, {"subject": subject, "policySets": ["basic"]})
         assert created["spec"]["forProvider"]["subject"] == subject
 
+    pin = {"uid": "11111111-1111-4111-8111-111111111111"}
+    direct = {"subject": {"identity": pin}, "policySetRefs": [pin]}
+    created = await create("direct-pins", direct)
+    assert created["spec"]["forProvider"] == direct
+    await rejects_create({"subject": identity, "policySetRefs": []})
+
     for subject in (
         {**service_account, **identity},
         {"namespace": "test", **identity},

@@ -226,6 +226,60 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	}
 }
 
+func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
+	ctx := context.Background()
+	service := &referenceService{identities: map[string]string{"agent": "i"}, policySets: map[string]string{"one": "a", "two": "b"}}
+	always := v1alpha1.ReferencePolicy{Resolve: v1alpha1.ReferenceResolveAlways}
+	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
+		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}, PolicySets: []string{"two", "one", "two"}},
+		ReferencePolicies: &v1alpha1.PolicyBindingReferencePolicies{Identity: &always, PolicySets: map[string]v1alpha1.ReferencePolicy{"one": always, "two": always}},
+	}}
+	previous := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "old"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "one", Uid: "a"}, {Name: "two", Uid: "b"}}}
+	want := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "i"}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "b"}, {Uid: "a"}, {Uid: "b"}}}
+	for _, before := range []*resourcepb.PolicyBindingSpec{nil, previous, want} {
+		got, err := bindingDesired(ctx, service, cr, before)
+		if err != nil || !proto.Equal(got, want) {
+			t.Fatalf("resolve %v: %v, %v", before, got, err)
+		}
+	}
+	delete(service.policySets, "one")
+	if _, err := bindingDesired(ctx, service, cr, want); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing set: %v", err)
+	}
+	service.policySets["one"] = "replacement"
+	got, err := bindingDesired(ctx, service, cr, want)
+	if err != nil || got.PolicySetRefs[1].Uid != "replacement" {
+		t.Fatalf("Always: %v, %v", got, err)
+	}
+	delete(cr.Spec.ReferencePolicies.PolicySets, "one")
+	if _, err := bindingDesired(ctx, service, cr, want); err == nil {
+		t.Fatal("switch to IfNotPresent adopted a replacement set")
+	}
+	cr.Spec.ReferencePolicies.PolicySets["one"] = always
+	cr.Spec.ReferencePolicies.Identity = nil
+	service.identities["agent"] = "successor"
+	if _, err := bindingDesired(ctx, service, cr, want); err == nil {
+		t.Fatal("switch to IfNotPresent adopted a replacement Identity")
+	}
+}
+
+func TestBindingExplicitUIDsNeedNoNames(t *testing.T) {
+	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: "i"}},
+		PolicySetRefs: []policyapi.SetReference{{UID: "b"}, {UID: "a"}},
+	}}}
+	service := &referenceService{}
+	got, err := bindingDesired(context.Background(), service, cr, nil)
+	want := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "i"}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "b"}, {Uid: "a"}}}
+	if err != nil || !proto.Equal(got, want) || len(service.lookups) != 0 {
+		t.Fatalf("direct refs: %v, %v, %v", got, err, service.lookups)
+	}
+	cr.Spec.ForProvider.PolicySets = []string{"other"}
+	if _, err := bindingDesired(context.Background(), service, cr, want); err == nil {
+		t.Fatal("accepted contradictory declarations")
+	}
+}
+
 func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{

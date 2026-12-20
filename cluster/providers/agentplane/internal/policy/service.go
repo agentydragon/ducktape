@@ -124,12 +124,61 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 	return names, uids, nil
 }
 
-func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	desired := cr.Spec.ForProvider
+// bindingSets keeps the authoring names in Crossplane. Always references
+// are resolved afresh, so only the verified UIDs belong in PolicyService.
+func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.PolicyBindingParameters, previous *resourcepb.PolicyBindingSpec, policies map[string]v1alpha1.ReferencePolicy) ([]*resourcepb.SetReference, error) {
+	for _, ref := range desired.PolicySetRefs {
+		if ref.Name != "" {
+			continue
+		}
+		if len(desired.PolicySets) != 0 || len(desired.PolicySetUIDs) != 0 || len(policies) != 0 {
+			return nil, fmt.Errorf("UID-only policySetRefs cannot be combined with named PolicySet settings")
+		}
+		refs := make([]*resourcepb.SetReference, len(desired.PolicySetRefs))
+		for i, pin := range desired.PolicySetRefs {
+			if pin.Name != "" || pin.UID == "" || pin.UID == unresolvedUID {
+				return nil, fmt.Errorf("policySetRefs[%d] must specify only a nonzero UID", i)
+			}
+			refs[i] = &resourcepb.SetReference{Uid: pin.UID}
+		}
+		return refs, nil
+	}
 	if err := desired.ProjectReferences(); err != nil {
 		return nil, err
 	}
-	names, explicit := desired.PolicySets, desired.PolicySetUIDs
+	// An anonymous pin cannot be correlated by position: the declaration
+	// may have been reordered. Only a live match can restore its name.
+	var named []*resourcepb.SetReference
+	anonymous := map[string]bool{}
+	for _, ref := range previous.GetPolicySetRefs() {
+		if ref.GetName() == "" {
+			anonymous[ref.GetUid()] = true
+		} else if policies[ref.Name].Resolve != v1alpha1.ReferenceResolveAlways {
+			named = append(named, ref)
+		}
+	}
+	lookup := policySetUID(service)
+	get := func(ctx context.Context, name string) (string, error) {
+		uid, err := lookup(ctx, name)
+		if err == nil && len(anonymous) > 0 && policies[name].Resolve != v1alpha1.ReferenceResolveAlways && !anonymous[uid] {
+			return "", fmt.Errorf("cannot associate %q with a stored UID; supply an explicit UID or use Always", name)
+		}
+		return uid, err
+	}
+	refs, err := resolveSetReferences(ctx, desired.PolicySets, desired.PolicySetUIDs, previous != nil && len(previous.PolicySetRefs) == 0, named, policies, "policySets", get)
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		if policies[ref.Name].Resolve == v1alpha1.ReferenceResolveAlways {
+			ref.Name = ""
+		}
+	}
+	return refs, nil
+}
+
+func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
+	desired := cr.Spec.ForProvider
 	spec, err := resourceproto.Encode(policyapi.PolicyBindingSpec{
 		Subject: desired.Subject, ExpiresAt: desired.ExpiresAt,
 	}, &resourcepb.PolicyBindingSpec{})
@@ -145,9 +194,7 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			identityPolicy = *configured.Identity
 		}
 	}
-	spec.PolicySetRefs, err = resolveSetReferences(
-		ctx, names, explicit, previous != nil, previous.GetPolicySetRefs(), setPolicies, "policySets", policySetUID(service),
-	)
+	spec.PolicySetRefs, err = bindingSets(ctx, service, desired, previous, setPolicies)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +210,9 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 	if previousIdentity != nil && previousIdentity.GetName() == identity.GetName() {
 		previousUID, previousPresent = previousIdentity.GetUid(), true
 	}
+	if identity.GetName() == "" && (identity.GetUid() == "" || identity.GetUid() == unresolvedUID) {
+		return nil, fmt.Errorf("subject.identity requires a name or a nonzero UID")
+	}
 	if identity.GetUid() != "" {
 		always, err := resolvesAlways(identityPolicy)
 		if err != nil {
@@ -172,12 +222,22 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			return nil, fmt.Errorf("referencePolicies.identity cannot use Always with an explicit UID")
 		}
 		previousUID, previousPresent = identity.GetUid(), true
+	} else if previousIdentity != nil && previousIdentity.GetName() == "" && identityPolicy.Resolve != v1alpha1.ReferenceResolveAlways {
+		return nil, fmt.Errorf("stored Identity lacks a name; supply an explicit UID or use Always")
+	}
+	if identityPolicy.Resolve == v1alpha1.ReferenceResolveAlways {
+		// Never strip the name constraint from an unverified legacy pin.
+		// A missing target leaves the stored binding untouched until retry.
+		previousPresent = false
 	}
 	identity.Uid, err = resolveReferenceUID(
 		ctx, identity.GetName(), previousUID, previousPresent, identityPolicy, identityUID(service),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Identity %q: %w", identity.GetName(), err)
+	}
+	if identityPolicy.Resolve == v1alpha1.ReferenceResolveAlways {
+		identity.Name = ""
 	}
 	return spec, nil
 }
