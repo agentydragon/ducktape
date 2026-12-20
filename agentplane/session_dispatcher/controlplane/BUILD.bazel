@@ -1,13 +1,13 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
-    name = "app",
+    name = "controlplane",
     srcs = [
         "config.go",
         "server.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/app",
-    visibility = ["//agentplane/session_dispatcher:__subpackages__"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/controlplane",
+    visibility = ["//agentplane/controlplane/cmd:__pkg__"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/controlplane",
@@ -57,7 +57,7 @@ go_test(
         "duration_test.go",
         "startup_test.go",
     ],
-    embed = [":app"],
+    embed = [":controlplane"],
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",

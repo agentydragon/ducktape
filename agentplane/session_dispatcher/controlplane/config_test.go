@@ -1,4 +1,4 @@
-package app
+package controlplane
 
 import (
 	"context"
@@ -297,7 +297,7 @@ func TestManagementOnlyExcludesReconciliation(t *testing.T) {
 	if _, err := loadTestConfig(t, requiredFile+api); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
 		t.Fatalf("API mode must load the Environment listener settings: %v", err)
 	}
-	if _, err := loadTestConfig(t, requiredFile+api+"embed_environments: true\n"); err == nil || err.Error() != "invalid Runner Gateway settings" {
+	if _, err := loadTestConfig(t, requiredFile+api+"embed_environments: true\n"); err == nil || err.Error() != "invalid Control Plane settings" {
 		t.Fatalf("expected conflicting modes to fail validation: %v", err)
 	}
 }

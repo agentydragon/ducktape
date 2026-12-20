@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/app"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/controlplane"
 	"github.com/go-logr/logr"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -17,7 +17,7 @@ func main() {
 	ctrllog.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if code := app.Main(ctx, os.Args[1:]); code != 0 {
+	if code := controlplane.Main(ctx, os.Args[1:]); code != 0 {
 		os.Exit(code)
 	}
 }

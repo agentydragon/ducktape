@@ -1,4 +1,4 @@
-package app
+package controlplane
 
 import (
 	"context"
@@ -369,7 +369,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 // Its return value preserves the command's configuration and runtime exit codes.
 func Main(ctx context.Context, args []string) int {
 	return servicecmd.Command[config]{
-		Name: "Runner Gateway", TelemetryName: "runner-gateway",
+		Name: "Control Plane", TelemetryName: "runner-gateway",
 		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
 		Load: loadConfig, Run: run,
 	}.Execute(ctx, args)

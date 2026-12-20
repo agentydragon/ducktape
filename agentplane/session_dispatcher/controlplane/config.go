@@ -1,4 +1,4 @@
-package app
+package controlplane
 
 import (
 	"errors"
@@ -39,7 +39,7 @@ func loadConfig() (config, error) {
 	}
 	settings := &dispatcherconfig.Settings{}
 	if err := protosettings.Load(path, settings); err != nil {
-		return config{}, protosettings.Redact("Runner Gateway", err)
+		return config{}, protosettings.Redact("Control Plane", err)
 	}
 	c := config{settings: settings, databaseURL: os.Getenv(dispatcherDatabaseURLEnv)}
 	if err := c.validate(); err != nil {
