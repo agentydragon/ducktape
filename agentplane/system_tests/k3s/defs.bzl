@@ -116,7 +116,7 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
     "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
     "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
-    "//agentplane/github_observer:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset",
+    "//agentplane/github_observer:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
     "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
     "//agentplane/session_dispatcher:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
     "//agentplane/environments:runtime_gateway_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset",

@@ -57,8 +57,8 @@ def test_github_credentials_reference_the_staging_secret(
     assert deployment["metadata"]["namespace"] == secret["metadata"]["namespace"]
     server = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == github_observer.NAME)
     for variable, key in [
-        ("AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY", "private-key"),
-        ("AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET", "webhook-secret"),
+        ("AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY", "private-key"),
+        ("AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET", "webhook-secret"),
     ]:
         env = one(item for item in server["env"] if item["name"] == variable)
         ref = env["valueFrom"]["secretKeyRef"]

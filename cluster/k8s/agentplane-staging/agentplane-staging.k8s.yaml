@@ -13966,10 +13966,10 @@ data:
         client_uri: spiffe://agentplane/actions
       request_timeout: 40s
     github_observer:
-      target: notifications.agentplane-staging.svc.cluster.local:8080
+      target: github-observer.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/notifications
+        server_uri: spiffe://agentplane/github-observer
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
@@ -14107,7 +14107,7 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -14260,7 +14260,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -14805,7 +14805,7 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 automountServiceAccountToken: false
 ---
@@ -14813,8 +14813,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    app.kubernetes.io/name: notifications
-  name: notifications
+    app.kubernetes.io/name: github-observer
+  name: github-observer
   namespace: agentplane-staging
 spec:
   minReadySeconds: 5
@@ -14823,7 +14823,7 @@ spec:
   revisionHistoryLimit: 10
   selector:
     matchLabels:
-      cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+      cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
   strategy:
     rollingUpdate:
       maxSurge: 1
@@ -14834,13 +14834,13 @@ spec:
       labels:
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
-        app.kubernetes.io/name: notifications
-        cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+        app.kubernetes.io/name: github-observer
+        cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
     spec:
       automountServiceAccountToken: false
       containers:
         - env:
-            - name: AGENTPLANE_NOTIFICATIONS_DATABASE_URL
+            - name: AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   key: uri
@@ -14850,7 +14850,7 @@ spec:
             - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
               value: cumulative
             - name: OTEL_SERVICE_NAME
-              value: notifications
+              value: github-observer
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
             - name: OTEL_TRACES_EXPORTER
@@ -14863,19 +14863,19 @@ spec:
               value: parentbased_always_on
             - name: GOMEMLIMIT
               value: 409MiB
-            - name: AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY
+            - name: AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
                   key: private-key
                   name: agentplane-github-app
-            - name: AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET
+            - name: AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef:
                   key: webhook-secret
                   name: agentplane-github-app
-            - name: AGENTPLANE_NOTIFICATIONS_CONFIG_FILE
-              value: /etc/agentplane-notifications/settings.yaml
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset
+            - name: AGENTPLANE_GITHUB_OBSERVER_CONFIG_FILE
+              value: /etc/agentplane-github-observer/settings.yaml
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             exec:
@@ -14886,14 +14886,14 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
                 - --service
                 - livez
             failureThreshold: 3
             initialDelaySeconds: 20
             periodSeconds: 30
             timeoutSeconds: 5
-          name: notifications
+          name: github-observer
           ports:
             - containerPort: 8080
               name: grpc
@@ -14910,7 +14910,7 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
             failureThreshold: 3
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -14938,7 +14938,7 @@ spec:
                 - --ca-file
                 - /run/agentplane/workload-trust/ca-certificates.crt
                 - --server-uri
-                - spiffe://agentplane/notifications
+                - spiffe://agentplane/github-observer
                 - --service
                 - livez
             failureThreshold: 60
@@ -14952,8 +14952,8 @@ spec:
             - mountPath: /run/agentplane/workload-trust
               name: workload-trust
               readOnly: true
-            - mountPath: /etc/agentplane-notifications
-              name: configmap-notifications-settings
+            - mountPath: /etc/agentplane-github-observer
+              name: configmap-github-observer-settings
               readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
@@ -14970,14 +14970,14 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: notifications
+      serviceAccountName: github-observer
       setHostnameAsFQDN: false
       shareProcessNamespace: false
       terminationGracePeriodSeconds: 30
       topologySpreadConstraints:
         - labelSelector:
             matchLabels:
-              app.kubernetes.io/name: notifications
+              app.kubernetes.io/name: github-observer
           matchLabelKeys:
             - pod-template-hash
           maxSkew: 1
@@ -14988,20 +14988,20 @@ spec:
       volumes:
         - name: workload-tls
           secret:
-            secretName: notifications-workload-tls
+            secretName: github-observer-workload-tls
         - configMap:
             name: agentplane-workload-ca-bundle
           name: workload-trust
         - configMap:
-            name: notifications-settings
-          name: configmap-notifications-settings
+            name: github-observer-settings
+          name: configmap-github-observer-settings
 ---
 apiVersion: v1
 kind: Service
 metadata:
   labels:
-    app.kubernetes.io/name: notifications
-  name: notifications
+    app.kubernetes.io/name: github-observer
+  name: github-observer
   namespace: agentplane-staging
 spec:
   externalIPs: []
@@ -15015,24 +15015,24 @@ spec:
       protocol: TCP
       targetPort: 8081
   selector:
-    cdk8s.io/metadata.addr: agentplane-notifications-deployment-c8c45f99
+    cdk8s.io/metadata.addr: agentplane-github-observer-deployment-c8970319
   type: ClusterIP
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: notifications-workload
+  name: github-observer-workload
   namespace: agentplane-staging
 spec:
   duration: 24h
@@ -15044,9 +15044,9 @@ spec:
     rotationPolicy: Always
     size: 256
   renewBefore: 8h
-  secretName: notifications-workload-tls
+  secretName: github-observer-workload-tls
   uris:
-    - spiffe://agentplane/notifications
+    - spiffe://agentplane/github-observer
   usages:
     - digital signature
     - client auth
@@ -15055,7 +15055,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: notifications-settings
+  name: github-observer-settings
   namespace: agentplane-staging
 data:
   settings.yaml: |
@@ -15069,7 +15069,7 @@ data:
         server_uri: spiffe://agentplane/session-dispatcher
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/notifications
+        client_uri: spiffe://agentplane/github-observer
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout: 15s
     host: 0.0.0.0
@@ -15104,7 +15104,7 @@ immutable: false
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   egress:
@@ -15147,7 +15147,7 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -16113,7 +16113,7 @@ spec:
       sectionName: https-wildcard
   rules:
     - backendRefs:
-        - name: notifications
+        - name: github-observer
           port: 8081
       filters:
         - responseHeaderModifier:
@@ -16134,7 +16134,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
   ingress:
     - fromEntities:
         - ingress

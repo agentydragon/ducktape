@@ -18,8 +18,8 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -102,7 +102,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert settings["policy_namespace"] == staging.ENV.namespace
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
-    assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, NOTIFICATIONS_URI}
+    assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, GITHUB_OBSERVER_URI}
     service = find_resource(staging_manifests, "Service", runner_gateway.NAME)["spec"]
     assert service["selector"] == {"app.kubernetes.io/name": runner_gateway.NAME}
     assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
@@ -231,7 +231,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
         if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
-    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
+    assert set(settings["dispatcher_service_callers"]) == {APP_URI, GITHUB_OBSERVER_URI} | (
         {ACTIONS_URI} if service_profile else set()
     )
     assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]

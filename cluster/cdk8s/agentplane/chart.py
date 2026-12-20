@@ -265,7 +265,7 @@ def environment_chart(
     ).add_platform_resources()
     github_observer.GitHubObserver(
         chart,
-        "notifications",
+        "github-observer",
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),

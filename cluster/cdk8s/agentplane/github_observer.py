@@ -9,7 +9,7 @@ from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.github_observer import config_pb2
-from agentplane.net.peertls.config import NOTIFICATIONS_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import GITHUB_OBSERVER_URI, SESSION_DISPATCHER_URI
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -22,9 +22,9 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-NAME = "notifications"
-CONFIG_FILE_ENV = "AGENTPLANE_NOTIFICATIONS_CONFIG_FILE"
-_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-notification-service"
+NAME = "github-observer"
+CONFIG_FILE_ENV = "AGENTPLANE_GITHUB_OBSERVER_CONFIG_FILE"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-github-observer"
 # The health service whose verdict is "the process answers"; the empty name is readiness. Keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
@@ -66,7 +66,7 @@ class GitHubObserver(Construct):
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
         variables = {
-            "AGENTPLANE_NOTIFICATIONS_DATABASE_URL": database_url,
+            "AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL": database_url,
             "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
             **(container_env or {}),
@@ -75,14 +75,14 @@ class GitHubObserver(Construct):
         health = TlsGrpcHealth(
             port=endpoint.pod_port,
             ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            server_uri=NOTIFICATIONS_URI,
+            server_uri=GITHUB_OBSERVER_URI,
             liveness_service=_LIVENESS_HEALTH_SERVICE,
         )
         workload = add_service_workload(
             self,
             env,
             serves=[endpoint, http],
-            container="notifications",
+            container="github-observer",
             image=f"{_IMAGE}:unset",
             env_variables=variables,
             readiness=health.readiness(),
@@ -99,7 +99,7 @@ class GitHubObserver(Construct):
             go_memory_limit=True,
         )
         serving_tls = workload_tls.service_certificate(
-            self, env, container=workload.container, name=NAME, uri=NOTIFICATIONS_URI
+            self, env, container=workload.container, name=NAME, uri=GITHUB_OBSERVER_URI
         )
         # Settings the service defaults are spelled out, so the file states every value the service runs with.
         settings_model = config_pb2.Settings(
@@ -110,7 +110,7 @@ class GitHubObserver(Construct):
             database_max_idle=8,
             session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
-                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
+                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=GITHUB_OBSERVER_URI),
                 request_timeout=Duration(seconds=15),
             ),
             request_timeout=Duration(seconds=15),
@@ -143,14 +143,14 @@ class GitHubObserver(Construct):
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-settings", namespace=env.namespace),
-            path="/etc/agentplane-notifications/settings.yaml",
+            path="/etc/agentplane-github-observer/settings.yaml",
             content=yaml_config(settings_model),
         )
         if github is not None:
             secret = SecretRef(namespace=env.namespace, name=github.secret_name)
             for name, key in [
-                ("AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY", "private-key"),
-                ("AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET", "webhook-secret"),
+                ("AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY", "private-key"),
+                ("AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET", "webhook-secret"),
             ]:
                 workload.container.env.add_variable(name, secret.key(key).env_value(self, f"github-{key}"))
         settings_file.mount_into(workload.container, env=CONFIG_FILE_ENV)

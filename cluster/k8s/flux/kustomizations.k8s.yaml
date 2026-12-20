@@ -4393,7 +4393,7 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: notifications
+      name: github-observer
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
@@ -4457,7 +4457,7 @@ spec:
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
-      name: notifications-workload
+      name: github-observer-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate

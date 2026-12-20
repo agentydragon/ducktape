@@ -60,7 +60,7 @@ def mcp_edge(docs: Sequence[Document]) -> Document:
 
 
 def notifications(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "notifications", "notifications", NOTIFICATIONS_CONFIG_FILE_ENV)
+    return mounted_config_yaml(docs, "github-observer", "github-observer", NOTIFICATIONS_CONFIG_FILE_ENV)
 
 
 def policy_controller(docs: Sequence[Document]) -> Document:

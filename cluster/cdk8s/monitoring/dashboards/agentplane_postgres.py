@@ -203,7 +203,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Application transaction rate across all outcomes, including read-only work. "
         "Compare timing with WAL below. PostgreSQL can group the same SQL across several application operations.",
         (
-            'sum by (operation) (rate(agentplane_notifications_transactions_total{job="agentplane/notifications"}[5m]))',
+            'sum by (operation) (rate(agentplane_notifications_transactions_total{job="agentplane/github-observer"}[5m]))',
             "{{operation}}",
         ),
         stacked=True,

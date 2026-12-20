@@ -179,15 +179,15 @@ def test_notifications_has_no_policy_peer_or_direct_reads(staging_manifests: lis
     settings = mounted_settings.notifications(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in settings
     assert "policy_service" not in settings
-    deployment = find_resource(staging_manifests, "Deployment", "notifications")
+    deployment = find_resource(staging_manifests, "Deployment", "github-observer")
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert not any(
         obj["kind"] in {"Role", "RoleBinding"}
-        and obj["metadata"]["name"] == "notifications"
+        and obj["metadata"]["name"] == "github-observer"
         and obj["metadata"]["namespace"] == STAGING_NAMESPACE
         for obj in staging_manifests
     )
-    permissions = Rbac(staging_manifests).identity("ServiceAccount", "notifications", STAGING_NAMESPACE)
+    permissions = Rbac(staging_manifests).identity("ServiceAccount", "github-observer", STAGING_NAMESPACE)
     assert not _allowed(permissions, "", "serviceaccounts", "get")
 
 

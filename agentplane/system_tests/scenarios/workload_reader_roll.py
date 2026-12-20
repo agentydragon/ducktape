@@ -13,7 +13,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
 from agentplane.egress.settings import CONFIG_FILE_ENV
-from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
+from agentplane.net.peertls.config import ACTIONS_URI, GITHUB_OBSERVER_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -228,16 +228,16 @@ async def _wait_for_service_account_get(
 
 @asynccontextmanager
 async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator[None]:
-    binding_json = await cluster.kubectl("get", "rolebinding/notifications", "--ignore-not-found", "-o", "json")
+    binding_json = await cluster.kubectl("get", "rolebinding/github-observer", "--ignore-not-found", "-o", "json")
     namespace = cluster.namespace
 
     async def check_access(expected: bool) -> None:
-        await _wait_for_service_account_get(cluster, "notifications", "", "serviceaccounts", expected=expected)
+        await _wait_for_service_account_get(cluster, "github-observer", "", "serviceaccounts", expected=expected)
 
     if not binding_json:
         # Current manifests have retired the reader Role. Keep proving the service account lacks
         # ServiceAccount reads before and after the authenticated subscription call.
-        assert not await cluster.kubectl("get", "role/notifications", "--ignore-not-found", "-o", "name")
+        assert not await cluster.kubectl("get", "role/github-observer", "--ignore-not-found", "-o", "name")
         await check_access(False)
         yield
         await check_access(False)
@@ -256,7 +256,7 @@ async def _without_notifications_direct_reads(cluster: Cluster) -> AsyncIterator
 
     await check_access(True)
     try:
-        await cluster.kubectl("delete", "rolebinding/notifications")
+        await cluster.kubectl("delete", "rolebinding/github-observer")
         await check_access(False)
         yield
     except BaseException as error:
@@ -405,7 +405,7 @@ async def live_session_continues_after_the_reader_roll(
                     ACTIONS_URI: {"namespaces": [cluster.namespace]},
                     HISTORY_SERVICE_URI: {"namespaces": [cluster.namespace]},
                     LLM_INGRESS_URI: {"namespaces": [cluster.namespace]},
-                    NOTIFICATIONS_URI: {"namespaces": [cluster.namespace]},
+                    GITHUB_OBSERVER_URI: {"namespaces": [cluster.namespace]},
                 }
             },
         ):
@@ -459,7 +459,7 @@ async def live_session_continues_after_the_reader_roll(
             # selector. Roll a fresh Pod with the selector-free settings while checking that its
             # authenticated subscription call works without the former direct-reader grant.
             async with (
-                _roll_settings(cluster, "notifications", "notifications-settings", "settings.yaml", {}),
+                _roll_settings(cluster, "github-observer", "github-observer-settings", "settings.yaml", {}),
                 _without_notifications_direct_reads(cluster),
             ):
                 assert await credential_id() == original_credential_id

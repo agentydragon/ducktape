@@ -750,7 +750,7 @@ data:
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
-      - spiffe://agentplane/notifications
+      - spiffe://agentplane/github-observer
     max_queued_per_session: 1000
     mailbox_message_body_limit_bytes: 32768
     unacknowledged_mailbox_messages_per_sender: 128
@@ -873,7 +873,7 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
+            app.kubernetes.io/name: github-observer
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -937,7 +937,7 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-notifications
+  name: sessions-client-github-observer
   namespace: agentplane-staging
 spec:
   egress:
@@ -951,7 +951,7 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: notifications
+      app.kubernetes.io/name: github-observer
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

@@ -222,12 +222,12 @@ spec:
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   resourcePolicy:
     containerPolicies:
-      - containerName: notifications
+      - containerName: github-observer
         controlledResources:
           - cpu
           - memory
@@ -241,7 +241,7 @@ spec:
   targetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: notifications
+    name: github-observer
   updatePolicy:
     updateMode: Recreate
 ---

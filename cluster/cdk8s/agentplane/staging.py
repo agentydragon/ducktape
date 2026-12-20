@@ -815,7 +815,7 @@ def environment() -> Environment:
                 "history-service",
                 "llm-ingress",
                 "mcp-edge",
-                "notifications",
+                "github-observer",
                 "policy-controller",
                 "sessions",
             }

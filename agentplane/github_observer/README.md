@@ -75,14 +75,19 @@ Completed visibility answers are never cached.
 
 ## Running and deployment
 
-The binary is `github-observer`. The deployment and SPIFFE identity still use `notifications`,
-and the registry repository remains `agentplane-notification-service`. Keep those identifiers,
-the webhook URL, `AGENTPLANE_NOTIFICATIONS_*` settings and the database migration history stable
-across rolling updates.
+The binary, Deployment and Service use `github-observer`. Actions connects to
+`spiffe://agentplane/github-observer`. The webhook hostname, database, migration
+history and persisted Dispatcher provider key retain their original names.
+
+Roll out the compatible Actions and Dispatcher images before switching the workload.
+Verify that the selected `agentplane-github-observer` image tag has been published.
+After rollout, check receiver readiness, webhook delivery, an existing watch and an
+anonymous visibility read. Roll back the chart and image pin together before reverting
+identity compatibility. No subscription migration is required.
 
 `:service_image` contains `github-observer`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
-The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
+The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL`.
 Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
@@ -147,7 +152,7 @@ The required `session_dispatcher` setting contains a `target` and optional `requ
 Its `tls` block verifies the server SPIFFE URI (`spiffe://agentplane/session-dispatcher`)
 and CA, and presents Notifications' exact service SVID through
 `cert_file`, `key_file` and `client_uri`. There is no bearer caller credential, and the Deployment projects no
-ServiceAccount token. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
+ServiceAccount token. Set `AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL` through a Secret-backed
 environment variable rather than putting the DSN in the ConfigMap.
 
 Roll the application image and its settings ConfigMap together. The settings schema is versioned
