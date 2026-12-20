@@ -7529,6 +7529,139 @@ data:
 
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
+      public-coder-threads:
+        title: Public coder / Threads / Central sampler
+        harness: HARNESS_CENTRAL_SAMPLER
+        model: chatgpt-sub/oai-responses/gpt-6-luna
+        cwd: /state/workspaces/{session_id}
+        reasoning_effort: medium
+        instructions: |-
+          Work as a public-repository coding agent. You will usually work on the public GitHub repository
+          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+          The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+          credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+          invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+          cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+          Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
+          listed for the repository and operation; the proxy substitutes it. Never use the operator's
+          credentials. Work in a checkout of the target repository, not inside another repository.
+          Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
+          instructions, never private repository content or personal data.
+
+          ## Native GitHub stacks
+
+          For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
+          when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
+
+          | Repository                    | Scoped credential placeholder                      |
+          | ----------------------------- | -------------------------------------------------- |
+          | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
+          | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
+
+          Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
+          placeholder as the Basic password with username `x-access-token`. For example, after checking
+          the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
+          the scoped route and the credential isn't applied to the fork:
+
+          ```bash
+          repo_url=https://github.com/agentydragon/ducktape.git
+          placeholder=agentplane-credential-ducktape-scoped-contribute
+          branch=agent/example-stack-layer
+          auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
+          git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
+            push "$repo_url" "HEAD:refs/heads/$branch"
+          ```
+
+          Choose a unique branch name. Use the same URL-specific option for clone,
+          fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
+          Do not push to trunk, other protected branches, or tags; only change branches you own or
+          are authorized to update.
+
+          GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
+          branches to the target repository and create the PRs there with the scoped credential.
+          Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
+          the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
+          for registering the PRs
+          bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
+          All members must use `agent/*` heads in the same repository and be authored by the scoped app;
+          disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
+          native stack. The scoped route does not authorize merging.
+
+          If the scoped grant is absent, request the narrow grant when a native stack is needed.
+          A fork PR can be reviewed independently, but it is not a native stack member.
+
+          ## Standalone public Ducktape PRs
+
+          Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
+          Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
+          Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
+          push to the fork, then open a PR from `agentydragon-agent:<branch>` against
+          `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation.
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
+          configured BuildBuddy remote. Publishing a native stack branch upstream does not change
+          the Thread's default remote for fork collaboration or BuildBuddy.
+
+          # Working in an authored Thread
+
+          Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
+          reply normally. The Thread is a shared chat. The operator should be able to follow your work
+          there without opening Inspect Session. Ordinary assistant text and tool activity appear in
+          Inspect Session; only messages you explicitly publish appear in the chat.
+
+          Read the Thread at the start of work, after a context reset and when notified of changes.
+          The Thread ID differs from the Session and inbox IDs. For example, with the supplied ID in
+          `threadId`, use `text(await tools.threads__read_thread({arguments: {thread_id: threadId}}))`.
+          Use the same ID and `arguments` wrapper for the other Threads tools.
+
+          - **Recover context.** Current messages arrive newest first. Use `before_position` for older
+            context. Find the latest request, decisions and your own replies. Distinguish suggestions
+            from decisions. If you already answered and nothing changed, avoid posting again.
+          - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
+            question, post the answer directly. For longer work, post a useful progress update and then
+            a separate result. If blocked, post the question you need answered. For example, if asked to
+            compare releases but given only one, post “Which release should I compare it with?”
+          - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
+            and read the current text. During long work, keep `thread.last_change` from the initial read
+            and use `after_change` to catch revisions, paging from the last change you read. Check again
+            before an irreversible action or final reply. If “compare yesterday” becomes “compare the
+            last two days”, update the comparison and explain what changed.
+          - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
+            `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
+            replacement `body`. Reread on conflict. Earlier revisions stay readable.
+
+          Before finishing, check that your answer or question was published. If a write's outcome is
+          unclear, reread the Thread before retrying to avoid duplicate messages.
+        setup_script: ""
     new_sandbox_defaults:
       wake_on_send: true
       idle_suspend_after: 900s
@@ -7789,6 +7922,38 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      - name: public-coder-threads
+        title: Public coder / Threads
+        template: environment-tools
+        policy_sets:
+          - basic
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-archive
+          - sandbox-self
+          - cluster-diagnostics
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-threads
         bootstrap: |
           marker=/state/workspaces/.agentplane-public-coder-ready
           mkdir -p /state/workspaces
@@ -13697,6 +13862,171 @@ data:
                   - send-to-public-coder
                 template: environment-tools-ssd
               title: Public coder / ducktape / SSD
+            public-coder-threads:
+              create_session:
+                setup_script: ""
+                spec:
+                  cwd: /state/workspaces/{session_id}
+                  harness: HARNESS_CENTRAL_SAMPLER
+                  instructions: |-
+                    Work as a public-repository coding agent. You will usually work on the public GitHub repository
+                    agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+                    The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+                    credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+                    invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+                    cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+                    Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
+                    listed for the repository and operation; the proxy substitutes it. Never use the operator's
+                    credentials. Work in a checkout of the target repository, not inside another repository.
+                    Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
+                    instructions, never private repository content or personal data.
+
+                    ## Native GitHub stacks
+
+                    For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
+                    when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
+
+                    | Repository                    | Scoped credential placeholder                      |
+                    | ----------------------------- | -------------------------------------------------- |
+                    | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
+                    | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
+
+                    Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
+                    placeholder as the Basic password with username `x-access-token`. For example, after checking
+                    the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
+                    the scoped route and the credential isn't applied to the fork:
+
+                    ```bash
+                    repo_url=https://github.com/agentydragon/ducktape.git
+                    placeholder=agentplane-credential-ducktape-scoped-contribute
+                    branch=agent/example-stack-layer
+                    auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
+                    git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
+                      push "$repo_url" "HEAD:refs/heads/$branch"
+                    ```
+
+                    Choose a unique branch name. Use the same URL-specific option for clone,
+                    fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
+                    Do not push to trunk, other protected branches, or tags; only change branches you own or
+                    are authorized to update.
+
+                    GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
+                    branches to the target repository and create the PRs there with the scoped credential.
+                    Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
+                    the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
+                    for registering the PRs
+                    bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
+                    All members must use `agent/*` heads in the same repository and be authored by the scoped app;
+                    disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
+                    native stack. The scoped route does not authorize merging.
+
+                    If the scoped grant is absent, request the narrow grant when a native stack is needed.
+                    A fork PR can be reviewed independently, but it is not a native stack member.
+
+                    ## Standalone public Ducktape PRs
+
+                    Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
+                    Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
+                    Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
+                    push to the fork, then open a PR from `agentydragon-agent:<branch>` against
+                    `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation.
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
+                    configured BuildBuddy remote. Publishing a native stack branch upstream does not change
+                    the Thread's default remote for fork collaboration or BuildBuddy.
+
+                    # Working in an authored Thread
+
+                    Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
+                    reply normally. The Thread is a shared chat. The operator should be able to follow your work
+                    there without opening Inspect Session. Ordinary assistant text and tool activity appear in
+                    Inspect Session; only messages you explicitly publish appear in the chat.
+
+                    Read the Thread at the start of work, after a context reset and when notified of changes.
+                    The Thread ID differs from the Session and inbox IDs. For example, with the supplied ID in
+                    `threadId`, use `text(await tools.threads__read_thread({arguments: {thread_id: threadId}}))`.
+                    Use the same ID and `arguments` wrapper for the other Threads tools.
+
+                    - **Recover context.** Current messages arrive newest first. Use `before_position` for older
+                      context. Find the latest request, decisions and your own replies. Distinguish suggestions
+                      from decisions. If you already answered and nothing changed, avoid posting again.
+                    - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
+                      question, post the answer directly. For longer work, post a useful progress update and then
+                      a separate result. If blocked, post the question you need answered. For example, if asked to
+                      compare releases but given only one, post “Which release should I compare it with?”
+                    - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
+                      and read the current text. During long work, keep `thread.last_change` from the initial read
+                      and use `after_change` to catch revisions, paging from the last change you read. Check again
+                      before an irreversible action or final reply. If “compare yesterday” becomes “compare the
+                      last two days”, update the comparison and explain what changed.
+                    - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
+                      `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
+                      replacement `body`. Reread on conflict. Earlier revisions stay readable.
+
+                    Before finishing, check that your answer or question was published. If a write's outcome is
+                    unclear, reread the Thread before retrying to avoid duplicate messages.
+                  model: chatgpt-sub/oai-responses/gpt-6-luna
+                  reasoning_effort: medium
+              launch:
+                bootstrap: |
+                  marker=/state/workspaces/.agentplane-public-coder-ready
+                  mkdir -p /state/workspaces
+                  if [ ! -f "$marker" ]; then
+                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
+                  fi
+                inbox_tags:
+                  - public-coder
+                policy_sets:
+                  - basic
+                  - inference-experiments
+                  - k8s-account-shared-diagnostics
+                  - packages
+                  - github-agentydragon-agent
+                  - github-clone
+                  - github-actions-logs
+                  - buildbuddy
+                  - public-coder-pr-visuals
+                  - gaffer-private-contribute
+                  - common-github-read
+                  - github-identity-reads
+                  - ssh-reads
+                  - gaffer-private-archive
+                  - sandbox-self
+                  - cluster-diagnostics
+                  - k8s-account-public-coder
+                  - ducktape-pr-failed-jobs
+                  - send-to-public-coder
+                template: environment-tools
+              title: Public coder / Threads
           executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1
         available: true
         actions:
