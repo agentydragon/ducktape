@@ -1747,6 +1747,21 @@ constructors and reject missing promises and iterable arguments.
 [The certificate test](Operations/ReachedFieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
+The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
+with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
+allocates a distinct identity in its declaration's region. A
+[Symbol.for](symbol_registry_test.mjs) call returns the registered identity
+for that string, without a fresh allocation. Both checks require the
+corresponding host promise after filtering writes.
+
+For a block of declarations moving to the front, split the source before
+the first moved declaration. Check both lists of linked units against the
+rotation. Prove the crossing of the first declaration over all the preceding
+statements, then repeat from the state left by that declaration. Check
+reachability again at every step: an earlier initializer may have stored a
+reference to the next declaration. The required budget is the maximum of
+the individual declaration budgets.
+
 For [Object.freeze](Operations/MachineFreeze.lean), resolve the promised
 method before evaluating the argument. Retain the receiver on the call
 stack and the address from the record allocation through the last field

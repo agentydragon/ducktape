@@ -69,22 +69,22 @@ theorem operand {r R} (native : Native w c) : Operand w r R env c.newExpr := by
 
 open CoreJS.LinkedBehavior
 
-structure Allocation (ps : List HostPromise) (s : State World.probe) (env : Env) (e : Expr) where
+structure Initializer (ps : List HostPromise) (s : State World.probe) (env : Env) (e : Expr) where
   cost : Nat
-  addr : Addr
+  value : Val
   next : State World.probe
   own : ∀ w, HostPromise.Worlds ps w → ∀ r, Operand w r (fun _ => False) env e
   step : ∀ w, HostPromise.Worlds ps w → ∀ d,
-    Evaluates (linkState w d s) env e cost (.obj addr) (linkState w d next)
+    Evaluates (linkState w d s) env e cost value (linkState w d next)
 
 def direct? (ps : List HostPromise) (s : State World.probe) (env : Env) (e : Expr) :
-    Option (Allocation ps s env e) := do
+    Option (Initializer ps s env e) := do
   let some ⟨c, eq, mem⟩ := HostPromise.newCollection? ps e | none
   match made : alloc (collectionObject c) s with
   | .ok a t =>
     have native : ∀ w, HostPromise.Worlds ps w → Native w c :=
       fun w hw => HostPromise.closure_worlds hw _ mem
-    return ⟨7,a,t,by
+    return ⟨7,.obj a,t,by
       intro w hw r
       rw [eq]
       exact operand (native w hw),by
@@ -98,17 +98,17 @@ def direct? (ps : List HostPromise) (s : State World.probe) (env : Env) (e : Exp
 /-- A collection as the first value of a fresh object. The remaining
 fields run on the store containing both allocations and the first write. -/
 def record? (ps : List HostPromise) (s : State World.probe) (env : Env) :
-    (e : Expr) → Option (Allocation ps s env e)
+    (e : Expr) → Option (Initializer ps s env e)
   | .obj (.init (.str text) rhs :: tail) => do
     let ⟨key,decoded⟩ ← text.toString?.attach
     match made : alloc { proto := some objectProto, props := [] } s with
     | .ok a t =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
       let field ← direct? ps t env rhs
-      match put : createData a (.str key) (.obj field.addr) field.next with
+      match put : createData a (.str key) field.value field.next with
       | .ok () mid =>
         let rest ← MachineObject.remaining? a own mid env tail
-        return ⟨field.cost+5+rest.cost+1,a,rest.next,
+        return ⟨field.cost+5+rest.cost+1,.obj a,rest.next,
           fun w hw r => Operand.record (Fields.init (Operand.literal (v := .str text) rfl)
             (field.own w hw r) (rest.operand w r)),by
           intro w hw d k n
@@ -146,14 +146,14 @@ structure Declaration (ps : List HostPromise) (s : State World.probe) (u : Linke
       .ok .normal (linkState w d next)
 
 def publish? (ps : List HostPromise) (s : State World.probe)
-    (check : ∀ t env e, Option (Allocation ps t env e)) : (u : LinkedUnit) → Option (Declaration ps s u)
+    (check : ∀ t env e, Option (Initializer ps t env e)) : (u : LinkedUnit) → Option (Declaration ps s u)
   | (id, .decl kind x e, env) => do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
     let h ← check {s with region := id+1} env e
-    let ⟨_,written⟩ ← MachineObject.publish? h.next kind env x dest h.addr bound
-    return ⟨h.cost+4, {h.next.assign dest (.obj h.addr) with region := 0},by
+    let ⟨_,written⟩ ← MachineObject.publish? h.next kind env x dest h.value bound
+    return ⟨h.cost+4, {h.next.assign dest h.value with region := 0},by
       intro w hw
       exact MachineRegion.declaration (h.own w hw _) (by
         intro c eq

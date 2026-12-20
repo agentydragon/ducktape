@@ -5,6 +5,7 @@ public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineFreeze
 public import Operations.MachineSchedule
+public import Operations.MachineSymbol
 public import EsmSplit.CoreJS.HostWriteFilter
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
@@ -315,18 +316,64 @@ private def localBudget? (s : State World.probe) : (u : LinkedUnit) →
     let budget ← MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u
     return ⟨budget,loc⟩
 
-private def declaration? (work : Prepared p q) (ps : List HostPromise) (first : LinkedUnit) :
-    Option (MachineCollection.Declaration ps work.pair.before.ready first) := do
-  let ready := work.pair.before.ready
+private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
+    (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
-      | .decl _ _ (.callMethod _ _ [.obj _]) then
+      | .decl _ _ (.callMethod _ _ [.obj _]) | .decl _ _ (.callMethod _ _ [.str _])
+      | .decl _ _ (.call (.prim (.globalRef "Symbol") []) [.str _]) then
     let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
     let h ← MachineCollection.check? kept ready first <|>
-      MachineCollection.publish? kept ready (MachineFreeze.check? kept) first
+      MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
+      MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨budget,loc⟩ ← localBudget? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+
+/-- Each private initializer runs on the state left by its predecessors.
+Recheck access from every peer after each allocation and publication. -/
+private def block? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
+    (s : State World.probe) : (rows : List LinkedUnit) →
+    Option ((ticks : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
+      SameAt (Machine.runUnits (n+2) (peers ++ rows) (linkState w d s))
+        (Machine.runUnits (n+2) (rows ++ peers) (linkState w d s))))
+  | [] => some ⟨0,⟨by simp only [List.append_nil,List.nil_append]; exact fun _ _ _ _ _ => .refl _⟩⟩
+  | row :: tail => do
+    let h ← declaration? work ps s row
+    let .isTrue ok := (inferInstance : Decidable (accessOk s [] (outsideRegion (row.id+1)) ∧
+      s.region = 0 ∧ peers.all (MachinePrivateReset.safe (row.id+1)))) | none
+    let ⟨cost,⟨rest⟩⟩ ← block? work ps peers h.next tail
+    return ⟨max h.ticks cost,⟨by
+      intro w hw d n enough
+      have run := h.step w hw d (n+2) (by omega)
+      change step (n+2) row _ = _ at run
+      have one := window peers (h.localStep w hw _) run (accessOk_outsideRegion ok.1)
+        (initial _ _ _ _) ok.2.1 ok.2.2
+      have more := one.bind (fun _ => Machine.runUnits (n+2) tail)
+      change SameAt
+        ((Machine.runUnits (n+2) (peers ++ [row]) >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d s))
+        ((Machine.runUnits (n+2) peers >>= fun _ => Machine.runUnits (n+2) tail) (linkState w d h.next)) at more
+      rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at more
+      apply more.trans
+      rw [List.cons_append, cons _ row, M.bind_apply, run]
+      exact rest w hw d n (by omega)⟩⟩
+
+def group? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  let first :: _ := work.right | none
+  let peers := work.left.takeWhile (·.id != first.id)
+  let rows := work.left.drop peers.length
+  guard (!peers.isEmpty && rows.length ≥ 2)
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ rows) work.left).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ peers) work.right).toOption
+  let ⟨ticks,⟨runs⟩⟩ ← block? work ps peers work.pair.before.ready rows
+  let ⟨sched⟩ ← work.suffix.get.toOption
+  return ⟨by
+    apply equivalentAt (k := ticks)
+    intro w hw d n enough
+    apply scheduleSame sched
+    rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
+    exact runs w hw d n (by omega)⟩
 
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
@@ -337,7 +384,7 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
   let peers := work.right.drop (pre.length + 1)
   guard (!peers.isEmpty)
   let ready := work.pair.before.ready
-  let h ← declaration? work ps first
+  let h ← declaration? work ps ready first
   let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
     (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
   let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) work.left).toOption

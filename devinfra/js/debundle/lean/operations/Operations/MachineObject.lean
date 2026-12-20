@@ -150,10 +150,10 @@ def remaining? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (env : 
 /-- The declaration publishes the finished object. A var declaration
 needs an existing writable binding, checked after allocating the properties. -/
 def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
-    (x : Name) (dest a : Addr) (bound : env.vars.lookup x = some dest) :
+    (x : Name) (dest : Addr) (value : Val) (bound : env.vars.lookup x = some dest) :
     Option {u : Unit // ∀ w d,
-      (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a))
-        (linkState w d s) = .ok u (linkState w d (s.assign dest (.obj a)))} :=
+      (if kind == .var then writeVar env x value else initVar env x value)
+        (linkState w d s) = .ok u (linkState w d (s.assign dest value))} :=
   if mutable : kind == .var then
     match cell : s.cellAt dest with
     | some ⟨some old, true⟩ => some ⟨(), by
@@ -225,7 +225,7 @@ private def properties? (plain : Bool) (kind : DeclKind) (env : Env) (x : Name) 
         Ret.flow?) (linkState w d s) =
         if n < cost then .fuel else .ok .normal (linkState w d t)})
   | [] => do
-    let some ⟨_, written⟩ := publish? s kind env x dest a bound | none
+    let some ⟨_, written⟩ := publish? s kind env x dest (.obj a) bound | none
     return ⟨4, s.assign dest (.obj a), fun _ => ⟨.done written, fun _ _ => MachineRegion.Fields.nil⟩, by
       intro w d n
       match n with
