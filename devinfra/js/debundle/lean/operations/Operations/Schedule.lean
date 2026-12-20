@@ -277,7 +277,7 @@ functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
-    (work : MachineFamily.Prepared source candidate) (compact : Thunk (Option ExchangeScript.Plan))
+    (work : MachineFamily.Prepared source candidate)
     (plan : Thunk (Option (List Nat)))
     {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
@@ -287,14 +287,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
-  if let some placed := JointDecision.capture? promises work compact savedBoundary then
-    return .ofAdmittedPlacement swap placed (.generated plan)
-  if !promises.isEmpty && work.left.any Compose.usesHost then
-    if let some placed := Compose.checkFor? (worlds := HostPromise.Worlds promises)
-        promises (fun _ hw => hw) work savedBoundary then
-      return .ofAdmittedPlacement swap placed (.generated plan)
-  else if let some placed := Compose.check? work savedBoundary then
-    return .ofMachinePlacement swap placed
+  if let some proof := JointDecision.exact? promises work savedBoundary then
+    match proof with
+    | .inl placed => return .ofMachinePlacement swap placed
+    | .inr placed => return .ofAdmittedPlacement swap placed (.generated plan)
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
@@ -435,13 +431,13 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
     (allowInitializerSwap : Bool)
     (prepared : Schedule.Preparation pair) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let ⟨initial, work, compact, plan, changed⟩ := prepared
+  let ⟨initial, work, _, plan, changed⟩ := prepared
   let some ⟨ready⟩ := initial.get |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
     if let some row := changed.get then
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
-    return ← checkExactExchange promises work.get compact plan swap.1
+    return ← checkExactExchange promises work.get plan swap.1
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run

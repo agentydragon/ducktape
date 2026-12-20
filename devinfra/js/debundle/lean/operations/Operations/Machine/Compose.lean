@@ -25,12 +25,26 @@ def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.B
     MachineObject.check? s u <|> MachineDeclaration.literalObject? s u <|>
     MachinePrefix.computed? s u <|> MachinePrefix.constantCall? s u <|> CallRow.check? s u
 
+/-- A descriptor read contributes exactly the derived value, cost and
+destination. No fact about a neighboring declaration is required. -/
+private def capture? (ps : List HostPromise) (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
+  | (id,.decl kind x e,env) => do
+    let c ← MachineIntrinsicBudget.capture? ps s env x e kind
+    return ⟨c.source.cost+3, {s.assign c.dest c.source.value with region := 0}, by
+      intro fuel w hw d
+      have read := c.source.derivation.read (s := {linkState w d s with region := id+1})
+        (HostPromise.intrinsics_worlds hw) (fun _ _ => rfl)
+      exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
+        read c.bound c.access.live fuel⟩
+  | _ => none
+
 def step? {worlds : World → Prop} (ps : List HostPromise)
     (admit : ∀ w, worlds w → HostPromise.Worlds ps w)
     (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.BudgetFor worlds s u) := do
   if let some b := row? s u then
     return ⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩
-  if let some b := MachineRegExp.row? ps s u then
+  if let some b := MachineRegExp.row? ps s u <|> capture? ps s u then
     return ⟨b.threshold, b.next, fun fuel w hw => b.run fuel w (admit w hw)⟩
   RecordRotation.readBudget? ps admit s u
 
@@ -61,14 +75,6 @@ def checkFor? {worlds : World → Prop} (ps : List HostPromise)
   JointPlacement.finishMachineFor _ work boundary (fun w hw d n => runs w hw d (n+2))
 
 def check? {p q : Program} := checkFor? (p := p) (q := q) [] noPromises
-
-/-- Only rows whose semantics can consult the host need a conditional family.
-The step proof still checks the actual promise and receiver. -/
-def usesHost (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ _ (.get (.prim (.globalRef _) []) _) | .decl _ _ (.new ..)
-  | .decl .var _ (.call (.var _) [.str _]) => true
-  | _ => false
 
 end EsmSplit.Approaches.Operations.Compose
 

@@ -2681,3 +2681,7 @@ against its own intermediate store. A call need not be the last swap.
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;
 no schedule pattern chooses between pairs and triples.
+
+Descriptor reads enter the same fold through their checked derivation.
+The placement decision first checks unconditional budgets. Only a proof
+that needs the offered promises uses the conditional startup family.

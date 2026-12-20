@@ -12,29 +12,15 @@ namespace EsmSplit.Approaches.Operations.JointDecision
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- A single exchange must be the last pair of the active cut. For a rotation
-check the original declarations at each supplied position, in order. -/
-def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
-    (plan : Thunk (Option ExchangeScript.Plan))
+/-- One certificate for the entire active prefix. Preserve the unconditional
+proof when it suffices, even if the caller offered additional assumptions. -/
+def exact? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (HostPromise.Worlds ps) work) := do
-  guard (!ps.isEmpty && work.left.length ≥ 2)
-  let steps ← plan.get
-  let cut := work.left.length - 2
-  match steps.take 2 with
-  | [_, _] =>
-    -- Restrict this placement to rotations involving an admitted global read.
-    guard (work.left.any fun u =>
-      u.stmt matches .decl _ _ (.get (.prim (.globalRef _) []) (.str _)))
-    let ⟨script⟩ ← MachineCapture.script? ps work.pair.before.ready work.left work.right steps.toList
-    return ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary script.machine
-  | [i] => guard (i == cut)
-  | _ => none
-  if cut == 0 then
-    let (saved, _) ← PropertyRead.check? ps work boundary
-    return saved
-  let ⟨prefixed⟩ ← MachineCapture.prefixed? ps work.pair.before.ready work.left work.right
-  return ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary prefixed.machine
+    Option (JointPlacement.Saved (fun _ => True) work ⊕
+      JointPlacement.Saved (HostPromise.Worlds ps) work) := do
+  if let some saved := Compose.check? work boundary then return .inl saved
+  guard (!ps.isEmpty)
+  return .inr (← Compose.checkFor? ps (fun _ hw => hw) work boundary)
 
 end EsmSplit.Approaches.Operations.JointDecision
 
