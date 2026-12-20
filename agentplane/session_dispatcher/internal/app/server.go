@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
@@ -38,9 +39,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -127,9 +130,22 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer stopIdentities()
-	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
 	runnerTimeout := timing.runnerRequestTimeout
-	environmentConnection, err := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
+	target, transport := c.environmentServiceTarget(), c.gatewayTLS()
+	if c.environmentAPI != nil {
+		// Dial this replica, including during cold start when the Service has no endpoints.
+		addr, ok := rpcListener.Addr().(*net.TCPAddr)
+		if !ok {
+			return errors.New("embedded Environment API requires a TCP listener")
+		}
+		local := *addr
+		if local.IP.IsUnspecified() {
+			local.IP = net.IPv4(127, 0, 0, 1)
+		}
+		target = local.String()
+		transport.ServerURI = peertls.SessionDispatcherURI
+	}
+	environmentConnection, err := svidclient.Dial(target, runnerTimeout, transport)
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
 	}
@@ -161,12 +177,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	go func() {
 		reportUnexpected(ctx, failed, "Dispatcher tombstone retention", queueStore.RunTombstonePruner(ctx))
 	}()
-	go func() {
-		reportUnexpected(ctx, failed, "Environment inventory", catalog.Run(ctx))
-	}()
-	if !catalog.WaitSynced(ctx) {
-		return errors.New("Sandbox inventory did not synchronize")
-	}
 	hub, err := wakeups.Listen(ctx, c.databaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel, store.ProviderNotifyChannel)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL listener: %w", err)
@@ -212,20 +222,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Store: queueStore, Catalog: catalog, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
-	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
 	noticeDebounce := store.NoticeDebounce{
 		Quiet: timing.mailboxNoticeQuiet, MaxWait: timing.mailboxNoticeMaxWait,
 	}
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
-	}
-	go func() { reportUnexpected(ctx, failed, "Mailbox notices", noticeWorker.Run(ctx)) }()
-	select {
-	case <-ready:
-	case err := <-failed:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 	var history dispatcher.NativeHistory
 	if cfg := s.GetHandoffHistory(); cfg != nil {
@@ -304,7 +305,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 			watchOption = api.WatchOption()
 		}
 	}
-	serverOptions := methods.ServerOptions(0)
+	admit := make(chan struct{})
+	serverOptions := append(methods.ServerOptions(0), startupOptions(admit)...)
 	if watchOption != nil {
 		serverOptions = append(serverOptions, watchOption)
 	}
@@ -325,13 +327,34 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer server.Stop()
 	healthServer := health.NewServer()
-	// Serving once the gRPC listener accepts calls and the Identity view can answer: a caller authenticated earlier
-	// would be refused as UNAVAILABLE.
-	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
-	defer stopGate()
+	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
-
+	go func() { reportUnexpected(ctx, failed, "Environment inventory", catalog.Run(ctx)) }()
+	synced := make(chan bool, 1)
+	go func() { synced <- catalog.WaitSynced(ctx) }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-failed:
+		return err
+	case ok := <-synced:
+		if !ok {
+			return errors.New("Sandbox inventory did not synchronize")
+		}
+	}
+	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
+	go func() { reportUnexpected(ctx, failed, "Mailbox notices", noticeWorker.Run(ctx)) }()
+	select {
+	case <-ready:
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	close(admit)
+	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
+	defer stopGate()
 	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
@@ -350,4 +373,35 @@ func Main(ctx context.Context, args []string) int {
 		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
 		Load: loadConfig, Run: run,
 	}.Execute(ctx, args)
+}
+
+// The embedded inventory must reach EnvironmentService before delivery can
+// start. Hold only Dispatcher methods closed through that bootstrap window.
+func startupOptions(ready <-chan struct{}) []grpc.ServerOption {
+	prefix := "/" + dispatcherpb.SessionDispatcher_ServiceDesc.ServiceName + "/"
+	check := func(method string) error {
+		if !strings.HasPrefix(method, prefix) {
+			return nil
+		}
+		select {
+		case <-ready:
+			return nil
+		default:
+			return status.Error(codes.Unavailable, "Session delivery is starting")
+		}
+	}
+	return []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			if err := check(info.FullMethod); err != nil {
+				return nil, err
+			}
+			return handler(ctx, req)
+		}),
+		grpc.ChainStreamInterceptor(func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			if err := check(info.FullMethod); err != nil {
+				return err
+			}
+			return handler(srv, stream)
+		}),
+	}
 }
