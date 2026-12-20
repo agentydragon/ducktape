@@ -415,3 +415,7 @@ the same composition under the linked prefix.
 
 `machine_regexp_dispatch_test` checks the shared comparison in both
 directions on the construction audit corpus and with the promise removed.
+
+`property_read_test`, `installed_property_read_test` and
+`operations_machine_projection_test` compare effective promises at the
+live binding, including filtered observations and changed suffixes.
