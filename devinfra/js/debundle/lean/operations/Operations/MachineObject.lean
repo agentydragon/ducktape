@@ -144,7 +144,7 @@ end
 
 /-- The declaration publishes the finished object. A var declaration
 needs an existing writable binding, checked after allocating the properties. -/
-private def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
+def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
     (x : Name) (dest a : Addr) (bound : env.vars.lookup x = some dest) :
     Option {u : Unit // ∀ w d,
       (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a))

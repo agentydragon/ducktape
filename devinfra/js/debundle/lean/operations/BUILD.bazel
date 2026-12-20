@@ -5753,6 +5753,7 @@ lean_library(
         ":operations_machine_class_members",
         ":operations_machine_class_static",
         ":operations_machine_declaration",
+        ":operations_machine_object",
     ],
 )
 
@@ -5775,6 +5776,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_host_rotation",
+        ":operations_machine_base_class",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],

@@ -1,6 +1,7 @@
 module
 
 public import Operations.HostRotation
+public import Operations.MachineBaseClass
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
@@ -257,30 +258,63 @@ theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
     MachineExchange.append, MachineExchange.append, sched.tail.runs w n]
   exact runs.bind _
 
+/-- The setup stays before the pivot on the candidate side. Move the
+pivot to the front on both sides of the proof, checking even the shared
+prefix for references and propagating any stop there. -/
+theorem insertion {s t : State w} {first : LinkedUnit} {n : Nat} (pre peers : List LinkedUnit)
+    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+    (init : step (n+2) first s = .ok .normal t)
+    (access : Access [] (Outside (first.id+1)) s)
+    (roots : CheckpointRoots (Outside (first.id+1)) s)
+    (root : s.region = 0) (ok : (pre ++ peers).all (MachinePrivateReset.safe (first.id+1))) :
+    SameAt (Machine.runUnits (n+2) (pre ++ peers ++ [first]) s)
+      (Machine.runUnits (n+2) (pre ++ first :: peers) s) := by
+  apply (window (pre ++ peers) loc init access roots root ok).trans
+  simp only [List.all_append,Bool.and_eq_true] at ok
+  have early := window pre loc init access roots root ok.1
+  have run := early.bind (fun _ => Machine.runUnits (n+2) peers)
+  change SameAt ((Machine.runUnits (n+2) (pre ++ [first]) >>= fun _ => Machine.runUnits (n+2) peers) s)
+    ((Machine.runUnits (n+2) pre >>= fun _ => Machine.runUnits (n+2) peers) t) at run
+  rw [← MachineExchange.append, ← MachineExchange.append] at run
+  rw [List.append_assoc, List.singleton_append] at run
+  exact ⟨fun _ => (run.normal _).symm, fun _ _ => (run.visible _ _).symm⟩
+
+private def localBudget? (s : State World.probe) : (u : LinkedUnit) →
+    Option {_b : MachineDeclaration.Budget s u // ∀ w n, Local (u.id+1) (fun _ => False)
+      (Machine.execStmt n u.env u.stmt : M w Flow)}
+  | (id,.decl k x (.cls label self ctor ms),env) => do
+    let budget ← MachineDeclaration.baseClass? s (id,.decl k x (.cls label self ctor ms),env)
+    if ok : LinkedBehavior.inRegion (id+1) env x ∧ literalClassMembers ms ∧ ms.all MachineRegion.simpleStatic then
+      return ⟨budget,fun w => MachineRegion.declaration
+        (MachineRegion.Operand.baseClass label self ctor ok.2.1 ok.2.2) (fun _ hit => inRegion_owns ok.1 hit) k⟩
+    else none
+  | u => do
+    let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? u
+    let budget ← MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u
+    return ⟨budget,loc⟩
+
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
 def window? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  match order : work.right with
-  | first :: peers => do
-    guard (!peers.isEmpty)
-    let ready := work.pair.before.ready
-    let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
-    let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first
-    let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
-      peers.all (MachinePrivateReset.safe (first.id+1)))) | none
-    let ⟨left⟩ ← (MachineExchange.checkOrdered (peers ++ [first]) work.left).toOption
-    let ⟨sched⟩ ← work.suffix.get.toOption
-    return ⟨by
-      apply equivalentAt (k := budget.threshold)
-      intro w _ d n enough
-      apply scheduleSame sched
-      rw [← work.left_active, ← work.right_active, order, ← left.runs w n, cons _ first, M.bind_apply]
-      have init := (budget.run (n+2) w trivial d).trans (ite_eq_right (show ¬ n+2 < budget.threshold by omega))
-      change step (n+2) first _ = _ at init
-      rw [init]
-      exact window peers (loc w _) init (accessOk_outsideRegion ok.1) (initial _ _ _ _) sched.root ok.2⟩
-  | [] => none
+  let some first := work.left.getLast? | none
+  let pre := work.right.takeWhile (·.id != first.id)
+  let peers := work.right.drop (pre.length + 1)
+  guard (!peers.isEmpty)
+  let ready := work.pair.before.ready
+  let ⟨budget,loc⟩ ← localBudget? ready first
+  let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
+    (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) work.left).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) work.right).toOption
+  let ⟨sched⟩ ← work.suffix.get.toOption
+  return ⟨by
+    apply equivalentAt (k := budget.threshold)
+    intro w _ d n enough
+    apply scheduleSame sched
+    rw [← work.left_active, ← work.right_active, ← right.runs w n, ← left.runs w n]
+    have init := (budget.run (n+2) w trivial d).trans (ite_eq_right (show ¬ n+2 < budget.threshold by omega))
+    exact insertion pre peers (loc w _) init (accessOk_outsideRegion ok.1) (initial _ _ _ _) sched.root ok.2⟩
 
 /-- Compare the target's actual linked scopes with the proposed rotation.
 A matching list of row IDs alone is insufficient. -/
