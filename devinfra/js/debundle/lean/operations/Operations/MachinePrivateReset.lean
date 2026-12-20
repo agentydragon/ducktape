@@ -1,5 +1,6 @@
 module
 
+public import Operations.IsolatedInitializer
 public import Operations.MachineExchange
 public import Operations.MachineObject
 public import Operations.MachineRegion
@@ -37,6 +38,26 @@ theorem statementFrame {w : World} {r : Nat} {u : LinkedUnit}
   unfold e at frame
   rw [scope] at frame
   exact frame
+
+/-- A completed statement retains the entire protected row. This also
+protects a dependent read through the object stored in a binding. -/
+theorem keptRow {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
+    (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
+    (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
+    IsolatedInitializer.Kept r s t := by
+  have frame := statementFrame (w := w) nz ok n
+  simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
+  have preserved := frame.preserves _ (closed.withRegion (u.id+1)) ⟨ok.1.1,trivial⟩
+  obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
+  rw [done] at preserved
+  change Preserves r _ _ mid at preserved
+  constructor
+  · intro a region
+    change mid.cellAt a = s.cellAt a
+    simp only [State.cellAt, region, preserved.cells]
+  · intro a region
+    change mid.objAt a = s.objAt a
+    simp only [State.objAt, region, preserved.heap]
 
 /-- Replacing a region outside the request and checkpoint roots preserves
 the visible graph, including every queued reaction and microtask error. -/

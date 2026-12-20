@@ -1590,8 +1590,10 @@ private declaration's region. A normal swap with a local declaration
 preserves the full store. On an abrupt exit, replacing the private row
 preserves observations only with a closure proof for host handles, pending
 jobs and microtask errors. The [record check](Operations/ReachedFieldsTest.lean)
-recognizes the allocating row. The dependent read still needs a separate
-proof that the call preserves the record.
+recognizes the allocating row. After the host call returns, the
+[dependent field read](Operations/RecordRotation.lean) uses the preserved
+binding and receiver to recover the same own data property at the same
+five-tick cost. The call may have changed other regions and queued jobs.
 
 ### Existing proof routes
 
