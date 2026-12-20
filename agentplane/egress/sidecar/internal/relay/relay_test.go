@@ -285,7 +285,7 @@ func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler)
 	}
 	s.proxyServer = s.newProxyServer(handler)
 	finished := make(chan error, 1)
-	go func() { finished <- s.proxyServer.Serve(&trackingListener{Listener: listener, sidecar: s}) }()
+	go func() { finished <- s.proxyServer.Serve(&trackingListener{Listener: listener, sidecar: s.connections}) }()
 	t.Cleanup(func() {
 		s.stopProxy()
 		select {

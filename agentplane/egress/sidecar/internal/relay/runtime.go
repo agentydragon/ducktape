@@ -20,7 +20,8 @@ import (
 // Its exit codes are consumed by the process wrapper in cmd/main.go.
 func Run() int {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	c, err := loadConfig(os.Getenv(configFileEnv))
+	path := os.Getenv(configFileEnv)
+	c, err := loadConfig(path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -37,6 +38,7 @@ func Run() int {
 		slog.Error("egress sidecar tracing setup failed", "error", err)
 		return 1
 	}
+	s.settingsPath = path
 	err = s.run(ctx)
 	shutdownTracing()
 	if err != nil {
@@ -47,6 +49,14 @@ func Run() int {
 }
 
 func newSidecar(c *sidecarconfig.Settings) (*sidecar, error) {
+	r, err := newRouting(c, &connections{})
+	if err != nil {
+		return nil, err
+	}
+	return &sidecar{routing: r}, nil
+}
+
+func newRouting(c *sidecarconfig.Settings, tracker *connections) (*routing, error) {
 	if err := validate(c); err != nil {
 		return nil, err
 	}
@@ -54,7 +64,7 @@ func newSidecar(c *sidecarconfig.Settings) (*sidecar, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sidecar{config: c, proxyHop: hop}, nil
+	return &routing{config: c, proxyHop: hop, connections: tracker}, nil
 }
 
 // tlsProxyTransport dials the central proxy presenting the workload SVID.

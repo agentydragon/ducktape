@@ -8,6 +8,7 @@ go_library(
         "platform_routes.go",
         "postgres.go",
         "relay.go",
+        "reload.go",
         "runtime.go",
         "tls_route.go",
         "workload_routes.go",
