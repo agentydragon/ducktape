@@ -1879,6 +1879,13 @@ and run it to obtain the store for the crossing. The required budget
 covers both the shared prefix and the moved declarations. If the call
 can reach the table, the private read proof fails.
 
+A [retained class](nested_member_read_test.mjs) can capture the table
+in a method before the call. Run the table and class declarations,
+then check the array crossing against the resulting store. After this
+move the array is adjacent to the class. Check the reverse move of the
+class past the array starting from the store containing just the table.
+An eager static write to the table fails the private class check.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached

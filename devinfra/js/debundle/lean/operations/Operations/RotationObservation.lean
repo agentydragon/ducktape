@@ -651,12 +651,45 @@ private def spaced? (work : Prepared p q) (ps : List HostPromise) :
     simp only [M.bind_apply, start]
     exact (back w hw d n (by omega)).symm⟩⟩
 
+/-- Run a retained declaration before the call. Once the reader has
+crossed the call, delay this declaration past the reader. -/
+private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : List LinkedUnit) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  let keep :: call :: rows := work.left.drop pre.length | none
+  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _)))
+  let ⟨left⟩ ← (MachineExchange.checkOrdered ((pre ++ [keep]) ++ (call :: rows)) work.left).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ ((rows ++ [keep]) ++ [call])) work.right).toOption
+  let start ← MachinePrefix.prefixBudget? work.pair.before.ready pre
+  let full ← MachinePrefix.prefixBudget? work.pair.before.ready (pre ++ [keep])
+  let ⟨first,⟨across⟩⟩ ← series? ps call full.next rows
+  let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep]
+  let ⟨sched⟩ ← work.suffix.get.toOption
+  return ⟨by
+    apply equivalentAt (k := max (max start.threshold full.threshold) (max first second))
+    intro w hw d n enough
+    apply scheduleSame sched
+    rw [← work.left_active, ← work.right_active, ← left.runs w n, ← right.runs w n]
+    have one : SameAt
+        (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (call :: rows)) (linkState w d work.pair.before.ready))
+        (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (rows ++ [call])) (linkState w d work.pair.before.ready)) := by
+      rw [MachineExchange.append _ (pre ++ [keep]), MachineExchange.append _ (pre ++ [keep])]
+      have run := (full.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+      simp only [M.bind_apply, run]
+      exact across w hw d n (by omega)
+    apply one.trans
+    rw [List.append_assoc pre [keep], MachineExchange.append _ pre, MachineExchange.append _ pre]
+    have run := (start.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+    simp only [M.bind_apply, run]
+    rw [← List.append_assoc [keep],MachineExchange.append _ ([keep] ++ rows),MachineExchange.append _ (rows ++ [keep])]
+    exact (back w hw d n (by omega)).symm.bind _⟩
+
 /-- Initialize the common prefix once. A path literal may then cross a
 call alone or with its private suppliers. Recheck the call at each store. -/
 def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   if let some h := spaced? work ps then return h
   let pre := ((work.left.zip work.right).takeWhile (fun (a,b) => a.id == b.id)).map Prod.fst
+  if let some hit := retainedPath? work ps pre then return hit
   let call :: rows := work.left.drop pre.length | none
   guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)
     | .decl _ _ (.assign (.member (.obj [.proto .null]) _) _) | .decl .var _ (.call (.func _) [_])))
