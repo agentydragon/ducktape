@@ -161,6 +161,14 @@ class Rbac:
             is not None
         }
 
+    def native_account_roles(self, namespace: str, name: str) -> set[BoundRole]:
+        return {
+            BoundRole(binding["roleRef"]["kind"], binding["roleRef"]["name"], binding["metadata"].get("namespace"))
+            for binding in self.bindings
+            for subject in binding.get("subjects", [])
+            if (subject["kind"], subject.get("namespace"), subject["name"]) == ("ServiceAccount", namespace, name)
+        }
+
     def account_roles(self, namespace: str, name: str) -> set[BoundRole]:
         """The roles the Policy Controller binds for an account: what its grants' role sets expand to."""
         return {

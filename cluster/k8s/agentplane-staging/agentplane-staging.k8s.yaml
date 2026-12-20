@@ -16850,6 +16850,1768 @@ spec:
       - clusterRole: cluster-diagnostics-reader
         type: cluster_role_binding
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-claude-ai-coinbase-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: claude-ai-coinbase-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-plaid-finance-diagnostics-reader
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: plaid-finance-diagnostics-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agentplane-accounts-cluster-diagnostics-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-diagnostics-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: activitywatch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: activitywatch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: agent-sandbox-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: airlock
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: airlock
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: cert-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: cert-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: clickhouse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: clickhouse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: cnpg-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: cnpg-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: external-dns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: external-dns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: gatus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: gatus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: grocy-sf
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: grocy-sf
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: grocy-vallejo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: grocy-vallejo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: ha-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: ha-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: haku-gitlab-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: haku-gitlab-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: kyverno
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: kyverno
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: loki
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: loki
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: nix-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: nix-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: node-feature-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: node-feature-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: nvidia-device-plugin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: nvidia-device-plugin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: oci-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: oci-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: ollama
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: ollama
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: piraeus-datastore
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: piraeus-datastore
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: proxmox-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: proxmox-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: seaweedfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: seaweedfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: study-casino
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: study-casino
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-metadata
+  namespace: tana-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-metadata
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-readable-namespace-logs
+  namespace: tana-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-readable-namespace-logs
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-claude-ai-sandbox-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: claude-ai-sandbox-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-haku-console-metadata-reader
+  namespace: haku-console
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-haku-console-metadata-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agent-clickhouse-diagnostics-reader
+  namespace: clickhouse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-clickhouse-diagnostics-reader
+subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-ducktape-flux-reader
+  namespace: ducktape-flux
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ducktape-flux-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agentplane-accounts-public-coder-agent-node-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: public-coder-agent-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agentplane-accounts-public-coder-agent-cluster-metadata-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: public-coder-agent-cluster-metadata-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-ovh-billing-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ovh-billing-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-plaid-spend-finance-config-reader
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: plaid-spend-finance-config-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-haku-sandbox-admin
+  namespace: haku-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: haku-sandbox-admin
+subjects:
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
