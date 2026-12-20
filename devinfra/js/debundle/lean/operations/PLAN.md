@@ -126,7 +126,7 @@ refutes exact machine equality for this order. The four-file spec puts
 prefix effects on both sides of each crossing. Reuse [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
 and [record proofs](Operations/Reached/Record.lean). Keep the
 [wrong-address control](Operations/Test/RecordRotationTest.lean) and
-[budget control](../ProjectionBudgetTest.lean). A folded expression may
+[budget control](../EsmSplitTest/ProjectionBudgetTest.lean). A folded expression may
 finish under a budget that stops the original expression.
 
 <a id="stage-v"></a>

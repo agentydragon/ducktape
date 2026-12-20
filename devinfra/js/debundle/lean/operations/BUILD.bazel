@@ -2918,6 +2918,18 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_application_publish",
+    testonly = False,
+    srcs = ["Operations/Application/Publish.lean"],
+    module_system = True,
+    deps = [
+        ":operations_frame_map",
+        ":operations_graph_output",
+        ":operations_graph_realization",
+    ],
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
@@ -8184,12 +8196,12 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
+        ":operations_application_publish",
         ":operations_cli_args",
         ":operations_deployment",
         ":operations_deployment_request",
         ":operations_deployment_startup",
         ":operations_discover",
-        ":operations_frame_map",
         ":operations_fresh_global",
         ":operations_graph",
         ":operations_graph_output",
@@ -8216,7 +8228,6 @@ lean_library(
         ":operations_spec_comments",
         ":operations_startup_transfer",
         ":operations_unit_trace",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
         "@lean4_hash//:fast",

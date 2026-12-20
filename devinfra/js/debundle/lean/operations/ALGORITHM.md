@@ -1141,6 +1141,9 @@ the intervening units, or permission to publish the staged layout.
 
 ## Publication
 
+[`OutputLayout.publish`](Operations/Application/Publish.lean) checks host
+import depth and runs the caller's readback proof before publication.
+
 **One execution semantics (target).** Use [Machine](../EsmSplit/CoreJS/Machine/Machine.lean)
 for the rows, suspended activations, resumption and jobs. Each statement
 gets `n`; nested calls use the remaining bound. Prove alignment and
