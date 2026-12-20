@@ -1626,6 +1626,18 @@ For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
 call and frozen destinations.
 
+For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
+data descriptor counts as present even when its value is `undefined`.
+A miss requires a checked ordinary receiver and a matching
+`object-prototype-own-absent` promise. The [statement frame](Operations/MachinePrivateReset.lean)
+preserves absence of this particular key on the root. Check the
+[receiver and root](../EsmSplit/CoreJS/PropertyReadFootprint.lean) both
+before and after the call. The lookup gives `undefined` and the membership
+test gives `false`. A literal conditional evaluates only its selected
+branch. The [machine proof](Operations/RecordRotation.lean) counts five
+expression ticks for the test and eight for the conditional, plus three
+for the declaration.
+
 [Host rotation](Operations/HostRotation.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
 results for every common suffix in the two orders. For an abrupt call
@@ -1642,6 +1654,43 @@ This gives `upToStop` through the job drain. The scheduler checks the export
 cells and uses this proof before trying the linked pivot evaluator. It
 retains the original exact-exchange failure and startup script.
 
+For a [mixed record](Operations/MachineObject.lean), use the reached
+object budget for both allocation and the proof that its effects are
+local. Obtain the receiver address from the published binding. A nested
+record or closure beside an own data field need not be evaluated again
+when reading that field. The selected value must still be primitive.
+The [extraction test](Operations/ReachedFieldsTest.lean)
+checks this with a closure that captures the record itself.
+
+For a sequence such as `sizes`, `weights`, `pick = key => sizes[key]`,
+`scale`, `chosen = sizes.large` and another record with four reads,
+compose these crossings at the state reached after each declaration.
+The ten-declaration test checks each prefix and the final script.
+The reference from `pick` to `sizes` crosses regions, but neither is
+visible to `report`. [The frame proof](Operations/MachinePrivateReset.lean)
+checks the call's captured bindings and all outgoing edges from the
+global and call regions. If these stay within those regions, the call
+preserves both the private binding and the object used by Get. A call
+that captures the moved record fails this check.
+
+The same [single crossing](Operations/HostRotation.lean) also handles
+a fresh record moved ahead of `var saved = Object.defineProperty`.
+It checks the lookup's captures against the private region. A successful
+lookup keeps the full post-state; an abrupt lookup keeps its observable
+heap and queued roots. No assumption about the method's stability is
+needed. The [extraction test](Operations/ReachedFieldsTest.lean) checks
+the saved observation and rejects a peer that reads the record itself.
+
+For a [sequence of string declarations](Operations/RotationObservation.lean),
+check each expression in the state left by its predecessors. Require
+initialized immutable string bindings for every operand. The [expression
+proof](Operations/RecordRotation.lean) uses ToString on a primitive string
+and the string case of ApplyStringOrNumericBinaryOperator. Each adjacent
+move preserves the call's visible exits and its entire normal result.
+Compose those moves before checking the common suffix. The
+[template fixture](Operations/ReachedFieldsTest.lean) computes
+`[item]:item` and rejects reading the prefix before initialization.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
@@ -1651,6 +1700,15 @@ The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 `upToStop` and retains the failed exact crossing for diagnostics. Its
 machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
+
+For a [literal insertion](Operations/MachineLiteralScript.lean), check
+the script and both linked prefixes before trying the linked pivot rule.
+Lift the comparison across the common suffix and check the initial machine
+transition on the full schedules. Store this family alongside the script
+in either direction. The verdict still gives `upToStop` and the diagnostic
+still describes the original crossings. The [script fixture](Operations/MachineLiteralScriptTest.lean)
+checks a declaration that reads an initialized binding and rejects a
+variant that exposes the temporal dead zone at six ticks.
 
 [Linked pivot evidence](Operations/Schedule.lean) keeps the machine
 family whenever one was checked, including at weaker reported levels.

@@ -100,7 +100,9 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
     (steps : Thunk (Option (List Nat))) :
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   match work.left with
-  | [(_, .expr (.call ..), _),_,_] => HostRotation.observation? work ps
+  | (_, .expr (.call ..), _) :: _ :: _ :: _ => HostRotation.observation? work ps
+  | [(_, .decl .var _ (.get ..), _),(_, .decl .const _ (.obj _), _)] =>
+    HostRotation.observation? work ps
   | [a,b] =>
     guard (steps.get == some [0])
     match a.stmt, b.stmt with
@@ -273,14 +275,6 @@ private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) 
     let ⟨rev⟩ ← MachineLiteralScript.preparedLeft? ready vs us (some steps.reverse)
     return ⟨fun w hw d n => (rev w hw d n).symm⟩
   | _, _ => none
-
-private def savedScript (work : MachineFamily.Prepared p q) (script : Thunk (Option (List Nat)))
-    (boundary : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
-  let some steps := script.get | return .script work (.generated script)
-  if let some ⟨runs⟩ := insertionFor? work.pair.before.ready work.left work.right steps then
-    if let .ok ⟨lift⟩ := MachineFamily.checkedLift work boundary then
-      return .conditional (lift.lift _ (fun w _ => runs w trivial)) work (.generated script)
-  return .script work (.generated script)
 
 /-- Both placement rules have resolved public cells. Exact exchanges also
 checked emptiness; a linked pivot still needs that check at zero ticks.
@@ -563,11 +557,17 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.machine hit.machine)
+      -- Keep the published pivot level and the original exchange refusal.
+      -- A checked insertion also transfers every startup checkpoint.
+      if let some ⟨runs⟩ := plan.get.bind (insertionFor? pair.before.ready work.get.left work.get.right) then
+        if let .ok ⟨lift⟩ := MachineFamily.checkedLift work.get none then
+          let family := lift.lift (HostPromise.Worlds promises) (fun w _ => runs w trivial)
+          return .exchanged allowed (.ordinary ⟨.upToStop, family.sameExports, .machine family⟩)
+            (some firstFailure) (.conditional family work.get (.generated plan))
       if let some ⟨same⟩ := observedExchange? work.get promises plan then
-        if let .ok ⟨empty, _, exported⟩ := checkLinkBoundary pair rows then
-          let route := savedScript work.get plan (some ⟨exported,empty⟩)
+        if let .ok ⟨_, _, exported⟩ := checkLinkBoundary pair rows then
           return .exchanged allowed (.ordinary ⟨.upToStop, exported, .observation same⟩)
-            (some firstFailure) route
+            (some firstFailure) (.script work.get (.generated plan))
     match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, certificate⟩ =>
@@ -584,7 +584,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           if let some saved := boundary then
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
-        return savedScript work.get plan boundary
+        return .script work.get (.generated plan)
       return .exchanged allowed (.ordinary ⟨strength, exports,
         route.evidence pair (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact

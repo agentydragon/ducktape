@@ -5483,6 +5483,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateReset"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivateReset.statementFrame",
+        "EsmSplit.Approaches.Operations.MachinePrivateReset.keptPrivate",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.visiblePut",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.observePut",
         "EsmSplit.Approaches.Operations.MachinePrivateReset.keptRow",
@@ -5783,6 +5784,9 @@ lean_proof_test(
     name = "rotation_observation_axioms_test",
     modules = ["Operations.RotationObservation"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.HostRotation.series?",
+        "EsmSplit.Approaches.Operations.HostRotation.writeRows",
+        "EsmSplit.Approaches.Operations.HostRotation.Crossing.rows",
         "EsmSplit.Approaches.Operations.HostRotation.SameAt.bind",
         "EsmSplit.Approaches.Operations.HostRotation.equivalentAt",
         "EsmSplit.Approaches.Operations.HostRotation.observation?",
@@ -5802,7 +5806,7 @@ lean_proof_test(
     name = "host_rotation_axioms_test",
     modules = ["Operations.HostRotation"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.HostRotation.Checked.supply",
+        "EsmSplit.Approaches.Operations.HostRotation.Crossing.supply",
         "EsmSplit.Approaches.Operations.HostRotation.Checked.returned",
         "EsmSplit.Approaches.Operations.HostRotation.Checked.abrupt",
     ],
@@ -5818,6 +5822,7 @@ lean_library(
         ":operations_joint_placement_machine",
         ":operations_machine_private_reset",
         ":operations_reached_record",
+        "//devinfra/js/debundle/lean:corejs_property_read_footprint",
     ],
 )
 
@@ -5826,6 +5831,8 @@ lean_proof_test(
     modules = ["Operations.RecordRotation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecordRotation.Rows.machine",
+        "EsmSplit.Approaches.Operations.RecordRotation.membership",
+        "EsmSplit.Approaches.Operations.RecordRotation.hasOwn",
         "EsmSplit.Approaches.Operations.RecordRotation.readKeptField",
         "EsmSplit.Approaches.Operations.RecordRotation.readAfterStatement",
         "EsmSplit.Approaches.Operations.RecordRotation.writeAcross",

@@ -24,7 +24,7 @@ private def moved (source : String) : IO (Program × Program) := do
   if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
-  let some swap := HostRotation.check? pair.before.ready call first read
+  let some swap := HostRotation.check? [] pair.before.ready call first read
     | throw (IO.userError "could not move both declarations across report")
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
@@ -42,12 +42,12 @@ private def moved (source : String) : IO (Program × Program) := do
     throw (IO.userError "read declaration wrote the wrong value")
   let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   let frozen := {mid with cells}
-  if (RecordRotation.dependentWrite? frozen addr call read).isSome then
+  if (RecordRotation.dependentWrite? [] frozen addr call read).isSome then
     throw (IO.userError "accepted a frozen dependent destination")
   let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
     | throw (IO.userError "frozen dependent destination did not throw")
   let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
-  if (HostRotation.check? pair.before.ready capture first read).isSome then
+  if (HostRotation.check? [] pair.before.ready capture first read).isSome then
     throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 
@@ -88,8 +88,98 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   let some actual := ReachedRecord.field? mach addr record.env owner key | throw (IO.userError "lost own field")
   unless actual.value == v do throw (IO.userError "wrong machine value")
 
+private def freshRecord : IO Unit := do
+  let source := "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing fresh-record observation across the lookup")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [peer,record] := work.left | throw (IO.userError "missing lookup and record")
+  let some _ := HostRotation.crossing? pair.before.ready peer record
+    | throw (IO.userError "lookup could not cross an independent record")
+  let exposed : LinkedUnit := (peer.id, .expr (.var "record"), record.env)
+  if (HostRotation.crossing? pair.before.ready exposed record).isSome then
+    throw (IO.userError "accepted a lookup of the moved record")
+
+private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : IO Unit := do
+  let source := "report(0); var props = { " ++ fields ++ " }; var chosen = " ++ expr ++ "; export { chosen };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError s!"missing machine observation for {expr}")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [call,first,read] := work.left | throw (IO.userError "missing membership rows")
+  let some h := HostRotation.check? ps pair.before.ready call first read
+    | throw (IO.userError s!"missing lookup proof for {expr}")
+  let .ok () t := Machine.runUnits h.dependent.ticks [read] h.supplier.mid
+    | throw (IO.userError "lookup exhausted its proved budget")
+  unless t.cellAt h.dependent.dest == some ⟨some v,true⟩ do throw (IO.userError "wrong key result")
+  if !ps.isEmpty && (HostRotation.check? [.objectPrototypeOwnAbsent "other"] pair.before.ready call first read).isSome then
+    throw (IO.userError "accepted an unrelated prototype promise")
+
+private def strings : IO Unit := do
+  let source := "report('before'); const prefix = 'item'; const key = `[${prefix}]`; const label = key + ':' + prefix; export { label };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2,3],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing machine observation for derived strings")
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let [call,first,key,label] := OrderedMachine.active pair.before | throw (IO.userError "unexpected string schedule")
+  let some ⟨cost,_⟩ := HostRotation.series? [] call pair.before.ready [first,key,label]
+    | throw (IO.userError "missing constant sequence")
+  if (HostRotation.series? [] call pair.before.ready [key,first,label]).isSome then
+    throw (IO.userError "accepted an uninitialized template binding")
+  let .ok () t := Machine.runUnits cost [first,key,label] pair.before.ready
+    | throw (IO.userError "derived strings exhausted their budget")
+  let some c := label.env.vars.lookup "label" | throw (IO.userError "missing string binding")
+  unless t.cellAt c == some ⟨some (.str "[item]:item"),false⟩ do throw (IO.userError "wrong derived string")
+
+/-- The closure stored in pick refers to sizes. It is unreachable from
+report, even though it lies outside the sizes region. -/
+private def series : IO Unit := do
+  let source := "report('sizes'); var sizes = { small:1, large:2 }, weights = { thin:100, bold:1e3 }, " ++
+    "pick = (key) => sizes[key], scale = 3; var chosen = sizes.large; " ++
+    "var theme = {name:'dark', strict:true, parent:null, fallback:undefined, palette:{ink:1}, label:()=>theme.name}; " ++
+    "var themeName = theme.name, themeStrict = theme.strict, themeParent = theme.parent, themeFallback = theme.fallback; " ++
+    "export { chosen, pick, scale, sizes, theme, themeFallback, themeName, themeParent, themeStrict, weights };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let move := Operation.move ⟨"entry.mjs","early.mjs",[1,2,3,4,5,6,7,8,9,10],.exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let call :: rows := OrderedMachine.active pair.before | throw (IO.userError "missing report")
+  for i in [:rows.length] do
+    if (HostRotation.series? [] call pair.before.ready (rows.take (i+1))).isNone then
+      throw (IO.userError s!"failed to move row {i+1}")
+  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+    | throw (IO.userError "missing observation for the full rotation")
+
 public def main : IO Unit := do
+  series
+  strings
+  let absent := [HostPromise.objectPrototypeOwnAbsent "key"]
+  keyTest "size: 24" "props.key" absent .undef
+  keyTest "size: 24" "'key' in props" absent (.bool false)
+  keyTest "size: 24" "'key' in props ? fail() : 7" absent (.num 7)
+  keyTest "key: undefined" "'key' in props ? 7 : fail()" [] (.num 7)
+  freshRecord
   let (_,q) ← moved "report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large; export { chosen };"
+  let _ ← moved ("report(0); var sizes = { small: { inner: 1 }, large: 'wide', pick: () => sizes.small }; " ++
+    "var chosen = sizes.large; export { chosen };")
   exercise q "sizes" "large" (.num 2) 2
   exercise q "sizes" "small" (.num 1) 2
   let duplicate := Program.single [.decl .const "r" (.obj [.init (.str "key") (.num 1),
