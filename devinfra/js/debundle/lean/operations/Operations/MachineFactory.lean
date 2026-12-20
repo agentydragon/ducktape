@@ -100,4 +100,50 @@ def invocation? (peer r : Nat) (away : r ≠ 0 ∧ r ≠ peer+1)
         exact read n⟩
   | _ => none
 
+def expression {es : List Expr} {vs : List Val} {name : Name} {fn : Addr}
+    (args : Replay peer r s (.args env es) (.vals vs))
+    (hit : Invocation peer r args.next fn vs)
+    (live : ∀ {w} (t : State w), Preserved peer s t → readVar env name t = .ok (.obj fn) t) :
+    Replay peer r s (.expr env (.call (.var name) es)) (.val hit.value) hit.ticks :=
+  ⟨args.ticks+4,hit.next,hit.inside,fun w => args.writes w >>= fun _ => hit.writes w,
+    fun w => (args.own w).bind' fun _ => hit.own w,by
+      intro w d
+      rw [M.bind_apply,args.run]
+      exact hit.run w d,by
+      intro w d t holds reg
+      obtain ⟨u,wrote,next,inside,read⟩ := args.replay w d t holds reg
+      obtain ⟨z,done,kept,region,invoke⟩ := hit.replay w d u next inside
+      refine ⟨z,?_,kept,region,?_⟩
+      · rw [M.bind_apply,wrote]; exact done
+      intro n k
+      rw [show n+hit.ticks+(args.ticks+4) = n+hit.ticks+1+args.ticks+2+1 by omega]
+      rw [((Evaluates.named (live t holds)).beforeArguments es k (n+hit.ticks+1+args.ticks)).1]
+      simp only [Nat.add_zero] at read
+      rw [read]
+      have step (values : List Val) (t : State w) :
+          Machine.run (n+hit.ticks+1) (.ret (.vals values),.callArgs (.obj fn) .undef :: k) t =
+            ((Next.over k <$> guarded (do give (.val (← Machine.call (n+hit.ticks) (.obj fn) .undef values))))
+              >>= Machine.run (n+hit.ticks)) t := by
+        match values with
+        | [] | [_] | _ :: _ :: _ => rfl
+      have jump := resumeValue (invoke n) k (n+hit.ticks)
+      exact (step vs u).trans jump⟩
+
+def plan? (peer : Nat) (s : State World.probe) :
+    (u : LinkedUnit) → Option (Plan peer s u)
+  | (id,.decl kind x (.call (.var name) es),env) => do
+    let .isTrue away := (inferInstance : Decidable (id+1 ≠ 0 ∧ id+1 ≠ peer+1)) | none
+    let ⟨cell,bound⟩ ← (env.vars.lookup name).attach
+    let .isTrue safe := (inferInstance : Decidable (Private peer cell)) | none
+    let start := {s with region := id+1}
+    let some ⟨vs,args⟩ := elements? peer (id+1) env away start rfl es | none
+    let ⟨f,⟨_,live⟩⟩ ← FactoryBinding.atCell? args.next cell
+    let some hit := invocation? peer _ away args.next args.inside f live vs | none
+    let .isTrue check := (inferInstance : Decidable
+      (start.cellAt cell = some ⟨some (.obj f.addr),f.mutable⟩)) | none
+    MachineNestedArray.publish? kind x (expression (name := name) args hit (by
+      intro w t holds
+      simp [readVar, bound, M.bind_apply, getState, holds.cells cell safe, check]; rfl))
+  | _ => none
+
 end EsmSplit.Approaches.Operations.MachineFactory
