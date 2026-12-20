@@ -192,6 +192,8 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("hook('initialize'); const terms = ['name:', 'path:', 'type:']; " ++
+    "const prefixes = ['date:', ...terms]; export { prefixes };") [1,2] [.nativeArrayIteration]
   insertion ("const table = { first: '__proto__', second: 'two' }; " ++
     "const index = { [table.first]: 'first', [table.second]: 'second' }; report(0); " ++
     "const rows = [[table.first],[table.second]]; export { index, rows };") [0,3]

@@ -2113,6 +2113,15 @@ The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+For [a dense spread crossing a hook](fixtures/array_spread/reacquired.mjs),
+check each source array in the store reached by the earlier declarations.
+The hook must be unable to reach the source binding or the array.
+Check the native iterator and its `next` method, and require the
+native array iteration promise to seal both prototype descriptors
+across the hook. Reserve enough machine steps for every index and
+the final iterator result. A returning call therefore gives the same
+array contents; a stop can omit the private allocation.
+
 A stable property read and a call through that property have different
 machine costs. For example, reading the promised `Symbol.for` costs seven
 transitions; calling it with one string literal costs thirteen. The

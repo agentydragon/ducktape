@@ -258,54 +258,81 @@ theorem writeRows {s call row} (h : DependentWrite ps s call row)
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
-private structure Advance (s : State World.probe) (call row : LinkedUnit) where
+private structure Advance (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) where
   ticks : Nat
   next : State World.probe
   run : ∀ w d n, ticks ≤ n+2 → step (n+2) row (linkState w d s) = .ok .normal (linkState w d next)
-  rows : ∀ w d n, ticks ≤ n+2 →
+  rows : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
     SameAt (Machine.runUnits (n+2) [call,row] (linkState w d s))
       (Machine.runUnits (n+2) [row,call] (linkState w d s))
 
 open MachinePrivateReset in
-private def advance? (s : State World.probe) (call row : LinkedUnit) :
-    Option (Advance s call row) := do
-  if let some h := crossing? s call row then
-    return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),h.rows⟩
-  let plan ← MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
-    MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row <|>
-    MachineFreshEnum.plan? call.id s row
+private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit)
+    {native : Bool} (plan : MachinePathArray.Plan call.id s row native)
+    (startNative : native → NativeArrayIteration s)
+    (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
+    Option (Advance ps s call row) := do
+  have linked (w : World) (d : Display) (h : native = true) :
+      NativeArrayIteration (linkState w d s) := by
+    obtain ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩ := startNative h
+    exact ⟨⟨a,atA,pa,ia⟩,⟨b,atB,pb,ib⟩⟩
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
     accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
     MachineScope.supported call.stmt)) | none
   return ⟨plan.ticks,plan.next,by
     intro w d n enough
     obtain ⟨_,_,ran,replay⟩ := plan.proof w
-    exact (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ _ enough).symm.trans (ran d),by
-    intro w d n enough
+    exact (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (linked w d) _ enough).symm.trans (ran d),by
+    intro w hw d n enough
     have start : MachinePathArray.Preserved call.id s (linkState w d s) :=
       ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩
     obtain ⟨act,loc,initialRun,replay⟩ := plan.proof w
-    have run := (replay _ start _ enough).symm.trans (initialRun d)
+    have run := (replay _ start (linked w d) _ enough).symm.trans (initialRun d)
     change step (n+2) row _ = _ at run
     rw [cons _ row, M.bind_apply, run]
-    refine replayWindow (G := Region call) (H := MachinePathArray.Preserved call.id s)
-      [call] loc run start (fun z h => replay z h _ enough) ?_
+    refine replayWindow (G := Region call)
+      (H := fun t => MachinePathArray.Preserved call.id s t ∧ (native → NativeArrayIteration t))
+      [call] loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
       (withinAway (Nat.succ_ne_zero _) ok.1) (accessOk_sound ok.2.2.1)
       (by constructor <;> simp [linkState]) ok.2.1 ?_
     · intro u mem z f t closed before ran
       obtain rfl := List.mem_singleton.mp mem
-      constructor
-      intro r nz other
-      have frame := privateFrame (w := w) nz (Ne.symm other) ok.2.2.2.1 ok.2.2.2.2 n
-      have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨Ne.symm other,Or.inr rfl⟩
+      refine ⟨⟨?_⟩,?_⟩
+      · intro r nz other
+        have frame := privateFrame (w := w) nz (Ne.symm other) ok.2.2.2.1 ok.2.2.2.2 n
+        have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨Ne.symm other,Or.inr rfl⟩
+        obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+        rw [done] at kept
+        change Preserves r _ _ mid at kept
+        have prev := before.1.kept r nz other
+        exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
+      intro enabled
+      have frame := privateFrame (w := w) (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n
+      have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨ok.1,Or.inr rfl⟩
       obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
       rw [done] at kept
-      change Preserves r _ _ mid at kept
-      have prev := before.kept r nz other
-      exact ⟨kept.cells.trans prev.1,kept.heap.trans prev.2⟩
+      change Preserves (row.id+1) _ _ mid at kept
+      have seals := hw .nativeArrayIteration (promised enabled)
+      exact (before.2 enabled).ofProps
+        (kept.sealedProps arrayProto (Nat.zero_ne_add_one _) (by rw [seals.1]; simp))
+        (kept.sealedProps arrayIteratorProto (Nat.zero_ne_add_one _) (by rw [seals.2]; simp))
     · intro u mem
       obtain rfl := List.mem_singleton.mp mem
       exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.2.1 ok.2.2.2.2 n⟩⟩
+
+private def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :
+    Option (Advance ps s call row) := do
+  if let some h := crossing? s call row then
+    return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
+  if let some plan := MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
+      MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row <|>
+      MachineFreshEnum.plan? call.id s row then
+    return ← planAdvance? ps s call row plan (by simp) (by simp)
+  if mem : HostPromise.nativeArrayIteration ∈ ps then
+    let plan ← MachinePathArray.planFor? true call.id s row
+    let ⟨native⟩ ← nativeArrayIteration? s
+    planAdvance? ps s call row plan (fun _ => native) (fun _ => mem)
+  else none
 
 /-- Build a chain at the original linked state. Every step checks its
 inputs in the state actually reached by the preceding declarations. -/
@@ -315,14 +342,14 @@ def series? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe) 
         (Machine.runUnits (n+2) (rows ++ [call]) (linkState w d s))))
   | [] => some ⟨0,⟨fun _ _ _ _ _ => .refl _⟩⟩
   | row :: tail => do
-    if let some h := advance? s call row then
+    if let some h := advance? ps s call row then
       let ⟨cost,⟨rest⟩⟩ ← series? ps call h.next tail
       return ⟨max h.ticks cost,⟨by
         intro w hw d n enough
         have one : SameAt (Machine.runUnits (n+2) ([call,row] ++ tail) (linkState w d s))
             (Machine.runUnits (n+2) ([row,call] ++ tail) (linkState w d s)) := by
           rw [MachineExchange.append, MachineExchange.append]
-          exact (h.rows w d n (by omega)).bind _
+          exact (h.rows w hw d n (by omega)).bind _
         simp only [List.cons_append, List.nil_append] at one
         apply one.trans
         have run := h.run w d n (by omega)
@@ -675,7 +702,7 @@ private def complete? (s : State World.probe) : (us : List LinkedUnit) → Optio
     return ⟨max b.ticks tail.threshold,tail.next,by
       intro w d n enough
       obtain ⟨_,_,start,replay⟩ := b.proof w
-      have run := (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (n+2) (by omega)).symm.trans (start d)
+      have run := (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) (by omega)).symm.trans (start d)
       change step (n+2) u _ = _ at run
       rw [cons,M.bind_apply,run]
       exact tail.run w d n (by omega)⟩

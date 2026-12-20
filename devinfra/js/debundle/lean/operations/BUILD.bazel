@@ -4669,6 +4669,7 @@ lean_library(
     srcs = ["Operations/MachinePathArray.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_dense_spread",
         ":operations_machine_object",
         ":operations_machine_projection",
         ":operations_ordered_execution",

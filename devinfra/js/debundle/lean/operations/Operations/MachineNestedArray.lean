@@ -232,7 +232,7 @@ def publish? {peer id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val
         rw [CoreJS.inRegion_result]
         simp only [LinkedUnit.id,M.bind_apply,ran,put,written w d]
         rfl
-      intro t holds fuel enough
+      intro t holds _ fuel enough
       obtain ⟨n,rfl⟩ : ∃ n, fuel = n+3+reserve+tree.ticks+1 := ⟨fuel-(tree.ticks+reserve+4),by omega⟩
       obtain ⟨z,done,_,_,read⟩ := tree.replay w [] {t with region := id+1} ⟨holds.kept⟩ rfl
       have same : Machine.execStmt (n+3+reserve+tree.ticks+1) env (.decl kind x e)
