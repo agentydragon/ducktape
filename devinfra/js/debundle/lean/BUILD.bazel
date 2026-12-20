@@ -3274,12 +3274,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_fresh_receiver",
+    srcs = ["EsmSplit/CoreJS/FreshReceiver.lean"],
+    module_system = True,
+    deps = [":corejs_region_local"],
+)
+
+lean_proof_test(
+    name = "corejs_fresh_receiver_axioms_test",
+    modules = ["EsmSplit.CoreJS.FreshReceiver"],
+    required_theorems = [
+        "CoreJS.FreshPropertyWrite.local_allocate",
+        "CoreJS.FreshPropertyWrite.setFrom_nullProto",
+    ],
+    deps = [":corejs_fresh_receiver"],
+)
+
+assert_no_deps(
+    name = "corejs_fresh_receiver_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_fresh_receiver"],
+)
+
+lean_library(
     name = "corejs_fresh_property_write",
     srcs = ["EsmSplit/CoreJS/FreshPropertyWrite.lean"],
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_allocation_shape",
+        ":corejs_fresh_receiver",
         ":corejs_ready_completion",
         ":corejs_scope_kernel",
     ],
