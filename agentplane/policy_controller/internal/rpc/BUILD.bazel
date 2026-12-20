@@ -11,7 +11,6 @@ _SRCS = [
     "identity_watch.go",
     "launcher.go",
     "policy_crud.go",
-    "kubernetes_intents.go",
     "policy_objects.go",
     "registration_backend.go",
     "registration_issuer.go",

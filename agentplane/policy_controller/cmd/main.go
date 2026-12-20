@@ -17,9 +17,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
-	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -204,10 +201,6 @@ func setupKubernetes(
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
-	ours := labels.SelectorFromSet(labels.Set{
-		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
-		policycontroller.PolicyNamespaceLbl: s.GetPolicyNamespace(),
-	})
 	only := func(namespaces ...string) map[string]cache.Config {
 		out := map[string]cache.Config{}
 		for _, ns := range namespaces {
@@ -215,13 +208,7 @@ func setupKubernetes(
 		}
 		return out
 	}
-	// The cache holds the Kubernetes account and credential inputs and the native bindings
-	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
-	byObject := map[client.Object]cache.ByObject{
-		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(k.GetSubjectNamespaces()), k.GetAccountsNamespace())...)},
-		&rbacv1.RoleBinding{}:        {Label: ours},
-		&rbacv1.ClusterRoleBinding{}: {Label: ours},
-	}
+	byObject := map[client.Object]cache.ByObject{}
 	issuance := k.GetWorkloadIssuance()
 	if issuance != nil {
 		// The Certificates it creates for registrations, in the namespaces it issues for.
@@ -247,17 +234,12 @@ func setupKubernetes(
 		return nil, err
 	}
 	sweepInterval := bindingSweepInterval(s)
-	reconciler := &policycontroller.Reconciler{
-		Client:              mgr.GetClient(),
-		APIReader:           mgr.GetAPIReader(),
-		PolicyNamespace:     s.GetPolicyNamespace(),
-		SubjectNamespaces:   k.GetSubjectNamespaces(),
-		AccountsNamespace:   k.GetAccountsNamespace(),
-		Policies:            store,
-		PolicySweepInterval: sweepInterval,
-		Environments:        environments,
+	if err := mgr.Add(&policycontroller.OwnerCleanup{Policies: store, Environments: environments, SweepInterval: sweepInterval}); err != nil {
+		return nil, err
 	}
-	if err := reconciler.SetupWithManager(mgr); err != nil {
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		return policycontroller.RunCatalogExpiry(ctx, store, sweepInterval)
+	})); err != nil {
 		return nil, err
 	}
 	if issuance != nil {

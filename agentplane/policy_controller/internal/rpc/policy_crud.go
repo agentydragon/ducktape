@@ -309,9 +309,6 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 			return err
 		}
 		return omitBindingNames(&obj.Spec)
-	case *policyapi.ServiceAccountGrant:
-		_, editing := previous.(*policyapi.ServiceAccountGrant)
-		return pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSetRefs, editing)
 	}
 	return nil
 }
@@ -551,10 +548,6 @@ func validateRules(rules []policyapi.Rule) error {
 	for _, rule := range rules {
 		valid := false
 		switch rule.Type {
-		case "kubernetes_role_binding":
-			valid = rule.Role != nil && rule.Role.Name != "" && (rule.Role.Kind == "Role" || rule.Role.Kind == "ClusterRole") && len(rule.Namespaces) != 0 && !slices.Contains(rule.Namespaces, "")
-		case "kubernetes_cluster_role_binding":
-			valid = rule.ClusterRole != ""
 		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType, resources.PostgresRuleType:
 			_, err := resources.ParseRule(rule)
 			valid = err == nil
