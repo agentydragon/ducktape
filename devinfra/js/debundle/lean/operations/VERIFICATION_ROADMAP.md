@@ -127,6 +127,12 @@ snapshot addresses. Check `Reading` for strict identity and all four
 values, and `ThrowRead` for the exact state passed to each such reading
 after a throw.
 
+Run [`corpus_captures_test`](corpus_captures_test.mjs) for the indirect
+writers. It compares emitted files with source and preloads one output
+module in a fresh Node process to witness each refused order. Only the
+ordered getter and callback have startup certificates in these cases;
+the other successful imports exercise placement previews.
+
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
 inert schedules, one-tick cutoff and redirected entry export. The same

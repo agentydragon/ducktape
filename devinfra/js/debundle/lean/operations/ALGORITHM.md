@@ -2358,6 +2358,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Indirect writes](corpus_captures_test.mjs) can occur in an accessor's
+`[[Get]]`, a callback's `Call` or `ToPropertyKey`. Running the result module
+first changes the snapshot from 0 to 1 in Node. Running the capture module
+before a callback replaces `Object.defineProperty` saves the native method.
+The checker refuses these orders. Crossing an unrelated marker also lacks
+an all-outcomes proof for these initializers. Key conversion and writing
+the built-in stop the reference run even in source order.
+
 The [counter proof](#after-drain) now exposes the observations implied by
 a successful source exercise. Each `ThrowRead` uses the successor of the
 raw throw. Rolling back either write would break the next `Reading`.

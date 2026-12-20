@@ -12,9 +12,11 @@ controls to rerun. Check it before redoing an exchange or deleting a proof.
 retires recursive depth. Translate all consumers and delete the evaluator,
 order guesses, retries and duplicate proofs. The CLI still has the gaps below.
 
-**2. Prove the [held reader's observations](#after-startup-a-stateful-caller).**
-The live counter links each write and catch to the next check. Derive the
-values and identities that those checks still test at runtime.
+**2. Test the [held reader's observations](#after-startup-a-stateful-caller).**
+The live counter proof exposes identities and values after each write
+and throw. Check indirect writes against Node as well: the
+[capture controls](corpus_captures_test.mjs) exercise getters, callbacks,
+key conversion and a writable built-in.
 
 Freeze whole statements, owners, names, exports and every importer's
 ordered requests, including `[]`. The author resolves conflicts. Preserve
