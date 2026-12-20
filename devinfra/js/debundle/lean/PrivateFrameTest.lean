@@ -2,9 +2,9 @@ module
 
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.PrivateFrame
+import EsmSplit.CoreJS.LinkedPivotStructure
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.PrivateFrame
+open CoreJS CoreJS.LinkedBehavior
 
 private def exercise (expose abrupt : Bool) : IO Unit := do
   let name := if expose then "hidden" else "input"
@@ -20,7 +20,7 @@ private def exercise (expose abrupt : Bool) : IO Unit := do
   let units := unitsOf linked.linked
   let .ok () before := Machine.runUnits 16 (units.take 2) linked.ready | throw (IO.userError "prefix stopped")
   let rest := units.drop 2
-  if rest.all (permits hidden.region) == expose then throw (IO.userError "incorrect suffix decision")
+  if (PreparedUnit.ofUnits rest).all (unitEnvOk hidden.region) == expose then throw (IO.userError "incorrect suffix decision")
   for flag in [false, true] do
     let expected := if expose then Val.bool flag else .num 7
     let run := Machine.runUnits 16 rest (before.assign hidden (.bool flag))
