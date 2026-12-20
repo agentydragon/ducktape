@@ -1,6 +1,6 @@
 module
 
-import Operations.Machine.StringAppendPlacement
+import Operations.Machine.Compose
 import Operations.Schedule
 import Operations.Startup.Transfer
 
@@ -23,7 +23,7 @@ private def linkedCut (source target : Program) (blocked : Bool) : IO Unit := do
   let some [_] := plan.get | throw (IO.userError "expected one scheduled crossing")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair work.rows).mapError (·.reason))
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-  unless (JointDecision.append? work plan boundary).isSome == !blocked do
+  unless (Compose.check? work boundary).isSome == !blocked do
     throw (IO.userError s!"unexpected linked append verdict: blocked={blocked}")
   if blocked then
     for units in [work.left, work.right] do
@@ -56,20 +56,19 @@ public def main : IO Unit := do
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair work.rows).mapError (·.reason))
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-  unless (JointDecision.append? work plan boundary).isSome do
+  unless (Compose.check? work boundary).isSome do
     throw (IO.userError "append comparison did not reach the shared placement")
-  if (JointDecision.append? work plan (Thunk.mk fun _ => none)).isSome ||
-      (JointDecision.append? work (Thunk.mk fun _ => some [0]) boundary).isSome then
-    throw (IO.userError "append placement lost its checked boundary or script")
+  if (Compose.check? work (Thunk.mk fun _ => none)).isSome then
+    throw (IO.userError "append placement lost its checked boundary")
   -- This placement already received an unconditional machine plan at the
   -- production decision. Preserve that guarantee when selecting the new producer.
   let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
     | throw (IO.userError "the projected capture lost its original machine plan")
-  let some comparison := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
+  let some ⟨comparison⟩ := Compose.compare? pair.before.ready work.left work.right
     | throw (IO.userError "expected the checked append placement")
   let s := linkState World.probe [] pair.before.ready
   for n in [:9] do
-    have _m := comparison.machine World.probe [] n
+    have _m := comparison World.probe trivial [] n
     for units in [work.left, work.right] do
       match Machine.runUnits n units s with
       | .fuel => unless n < 8 do throw (IO.userError "machine exhausted at its threshold")
@@ -79,14 +78,13 @@ public def main : IO Unit := do
   let changedPair ← IO.ofExcept (checkProbePair p changed)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
   if changedWork.suffix.get.isOk then throw (IO.userError "accepted changed shared suffix")
-  let check := MachineStringAppendPlacement.check? pair.before.ready work.left work.right
-  if (check (Thunk.mk fun _ => some [0])).isSome then throw (IO.userError "accepted stale script")
+  unless plan.get == some [2,1] do throw (IO.userError "unexpected append script")
   let [read, init, write, fn] := work.left | throw (IO.userError "missing displaced rows")
   let some cell := fn.env.vars.lookup "helper" | throw (IO.userError "missing control binding")
   let relink (vars : List (Name × Addr)) : LinkedUnit :=
     (write.id, write.stmt, {write.env with vars})
-  let hit := fun altered => (MachineStringAppendPlacement.check? pair.before.ready
-    [read, init, altered, fn] [read, fn, init, altered] plan).isSome
+  let hit := fun altered => (Compose.compare? pair.before.ready
+    [read, init, altered, fn] [read, fn, init, altered]).isSome
   if hit (relink (("trace", cell) :: write.env.vars)) then throw (IO.userError "accepted redirected append")
   if hit (relink []) then throw (IO.userError "accepted missing append binding")
   -- A saved script can also start from an already-initialized binding.
@@ -95,8 +93,7 @@ public def main : IO Unit := do
   let .ok () reached := Machine.runUnits 8 [read, init] pair.before.ready
     | throw (IO.userError "setup did not initialize the string")
   let some addr := write.env.vars.lookup "trace" | throw (IO.userError "missing live binding")
-  let replay := fun state => (MachineStringAppendPlacement.check? state [write, fn] [fn, write]
-    (Thunk.mk fun _ => some [0])).isSome
+  let replay := fun state => (Compose.compare? state [write, fn] [fn, write]).isSome
   unless replay reached do throw (IO.userError "refused already-initialized text")
   if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")
   -- A hoisted var already contains undefined at link time. It must be
@@ -105,8 +102,7 @@ public def main : IO Unit := do
   let hoistedPair ← IO.ofExcept (checkProbePair (graph [capture, hoisted, append, helper, twin])
     (split [capture, helper] [hoisted, append, twin]))
   let hw := MachineFamily.prepare hoistedPair (OrderedMachine.scheduleRows hoistedPair)
-  let hp := Thunk.mk fun _ => ExchangeScript.scriptFor hw.rows.before.units hw.rows.after.units
-  let accepts := fun ready => (MachineStringAppendPlacement.check? ready hw.left hw.right hp).isSome
+  let accepts := fun ready => (Compose.compare? ready hw.left hw.right).isSome
   unless accepts hoistedPair.before.ready do throw (IO.userError "refused a writable var initializer")
   let _ :: initVarRow :: _ := hw.left | throw (IO.userError "missing var initializer")
   let some varAddr := initVarRow.env.vars.lookup "trace" | throw (IO.userError "missing var binding")
@@ -120,7 +116,7 @@ public def main : IO Unit := do
   let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
     (split [stash, helper] [seed, append, twin]))
   let checked ← IO.ofExcept (checkLinkedMove [] op true)
-  let .exchanged _ (.retained _) _ (.machine _) := checked | throw (IO.userError "lost retained-prefix machine proof")
+  let .exchanged _ _ _ (.machine _) := checked | throw (IO.userError "lost retained-prefix machine proof")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
   unless layout.checkedFor?.isSome do throw (IO.userError "lost retained-prefix machine family")
   IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"
@@ -128,12 +124,11 @@ public def main : IO Unit := do
     let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
     unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
   let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
-  let perm := Thunk.mk fun _ => ExchangeScript.scriptFor ow.rows.before.units ow.rows.after.units
-  let some proof := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
+  let some ⟨proof⟩ := Compose.compare? op.before.ready ow.left ow.right
     | throw (IO.userError "refused a common retained closure prefix")
   for units in [ow.left, ow.right] do
     for n in [:9] do
-      have _ := proof.machine World.probe [] n
+      have _ := proof World.probe trivial [] n
       match Machine.runUnits n units op.before.ready with
       | .fuel => unless n < 8 do throw (IO.userError "retained prefix missed machine threshold")
       | .ok () _ => unless n ≥ 8 do throw (IO.userError "retained prefix finished early")
@@ -142,8 +137,8 @@ public def main : IO Unit := do
   let some foreign := stringRow.env.vars.lookup "trace" | throw (IO.userError "missing foreign binding")
   let redirected : LinkedUnit := (opaqueRow.id, opaqueRow.stmt,
     {opaqueRow.env with vars := ("read", foreign) :: opaqueRow.env.vars})
-  let invalid := fun (head : LinkedUnit) => (MachineStringAppendPlacement.checkRetained? op.before.ready
-    [head, stringRow, appendRow, pivot] [head, pivot, stringRow, appendRow] perm).isSome
+  let invalid := fun (head : LinkedUnit) => (Compose.compare? op.before.ready
+    [head, stringRow, appendRow, pivot] [head, pivot, stringRow, appendRow]).isSome
   if invalid redirected then throw (IO.userError "retained prefix wrote outside its own region")
   if invalid (opaqueRow.id, .opaque 17 [("read", .const)] [] ["helper"] .world, opaqueRow.env) then
     throw (IO.userError "treated a world callback as retained closure creation")

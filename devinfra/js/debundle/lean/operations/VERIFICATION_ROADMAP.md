@@ -404,3 +404,7 @@ descriptor after repeated data definitions and rejects a changed initializer.
 with an admitted Math read. It also rejects a redirected receiver,
 a getter and a premature multiplication. Audit the per-row proof with
 `record_rotation_axioms_test`.
+
+`operations_string_append_fallback_test` checks both directions and a
+hoisted closure. The placement and window tests inspect the reached text,
+the complete store and exhaustion below the threshold.

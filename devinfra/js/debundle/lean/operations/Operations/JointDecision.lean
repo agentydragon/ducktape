@@ -2,7 +2,6 @@ module
 
 public import Operations.ConstantCallPlacement
 public import Operations.Machine.RegExpDispatch
-public import Operations.Machine.StringAppendPlacement
 public import Operations.StaticSegment
 public import Operations.Machine.Compose
 public import Operations.Machine.Capture
@@ -50,13 +49,6 @@ def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     return saved
   let ⟨prefixed⟩ ← MachineCapture.prefixed? ps work.pair.before.ready work.left work.right
   return ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary prefixed.machine
-
-def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
-    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (JointPlacement.Saved (fun _ => True) work) := do
-  let comparison ← MachineStringAppendPlacement.check? work.pair.before.ready work.left work.right plan
-  return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-    (fun w _ d n => comparison.machine w d (n+2))
 
 end EsmSplit.Approaches.Operations.JointDecision
 
