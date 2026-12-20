@@ -937,6 +937,10 @@ names or matching export samples cannot discharge that premise.
   `capture.mjs` and `write.mjs`. The writer still gives
   `(calls,snapshot,marker,answer) = (1,0,1,42)`. Moving call 4 across
   snapshot 2 as well (`unsafe.yaml`, `01423`) instead gives `(1,1,1,42)`.
+  The literal-returning control can advance over both declarations.
+  Resolve its hoisted function and compare the linked prefixes, including
+  their budgets and final stores. A function that reads the captured
+  `calls` cell does not qualify for this literal rule.
 
 **Transitional exchange interface (two proof stacks).** After alignment, check one summary per
 source slot against its linked row and environment. Return a conservative
