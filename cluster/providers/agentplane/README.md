@@ -49,6 +49,13 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 - The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
   binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way; ServiceAccountGrant
   resolves each `roleSets` name to a KubernetesRoleSet UID.
+- For PolicyBinding references with `resolve: Always`, names stay in the declaration. The provider writes only the
+  resolved UIDs to PolicyService, including when reconciling an older named binding. If a lookup fails, reconciliation
+  retries without changing the binding. To switch to `IfNotPresent`, supply the existing Identity UID and pin any
+  PolicySet whose name cannot be verified against the stored UIDs. List position does not establish a match.
+- To pin a binding directly, set `subject.identity.uid` and list the UIDs in `policySetRefs` (one `{uid: ...}` per
+  entry). Omit `policySets`, `policySetUids`, and name-based resolution policies for those sets. Named
+  `IfNotPresent` references retain their names alongside the pins so the provider can recognize edits.
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
   missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
