@@ -6,8 +6,8 @@ see [concurrency and outcomes](SPEC.md#concurrency-and-outcomes).
 
 Trace a request through these packages.
 
-- The [Dispatcher](../../session_dispatcher/dispatcher/wake/manager.go) reserves budget before
-  requesting automatic wake. [Its tests](../../session_dispatcher/dispatcher/wake/manager_test.go)
+- The [Dispatcher](../../session_dispatcher/dispatcher/wake/manager.go) charges automatic wake in the guarded
+  write transaction, or reserves before the RPC on separate stores. [Its tests](../../session_dispatcher/dispatcher/wake/manager_test.go)
   cover requester keys, reservation order and RPC failures.
 - [Environments](../internal/resume/manager.go) handles both RPCs. Explicit resume bypasses
   the budget. Automatic wake carries the generation the Dispatcher expects to advance.

@@ -6,14 +6,10 @@ import {
   sessionDispatcherClient,
 } from "../transport/session_dispatcher_client";
 import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
+import { threadMetadataClient } from "../transport/thread_metadata";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
-import {
-  ListThreadMetadataResponseSchema,
-  RenameThreadRequestSchema,
-  ThreadMetadataSchema,
-  type ThreadMetadata,
-} from "../../app_service_pb";
+import { RenameThreadRequestSchema, ThreadMetadataSchema, type ThreadMetadata } from "../../app_service_pb";
 import {
   GetSessionSummaryRequestSchema,
   ReadEntityEvidenceRequestSchema,
@@ -44,7 +40,6 @@ import {
   DispatchSchema,
   SessionDispatcher,
   GetDispatchResponseSchema,
-  ListSessionDispatchesResponseSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
   type Dispatch,
@@ -332,13 +327,7 @@ export async function listSessionDispatches(
   sessionId: string,
   { pageToken = "", limit = 25, signal }: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}
 ): Promise<ListSessionDispatchesResponse> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (pageToken) query.set("pageToken", pageToken);
-  const json = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches?${query}`, {
-    signal,
-    headers: { Accept: "application/json" },
-  });
-  const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
+  const page = await sessionDispatcherClient.listSessionDispatches(sessionId, pageToken, limit, signal);
   const ids = new Set(page.dispatches.map((row) => row.commandId));
   if (
     page.coverage !== ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS ||
@@ -590,15 +579,7 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
   const tokens = new Set<string>();
   let token = "";
   for (;;) {
-    const query = new URLSearchParams({ limit: "200" });
-    if (token) query.set("page_token", token);
-    const page = await fetchProto(
-      `/upstream/app/v1/threads?${query}`,
-      (json) => fromJson(ListThreadMetadataResponseSchema, json),
-      "Thread metadata list",
-      signal
-    );
-    if (!page) throw new Error("Thread metadata list was not found");
+    const page = await threadMetadataClient.listThreadMetadata({ limit: 200, pageToken: token }, { signal });
     for (const row of page.threads) metadata.set(row.threadId, row);
     if (!page.nextPageToken) break;
     if (tokens.has(page.nextPageToken)) throw new Error("Thread metadata page token did not advance");

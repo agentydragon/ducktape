@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc/codes"
@@ -21,4 +23,21 @@ func AppServiceGatewayError(_ context.Context, _ *runtime.ServeMux, _ runtime.Ma
 		httpStatus = http.StatusConflict
 	}
 	httpresponse.WriteJSON(w, httpStatus, map[string]any{"code": int32(st.Code()), "message": st.Message(), "detail": st.Message()})
+}
+
+// ConnectError preserves gRPC status codes and public messages across the browser boundary.
+func ConnectError(err error) error {
+	st := status.Convert(err)
+	return connect.NewError(connect.Code(st.Code()), errors.New(st.Message()))
+}
+
+// ConnectUnary adapts a typed RPC to the browser's Connect protocol.
+func ConnectUnary[Req, Res any](procedure string, call func(context.Context, *Req) (*Res, error)) http.Handler {
+	return connect.NewUnaryHandler(procedure, func(ctx context.Context, request *connect.Request[Req]) (*connect.Response[Res], error) {
+		response, err := call(ctx, request.Msg)
+		if err != nil {
+			return nil, ConnectError(err)
+		}
+		return connect.NewResponse(response), nil
+	}, connect.WithRequireConnectProtocolHeader())
 }

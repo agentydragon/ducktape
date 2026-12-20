@@ -51,8 +51,7 @@ already obtained and the original receiver. Evaluating the arguments can
 redirect the _next_ lookup. If an argument throws, its writes persist and
 the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
 also obtains the constructor before evaluating arguments. This ordering
-applies to user functions too. Compare the [evaluator](EsmSplit/CoreJS/Eval.lean)
-and the [machine's](EsmSplit/CoreJS/Machine.lean) saved call frames with
+applies to user functions too. Compare the [machine's](EsmSplit/CoreJS/Machine.lean) saved call frames with
 the [standalone controls](operations/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
@@ -61,7 +60,7 @@ Document a semantic shortcut beside the Lean definition that implements it.
 - **Supported inputs.** State which values, receiver kinds, and realm assumptions the path accepts. Identify the guard or construction invariant that establishes each assumption.
 - **Observable behavior.** Explain why combining, reordering, or omitting spec steps preserves the result, side effects, and abrupt completions on those inputs. Account for property lookups, user callbacks, and their order wherever they can run user code.
 
-For example, CoreJS precomputes the module evaluation order for a synchronous graph. It visits requested modules in source order and runs each body after its dependencies. All bindings exist before evaluation, and imports point to the exporter’s cell, so a read in a cycle still sees the value or temporal dead zone at that point. An uncaught throw ends this run. These facts explain which parts of the spec’s cycle bookkeeping this evaluator can omit. [CoreJS program evaluator](EsmSplit/CoreJS/Eval.lean) · [ECMA-262 InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation)
+For example, CoreJS precomputes the module evaluation order for a synchronous graph. It visits requested modules in source order and runs each body after its dependencies. All bindings exist before evaluation, and imports point to the exporter’s cell, so a read in a cycle still sees the value or temporal dead zone at that point. An uncaught throw ends this run. These facts explain which parts of the spec’s cycle bookkeeping this evaluator can omit. [CoreJS linker](EsmSplit/CoreJS/ProgramLink.lean) · [ECMA-262 InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation)
 
 ### Builtins and Web APIs
 

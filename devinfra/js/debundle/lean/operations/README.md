@@ -83,6 +83,19 @@ A stop during the job drain reports `reference.phase: "jobs"` and prevents publi
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
+For a strict refusal at the source or startup transfer gate, read
+`startupBlocker` before interpreting the proof diagnostics. A source stop
+takes priority over a weak layout. For example, converting an object key
+can stop the reference machine even when a move also lacks a proof.
+
+| `startupBlocker`                                        | Evidence                                                                           |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `missing-semantics`, `reference-world`                  | The machine lacks a rule or the selected world could not answer.                   |
+| `machine-fuel`, `reference-timeout`, `transfer-timeout` | A machine step limit or one of the two wall-clock limits was reached.              |
+| `source-throw`, `engine-error`, `promise-violated`      | The source threw, stopped on an engine error or violated a premise.                |
+| `world-admission`                                       | The source completed but the world did not meet the selected premises.             |
+| `schedule-proof`, `startup-transfer`                    | The source completed but the layout proof was too weak or startup transfer failed. |
+
 To find a unit in a minified bundle, read `unit.source.module` and take
 `text.slice(...unit.source.range)` in JavaScript. The optional range gives
 half-open UTF-16 offsets in that original file. For `const x = 1, y = 2;`,
@@ -770,8 +783,7 @@ When no such exchange applies, an allocation-only declaration can still
 serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
-([`QuietAhead.lean`](../EsmSplit/CoreJS/QuietAhead.lean),
-[`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+([machine allocation budgets](Operations/LinkedPivotPlacement.lean)): its
 initializer is made of primitives, binding reads, functions, regular
 expressions, literal arithmetic, local unary operators, arrays, object
 literals with string keys and classes whose static fields read no binding,
@@ -785,7 +797,7 @@ reads the binding. It also refuses if a crossed or earlier unit captures a
 binding there, including through an opaque statement's captures. Either could
 observe the binding before initialization, where the source throws a
 `ReferenceError`. The proof
-([`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
+([schedule check](Operations/Schedule.lean))
 relates normal completions and uncaught exceptions; see
 [Uncaught exceptions](#uncaught-exceptions).
 
@@ -841,13 +853,13 @@ and identities.
 
 An initializer may read bindings of other statements, such as an index object
 over moved tables. Lean then also protects each read binding's region
-([`LinkedPivotReads.lean`](../EsmSplit/CoreJS/LinkedPivotReads.lean)): no
+([`LinkedPivotRead.lean`](Operations/LinkedPivotRead.lean)): no
 crossed unit may capture a binding there, and the linked state may hold no
 pointer into it. Before the moved declaration, only the region's own
 allocation-only declaration may touch it. So crossed code cannot write the
 read bindings, and the moved initializer reads the same values. Lean also
 proves that such a declaration does not throw where it now runs
-([`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+([machine reads](Operations/LinkedPivotRead.lean)): its
 initializer is made of primitives, binding reads, arrays and string-keyed
 object literals, and each binding it reads exists at link time and is
 initialized by its own lexical declaration among the units placed earlier.
@@ -858,7 +870,7 @@ effectful prologue, then the index object over both.
 
 A declaration reading a fixed-key path such as `o.k.j`, or Number arithmetic over bindings, can run
 ahead when Lean knows the value in both schedules
-([`PrefixProjection.lean`](../EsmSplit/CoreJS/PrefixProjection.lean)):
+([machine projection](Operations/MachineProjection.lean)):
 `o` holds a record literal with distinct static keys. Each lookup must resolve
 to its own data property, and the last lookup must return a primitive literal.
 Each intermediate property must hold a fresh record literal with distinct
@@ -1218,8 +1230,7 @@ reparses the modules it changed. Untouched dependencies enter the graph as
 and ordinary static imports.
 
 Import cycles in the input or the output are admitted. The model links and
-evaluates them in ECMA-262 order ("Programs" in
-[`Eval.lean`](../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
+evaluates them in ECMA-262 order ([module evaluation order](../EsmSplit/CoreJS/ProgramLink.lean)); the host is assumed to do the
 same, with enough stack for the output's [import depth](#import-depth), which
 the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
@@ -1664,6 +1675,13 @@ for a spec gap, `owned-dependency` for a selected provider, and `direct`
 when no dependency row explains the refusal. The schedule evidence is reported
 separately when a linked-schedule check also refused.
 
+An operation refused at the public export check has
+`refusal.blocker: "export-mismatch"`: the public names or linked cells
+differ, even if current values coincide. A failed schedule check gives
+`refusal.blocker: "schedule-proof"`. This is a missing proof; it does
+not establish that JavaScript would behave differently. Other refusals
+can omit the field.
+
 When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
 candidate module positions (zero based), and the exact exchange refusal. An advancing initializer refused by the schedule
@@ -1875,8 +1893,7 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-Every accepted move preserves both kinds of outcome (`Preserves` in
-[`ThrowEquivalent.lean`](../EsmSplit/CoreJS/ThrowEquivalent.lean)), and the
+Every accepted move preserves both kinds of outcome ([`Equivalent .endings`](../EsmSplit/CoreJS/SuspendingEquivalence.lean)), and the
 guarantee composes across chained moves:
 
 - **Normal completion.** In each modeled host, if either program finishes
@@ -1927,7 +1944,7 @@ A subclass or enum IIFE can run ahead of several independent declarations
 when the checker proves the reverse move of each declaration. Each check
 uses the prefix left by the preceding exchange. Enum assignments can still
 invoke inherited setters or throw. An initializer that reads one of the
-crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
+crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](Operations/LinkedPivotPlacement.lean)
 and [adjacent exchange tests](adjacent_exchange_test.mjs).
 
 An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`
@@ -1945,7 +1962,7 @@ that number as the property key and writes the string `"high"` to `"4"`.
 Supply the prototype-absence promise for each of those keys. One initializer
 can mix numeric pairs and string fields. All keys must be distinct after
 number-to-string conversion, including across both kinds of assignment.
-[Enum proof](../EsmSplit/CoreJS/OrdinaryEnum.lean)
+[Enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean)
 
 If each unit can throw, reordering them can change which exception escapes.
 The checker refuses this move of unit 1 (`second`) into `second.mjs`:

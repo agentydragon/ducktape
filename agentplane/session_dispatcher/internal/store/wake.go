@@ -18,8 +18,7 @@ func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKe
 	return s.reserveWakeAttempt(ctx, caller, sandboxUID, generation, false)
 }
 
-// SharedWakeBudget serializes the budget debit with teardown on the published
-// store. The later wake RPC still checks policy, deletion and wake generation.
+// SharedWakeBudget also participates in a guarded Environment record write.
 type SharedWakeBudget struct{ Store *Store }
 
 func (b SharedWakeBudget) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
@@ -27,6 +26,20 @@ func (b SharedWakeBudget) ReserveWakeAttempt(ctx context.Context, caller wake.Wa
 }
 
 func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
+	var delay time.Duration
+	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+		var err error
+		delay, err = reserveInTx(ctx, tx, caller, sandboxUID, generation, shared)
+		return err
+	})
+	return delay, err
+}
+
+func (b SharedWakeBudget) Debit(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, uid string, generation int64) (time.Duration, error) {
+	return reserveInTx(ctx, tx, caller, uid, generation, true)
+}
+
+func reserveInTx(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
 	var table, lockKey, predicate, actorColumns, actorParameters string
 	var actorArgs []any
 	// Both statements bind the Sandbox, generation, and timestamp before the actor fields.
@@ -55,7 +68,10 @@ func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKe
 	}
 
 	var retryAfter time.Duration
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+	if shared {
+		table = "public." + table
+	}
+	err := func() error {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", lockKey); err != nil {
 			return err
 		}
@@ -117,7 +133,7 @@ func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKe
 		_, err := tx.ExecContext(ctx, `INSERT INTO `+table+` (sandbox_uid,wake_generation,attempted_at,`+actorColumns+`)
 			VALUES ($1,$2,$3,`+actorParameters+`)`, append([]any{sandboxUID, generation, now}, actorArgs...)...)
 		return err
-	})
+	}()
 	return retryAfter, err
 }
 

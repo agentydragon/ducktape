@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/controlplane"
+	"github.com/agentydragon/ducktape/agentplane/controlplane"
 	"github.com/go-logr/logr"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )

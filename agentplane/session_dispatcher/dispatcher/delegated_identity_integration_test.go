@@ -52,6 +52,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
 	sessionRules.PutIdentity(other.Identity)
+	sessionRules.PutIdentity(owner.Identity)
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	rules.PutIdentity(other.Identity)
@@ -184,7 +185,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 
 	sessionPolicySetUID := uuid.NewString()
 	grant := func(op string) {
-		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions", UID: types.UID(sessionPolicySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}}}}})
+		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions", UID: types.UID(sessionPolicySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{UID: types.UID(owner.Identity.UID)}}}}})
 	}
 	bind := func() {
 		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{

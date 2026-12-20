@@ -86,6 +86,9 @@ require (
 // Direct dependencies for the generated HTTP facades of agentplane services
 require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
 
+// Direct dependency for Connect RPC handlers.
+require connectrpc.com/connect v1.21.1
+
 // Direct dependency for agentplane/history_service field sets over SessionSummary
 require github.com/mennanov/fmutils v0.4.1
 

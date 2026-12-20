@@ -17,7 +17,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
-import { listThreadMetadata } from "../sessions/client";
+import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
@@ -36,11 +36,6 @@ import {
 } from "../sessions/testing/state";
 
 type ThreadView = ThreadClientModule.ThreadView;
-
-vi.mock("../sessions/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
-  listThreadMetadata: vi.fn(),
-}));
 
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -217,13 +212,21 @@ async function render(
   const eventFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://test");
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
+      return Promise.resolve(threadMetadataListResponse(listedThreads.map((row) => row.metadata)));
+    }
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
+      const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
+      threadServed.push(watch);
+      if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
+      return Promise.resolve(watch.response);
+    }
     if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
       return Promise.resolve(Response.json({ items: [] }));
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
         url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-        url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
         const watch = new ServedWatch(String(input), init?.signal ?? undefined);
@@ -237,8 +240,6 @@ async function render(
             watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
           } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
             watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-          } else if (url.pathname === "/upstream/app/v1/threads:watch") {
-            watch.send({ changed: {}, updatesConnected: true });
           } else {
             const ids = url.searchParams.getAll("selected.session_ids");
             watch.send({
@@ -255,9 +256,6 @@ async function render(
     }
     return eventFetch(input, init);
   });
-  vi.mocked(listThreadMetadata).mockImplementation(
-    async () => new Map(listedThreads.map((row) => [row.metadata.threadId, row.metadata]))
-  );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
@@ -302,7 +300,10 @@ async function render(
   return {
     onOpenSettings,
     onClose,
-    stream: { served: threadServed, pathname: "/upstream/app/v1/threads:watch" },
+    stream: {
+      served: threadServed,
+      pathname: "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
+    },
     sandboxStream: { served, pathname: "/upstream/environments/v1/environments:watch" },
     noticeUrls,
   };

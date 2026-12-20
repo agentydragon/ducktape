@@ -77,6 +77,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions:thread_view_recorder",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/app/frontend/testing:thread_metadata",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/environments/v1:environment_service_pb",

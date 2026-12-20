@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.Request.Allocation
 
 @[expose] public section
@@ -10,6 +9,28 @@ public import EsmSplit.CoreJS.Request.Allocation
 namespace CoreJS.AwaitQueue
 
 variable {w : World}
+
+/-- The rows of the running region exist, so allocation succeeds. The region is not 0,
+which holds the intrinsics a world may seal (`World.sealed`), so writes to objects
+allocated here complete. -/
+def Sized (s : State W) : Prop :=
+  (s.heap[s.region]?).isSome ∧ (s.cells[s.region]?).isSome ∧ s.region ≠ 0
+
+private theorem isSome_set! {α : Type} (xs : Array (Array α)) (i j : Nat) (v : Array α)
+    (h : (xs[j]?).isSome) : ((xs.set! i v)[j]?).isSome := by
+  have hj : j < xs.size := by
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp h
+    exact (Array.getElem?_eq_some_iff.mp hx).1
+  rw [Array.getElem?_eq_getElem (by simpa [Array.set!, Array.size_setIfInBounds] using hj)]
+  rfl
+
+private theorem total_alloc (o : Obj) (s : State w) (h : Sized s) :
+    ∃ a t, alloc o s = .ok a t ∧ Sized t := by
+  obtain ⟨heap, cells, region⟩ := h
+  obtain ⟨objs, hobjs⟩ := Option.isSome_iff_exists.mp heap
+  refine ⟨⟨s.region, objs.size⟩, { s with heap := s.heap.set! s.region (objs.push o) },
+    by simp [alloc, hobjs], ⟨?_, cells, region⟩⟩
+  exact isSome_set! s.heap s.region s.region _ heap
 
 def handler (frames : List Machine.Frame) (outer : Addr) (rejected : Bool) : Obj :=
   { proto := some functionProto, props := [], code := some (.awaitContinuation frames outer rejected) }
@@ -26,8 +47,8 @@ structure Handlers (s : State w) (frames : List Machine.Frame) (outer : Addr) wh
 
 theorem exists_handlers {s : State w} (sized : Sized s) (frames : List Machine.Frame) (outer : Addr) :
     Nonempty (Handlers s frames outer) := by
-  obtain ⟨yes, t, first, sized', _⟩ := total_alloc (handler frames outer false) s sized
-  obtain ⟨no, u, second, _, _⟩ := total_alloc (handler frames outer true) t sized'
+  obtain ⟨yes, t, first, sized'⟩ := total_alloc (handler frames outer false) s sized
+  obtain ⟨no, u, second, _⟩ := total_alloc (handler frames outer true) t sized'
   exact ⟨⟨yes, no, t, u, first, second⟩⟩
 
 variable {s t u : State w} {frames : List Machine.Frame} {outer awaited : Addr}
@@ -109,7 +130,7 @@ theorem number {q : Nat} (away : s.region ≠ q) (sized : Sized s)
       (final.objAt yes).bind Obj.code = some (.awaitContinuation frames outer false) := by
   dsimp only
   let o : Obj := { proto := some promiseProto, props := [], kind := .promise (.fulfilled (.num x)) }
-  obtain ⟨a, t, made, ready, _⟩ := total_alloc o s sized
+  obtain ⟨a, t, made, ready⟩ := total_alloc o s sized
   obtain ⟨h⟩ := exists_handlers ready frames outer
   have outside : t.region ≠ q := by rw [(alloc_ok made).2.region]; exact away
   have foreign : a.region ≠ q := by rw [alloc_region made]; exact away

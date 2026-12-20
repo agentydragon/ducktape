@@ -2,10 +2,12 @@ package threads
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
+	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
@@ -16,8 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// RegisterRoutes mounts Thread metadata reads, mutations and its generated ProtoJSON watch through
-// the caller registrar's authenticated boundary.
+// RegisterRoutes mounts the gateway and Connect handlers behind the app's authentication boundary.
 func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	mux := runtime.NewServeMux(runtime.WithErrorHandler(httpapi.AppServiceGatewayError))
 	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), mux, h); err != nil {
@@ -41,6 +42,10 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	// grpc-gateway's in-process registration supports unary calls only. Forward the same typed
 	// watch through its standard stream encoder, without a local gRPC listener or transport.
 	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.watchHandler(mux), false)
+	const list = apppb.AppService_ListThreadMetadata_FullMethodName
+	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+list, httpapi.ConnectUnary(list, h.ListThreadMetadata), false)
+	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 	return nil
 }
 
@@ -55,33 +60,55 @@ func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
 	return updates, unsubscribe, nil
 }
 
+func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
+	next, unsubscribe := h.metadataReceiver(ctx)
+	defer unsubscribe()
+	for {
+		frame, err := next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return httpapi.ConnectError(err)
+		}
+		if err := stream.Send(frame); err != nil {
+			return err
+		}
+	}
+}
+
 func (h *Handler) watchHandler(mux *runtime.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		ctx := runtime.NewServerMetadataContext(request.Context(), runtime.ServerMetadata{})
 		_, marshaler := runtime.MarshalerForRequest(mux, request)
-		updates, unsubscribe, err := h.subscribeThreadMetadata()
-		if err == nil {
-			defer unsubscribe()
-		}
-		// Subscribe before the first frame so changes during the initial refresh wake the client.
-		initial := true
+		next, unsubscribe := h.metadataReceiver(ctx)
+		defer unsubscribe()
 		runtime.ForwardResponseStream(ctx, mux, marshaler, w, request, func() (proto.Message, error) {
-			if err != nil {
-				return nil, err
-			}
-			if !initial {
-				select {
-				case <-ctx.Done():
-					return nil, status.FromContextError(ctx.Err()).Err()
-				case <-h.drainDone:
-					return nil, io.EOF
-				case <-updates:
-				}
-			}
-			initial = false
-			return &apppb.WatchThreadMetadataResponse{
-				Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
-			}, nil
+			return next()
 		})
 	})
+}
+
+// Subscribe before the first frame so changes during the initial refresh wake the client.
+func (h *Handler) metadataReceiver(ctx context.Context) (func() (*apppb.WatchThreadMetadataResponse, error), func()) {
+	updates, unsubscribe, err := h.subscribeThreadMetadata()
+	if err != nil {
+		return func() (*apppb.WatchThreadMetadataResponse, error) { return nil, err }, func() {}
+	}
+	initial := true
+	return func() (*apppb.WatchThreadMetadataResponse, error) {
+		if !initial {
+			select {
+			case <-ctx.Done():
+				return nil, status.FromContextError(ctx.Err()).Err()
+			case <-h.drainDone:
+				return nil, io.EOF
+			case <-updates:
+			}
+		}
+		initial = false
+		return &apppb.WatchThreadMetadataResponse{
+			Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
+		}, nil
+	}, unsubscribe
 }
