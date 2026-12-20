@@ -138,7 +138,10 @@ lean_library(
     name = "split",
     srcs = ["EsmSplit/Split.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+    ],
     deps = [":planner"],
 )
 
@@ -5270,21 +5273,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_order_preserving_split",
-    srcs = ["EsmSplit/CoreJS/OrderPreservingSplit.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_deployment_placement",
-        ":corejs_link_world",
-        ":corejs_primitive_rhs",
-        ":corejs_single_module",
-        ":corejs_statement_summary",
-        ":corejs_syntax_match",
-        ":split",
-    ],
-)
-
-lean_library(
     name = "ordered_region",
     srcs = ["EsmSplit/CoreJS/OrderedRegion.lean"],
     module_system = True,
@@ -5707,22 +5695,22 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_link_world",
-        ":corejs_linked_pivot_check",
         ":corejs_machine",
-        ":corejs_order_preserving_split",
         ":corejs_state_match",
+        "//devinfra/js/debundle/lean/operations:operations_order_preserving_split",
     ],
 )
 
 lean_proof_test(
     name = "order_preserving_split_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.OrderPreservingSplit"],
+    modules = ["Operations.OrderPreservingSplit"],
     required_theorems = [
+        "CoreJS.OrderPreservingSplit.checkExecution",
         "CoreJS.OrderPreservingSplit.checkedSplit_sound",
         "CoreJS.OrderPreservingSplit.checkOutput_sound",
     ],
-    deps = [":corejs_order_preserving_split"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_order_preserving_split"],
 )
 
 lean_proof_test(

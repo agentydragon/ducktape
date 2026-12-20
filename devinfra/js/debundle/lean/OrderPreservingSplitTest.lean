@@ -1,8 +1,7 @@
 module
 
-import EsmSplit.CoreJS.OrderPreservingSplit
+import Operations.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 
@@ -95,7 +94,7 @@ source unit IDs. This differs from `OrderPreservingSplit.Sound` until its placem
 mapping carries those IDs instead of compact list positions. -/
 def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (output : Program) : Prop :=
   Places (requestedSourcePlacement source spec) source output ∧
-    SameExports source output ∧ ScheduleEquivalent .allOutcomes (fun _ => True) source output
+    SameExports source output ∧ Guarantee.allOutcomes.Holds source output
 
 /-- Construct the output, retaining the source IDs. The link and schedule
 checks produce proofs; no execution result is used as an equality oracle. -/
@@ -120,25 +119,8 @@ def build (initial : Expr) (input : Program) (request : EsmSplit.ModuleAssignmen
         ⟨"entry.mjs", [⟨"worker.mjs", [("seed", "seed")]⟩],
           [(2, .decl .const "result" (.var "seed"))], [("seed", "seed")]⟩]⟩
   let ⟨placed⟩ ← checkPlaces (requestedSourcePlacement input request) input output
-  let links ← checkProbePair input output
-  let some ⟨ready⟩ :=
-    StateMatch.probe links.before.ready links.after.ready | throw "linked initial states differ"
-  let some ⟨schedule⟩ :=
-    sameUnits? (unitsOf links.before.linked)
-      (unitsOf links.after.linked) | throw "linked schedules differ"
-  if exported : exportsMatchFrom links.before links.after = true then
-    have runs (w : World) (display : Display) (fuel : Nat) : runProgram w display fuel input = runProgram w display fuel output := by
-      rw [run_after_link fuel (links.before.forWorld w display),
-        run_after_link fuel (links.after.forWorld w display)]
-      have sameReady := congrArg (linkState w display) ready
-      change
-        runUnits fuel (unitsOf links.before.linked) (linkState w display links.before.ready) =
-          runUnits fuel (unitsOf links.after.linked) (linkState w display links.after.ready)
-      rw [← sameReady]
-      exact congrFun (runUnits_same fuel schedule) _
-    return ⟨output, placed, links.sameExports exported, fun w _ display fuel => runs w display fuel⟩
-  else
-    throw "entry live cells differ"
+  let ⟨exports, runs⟩ ← checkExecution input output
+  return ⟨output, placed, exports, runs⟩
 
 theorem build_sound {initial input request}
     (result : { output : Program // Sound input request output })

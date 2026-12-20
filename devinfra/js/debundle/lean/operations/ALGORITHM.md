@@ -2356,6 +2356,16 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The [order-preserving constructor](Operations/OrderPreservingSplit.lean)
+checks placement, then compares linked starts and requires machine
+evidence for the scopes of the active rows. At one tick it checks the
+original first actions, including inert declarations. Equal states before
+jobs give equal results after the drain at every budget. This also supplies
+the normal-completion guarantee. The [constructor fixture](../OrderPreservingSplitTest.lean)
+uses that same comparison for source IDs 0 and 2, checks the partial state
+after an unbound read, and rejects an export redirected to another cell
+that holds 42.
+
 [Statement footprints and order](../EsmSplit/CoreJS/SplitFootprints.lean)
 depend on the plan and the syntax of each linked declaration. Both the
 [ordered split](../OrderedRegionTest.lean) and the

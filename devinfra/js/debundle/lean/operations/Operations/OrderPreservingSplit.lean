@@ -3,10 +3,12 @@ module
 public import EsmSplit.CoreJS.DeploymentPlacement
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.PrimitiveRhs
-public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.SplitFootprints
+public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.StatementSummary
 public import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.Split
+public import Operations.OrderedPlacement
 
 @[expose] public section
 
@@ -15,7 +17,39 @@ declarations. The caller supplies the original program and authored spec. -/
 
 namespace CoreJS.OrderPreservingSplit
 
-open LinkedBehavior
+open LinkedBehavior EsmSplit.Approaches.Operations
+
+inductive Guarantee where
+  | allOutcomes
+  | normalCompletion
+  deriving DecidableEq
+
+def Guarantee.Holds (requested : Guarantee) (source output : Program) : Prop :=
+  match requested with
+  | .allOutcomes => Machine.Suspending.Equivalent .allOutcomes (fun _ => True) source output
+  | .normalCompletion => Machine.Suspending.SameNormal (fun _ => True) source output
+
+/-- Check both actual links, including the first transition before inert rows
+are filtered. An ordered placement alone need not have a scope transfer. -/
+def checkExecution (source output : Program) :
+    Except String (PLift (SameExports source output ∧ Guarantee.allOutcomes.Holds source output)) := do
+  let pair ← checkProbePair source output
+  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
+    | throw "linked initial states differ"
+  let saved ← (checkOrderedPlacement pair (OrderedMachine.scheduleRows pair) ready true).mapError (·.reason)
+  let some ⟨ev⟩ := saved.machine | throw "unsupported ordered scope transfer"
+  if start : OrderedMachine.linkedStart pair = true then
+    return ⟨saved.links.sameExports, fun w _ d n =>
+      MachineCheckpoint.transfer (ev.beforeLinked pair n (fun _ => start) w d)⟩
+  else
+    throw "cannot match the first machine transition"
+
+theorem Guarantee.ofExact (requested : Guarantee) {source output : Program}
+    (runs : Guarantee.allOutcomes.Holds source output) : requested.Holds source output := by
+  cases requested with
+  | allOutcomes => exact runs
+  | normalCompletion => exact (Machine.Suspending.Equivalent.of_runs .endings
+      (worlds := fun _ => True) (p := source) (q := output) runs).1
 
 def simpleValue : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
@@ -49,7 +83,7 @@ def requestedPlacement (source : Program) (spec : EsmSplit.ModuleAssignment) : L
 def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) (output : Program) :
     Prop :=
   Places (requestedPlacement source spec) source output ∧
-    SameExports source output ∧ ScheduleEquivalent requested (fun _ => True) source output
+    SameExports source output ∧ requested.Holds source output
 
 /-- Executable statements from the single original module, in original order.
 Other source shapes are rejected by the constructor. -/
@@ -123,27 +157,14 @@ def checkedSplit (source : Program) (spec : EsmSplit.ModuleAssignment) (requeste
           bundle)) | throw "source footprints do not match the planned units"
   let output := splitProgram stmts bundle plan
   let ⟨placed⟩ ← checkPlaces (placementOf bundle spec) source output
-  let links ← checkProbePair source output
-  if exportsMatch : exportsMatchFrom links.before links.after = true then
-    have runs : ScheduleEquivalent .allOutcomes (fun _ => True) source output := by
-      intro w _ display n
-      have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
-        rw [sourceShape]
-        exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
-      exact
-        sourceRun.trans
-          (run_same (split_holds_statements (orderKept_perm kept)).1
-            (split_holds_statements (orderKept_perm kept)).2
-            (split_scopes_agree valid footprints kept) n)
-    have originalStatements : sourceStatements source = stmts := by
-      rw [sourceShape]
-      simp only [sourceStatements, body]
-      exact List.map_snd_zip (by simp)
-    return ⟨bundle, plan, output,
-        ⟨placed, links.sameExports exportsMatch, ScheduleEquivalent.of_allOutcomes requested runs⟩,
-        originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
-  else
-    throw "the split entry does not export the source's public live cells"
+  let ⟨exports, runs⟩ ← checkExecution source output
+  have originalStatements : sourceStatements source = stmts := by
+    rw [sourceShape]
+    simp only [sourceStatements, body]
+    exact List.map_snd_zip (by simp)
+  return ⟨bundle, plan, output,
+      ⟨placed, exports, requested.ofExact runs⟩,
+      originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
 
 theorem checkedSplit_sound {source spec requested} {result : Construction source spec requested}
     (_accepted : checkedSplit source spec requested = .ok result) :
