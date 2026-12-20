@@ -576,6 +576,65 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     chunks := raw.chunks
   }
 
+/-- One publication contract for the staged files, their decoder and any callback. -/
+private structure AuthoredPublication
+    {files : GraphInput} {init : GraphState} {existing : List String}
+    {facts : SelectorReadback.Facts} {enabled : Bool}
+    (guarantees : ReportSink) (authored : List (SelectorResolution.Checked files))
+    (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
+    (plan : SelectorRealization.Plan run facts enabled)
+    (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
+  requests : SelectorRealization.RequestsMatch layout tree
+  staged : SelectorRealization.Staged authored run plan tree actual
+  registered : ∀ config, guarantees.callback = some config →
+    RegistrationConfig.Selected guarantees.expected plan config actual
+
+/-- Check intent before emission and close the certificate on the staged bytes. -/
+private def verifyAuthored {ps entry}
+    {files : GraphInput} {init : GraphState} {existing : List String}
+    {facts : SelectorReadback.Facts} {enabled : Bool}
+    (guarantees : ReportSink) (authored : List (SelectorResolution.Checked files))
+    (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
+    (plan : SelectorRealization.Plan run facts enabled)
+    (initialized : GraphState.init ps entry files = .ok init) :
+    IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
+      (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
+      GraphReport guarantees plan.names.state →
+      Except String (PLift (AuthoredPublication guarantees authored layout plan tree actual ∧
+        plan.names.state.Readback guarantees.placementOnly actual))) := do
+  let names := plan.names
+  let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
+  let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.checkExecution covered.rows
+    (SelectorReadback.operations run.steps.toList) names.state)
+  let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
+    throw (IO.userError "accepted move differs from the authored binding or alias")
+  let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
+      guarantees.authored = true ∧ guarantees.placementOnly = false ∧ files.standIns = [] ∧
+      guarantees.expected = none)) from do
+    match selected : guarantees.callback with
+    | none => return ⟨by simp [selected]⟩
+    | some _ =>
+      let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
+          guarantees.placementOnly = false ∧ files.standIns = [])) |
+        throw (IO.userError "selector registration requires certified, fully lowered modules")
+      let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
+          none)) |
+        throw (IO.userError "accepted callback IDs differ from the retained selector operations")
+      return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
+  return fun tree actual read fullDecode report => do
+    let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
+    let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree actual read
+      (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
+    -- Only the full path proved the installation during physical readback.
+    let ⟨verified⟩ ← if full : files.standIns = [] then
+        pure (PLift.up ((staged.files full).readback report.matched))
+      else names.state.checkReadback read report.matched
+    return ⟨⟨requests, staged, by
+      intro config selected
+      obtain ⟨route, certified, full, pinned⟩ := permitted config selected
+      obtain ⟨v, shared⟩ := report.registered config selected
+      exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩
+
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
@@ -608,44 +667,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
-    let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
-    let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
-      (SelectorReadback.operations run.steps.toList) names.state)
-    let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
-      throw (IO.userError "accepted move differs from the authored binding or alias")
-    let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
-        guarantees.authored = true ∧ guarantees.placementOnly = false ∧ files.standIns = [] ∧
-        guarantees.expected = none)) from do
-      match selected : guarantees.callback with
-      | none => return ⟨by simp [selected]⟩
-      | some _ =>
-        let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
-            guarantees.placementOnly = false ∧ files.standIns = [])) |
-          throw (IO.userError "selector registration requires certified, fully lowered modules")
-        let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
-            none)) |
-          throw (IO.userError "accepted callback IDs differ from the retained selector operations")
-        return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
+    let verify ← verifyAuthored guarantees authored layout plan initResult.property
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
-      (fun tree actual => SelectorRealization.RequestsMatch layout tree ∧
-        SelectorRealization.Staged authored run plan tree actual ∧
-        ∀ config, guarantees.callback = some config →
-          RegistrationConfig.Selected guarantees.expected plan config actual)
-      (fun tree actual read fullDecode report => do
-        let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
-        let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
-          (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
-        -- Only the full path proved the installation during physical readback.
-        let ⟨verified⟩ ← if full : files.standIns = [] then
-            pure (PLift.up ((staged.files full).readback report.matched))
-          else names.state.checkReadback read report.matched
-        return ⟨⟨requests, staged, by
-          intro config selected
-          obtain ⟨route, certified, full, pinned⟩ := permitted config selected
-          obtain ⟨v, shared⟩ := report.registered config selected
-          exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩)
+      (AuthoredPublication guarantees authored layout plan) verify
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
