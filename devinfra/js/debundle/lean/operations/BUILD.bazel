@@ -13420,7 +13420,31 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_graph$",
         "//devinfra/js/debundle/lean/operations:operations_schedule$",
-        "//devinfra/js/debundle/lean:corejs_.*",
+        "//devinfra/js/debundle/lean:corejs_",
     ],
     targets = ["//devinfra/js/debundle/lean/operations:operations_operation_log"],
+)
+
+assert_no_deps(
+    name = "input_no_planner_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_graph$",
+        "//devinfra/js/debundle/lean/operations:operations_schedule$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_cli_args",
+        "//devinfra/js/debundle/lean/operations:operations_graph_module",
+        "//devinfra/js/debundle/lean/operations:operations_graph_replay",
+        "//devinfra/js/debundle/lean/operations:operations_selector_candidates",
+    ],
+)
+
+assert_no_deps(
+    name = "graph_no_application_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_cli_",
+        "//devinfra/js/debundle/lean/operations:operations_graph_output$",
+        "//devinfra/js/debundle/lean/operations:operations_reporting_",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_graph"],
 )
