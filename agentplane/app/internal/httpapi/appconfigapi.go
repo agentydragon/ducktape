@@ -91,7 +91,7 @@ func (h *AppConfigHandler) ListModels(_ context.Context, request *apppb.ListMode
 			response = proto.CloneOf(response)
 			for _, model := range response.Models {
 				if label, ok := labels[model.GetModel()]; ok {
-					model.DisplayName = proto.String(model.GetDisplayName() + " — " + label)
+					model.DisplayName = proto.String(model.GetDisplayName() + " · " + label)
 				}
 			}
 		}

@@ -55,7 +55,7 @@ export function modelPicker(catalog: ListModelsResponse | null, harness: Harness
     const items: PickerItem[] = [];
     for (const option of models) {
       if (!group.models.includes(option.model)) continue;
-      const label = `${option.displayName} — ${group.displayName}`;
+      const label = `${option.displayName} · ${group.displayName}`;
       labels.set(option.model, label);
       items.push({ value: option.model, label });
     }
