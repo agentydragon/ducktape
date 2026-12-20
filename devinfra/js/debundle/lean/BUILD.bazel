@@ -2053,6 +2053,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ClassOrigin.lean"],
     module_system = True,
     deps = [
+        ":corejs_guarded_property_write",
         ":corejs_move_local",
         ":corejs_reachability",
     ],
@@ -3234,14 +3235,30 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_enum_first_write",
+    srcs = ["EsmSplit/CoreJS/EnumFirstWrite.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_frame",
+        ":corejs_guarded_property_write",
+        ":corejs_ordinary_enum_admission",
+        ":corejs_property_read_footprint",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_enum_first_write_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_enum_first_write"],
+)
+
+lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
     module_system = True,
     deps = [
+        ":corejs_enum_first_write",
         ":corejs_fresh_enum",
-        ":corejs_guarded_property_write",
-        ":corejs_ordinary_enum_admission",
-        ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
 )
