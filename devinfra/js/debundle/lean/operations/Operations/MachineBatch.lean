@@ -178,7 +178,10 @@ private def withInputs? (check : One ps s) (left inputs right peers : List Prepa
     grind only)
   let start ← complete? s (units inputs)
   let keep := fun r => r = row.unit.id+1 ∨ r ∈ inputs.map (fun i => i.unit.id+1)
-  let swap ← replay? ps start.next (left ++ right) peers row.unit keep
+  let swap ← replay? ps start.next (left ++ right) peers row.unit keep <|> (do
+    let hidden ← observerClosure? start.next (row.unit.id+1)
+    guard (!hidden.isEmpty)
+    replay? ps start.next (left ++ right) peers row.unit (fun r => keep r ∨ r ∈ hidden))
   return ⟨max move.ticks (max start.threshold swap.ticks),by
     intro w hw d n enough tail
     have a := move.runs w hw d n (by omega) (units right ++ units peers ++ row.unit :: tail)
@@ -298,6 +301,21 @@ private def checkMove (direct : One ps s) : Nat → One ps s
   | depth+1 => fun pre peers row scope =>
     direct pre peers row scope <|> postpone? (checkMove direct depth) pre peers row scope
 
+/-- The requested row need not be a local declaration. In the target
+order, prove that all its peers can advance back over it, one by one. -/
+private def eitherSide (check : One ps s) : One ps s := fun pre peers row scope => do
+  if let some h := check pre peers row scope then return h
+  let back ← groupMove? check pre [row] peers (by
+    intro u mem
+    apply scope
+    simp only [List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at mem ⊢
+    grind only)
+  return ⟨back.ticks,by
+    intro w hw d n enough tail
+    have h := back.runs w hw d n enough tail
+    simp only [units,List.map_cons,List.map_nil,List.append_assoc,List.cons_append,List.nil_append] at h ⊢
+    exact h.symm⟩
+
 /-- Pick each requested row out of the unplaced suffix. The prefix is
 retained in both runs, even when a statement there might stop. -/
 private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
@@ -323,7 +341,7 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     let direct : One ps s := fun pre peers row h =>
       move? work ps s root incoming pre peers row.unit (fun u mem => h u (List.mem_append_left _ mem))
     let usingInputs : One ps s := fun a b x h => direct a b x h <|> inputs? direct a b x h
-    let checked ← checkMove usingInputs 2 pre move.crossed move.pivot (by
+    let checked ← eitherSide (checkMove usingInputs 7) pre move.crossed move.pivot (by
       intro u mem
       apply scope
       rw [move.split]

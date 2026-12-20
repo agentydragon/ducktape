@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineLiteralBudget
 public import Operations.MachinePathRecord
 
 public section
@@ -198,6 +199,10 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
       return ⟨.obj a,record away reg made fields⟩
     | _ => none
   | e => do
+    if let some x := MachineLiteralBudget.plain? s e then
+      let read : MachinePathRecord.Input keep s env e :=
+        ⟨x.cost,x.value,fun t _ => x.run t env⟩
+      return ⟨x.value,leaf reg read⟩
     let some read := MachinePathRecord.input? keep s env e | none
     return ⟨read.value,leaf reg read⟩
 termination_by e => sizeOf e

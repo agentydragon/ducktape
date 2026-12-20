@@ -2021,7 +2021,11 @@ variant that exposes the temporal dead zone at six ticks.
 
 [Linked pivot evidence](Operations/Schedule.lean) keeps the machine
 family whenever one was checked, including at weaker reported levels.
-A script alone carries no such proof. For an unresolved import, a private
+Otherwise the checker requires a machine observation at the reported
+level. For example, a script moving a private declaration past a throw
+must account for the thrown value and any visible effects. The structural
+check still selects a candidate and explains its refusals. Success there
+without a matching machine proof now refuses the exchange. For an unresolved import, a private
 throw or the supported WeakMap exchange, check a single swap at the
 start of the schedule before trying the linked pivot rule. Compare
 the actual target rows and their captures, the suffix and export cells.
@@ -2341,7 +2345,7 @@ A reference in an earlier closure can prevent that isolation. Try
 postponing the closure until after the exchange in both orders. Check
 each postponement as a move in its own right, including completion of
 the closure declaration. Then check the original move with the closure
-in the common suffix. Look through at most two such detours. This
+in the common suffix. Look through at most seven such detours. This
 allows `var first = () => last()` before `var last = () => 3` when
 the intervening code cannot reach `first`. Calling `first()` there
 prevents postponement, whether the declaration of `first` is in the
@@ -2370,6 +2374,26 @@ now protects the input regions as well as the destination. In
 [the test](Operations/ReachedFieldsTest.lean), an independent call
 cannot change the projected property. The write `seed.value = 5`
 reaches the protected region and prevents the move.
+
+When the requested row cannot move by a declaration rule, try
+the reverse order. For `var first = 2; var second = 3; report(1)`,
+start from the candidate with the call first. Advance each declaration
+over the call, preserving their order and checking the prefix reached
+by each move. The inverse gives the requested observation. With
+`report(second)` instead, the second declaration fails isolation.
+
+A regular expression literal such as `/a/g` allocates in the
+declaration's own region. Use the [literal budget](Operations/MachineLiteralBudget.lean)
+for that allocation and binding write. For a nested record containing
+`!0`, use the same module's closed unary operand proof at the reached
+store, including both additional machine transitions. In both cases
+a call that reads the destination still prevents the move.
+
+If a hoisted reader observes a destination such as `saved` in
+`var saved = make`, follow the incoming references in the store
+reached after initializing `make`. Protect these observers together
+with the source and destination during replay. Calling the reader
+between the two declarations breaks the isolation check.
 
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
