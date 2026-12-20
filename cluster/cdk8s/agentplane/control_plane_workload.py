@@ -141,7 +141,7 @@ def _add_dispatcher_workload(
     return workload
 
 
-class RunnerGateway(Construct):
+class ControlPlane(Construct):
     """The Dispatcher listener and its narrow Sessions client SVID."""
 
     def __init__(
@@ -165,7 +165,7 @@ class RunnerGateway(Construct):
     ) -> None:
         super().__init__(scope, id)
         if not dispatcher_callers:
-            raise ValueError("Runner Gateway needs explicit Dispatcher caller grants")
+            raise ValueError("Control Plane needs explicit Dispatcher caller grants")
 
         namespace = env.namespace
         self.env = env
@@ -381,7 +381,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         if actions.session_dispatcher_delegation_enabled(env)
         else None
     )
-    RunnerGateway(
+    ControlPlane(
         chart,
         "runner-gateway",
         env,

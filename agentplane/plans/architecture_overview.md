@@ -111,7 +111,7 @@ exploration (#10990, closed after this section absorbed it).
 
 - **Workload objects.** The Sandbox Controller creates a Pod or KubeVirt VM, the state and workspace
   PVCs, the launch ConfigMap and the ServiceAccount for each Sandbox (`environments/`). Lifecycle
-  calls use `environments:8082`; HarnessHost and Executor use `runtime-gateway:8082`.
+  calls use `sessions:8080`; HarnessHost and Executor use `runtime-gateway:8082`.
   Both dial the Runtime at its Pod IP; the code creates no per-Sandbox control Service or EndpointSlice and publishes no
   connection Lease. Existing route objects, if present, remain owned by the Sandbox for normal
   garbage collection. These workloads need

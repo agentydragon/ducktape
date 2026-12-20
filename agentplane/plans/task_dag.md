@@ -732,7 +732,7 @@ clients. Verify replacements through workload CLI and external MCP with the app 
 denied and revoked access, replaced incarnations, and lost replies. Then remove the broker's tool
 settings and grants used exclusively by the retired broker. Preserve historical Action receipts,
 required inbox grants and the service roles used by replacement Actions. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
-[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/runner_gateway_workload.py)
+[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/control_plane_workload.py)
 [History roles](../../cluster/cdk8s/agentplane/history_service.py)
 
 Exit with a reviewed common contract and an explicit decision on each remaining legacy workflow.

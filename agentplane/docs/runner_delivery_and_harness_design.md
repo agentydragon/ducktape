@@ -17,7 +17,7 @@ and native-identity alternatives below remain proposals.
   authorizes hosted Session mutations. Each replica watches Runtime assignments and
   forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
   admission and journals commands. See the [Gateway contract](../environments/runtimegateway/SPEC.md).
-  Environments still handles lifecycle and diagnostics at `environments:8082`.
+  Environments still handles lifecycle and diagnostics at `sessions:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
   [Reattachment](../session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and

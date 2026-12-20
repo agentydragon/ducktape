@@ -176,7 +176,7 @@ The recipient may request a longer interval, but cannot lower an operator-set mi
 A cron tick is a Notifications-owned source event with schedule provenance. It does not send as
 the operator, the receiving workload or an invented Action request. Notice submission uses
 Notifications' service SVID and its existing narrow Dispatcher service grant
-([deployment](../../cluster/cdk8s/agentplane/runner_gateway_workload.py)); it still targets the recorded
+([deployment](../../cluster/cdk8s/agentplane/control_plane_workload.py)); it still targets the recorded
 Session and exact environment UID. Source provenance is not an execution Identity or permission.
 
 Dispatcher Identity creation requires a live `bind_session` grant and permits native placement only;

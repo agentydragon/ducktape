@@ -122,6 +122,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler_workload,
     command_sandbox,
+    control_plane_workload,
     docs,
     egress,
     environment_firecracker,
@@ -138,7 +139,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runner_gateway,
-    runner_gateway_workload,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
@@ -713,8 +713,8 @@ def add_backend_services(
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
     environment_database_url = Database.ENVIRONMENTS.url(chart, namespace=env.namespace)
-    runner_gateway_workload.add_service(chart, env)
-    runner_gateway_workload.RunnerGateway(
+    control_plane_workload.add_service(chart, env)
+    control_plane_workload.ControlPlane(
         chart,
         "sessions",
         env,

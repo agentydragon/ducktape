@@ -793,7 +793,7 @@ cluster credentials.
 **Staging after the [handoff](control_plane_rollout.md).** Two deployments serve this path:
 
 - [Sessions](../session_dispatcher/README.md) serves Dispatcher (`sessions:8080`) and
-  [EnvironmentService](../environments/README.md) (`environments:8082`) on the same replicas.
+  [EnvironmentService](../environments/README.md) (`sessions:8080`) on the same replicas.
   Dispatcher persists Sessions, placement, inboxes and queued commands in `session_dispatcher`.
   A delivery worker resolves placement under a lease and requests automatic wakes through
   EnvironmentService. The same database holds templates, desired compute and volume
@@ -1886,7 +1886,7 @@ These are configured trust relationships, not a live cluster audit.
   Grants cover specific Session command and receipt methods, Environment list/get/watch/resume
   and History reads. For `SubmitInput`, Dispatcher independently checks the Identity's right
   to the Session. An Action decision supplies no additional Session rights on this path.
-  [Dispatcher methods](../../cluster/cdk8s/agentplane/runner_gateway_workload.py) · [Environment methods](../../cluster/cdk8s/agentplane/sandbox_controller.py) · [History methods](../../cluster/cdk8s/agentplane/history_service.py)
+  [Dispatcher methods](../../cluster/cdk8s/agentplane/control_plane_workload.py) · [Environment methods](../../cluster/cdk8s/agentplane/sandbox_controller.py) · [History methods](../../cluster/cdk8s/agentplane/history_service.py)
 
 For example, an MCP caller can submit a Session Action. The edge vouches for the Connection
 to Actions. Later, Actions vouches for the accepted request to Dispatcher, even if the MCP
