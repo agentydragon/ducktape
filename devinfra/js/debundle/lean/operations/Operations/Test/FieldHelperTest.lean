@@ -2,6 +2,7 @@ module
 
 import EsmSplit.CoreJS.Machine.Machine
 import Operations.Discover
+import Operations.Graph
 import Operations.Machine.ReadArgument
 import Operations.Machine.ArgumentFrame
 import Operations.RotationObservation

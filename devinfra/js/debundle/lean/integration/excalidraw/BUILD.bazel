@@ -490,6 +490,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/operations:operations_deployment",
         "//devinfra/js/debundle/lean/operations:operations_discover",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_reference",
     ],
