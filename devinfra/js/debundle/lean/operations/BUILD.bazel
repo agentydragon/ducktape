@@ -2802,6 +2802,7 @@ lean_library(
         ":operations_joint_decision",
         ":operations_linked_exchange",
         ":operations_linked_pivot_placement",
+        ":operations_machine_batch",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_literal_script",
@@ -12165,6 +12166,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_host_rotation",
+        ":operations_machine_batch",
         ":operations_machine_private_reset",
         ":operations_record_rotation",
         ":operations_startup_transfer",
@@ -13754,4 +13756,23 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadArgument.statement_effect",
     ],
     deps = [":operations_machine_argument_frame"],
+)
+
+lean_library(
+    name = "operations_machine_batch",
+    testonly = False,
+    srcs = ["Operations/MachineBatch.lean"],
+    module_system = True,
+    deps = [":operations_rotation_observation"],
+)
+
+lean_proof_test(
+    name = "machine_batch_axioms_test",
+    modules = ["Operations.MachineBatch"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostRotation.SameAt.append",
+        "EsmSplit.Approaches.Operations.HostRotation.batch?",
+        "EsmSplit.Approaches.Operations.HostRotation.advance",
+    ],
+    deps = [":operations_machine_batch"],
 )
