@@ -145,12 +145,13 @@ structure Declaration (ps : List HostPromise) (s : State World.probe) (u : Linke
     CoreJS.inRegion u.id (Machine.execStmt n u.env u.stmt) (linkState w d s) =
       .ok .normal (linkState w d next)
 
-def check? (ps : List HostPromise) (s : State World.probe) : (u : LinkedUnit) → Option (Declaration ps s u)
+def publish? (ps : List HostPromise) (s : State World.probe)
+    (check : ∀ t env e, Option (Allocation ps t env e)) : (u : LinkedUnit) → Option (Declaration ps s u)
   | (id, .decl kind x e, env) => do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
-    let h ← direct? ps {s with region := id+1} env e <|> record? ps {s with region := id+1} env e
+    let h ← check {s with region := id+1} env e
     let ⟨_,written⟩ ← MachineObject.publish? h.next kind env x dest h.addr bound
     return ⟨h.cost+4, {h.next.assign dest (.obj h.addr) with region := 0},by
       intro w hw
@@ -167,6 +168,9 @@ def check? (ps : List HostPromise) (s : State World.probe) : (u : LinkedUnit) �
       simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, ran]
       rfl⟩
   | _ => none
+
+def check? (ps : List HostPromise) (s : State World.probe) : (u : LinkedUnit) → Option (Declaration ps s u) :=
+  publish? ps s fun t env e => direct? ps t env e <|> record? ps t env e
 
 end EsmSplit.Approaches.Operations.MachineCollection
 

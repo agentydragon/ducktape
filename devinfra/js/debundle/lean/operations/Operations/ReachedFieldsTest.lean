@@ -181,6 +181,8 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  insertion ("console.log('before'); const options = Object.freeze({ enabled: true, mode: 'basic' }); " ++
+    "export { options };") [1] [.intrinsic .objectFreeze]
   let collections := "!(function () { console.log('prologue'); })(); " ++
     "var WM = new WeakMap(); var M = new Map(); var S = new Set(); var WS = new WeakSet(); " ++
     "export { WM, M, S, WS };"
