@@ -96,7 +96,9 @@ class RuntimeGateway(Construct):
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
         runtimes = environment_sandbox.pods(namespace)
-        clients = [runner_gateway.sessions_service(namespace).pods, environments.pods]
+        clients = [runner_gateway.sessions_service(namespace).pods]
+        if not env.embed_environment_controller:
+            clients.append(environments.pods)
         if env.central_sampler is not None:
             clients.append(central_sampler.pods(namespace))
         for client in clients:
@@ -118,7 +120,7 @@ class RuntimeGateway(Construct):
             egress=[cilium.dns_egress(), environments.egress(), EgressRule.to_endpoints(runtimes.cilium, runtime_port)],
         )
         for target, pods, port in [
-            ("assignments", environments.pods, environments.pod_port),
+            *([] if env.embed_environment_controller else [("assignments", environments.pods, environments.pod_port)]),
             ("runtime", runtimes, runtime_port),
         ]:
             NetworkPolicy(

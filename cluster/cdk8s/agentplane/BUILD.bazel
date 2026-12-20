@@ -1032,29 +1032,6 @@ py_library(
 )
 
 py_library(
-    name = "environment_shadow",
-    srcs = ["environment_shadow.py"],
-    deps = [
-        ":database",
-        ":environment",
-        ":service_database",
-        "//agentplane/session_dispatcher:config_pb2",
-        "//cluster/cdk8s:api_resource",
-        "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:config_format",
-        "//cluster/cdk8s:pod_policy",
-        "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s:settings_file",
-        "//cluster/cdk8s/gitlab:image_automation",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-        "@pypi//protobuf",
-    ],
-)
-
-py_library(
     name = "staging",
     srcs = ["staging.py"],
     visibility = [
@@ -1079,7 +1056,6 @@ py_library(
         ":environment",
         ":environment_firecracker",
         ":environment_sandbox",
-        ":environment_shadow",
         ":environment_vm",
         ":generation",
         ":history_service",

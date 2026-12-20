@@ -20,7 +20,6 @@ from cluster.cdk8s.agentplane import (
     history_service,
     notifications,
     runner_gateway,
-    sandbox_controller,
     staging,
 )
 from cluster.cdk8s.agentplane.service_database import Database
@@ -84,7 +83,7 @@ def test_only_management_replicas_receive_record_database_credentials(staging_ma
             secrets.update(source.get("secretRef", {}).get("name") for source in container.get("envFrom", []))
         if Database.ENVIRONMENTS.secret_name in secrets:
             consumers.add(deployment["metadata"]["name"])
-    assert consumers == {sandbox_controller.NAME, runner_gateway.NAME}
+    assert consumers == {runner_gateway.NAME}
 
 
 def test_app_environment_management_authority(staging_manifests: list[dict[str, Any]]) -> None:

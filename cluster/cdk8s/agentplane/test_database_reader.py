@@ -54,34 +54,12 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
 def test_shadow_access(staging_manifests: list[dict[str, Any]]) -> None:
     cluster = find_resource(staging_manifests, "Cluster", "postgres")
     login = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == SHADOW_ROLE)
-    assert login["login"]
-    assert not login.get("inRoles")
-    assert login["passwordSecret"]["name"] == role_secret_name(SHADOW_ROLE)
+    assert not login.get("login")
+    assert "passwordSecret" not in login
     job = find_resource(staging_manifests, "Job", "database-reader-grants-environments-environment-shadow")
     script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
-    assert grant_sql(("sandbox_record", "runtime_assignment", "environment_template"), role=SHADOW_ROLE) in script
-    role = find_resource(staging_manifests, "Role", "environment-shadow")
-    assert {(resource, verb) for rule in role["rules"] for resource in rule["resources"] for verb in rule["verbs"]} == {
-        ("pods", "get"),
-        ("pods", "list"),
-        ("persistentvolumeclaims", "get"),
-        ("virtualmachines", "get"),
-        ("virtualmachineinstances", "get"),
-    }
-
-
-def test_shadow_isolated_from_serving_dispatcher(staging_manifests: list[dict[str, Any]]) -> None:
-    pod = find_resource(staging_manifests, "Deployment", "environment-shadow")["spec"]["template"]
-    assert pod["spec"]["serviceAccountName"] == "environment-shadow"
-    sessions = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
-    assert pod["spec"]["imagePullSecrets"] == sessions["imagePullSecrets"]
-    container = one(pod["spec"]["containers"])
-    assert container["args"] == ["--environment-shadow-only"]
-    assert [e["valueFrom"]["secretKeyRef"] for e in container["env"] if "valueFrom" in e] == [
-        {"name": role_secret_name(SHADOW_ROLE), "key": "uri"}
-    ]
-    service = find_resource(staging_manifests, "Service", "sessions")
-    assert not service["spec"]["selector"].items() <= pod["metadata"]["labels"].items()
+    assert grant_sql((), role=SHADOW_ROLE) in script
+    assert not any(doc["metadata"]["name"] == "environment-shadow" for doc in staging_manifests)
 
 
 def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -> None:

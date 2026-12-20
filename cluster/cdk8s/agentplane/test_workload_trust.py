@@ -194,7 +194,7 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
         (runner_gateway.NAME, mounted_settings.sessions, GATEWAY_SESSIONS_URI),
-        ("environments", mounted_settings.environments, SANDBOX_CONTROLLER_URI),
+        (runner_gateway.NAME, mounted_settings.environments, SANDBOX_CONTROLLER_URI),
     ],
 )
 def test_service_reaches_policy_service_as_itself(
