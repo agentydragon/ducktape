@@ -314,6 +314,10 @@ def literalSplit? (parts : Array GraphPart) : Option LiteralWriterRoute.Request 
   let [a,b] := part.modules | none
   part.literalRequest? (if a.name == part.file.name then b else a)
 
+theorem GraphState.checked_program (state : GraphState) :
+    state.checked.program = ⟨state.entry, state.parts.toList.flatMap (·.modules)⟩ := by
+  simp only [checked, together]
+
 theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
   simp [GraphState.checked]
 
@@ -1019,6 +1023,10 @@ private def evaluationUnits (p : Program) : List Nat :=
 /-- The evaluation order of the current input units, before model-only template setup. -/
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
+
+theorem GraphState.startupUnits_checked (state : GraphState) :
+    state.startupUnits = state.checked.program.loaded.flatMap (fun m => m.body.map Prod.fst) := by
+  simp only [startupUnits, evaluationUnits, checked]
 
 /-- Keep the compatibility spelling's child positions on planning errors only. -/
 private def batchRefusal (order : BatchOrder) (selected : List (List GraphUnitId)) (kind : RefusalKind)

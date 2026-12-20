@@ -1,7 +1,7 @@
 module
 
 public import Operations.Common.Next
-import all Operations.Graph
+import Operations.Graph
 
 namespace EsmSplit.Approaches.Operations.CommonNext
 
@@ -13,6 +13,6 @@ public theorem Step.checked {s moves parts q} (step : Step s moves parts q) :
     LinkedInput.installTemplates step.next.checked.program step.next.templates = .ok step.next.layout.installed ∧
     PlacementIntent.Realizes step.next.before step.next.widths step.next.layout.moves step.next.checked.program := by
   rw [step.target]
-  simpa only [GraphState.checked, GraphState.together] using And.intro step.installed step.placed
+  simpa only [GraphState.checked_program] using And.intro step.installed step.placed
 
 end EsmSplit.Approaches.Operations.CommonNext

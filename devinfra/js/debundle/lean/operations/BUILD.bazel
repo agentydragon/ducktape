@@ -7,7 +7,6 @@ load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":materialize.bzl", "lean_debundle")
-load(":proof_with_private_imports.bzl", "proof_module_test_lib")
 
 package(
     default_testonly = True,
@@ -13181,11 +13180,11 @@ lean_proof_test(
     deps = [":operations_preferred_choice"],
 )
 
-proof_module_test_lib(
+lean_library(
     name = "operations_preferred_branch_proof",
     testonly = True,
-    src = "Operations/PreferredBranchProof.lean",
-    module = "Operations.PreferredBranchProof",
+    srcs = ["Operations/PreferredBranchProof.lean"],
+    module_system = True,
     deps = [
         ":operations_batch_selection",
         ":operations_graph",
@@ -13214,11 +13213,11 @@ lean_library(
     ],
 )
 
-proof_module_test_lib(
+lean_library(
     name = "operations_stage_choice_proof",
     testonly = True,
-    src = "Operations/StageChoiceProof.lean",
-    module = "Operations.StageChoiceProof",
+    srcs = ["Operations/StageChoiceProof.lean"],
+    module_system = True,
     deps = [
         ":operations_graph_trace",
         ":operations_preferred_branch_proof",
@@ -13393,11 +13392,11 @@ executable_test(
     ],
 )
 
-proof_module_test_lib(
+lean_library(
     name = "operations_common_next_facts",
     testonly = True,
-    src = "Operations/Common/NextFacts.lean",
-    module = "Operations.Common.NextFacts",
+    srcs = ["Operations/Common/NextFacts.lean"],
+    module_system = True,
     deps = [
         ":operations_common_next",
         ":operations_graph",
