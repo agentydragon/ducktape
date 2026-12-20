@@ -33,7 +33,7 @@ private def deployment : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let request := Operation.move ⟨entry, "early.mjs", [0,3], .exact []⟩
   let moved ← IO.ofExcept ((graph.apply request []).mapError (·.reason))
-  let .behavioral .upToStop _ (.machine saved) := moved.layout.proof
+  let .behavioral .allOutcomes _ (.machine saved) := moved.layout.proof
     | throw (IO.userError "expected the two-read deployment script")
   have _installed := saved.run
   let d : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
@@ -51,21 +51,18 @@ private def sequence : IO Unit := do
   let p := program [init, (1,r), (2,r), obj]
   let q := program [init, obj, (1,r), (2,r)]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some first) (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict none (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
   checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
-  let .error raw := MachineExchange.checkStepsFor
-      (LinkedExchange.step? pair.before.ready) work.left work.right steps
-    | throw (IO.userError "object sequence no longer needs weak placement")
-  unless raw.reason == first.get.reason do
-    throw (IO.userError "changed the object verdict or its first refusal")
+  let some ⟨runs⟩ := Compose.compare? pair.before.ready work.left work.right
+    | throw (IO.userError "lost composed record proof")
+  have _ := runs World.probe trivial [] 0
   let other := (2,Stmt.expr (.var "box"))
   let bad ← IO.ofExcept (checkProbePair (program [init,(1,r),other,obj]) (program [init,obj,(1,r),other]))
   if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized object")
-  unless verdict.strength == .upToStop && steps == some [2,1] do
+  unless verdict.strength == .allOutcomes && steps == some [2,1] do
     throw (IO.userError "unexpected two-read script")
   for n in [0,4] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
@@ -101,7 +98,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .upToStop && (plan.checkedFor? pair).isSome do
+  unless verdict.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "box" 12

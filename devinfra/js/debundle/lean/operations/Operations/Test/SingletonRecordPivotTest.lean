@@ -27,21 +27,18 @@ public def main : IO Unit := do
   let p := program [init, read, obj]
   let q := program [init, obj, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .upToStop && (plan.checkedFor? pair).isSome do
+  unless verdict.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless steps == some [1] do throw (IO.userError "expected the singleton record script")
-  let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
-  let .error exact := MachineExchange.checkStepsFor
-      (LinkedExchange.step? pair.before.ready) work.left work.right steps
-    | throw (IO.userError "singleton record no longer needs weak placement")
-  unless exact.reason == firstFailure.get.reason do
-    throw (IO.userError "changed the singleton record verdict or its first refusal")
+  let some ⟨runs⟩ := Compose.compare? pair.before.ready work.left work.right
+    | throw (IO.userError "lost composed record proof")
+  have _ := runs World.probe trivial [] 0
   let stale := some [0]
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
       (MachineRoute.before? [] pair.before pair.after 0 none).isSome then
