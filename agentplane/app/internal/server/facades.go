@@ -59,13 +59,13 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
 			timeout:       c.SessionDispatcherRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls())},
-			registrations: []facade.Registration{registerDispatcher},
+			registrations: []facade.Registration{withConnect(registerDispatcher)},
 		},
 		{
 			name: "Environment Service", upstream: &streams.EnvironmentHTTP, target: env.GetTarget(),
 			timeout:       c.EnvironmentServiceRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(env.GetTls())},
-			registrations: []facade.Registration{environmentpb.RegisterEnvironmentServiceHandlerFromEndpoint},
+			registrations: []facade.Registration{withConnect(registerEnvironments)},
 		},
 		{
 			name: "Policy Service", upstream: &streams.PolicyHTTP, target: s.GetPolicyServiceTarget(),
@@ -111,20 +111,42 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 }
 
 // Share the gateway's App SVID, unary deadline and connection between both browser transports.
-// Only the explicitly registered procedure is available over Connect.
-func registerDispatcher(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
-	conn, err := grpc.NewClient(target, opts...)
-	if err != nil {
-		return err
+func withConnect(register func(context.Context, *runtime.ServeMux, grpc.ClientConnInterface) error) facade.Registration {
+	return func(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
+		conn, err := grpc.NewClient(target, opts...)
+		if err != nil {
+			return err
+		}
+		context.AfterFunc(ctx, func() { _ = conn.Close() })
+		return register(ctx, mux, conn)
 	}
-	context.AfterFunc(ctx, func() { _ = conn.Close() })
+}
+
+func registerDispatcher(ctx context.Context, mux *runtime.ServeMux, conn grpc.ClientConnInterface) error {
 	client := dispatcherpb.NewSessionDispatcherClient(conn)
 	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(ctx, mux, client); err != nil {
 		return err
 	}
-	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
-	handler := httpapi.ConnectUnary(procedure, func(ctx context.Context, req *dispatcherpb.ListSessionDispatchesRequest) (*dispatcherpb.ListSessionDispatchesResponse, error) {
-		return client.ListSessionDispatches(ctx, req)
+	return registerUnary(mux, dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName, client.ListSessionDispatches)
+}
+
+func registerEnvironments(ctx context.Context, mux *runtime.ServeMux, conn grpc.ClientConnInterface) error {
+	client := environmentpb.NewEnvironmentServiceClient(conn)
+	if err := environmentpb.RegisterEnvironmentServiceHandlerClient(ctx, mux, client); err != nil {
+		return err
+	}
+	if err := registerUnary(mux, environmentpb.EnvironmentService_ListVolumes_FullMethodName, client.ListVolumes); err != nil {
+		return err
+	}
+	if err := registerUnary(mux, environmentpb.EnvironmentService_CreateVolume_FullMethodName, client.CreateVolume); err != nil {
+		return err
+	}
+	return registerUnary(mux, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, client.DeleteVolume)
+}
+
+func registerUnary[Req, Res any](mux *runtime.ServeMux, procedure string, call func(context.Context, *Req, ...grpc.CallOption) (*Res, error)) error {
+	handler := httpapi.ConnectUnary(procedure, func(ctx context.Context, req *Req) (*Res, error) {
+		return call(ctx, req)
 	})
 	return mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
 		handler.ServeHTTP(w, r)

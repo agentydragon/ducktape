@@ -75,7 +75,11 @@ func (p *HandlerUpstream) ForwardHTTP(
 		forwarded.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	forwarded.Header.Set("Accept-Encoding", "identity")
-	p.handler.ServeHTTP(newFacadeResponseWriter(w), forwarded)
+	response := newFacadeResponseWriter(w)
+	p.handler.ServeHTTP(response, forwarded)
+	// A zero-byte protobuf reply can return without calling Write or WriteHeader.
+	// Commit its filtered headers just as net/http commits an implicit 200 on return.
+	response.WriteHeader(http.StatusOK)
 	return nil
 }
 

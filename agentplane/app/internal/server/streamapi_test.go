@@ -325,7 +325,12 @@ func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 		{http.MethodGet, "/upstream/history/internal", http.StatusNotFound},
 		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
 		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
-		// A valid bearer token can watch Environments, but resource reads require a browser session.
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_GetVolume_FullMethodName, http.StatusNotFound},
+		{http.MethodGet, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusNotFound},
+		// A valid bearer token can watch Environments, but volume management requires a browser session.
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_CreateVolume_FullMethodName, http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_DeleteVolume_FullMethodName, http.StatusForbidden},
 		{http.MethodGet, "/upstream/environments/v1/volumes", http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments/v1/volumes", http.StatusForbidden},
 		{http.MethodDelete, "/upstream/environments/v1/volumes/volume-uid", http.StatusForbidden},

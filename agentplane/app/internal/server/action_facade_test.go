@@ -430,11 +430,20 @@ func TestDispatcherConnectSharesGatewayCredentialsAndDeadline(t *testing.T) {
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTls: tls}).DispatcherHTTP
 	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
-	body, err := proto.Marshal(&dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
+	response := forwardConnect(t, upstream, "/upstream/dispatcher", procedure, &dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
+	var page dispatcherpb.ListSessionDispatchesResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
+		t.Fatalf("page: %v, %v", &page, err)
+	}
+}
+
+func forwardConnect(t *testing.T, upstream streamhttp.Upstream, prefix, procedure string, message proto.Message) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := proto.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/upstream/dispatcher"+procedure, bytes.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, prefix+procedure, bytes.NewReader(body))
 	request.Header.Set("Content-Type", "application/proto")
 	request.Header.Set("Connect-Protocol-Version", "1")
 	request.Header.Set("Authorization", "Bearer browser-credential")
@@ -446,9 +455,49 @@ func TestDispatcherConnectSharesGatewayCredentialsAndDeadline(t *testing.T) {
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/proto" || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("Connect response: %d %v %s", response.Code, response.Header(), response.Body)
 	}
-	var page dispatcherpb.ListSessionDispatchesResponse
-	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
+	return response
+}
+
+func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *environmentpb.ListVolumesRequest) (*environmentpb.ListVolumesResponse, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	if err != nil || peer != peertls.AppURI || len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
+		return nil, status.Error(codes.Unauthenticated, "expected only the App SVID")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, status.Error(codes.Internal, "missing unary deadline")
+	}
+	if req.GetAfterUid() != "cursor" {
+		return nil, status.Error(codes.InvalidArgument, "unexpected volume cursor")
+	}
+	return &environmentpb.ListVolumesResponse{NextAfterUid: "next"}, nil
+}
+
+func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.Volume, error) {
+	return &environmentpb.Volume{Request: req, ClaimUid: "pinned"}, nil
+}
+
+func TestVolumeConnectSharesGatewayCredentialsAndDeadline(t *testing.T) {
+	service := &generatedEnvironmentService{}
+	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
+	const prefix = "/upstream/environments"
+	response := forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_ListVolumes_FullMethodName, &environmentpb.ListVolumesRequest{AfterUid: "cursor"})
+	var page environmentpb.ListVolumesResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextAfterUid() != "next" {
 		t.Fatalf("page: %v, %v", &page, err)
+	}
+	req := &environmentpb.CreateVolumeRequest{Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", StorageClass: "ssd", Layout: "DirectoryTree"}
+	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateVolume_FullMethodName, req)
+	var volume environmentpb.Volume
+	if err := proto.Unmarshal(response.Body.Bytes(), &volume); err != nil || !proto.Equal(volume.GetRequest(), req) || volume.GetClaimUid() != "pinned" {
+		t.Fatalf("volume: %v, %v", &volume, err)
+	}
+	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, &environmentpb.DeleteVolumeRequest{Uid: req.GetUid()})
+	if service.deletedVolume != req.GetUid() || response.Body.Len() != 0 {
+		t.Fatalf("deleted %q, body = %q", service.deletedVolume, response.Body)
 	}
 }
 

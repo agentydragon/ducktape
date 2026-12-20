@@ -78,6 +78,21 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		server.RegisterRawRoute(method+" /upstream/actions/{path...}", actions, true)
 		server.RegisterRawRoute(method+" /upstream/connections/{path...}", connections, true)
 	}
+	// Keep the shared v1 route filter intact. Only these Connect procedures accept browser POSTs.
+	for _, procedure := range []string{
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
+	} {
+		server.RegisterRawRoute("POST /upstream/environments"+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if dependencies.EnvironmentHTTP == nil {
+				httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment Service is not configured")
+				return
+			}
+			request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
+			routes.appSVIDFacade(w, request, dependencies.EnvironmentHTTP)
+		}), true)
+	}
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
 	}
