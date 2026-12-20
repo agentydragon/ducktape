@@ -53,6 +53,9 @@ flowchart LR
         runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
+        threads[Authored Threads · not yet deployed]
+        threads -->|Identity and workload checks| policy
+        threads --> threaddb[(Threads PostgreSQL)]
         notif[GitHub Observer TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
         docsserver[Static docs server: HTTP 8080 and TLS 8443]
@@ -663,6 +666,20 @@ the browser cannot choose a destination. Instrumented backend services export OT
 Alloy. Runners use an unauthenticated local gRPC route in their egress sidecar; VM guests use the
 launcher relay at the guest gateway. Both relays forward to Alloy, and the sidecar and relay export
 their own traces directly there as well.
+
+## Authored Threads
+
+The [Thread service](../thread_service/README.md) is available as a binary. These are its
+admission paths; deployment and browser wiring are pending.
+
+```mermaid
+flowchart LR
+    operator[App SVID] -->|gRPC| threads[ThreadService]
+    agent[Workload SVID] -->|gRPC| threads
+    delegated[Actions SVID] -->|gRPC with effective Identity| threads
+    threads -->|gRPC| policy[PolicyService]
+    threads --> db[(Threads PostgreSQL)]
+```
 
 ## History and browser sync
 

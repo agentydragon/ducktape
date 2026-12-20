@@ -1,0 +1,134 @@
+package rpc
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	pgtest "github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+var database *pgtest.Database
+
+func TestMain(m *testing.M) { os.Exit(pgtest.RunIntegrationTests(m.Run, migrations.Up, &database)) }
+
+type identities map[string]string
+
+// Supply a fixed workload at the resolver boundary. Service callers still use mTLS.
+type workload struct{}
+
+func (workload) ResolveSubject(context.Context) (auth.Subject, error) {
+	return auth.IdentityPrincipal{Identity: auth.Identity{Name: "coder", UID: "uid"}}, nil
+}
+
+func (i identities) GetIdentityUID(_ context.Context, name string) (string, bool, error) {
+	v, ok := i[name]
+	return v, ok, nil
+}
+
+func TestAuthoredThread(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	db, err := postgres.Open(ctx, database.URL, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	methods, err := Methods(workload{}, identities{"coder": "uid", "other": "uid2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range grpcmethods.Of(pb.ThreadService_ServiceDesc) {
+		if _, ok := methods[method.Name]; !ok {
+			t.Fatalf("missing policy for %s", method.Name)
+		}
+	}
+	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
+		pb.RegisterThreadServiceServer(g, &Service{Store: store.Store{DB: db}, Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
+	}, peertls.AppURI, peertls.ActionsURI)
+	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
+	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	agent := &identitypb.Identity{Name: "coder", Uid: "uid"}
+	asAgent := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "coder", UID: "uid"})
+	id := uuid.NewString()
+	create := &pb.CreateThreadRequest{ThreadId: id, Agent: agent}
+	if _, err := app.CreateThread(ctx, create); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := actions.CreateThread(asAgent, create); err == nil {
+		t.Fatal("delegated thread creation")
+	}
+	other := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "other", UID: "uid2"})
+	if _, err := actions.ReadThread(other, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.NotFound {
+		t.Fatalf("other reader: %v", err)
+	}
+	post := &pb.PostThreadMessageRequest{ThreadId: id, Body: "first", IdempotencyKey: "post"}
+	first, err := actions.PostThreadMessage(asAgent, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := app.PostThreadMessage(ctx, &pb.PostThreadMessageRequest{ThreadId: id, Body: "second", IdempotencyKey: "post"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
+	watch, err := direct.WatchThread(ctx, &pb.WatchThreadRequest{ThreadId: id, AfterChange: second.Message.Change})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := &pb.EditThreadMessageRequest{ThreadId: id, MessageId: first.Message.MessageId, ExpectedRevision: 1, Body: "corrected", IdempotencyKey: "edit"}
+	if _, err := app.EditThreadMessage(ctx, edit); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("wrong author: %v", err)
+	}
+	updated, err := actions.EditThreadMessage(asAgent, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := watch.Recv()
+	if err != nil || !proto.Equal(frame.Message, updated.Message) || frame.Message.Change != 3 || frame.Message.Position != 1 {
+		t.Fatalf("edit watch %v %v", frame, err)
+	}
+
+	retry, err := actions.PostThreadMessage(asAgent, post)
+	if err != nil || !proto.Equal(retry, first) {
+		t.Fatalf("post receipt %v %v", retry, err)
+	}
+	edit.IdempotencyKey = "stale"
+	if _, err := actions.EditThreadMessage(asAgent, edit); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale edit: %v", err)
+	}
+	latest, err := app.ReadThread(ctx, &pb.ReadThreadRequest{ThreadId: id})
+	if err != nil || len(latest.Messages) != 2 || !proto.Equal(latest.Messages[1], updated.Message) {
+		t.Fatalf("latest: %v %v", latest, err)
+	}
+	old, err := actions.ReadThreadMessage(asAgent, &pb.ReadThreadMessageRequest{ThreadId: id, MessageId: first.Message.MessageId, Revision: 1})
+	if err != nil || !proto.Equal(old.Message, first.Message) {
+		t.Fatalf("old: %v %v", old, err)
+	}
+	if _, err := app.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.CreateThread(ctx, create); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := actions.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked: %v", err)
+	}
+	if _, err := watch.Recv(); status.Code(err) != codes.NotFound {
+		t.Fatalf("watch after revocation: %v", err)
+	}
+}

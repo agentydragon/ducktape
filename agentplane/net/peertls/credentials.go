@@ -55,6 +55,9 @@ const EgressProxyURI = "spiffe://agentplane/egress-proxy"
 // HistoryIngressURI is the History Service workload listener.
 const HistoryIngressURI = "spiffe://agentplane/history-ingress"
 
+// ThreadsURI identifies the authored Thread service.
+const ThreadsURI = "spiffe://agentplane/threads"
+
 // NotificationsURI is the GitHub Observer workload listener.
 const NotificationsURI = "spiffe://agentplane/notifications"
 
@@ -84,7 +87,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
-	case EgressProxyURI, HistoryIngressURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
+	case EgressProxyURI, HistoryIngressURI, ThreadsURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
 		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
