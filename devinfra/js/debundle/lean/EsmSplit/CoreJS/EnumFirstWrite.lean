@@ -65,6 +65,61 @@ theorem OpenKeys.write {s : State w} {a c : Addr} {key : String} {rest : List St
     simp only [Obj.withWrite_props, insert, lookup_setOwn_ne ne]
     exact own _ (List.mem_cons_of_mem _ mem)
 
+theorem Body.update_local (b : Body) {a : Addr} (own : a.region = r) :
+    Local r R (modifyState (b.update a) : M w Unit) := by
+  induction b with
+  | receiver => exact local_pure ()
+  | field key v => exact local_modifyObj own _
+  | numeric key value =>
+    change Local r R ((modifyState (fun s => s.withOwnData a key (.num value)) : M w Unit) >>= fun _ =>
+      modifyState (fun s => s.withOwnData a (Num.toString value) (.str key)))
+    exact (local_modifyObj own _).bind' fun _ => local_modifyObj own _
+  | seq left right hl hr =>
+    change Local r R ((modifyState (left.update a) : M w Unit) >>= fun _ => modifyState (right.update a))
+    exact hl.bind' fun _ => hr
+
+@[expose] section
+
+def Body.absent (b : Body) (s : State w) : Prop :=
+  ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
+    ∀ k ∈ b.keys, p.props.lookup (.str k) = none
+
+/-- Evidence for just the inherited lookups at this enum. -/
+abbrev Site.roots (p : Site) (s : State w) := p.body.absent s
+
+structure Site.LinkedRows (p : Site) (s : State w) : Prop where
+  heap : (s.heap[p.id + 1]?).isSome
+  cells : (s.cells[p.id + 1]?).isSome
+  undef : s.cellAt p.cell = some ⟨some .undef, true⟩
+
+def Site.rows? (p : Site) (s : State w) : Option (PLift (p.LinkedRows s)) := do
+  if h : (s.heap[p.id + 1]?).isSome ∧ (s.cells[p.id + 1]?).isSome ∧
+      s.cellAt p.cell = some ⟨some .undef, true⟩ then
+    return ⟨⟨h.1, h.2.1, h.2.2⟩⟩
+  else none
+
+def Site.roots? (p : Site) (s : State w) : Option (PLift (p.roots s)) := do
+  match atRoot : s.objAt objectProto with
+  | some root =>
+    if h : root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧ p.body.keys.all (fun k => (root.props.lookup (.str k)).isNone) then
+      return ⟨⟨root, atRoot, h.1, h.2.1, h.2.2.1, fun k hk => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp h.2.2.2 k hk)⟩⟩
+    else none
+  | none => none
+
+theorem Site.preserveKeys (p : Site) {s t : State w} (before : p.roots s)
+    (transport : ∀ k ∈ p.body.keys, s.RootOwnAbsent (.str k) → t.RootOwnAbsent (.str k)) : p.roots t := by
+  obtain ⟨root, atRoot, terminal, noView, ordinary, facts⟩ := before
+  have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, noView, ordinary, facts k hk⟩
+  obtain ⟨key, mem⟩ := List.exists_mem_of_ne_nil _ p.nonempty
+  obtain ⟨next, found, parent, nextNoView, nextOrdinary, _⟩ := preserved key mem
+  refine ⟨next, found, parent, nextNoView, nextOrdinary, fun k hk => ?_⟩
+  obtain ⟨same, atSame, _, _, _, absent⟩ := preserved k hk
+  rw [found] at atSame
+  cases atSame
+  exact absent
+
+end
+
 end CoreJS.OrdinaryEnum
 
 end

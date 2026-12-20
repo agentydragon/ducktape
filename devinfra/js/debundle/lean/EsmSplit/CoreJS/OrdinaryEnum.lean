@@ -223,26 +223,13 @@ theorem factory_short (env : Env) (display : DisplayName) (self param : Name) (b
   · rw [done_] at stop; contradiction
   · exact replay_exhausts env display param b (step ▸ same ▸ done_)
 
-private theorem update_local (b : Body) {a : Addr} (own : a.region = r) :
-    Local r R (modifyState (b.update a) : M w Unit) := by
-  induction b with
-  | receiver => exact local_pure ()
-  | field key v => exact local_modifyObj own _
-  | numeric key value =>
-    change Local r R ((modifyState (fun s => s.withOwnData a key (.num value)) : M w Unit) >>= fun _ =>
-      modifyState (fun s => s.withOwnData a (Num.toString value) (.str key)))
-    exact (local_modifyObj own _).bind' fun _ => local_modifyObj own _
-  | seq left right hl hr =>
-    change Local r R ((modifyState (left.update a) : M w Unit) >>= fun _ => modifyState (right.update a))
-    exact hl.bind' fun _ => hr
-
 theorem replay_local (env : Env) (display : DisplayName) (param : Name) (b : Body) :
     Local r R (replay env display param b true : M w Val) := by
   unfold replay
   refine (local_alloc _).bind' fun _ => (local_alloc _).bind ?_
   rintro a ⟨s, t, hr, ha⟩
   exact (local_newCell _).bind' fun _ =>
-    (update_local b ((alloc_region ha).trans hr)).bind' fun _ => local_pure _
+    (b.update_local ((alloc_region ha).trans hr)).bind' fun _ => local_pure _
 
 private theorem Body.update_cells (b : Body) (a : Addr) (s : State w) :
     (b.update a s).cells = s.cells := by

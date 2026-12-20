@@ -92,10 +92,6 @@ def closure (env : Env) (f : Func) : Obj :=
 
 def empty : Obj := { proto := some objectProto, props := [] }
 
-def Absent (b : Body) (s : State w) : Prop :=
-  ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
-    ∀ k ∈ b.keys, p.props.lookup (.str k) = none
-
 private theorem enterFactory (closed : Env) (display : DisplayName) (param : Name) (b : Body) (a : Addr) :
     enterFunction (W := w) (factory display param b) closed .undef [.obj a] =
       (newCell ⟨some (.obj a), true⟩ >>= fun c => pure { closed with vars := (param, c) :: closed.vars }) := by
@@ -149,7 +145,7 @@ private theorem argument {t : State w} {x : Name}
 theorem evaluates {t u mid : State w} {label : DisplayName} {b : Body} {fn dest : Addr} {x : Name}
     (linked : env.vars.lookup x = some dest)
     (undef : s.cellAt dest = some ⟨some .undef,true⟩)
-    (away : s.region ≠ 0) (root : Absent b s) (distinct : b.keys.Nodup)
+    (away : s.region ≠ 0) (root : b.absent s) (distinct : b.keys.Nodup)
     (made : alloc (closure env (factory label param b)) s = .ok fn mid)
     (object : alloc empty mid = .ok a t)
     (cell : newCell ⟨some (.obj a),true⟩ t = .ok c u) (k : List Frame) (n : Nat) :
