@@ -1392,6 +1392,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_split_footprints",
+    srcs = ["EsmSplit/CoreJS/SplitFootprints.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_program_link",
+        ":corejs_split_program",
+    ],
+)
+
+lean_library(
     name = "corejs_split",
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
@@ -1401,7 +1411,7 @@ lean_library(
         ":corejs_key_lookup",
         ":corejs_link_allocation",
         ":corejs_scope",
-        ":corejs_split_program",
+        ":corejs_split_footprints",
     ],
 )
 
@@ -1608,7 +1618,7 @@ executable_test(
     deps = [
         ":corejs_external_call",
         ":corejs_link_world",
-        ":corejs_split",
+        ":corejs_split_footprints",
         ":corejs_syntax_match",
         ":corejs_throwing_registration",
         ":split",
@@ -5292,9 +5302,11 @@ executable_test(
     src = "OrderedRegionTest.lean",
     module_system = True,
     deps = [
+        ":corejs_checked_link",
         ":corejs_machine",
+        ":corejs_split_footprints",
         ":corejs_state_match",
-        ":ordered_region",
+        ":split",
     ],
 )
 

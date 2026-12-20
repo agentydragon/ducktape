@@ -2356,6 +2356,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Statement footprints and order](../EsmSplit/CoreJS/SplitFootprints.lean)
+depend on the plan and the syntax of each linked declaration. Both the
+[ordered split](../OrderedRegionTest.lean) and the
+[retained reader](../HostDispatchClientTest.lean) check these premises
+before running the machine. The ordered split checks the exported
+result cell and partial state after a throw, and rejects a reversed
+provider order even when the same statements are present.
+
 The [schedule checker](Operations/Schedule.lean) uses the same machine
 proofs whether the caller supplies programs or a checked pair of links.
 The recursive pivot checker and its separate completion, class-alias

@@ -1,10 +1,12 @@
 module
 
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.OrderedRegion
+import EsmSplit.CoreJS.SplitFootprints
 import EsmSplit.CoreJS.StateMatch
+import EsmSplit.Split
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.OrderedRegion
+open CoreJS CoreJS.LinkedBehavior
 
 /-! An actual plan with a closure capturing an earlier binding, multiple
 units in one provider, a called closure, and a throwing initializer. -/
