@@ -71,12 +71,12 @@ describe("modelPicker", () => {
     const picker = modelPicker(catalog, Harness.CODEX);
     expect(picker.models.map((option) => option.model)).toEqual(["b", "a", "d"]);
     expect(picker.data).toEqual([
-      { group: "API", items: [{ value: "a", label: "Sol · API" }] },
-      { group: "Subscription", items: [{ value: "b", label: "Sol · Subscription" }] },
+      { group: "API", items: [{ value: "a", label: "API · Sol" }] },
+      { group: "Subscription", items: [{ value: "b", label: "Subscription · Sol" }] },
       { value: "d", label: "Sol" },
     ]);
-    expect(picker.labels.get("b")).toBe("Sol · Subscription");
-    expect(picker.renderOption?.({ option: { value: "b", label: "Sol · Subscription" } })).toBe("Sol");
+    expect(picker.labels.get("b")).toBe("Subscription · Sol");
+    expect(picker.renderOption?.({ option: { value: "b", label: "Subscription · Sol" } })).toBe("Sol");
   });
 
   it("accepts the flat catalog from an older server", () => {

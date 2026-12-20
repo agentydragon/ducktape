@@ -436,14 +436,14 @@ async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: 
         await page.get_by_role("combobox", name="Harness", exact=True).click()
         await page.get_by_role("option", name="Claude", exact=True).click()
     picker = page.get_by_role("combobox", name="Model", exact=True)
-    await expect(picker).to_have_value("Harness Claude Model · Subscription")
+    await expect(picker).to_have_value("Subscription · Harness Claude Model")
     await picker.click()
     await expect(page.get_by_text("Subscription", exact=True)).to_be_visible()
     await expect(page.get_by_text("API", exact=True)).to_be_visible()
     await expect(page.get_by_role("option")).to_have_count(2)
     await view.capture()
     await page.keyboard.press("Escape")
-    await expect(picker).to_have_value("Harness Claude Model · Subscription")
+    await expect(picker).to_have_value("Subscription · Harness Claude Model")
 
 
 @DESKTOP_AND_MOBILE
