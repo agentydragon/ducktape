@@ -28,11 +28,11 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
       intro w d fuel enough
       have read : Reads {linkState w d s with region := id+1} env (.num v) 1 (.num v) := Reads.literal rfl
       exact (read.declarationBudget bound live.live fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
-  | (id, .decl .var name (.func f), env) => do
+  | (id, .decl kind name (.func f), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
-    let budget ← MachineDeclaration.varFunction? s (id,.decl .var name (.func f),env)
+    let budget ← MachineDeclaration.function? s (id,.decl kind name (.func f),env)
     return ⟨budget.next, none, budget.threshold,
-      fun w => MachineRegion.declaration (MachineRegion.Operand.func f) (fun _ hit => inRegion_owns own hit) .var,
+      fun w => MachineRegion.declaration (MachineRegion.Operand.func f) (fun _ hit => inRegion_owns own hit) kind,
       fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.obj fields), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
@@ -46,15 +46,29 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
 
 structure Crossing (s : State World.probe) (call first : LinkedUnit) where
   supplier : Supplier s first
-  isolated : accessOk s [] (outsideRegion (first.id+1))
-  privateCall : MachinePrivateReset.safe (first.id+1) call
+  framed : ∀ w d n, ∃ A G, Away (first.id+1) (fun _ => False) A ∧
+    Access [] A (linkState w d s) ∧ Runs G (first.id+1) (call.id+1) ∧
+    ReachFrame G (first.id+1) (fun _ => False) [] A (FlowSafe A)
+      (Machine.execStmt (n+2) call.env call.stmt : M w Flow)
 
+open MachinePrivateReset in
 def crossing? (s : State World.probe) (call first : LinkedUnit) :
     Option (Crossing s call first) := do
   let supply ← supplier? s first
   if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
-    return ⟨supply,ok.1,ok.2⟩
-  else none
+    return ⟨supply,by
+      intro w d n
+      refine ⟨Outside (first.id+1),fun _ => True,?_,accessOk_outsideRegion ok.1,?_,
+        MachinePrivateReset.statementFrame (Nat.succ_ne_zero _) ok.2 n⟩
+      · exact ⟨by intro node h; cases node <;> first | exact h | exact h.1, fun _ _ h => h⟩
+      · simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
+        exact ⟨ok.2.1.1,trivial⟩⟩
+  else
+    if ok : call.id+1 ≠ first.id+1 ∧ accessOk s [] (reachable call) ∧
+        (call.env.capture call.stmt.free).nodes.all (reachable call) ∧ MachineScope.supported call.stmt then
+      return ⟨supply,fun w d n => ⟨Within call,Region call,withinAway (Nat.succ_ne_zero _) ok.1,
+        accessOk_sound ok.2.1,⟨ok.1,Or.inr rfl⟩,privateFrame (Nat.succ_ne_zero _) ok.1 ok.2.2.1 ok.2.2.2 n⟩⟩
+    else none
 
 structure Checked (ps : List HostPromise) (s : State World.probe) (call first read : LinkedUnit) extends Crossing s call first where
   dependent : RecordRotation.DependentWrite ps supplier.mid call read
@@ -79,11 +93,8 @@ theorem Crossing.supply (h : Crossing s call first) (enough : h.supplier.ticks �
       step (n+2) call (linkState w d h.supplier.mid) = .ok flow mid := by
   let start := linkState w d s
   have init := h.supplier.run w d _ enough
-  have closed := accessOk_outsideRegion (s := start) h.isolated
-  have frame := MachinePrivateReset.statementFrame (w := w) (Nat.succ_ne_zero _) h.privateCall n
-  have ok := h.privateCall
-  simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
-  have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) ⟨ok.1.1,trivial⟩
+  obtain ⟨A,G,_,closed,active,frame⟩ := h.framed w d n
+  have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) active
   have loc := h.supplier.own w (n+2)
   obtain ⟨heap,cells,eq⟩ := loc.inRegion_put init
   have moved : step (n+2) call (linkState w d h.supplier.mid) =
@@ -94,7 +105,9 @@ theorem Crossing.supply (h : Crossing s call first) (enough : h.supplier.ticks �
     rw [ran] at same
     rw [CoreJS.inRegion_result] at same ⊢
     exact same
-  obtain ⟨out',before,after⟩ := (MachinePrivateReset.normalSwap h.privateCall loc).2
+  obtain ⟨out',before,after⟩ := local_frame_inRegion_commuteOn
+    (i := first.id) (j := call.id) (P := Access [] A) loc
+    (fun _ access => frame.framesAt _ (access.withRegion _) active)
     start closed _ _ _ _ init moved
   rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2] at after
   exact ⟨_,after,moved⟩
@@ -161,10 +174,18 @@ theorem Crossing.stopped (h : Crossing s call first)
         Observes (Res.abruptAs (step (n+2) call (linkState w d h.supplier.mid))) exit obs := by
   have init := h.supplier.run w d (n+2) enough
   obtain ⟨heap,cells,eq⟩ := (h.supplier.own w (n+2)).inRegion_put init
-  obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
-    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells (initial _ _ _ _) stops
+  obtain ⟨A,G,away,closed,active,frame⟩ := h.framed w d n
+  have one := MachinePrivateReset.observeAway away closed active n frame heap cells
+    (by constructor <;> simp [linkState])
+  have moved : (step (n+2) call ((linkState w d s).put (first.id+1) heap cells)).Abrupt := by
+    unfold step at stops ⊢
+    rw [(frame.framesAt _ (closed.withRegion _) active).inRegion_replace]
+    cases ran : CoreJS.inRegion call.id (Machine.execStmt (n+2) call.env call.stmt) (linkState w d s) <;>
+      rw [ran] at stops <;> exact stops
+  dsimp only at one
   have midEq : step (n+2) call (linkState w d h.supplier.mid) =
       step (n+2) call ((linkState w d s).put (first.id+1) heap cells) := by rw [eq]; rfl
+  unfold step at midEq moved
   rw [← midEq] at moved one
   exact ⟨moved,one⟩
 

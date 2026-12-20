@@ -5788,6 +5788,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
+        "EsmSplit.Approaches.Operations.HostRotation.captured?",
         "EsmSplit.Approaches.Operations.HostRotation.series?",
         "EsmSplit.Approaches.Operations.HostRotation.writeRows",
         "EsmSplit.Approaches.Operations.HostRotation.Crossing.rows",
