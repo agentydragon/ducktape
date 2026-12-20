@@ -272,7 +272,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sendRules.PutPolicySet(&policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: ownerSandbox.Name}}},
+			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{UID: owner.Sandbox.UID}}},
 		}}},
 	})
 	sendRules.PutBinding(&policyapi.PolicyBinding{
