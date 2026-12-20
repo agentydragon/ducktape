@@ -632,7 +632,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (fun tree actual => SelectorRealization.RequestsMatch layout tree ∧
         SelectorRealization.Staged authored run plan tree actual ∧
         ∀ config, guarantees.callback = some config →
-          RegistrationConfig.Selected index false guarantees.expected plan config actual)
+          RegistrationConfig.Selected guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
         let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
@@ -645,7 +645,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           intro config selected
           obtain ⟨route, certified, full, pinned⟩ := permitted config selected
           obtain ⟨v, shared⟩ := report.registered config selected
-          exact RegistrationConfig.selected (keepGoing := false) staged full pinned (report.matched certified) v (shared route)⟩, verified⟩)
+          exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
@@ -662,7 +662,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let history : Receipt.History := { index, checks, moves := Receipt.finalMoves run.steps.toList }
   report.set history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers false).mapError
+  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := index.size + i, refusal := Refusal.ofReason why.reason })
   let names := plan.names
   -- An atomic refusal discards the entire rename batch, including any valid prefix.

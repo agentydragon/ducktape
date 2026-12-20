@@ -70,7 +70,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
+    let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
     let printed ← IO.FS.readFile (root / "pair" / "main/pair.mjs")
@@ -96,7 +96,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     let edits ← IO.ofExcept ((edit run).mapError (·.reason))
-    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
+    let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     let strict := SelectorRealization.check initialized [chosen] run edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do

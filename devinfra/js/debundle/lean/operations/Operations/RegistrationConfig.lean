@@ -1,6 +1,5 @@
 module
 
-public import Operations.Receipt
 public import Operations.SecondSite
 public import Operations.SelectorRealization
 
@@ -153,14 +152,6 @@ open SelectorReadback SelectorRealization
 variable {input : GraphInput} {initial : GraphState} {existing : List String} {enabled : Bool}
   {scan : Facts} {run : Selection initial existing} {plan : Plan run scan enabled}
 
-/-- The original owner positions survive fallback. Every attempted rename
-reserves a position after all owners, including refused ones. -/
-def acceptedIds (index : Receipt.Index) (run : Selection initial existing)
-    (plan : Plan run scan enabled) : List Nat :=
-  run.steps.toList.flatMap index.ids ++
-    (plan.rows.zipIdx (index.size + 1)).filterMap fun ((_, why), n) =>
-      if why.isNone then some n else none
-
 /-- The same reinstalled candidate has a certified machine startup and
 satisfies the registration contract at that very display. -/
 def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :=
@@ -168,9 +159,9 @@ def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :
   | .one _ single => ∀ n bits, single.Observed candidate state.startupDisplay n bits
   | .pair .. => False
 
-structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option (List Nat))
+structure Selected (expected : Option (List Nat))
     (plan : Plan run scan enabled) (config : Config) (actual : Except String Program) : Prop where
-  pinned : expected = if keepGoing then some (acceptedIds index run plan) else none
+  pinned : expected = none
   installed : reinstall actual plan.names.state.templates =
     .ok plan.names.state.layout.installed
   startup : MatchedStartup plan.names.state.promises plan.names.state.installed
@@ -178,14 +169,14 @@ structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option
   registration : ∃ v : Checked plan.names.state config,
     v.Output actual ∧ v.Registered plan.names.state.layout.installed
 
-theorem selected {sources tree actual index keepGoing expected}
+theorem selected {sources tree actual expected}
     (staged : Staged (input := input) sources run plan tree actual)
     (full : input.standIns = [])
-    (pinned : expected = if keepGoing then some (acceptedIds index run plan) else none)
+    (pinned : expected = none)
     (matched : MatchedStartup plan.names.state.promises plan.names.state.installed
       plan.names.state.layout.installed plan.names.state.startupDisplay)
     (v : Checked plan.names.state config) (shared : v.Shared) :
-    Selected index keepGoing expected plan config actual := by
+    Selected expected plan config actual := by
   have read := (staged.files full).readback (placementOnly := false) (fun _ => matched)
   have observed := v.readback read
   refine ⟨pinned, read.installed, matched, v, observed, ?_⟩

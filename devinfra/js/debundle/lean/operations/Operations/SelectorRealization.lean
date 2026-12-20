@@ -250,16 +250,16 @@ def check {ps entry} (initialized : GraphState.init ps entry input = .ok initial
   return ⟨sound initialized covered agree kept physical fresh matched routes⟩
 
 /-- Claims are computed from all requests, including both sides of a
-collision, and only from the moves retained after owner retries. -/
+collision. -/
 def requests (enabled : Bool) (moves : List Move) : List Rename :=
   if enabled then renames moves else []
 
 abbrev Plan (run : Selection initial existing) (scan : Facts) (enabled : Bool) :=
-  Decisions (unchanged run.state scan (renameClaims (requests enabled run.moves))) (requests enabled run.moves)
+  BatchEdits (unchanged run.state scan (renameClaims (requests enabled run.moves))) (requests enabled run.moves)
 
-def planEdits (run : Selection initial existing) (scan : Facts) (enabled keepGoing : Bool) :
+def planEdits (run : Selection initial existing) (scan : Facts) (enabled : Bool) :
     Except (Nat × RenameRefusal) (Plan run scan enabled) :=
-  decideEdits keepGoing (unchanged run.state scan (renameClaims (requests enabled run.moves)))
+  applyEdits (unchanged run.state scan (renameClaims (requests enabled run.moves)))
     (requests enabled run.moves)
 
 def spelling (kept : List Rename) : Move → String × String → String :=
@@ -276,8 +276,7 @@ structure Staged (sources : List (SelectorResolution.Checked input))
     (tree : Readback) (actual : Except String Program) : Prop where
   covered : Covers sources run
   intent : SelectorResolution.Published sources run plan.names actual
-  attempted : plan.rows.map Prod.fst = requests enabled run.moves
-  retained : plan.names.kept.toList = retainedEdits plan.rows
+  retained : plan.names.kept.toList = requests enabled run.moves
   decoded : input.standIns = [] →
     actual = GraphRealization.decode input plan.names.state tree ∧
     Evidence sources run plan.names tree ∧
@@ -293,22 +292,21 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
     (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
     Except String (PLift (Staged sources run plan tree actual)) := do
   let intent := SelectorResolution.published initialized run plan.names agree kept read
-  have exactLog := plan.evidence.exact
-  have retained : plan.names.kept.toList = retainedEdits plan.rows := by
-    rw [exactLog.2]
+  have retained : plan.names.kept.toList = requests enabled run.moves := by
+    rw [plan.complete]
     rfl
   if full : input.standIns = [] then
     let ⟨physical⟩ ← sites full
     let ⟨fresh⟩ ← checkFresh run.state
     let ⟨routes⟩ ← checkRoutes scan (spelling plan.names.kept.toList) initial plan.names.state run.moves
     have checked := evidence initialized covered agree kept physical fresh
-    return ⟨⟨covered, intent, exactLog.1, retained,
+    return ⟨⟨covered, intent, retained,
       fun _ => ⟨read.trans physical.decoded.symm, checked, routes⟩⟩⟩
   else
-    return ⟨⟨covered, intent, exactLog.1, retained, fun h => False.elim (full h)⟩⟩
+    return ⟨⟨covered, intent, retained, fun h => False.elim (full h)⟩⟩
 
 /-- Full selector publication reinstalls the actual CLI decoder result,
-including in deployment mode, after an arbitrary subset of rename refusals. -/
+including in deployment mode, after the entire rename batch succeeds. -/
 theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
     (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
