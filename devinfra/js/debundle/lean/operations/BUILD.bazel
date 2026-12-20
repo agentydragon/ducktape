@@ -4815,7 +4815,7 @@ lean_library(
 lean_proof_test(
     name = "machine_factory_axioms_test",
     modules = ["Operations.MachineFactory"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineFactory.body?"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineFactory.invocation?"],
     deps = [":operations_machine_factory"],
 )
 
