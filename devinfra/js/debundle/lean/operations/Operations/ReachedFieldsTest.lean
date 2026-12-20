@@ -1,5 +1,6 @@
 module
 
+import Operations.HostRotation
 import Operations.RecordRotation
 import Operations.MachinePrivateReset
 import Operations.StartupTransfer
@@ -23,23 +24,13 @@ private def moved (source : String) : IO (Program × Program) := do
   if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
   let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
-  let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first
-    | throw (IO.userError "missing local initializer")
-  let .isTrue safe := decEq (MachinePrivateReset.safe (first.id+1) call) true
-    | throw (IO.userError "report reaches the private declaration")
-  have _normal := MachinePrivateReset.normalSwap safe (loc World.probe 18)
+  let some swap := HostRotation.check? pair.before.ready call first read
+    | throw (IO.userError "could not move both declarations across report")
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
-  let (mid,addr) ← if first.stmt matches .decl _ _ (.obj _) then do
-    let some ⟨mid,addr,_⟩ := ReachedRecord.build? pair.before.ready first
-      | throw (IO.userError "missing record after crossed statement")
-    pure (mid,some addr)
-  else do
-    let .ok () mid := Machine.runUnits 4 [first] pair.before.ready
-      | throw (IO.userError "missing numeric supplier")
-    pure (mid,none)
-  let some dep := RecordRotation.dependentWrite? mid addr call read
-    | throw (IO.userError "dependent transfer refused")
+  let mid := swap.supplier.mid
+  let addr := swap.supplier.fresh
+  let dep := swap.dependent
   let .decl .var _ rhs := read.stmt | throw (IO.userError "missing dependent var")
   let owner ← match rhs with
     | .get (.var x) _ | .binary .mul _ (.var x) => pure x
@@ -56,7 +47,7 @@ private def moved (source : String) : IO (Program × Program) := do
   let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
     | throw (IO.userError "frozen dependent destination did not throw")
   let capture : LinkedUnit := (call.id, .expr (.var owner), read.env)
-  if (RecordRotation.dependentWrite? mid addr capture read).isSome then
+  if (HostRotation.check? pair.before.ready capture first read).isSome then
     throw (IO.userError "accepted a statement reading the protected binding")
   return (graph.installed,next.layout.installed)
 

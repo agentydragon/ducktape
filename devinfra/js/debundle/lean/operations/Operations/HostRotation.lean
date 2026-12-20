@@ -1,0 +1,178 @@
+module
+
+public import Operations.RecordRotation
+
+public section
+
+namespace EsmSplit.Approaches.Operations.HostRotation
+
+open CoreJS CoreJS.LinkedBehavior MachineProjection
+
+abbrev step {w : World} (fuel : Nat) (u : LinkedUnit) : M w Flow :=
+  CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt)
+
+/-- Compute the supplier in the linked state. A field read needs the fresh
+object's identity; a numeric operand needs only its initialized binding. -/
+structure Supplier (s : State World.probe) (first : LinkedUnit) where
+  mid : State World.probe
+  fresh : Option Addr
+  ticks : Nat
+  run : ∀ w d fuel, ticks ≤ fuel → step fuel first (linkState w d s) = .ok .normal (linkState w d mid)
+
+def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s u)
+  | (id, .decl .var name (.num v), env) => do
+    let ⟨dest,bound,live⟩ ← destination? s env name .var
+    return ⟨{s.assign dest (.num v) with region := 0},none,4,by
+      intro w d fuel enough
+      have read : Reads {linkState w d s with region := id+1} env (.num v) 1 (.num v) := Reads.literal rfl
+      exact (read.declarationBudget bound live.live fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+  | u => do
+    let ⟨mid,a,⟨built⟩⟩ ← ReachedRecord.build? s u
+    return ⟨mid,some a,ReachedRecord.width u * 6 + 6,fun w d fuel enough =>
+      (built.machine w d fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+
+structure Checked (s : State World.probe) (call first read : LinkedUnit) where
+  supplier : Supplier s first
+  isolated : accessOk s [] (outsideRegion (first.id+1))
+  privateCall : MachinePrivateReset.safe (first.id+1) call
+  own : ∀ w n, Local (first.id+1) (fun _ => False) (Machine.execStmt n first.env first.stmt : M w Flow)
+  dependent : RecordRotation.DependentWrite supplier.mid call read
+
+def check? (s : State World.probe) (call first read : LinkedUnit) :
+    Option (Checked s call first read) := do
+  let supply ← supplier? s first
+  let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? first
+  if ok : accessOk s [] (outsideRegion (first.id+1)) ∧ MachinePrivateReset.safe (first.id+1) call then
+    let dep ← RecordRotation.dependentWrite? supply.mid supply.fresh call read
+    return ⟨supply,ok.1,ok.2,own,dep⟩
+  else none
+
+variable {s : State World.probe} {call first read : LinkedUnit} {w : World} {d : Display}
+  {n : Nat}
+
+/-- Move the supplier first. Replacing its region in the call's actual
+reply gives the reached state for both orders, even if it allocated. -/
+theorem Checked.supply (h : Checked s call first read) (enough : h.supplier.ticks ≤ n+2)
+    {flow : Flow} {out : State w}
+    (ran : step (n+2) call (linkState w d s) = .ok flow out) :
+    ∃ mid, step (n+2) first out = .ok .normal mid ∧
+      step (n+2) call (linkState w d h.supplier.mid) = .ok flow mid := by
+  let start := linkState w d s
+  have init := h.supplier.run w d _ enough
+  have closed := accessOk_outsideRegion (s := start) h.isolated
+  have frame := MachinePrivateReset.statementFrame (w := w) (Nat.succ_ne_zero _) h.privateCall n
+  have ok := h.privateCall
+  simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
+  have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) ⟨ok.1.1,trivial⟩
+  have loc := h.own w (n+2)
+  obtain ⟨heap,cells,eq⟩ := loc.inRegion_put init
+  have moved : step (n+2) call (linkState w d h.supplier.mid) =
+      .ok flow (out.put (first.id+1) heap cells) := by
+    rw [eq]
+    have same := atRow.inRegion_replace heap cells
+    unfold step at ran ⊢
+    rw [ran] at same
+    rw [CoreJS.inRegion_result] at same ⊢
+    exact same
+  obtain ⟨out',before,after⟩ := (MachinePrivateReset.normalSwap h.privateCall loc).2
+    start closed _ _ _ _ init moved
+  rw [show out' = out from (Res.ok.inj (before.symm.trans ran)).2] at after
+  exact ⟨_,after,moved⟩
+
+private theorem cons (fuel : Nat) (u : LinkedUnit) (tail : List LinkedUnit) (start : State w) :
+    Machine.runUnits fuel (u :: tail) start =
+      (step fuel u >>= fun _ => Machine.runUnits fuel tail) start := by
+  cases u; rfl
+
+/-- Both orders feed the exact same state to the remaining rows and to
+any subsequent job checkpoint. Only the original call must have returned. -/
+theorem Checked.returned (h : Checked s call first read)
+    (enough : max h.supplier.ticks 8 ≤ n+2)
+    {flow : Flow} {out : State w}
+    (ran : step (n+2) call (linkState w d s) = .ok flow out) (tail : List LinkedUnit) :
+    Machine.runUnits (n+2) (call :: first :: read :: tail) (linkState w d s) =
+      Machine.runUnits (n+2) (first :: read :: call :: tail) (linkState w d s) := by
+  have init : h.supplier.ticks ≤ n+2 := by omega
+  have readable : 8 ≤ n+2 := by omega
+  obtain ⟨mid,firstRun,moved⟩ := h.supply init ran
+  obtain ⟨next,early,replay,late⟩ := h.dependent.transfer w d n flow mid readable moved
+  have build := h.supplier.run w d _ init
+  change step _ read _ = _ at early late
+  change step _ call _ = _ at replay
+  simp only [cons, M.bind_apply, ran, firstRun, build, early, late, replay]
+
+open CoreJS.LinkedBehavior.JobObservation
+
+/-- An unsuccessful peer skips all subsequent statements. Compare the
+reply after a single region update, keeping any pending jobs in scope. -/
+private theorem acrossPut {start : State w} {r : Nat}
+    (nz : r ≠ 0) (closed : CoreJS.Access [] (Outside r) start)
+    (ok : MachinePrivateReset.safe r call) (heap : Array Obj) (cells : Array Binding)
+    (roots : (Machine.execStmt (n+2) call.env call.stmt {start with region := call.id+1}).StateOutcome
+      (CheckpointRoots (Outside r)))
+    (abrupt : (step (n+2) call start).Abrupt) :
+    (step (n+2) call (start.put r heap cells)).Abrupt ∧
+      ∀ exit obs, Observes (Res.abruptAs (step (n+2) call start)) exit obs ↔
+        Observes (Res.abruptAs (step (n+2) call (start.put r heap cells))) exit obs := by
+  refine ⟨?_, MachinePrivateReset.observePut nz closed ok n heap cells roots⟩
+  have frame := MachinePrivateReset.statementFrame (w := w) nz ok n
+  simp only [MachinePrivateReset.safe, Bool.and_eq_true, bne_iff_ne] at ok
+  have atRow := frame.framesAt _ (closed.withRegion (call.id+1)) ⟨ok.1.1,trivial⟩
+  unfold step at abrupt ⊢
+  rw [atRow.inRegion_replace]
+  cases h : CoreJS.inRegion call.id (Machine.execStmt (n+2) call.env call.stmt) start <;>
+    rw [h] at abrupt <;> exact abrupt
+
+private theorem assigned (start : State w) (dest : Addr) (v : Val) :
+    ∃ heap cells, start.assign dest v = start.put dest.region heap cells := by
+  refine ⟨start.heap[dest.region]?.getD #[],
+    (start.cells[dest.region]?.getD #[]).modify dest.index fun b => { b with value := some v }, ?_⟩
+  simp only [State.put, State.assign, set!_same rfl]
+  rw [modify_eq_set! _ _ _ #[]]
+
+/-- Besides isolation at link time we need safety of the pending jobs and
+errors at the actual abrupt result. Each replacement uses only the roots
+of its input run. -/
+theorem Checked.abrupt (h : Checked s call first read)
+    (enough : max h.supplier.ticks 8 ≤ n+2)
+    (stops : (step (n+2) call (linkState w d s)).Abrupt)
+    (source : (Machine.execStmt (n+2) call.env call.stmt
+      {linkState w d s with region := call.id+1}).StateOutcome (CheckpointRoots (Outside (first.id+1))))
+    (dest : (Machine.execStmt (n+2) call.env call.stmt
+      {linkState w d h.supplier.mid with region := call.id+1}).StateOutcome
+        (CheckpointRoots (Outside h.dependent.dest.region))) (tail : List LinkedUnit) :
+    let left := Machine.runUnits (n+2) (call :: first :: read :: tail) (linkState w d s)
+    let right := Machine.runUnits (n+2) (first :: read :: call :: tail) (linkState w d s)
+    left.Abrupt ∧ right.Abrupt ∧ ∀ exit obs, Observes left exit obs ↔ Observes right exit obs := by
+  have init := h.supplier.run w d (n+2) (by omega)
+  have write := h.dependent.step w d n (by omega)
+  change step (n+2) read _ = _ at write
+  obtain ⟨heap,cells,eq⟩ := (h.own w (n+2)).inRegion_put init
+  obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
+    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells source stops
+  have midEq : step (n+2) call (linkState w d h.supplier.mid) =
+      step (n+2) call ((linkState w d s).put (first.id+1) heap cells) := by rw [eq]; rfl
+  rw [← midEq] at moved one
+  obtain ⟨heap',cells',eq'⟩ := assigned (linkState w d h.supplier.mid) h.dependent.dest h.dependent.value
+  obtain ⟨last,two⟩ := acrossPut h.dependent.nz
+    (accessOk_outsideRegion (s := linkState w d h.supplier.mid) h.dependent.closed)
+    h.dependent.safe heap' cells' dest moved
+  rw [← eq'] at last two
+  dsimp only
+  rw [cons, M.bind_abrupt stops, cons, M.bind_apply, init]
+  change _ ∧ (Machine.runUnits (n+2) (read :: call :: tail) (linkState w d h.supplier.mid)).Abrupt ∧ _
+  simp only [cons, M.bind_apply, write]
+  have gone : ∀ {r : Res w Flow}, r.Abrupt → (Res.abruptAs (β := Unit) r).Abrupt := by
+    intro r stop
+    cases r <;> trivial
+  have late : (step (n+2) call
+      {(linkState w d h.supplier.mid).assign h.dependent.dest h.dependent.value with region := 0}).Abrupt := last
+  have skip := M.bind_abrupt (f := fun _ => Machine.runUnits (n+2) tail) late
+  rw [M.bind_apply] at skip
+  exact ⟨gone stops, by rw [skip]; exact gone last, fun exit obs => by
+    rw [skip]
+    exact (one exit obs).trans (two exit obs)⟩
+
+end EsmSplit.Approaches.Operations.HostRotation
+
+end
