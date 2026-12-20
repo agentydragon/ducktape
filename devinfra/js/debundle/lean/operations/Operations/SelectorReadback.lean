@@ -115,6 +115,18 @@ structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (ops : List 
     (ops.flatMap Operation.moveOps).map PlacementIntent.selection
   layout : final.layout.moves = ops.flatMap Operation.moveOps
 
+/-- Coverage already certifies the original rows. Compare the executed
+operations and final layout without reconstructing those rows again. -/
+def checkExecution {chunks : List ChunkPlacement} {moves : List Move}
+    (rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection))
+    (ops : List Operation) (final : GraphState) : Except String (PLift (Agrees chunks moves ops final)) := do
+  let selected := (moves.map (·.operation)).map PlacementIntent.selection
+  if h : selected = (ops.flatMap Operation.moveOps).map PlacementIntent.selection then
+    if layout : final.layout.moves = ops.flatMap Operation.moveOps then
+      return ⟨⟨rows, h, layout⟩⟩
+    else throw "accepted selector operations differ from the final graph"
+  else throw "accepted selector moves differ from the executed owner selections"
+
 def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation) (final : GraphState) :
     Except String (PLift (Agrees chunks moves ops final)) := do
   match rows : requested chunks moves with
@@ -122,11 +134,7 @@ def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operati
   | .ok expected =>
     let selected := (moves.map (·.operation)).map PlacementIntent.selection
     if source : expected = selected then
-      if h : selected = (ops.flatMap Operation.moveOps).map PlacementIntent.selection then
-        if layout : final.layout.moves = ops.flatMap Operation.moveOps then
-          return ⟨⟨rows.trans (congrArg Except.ok source), h, layout⟩⟩
-        else throw "accepted selector operations differ from the final graph"
-      else throw "accepted selector moves differ from the executed owner selections"
+      checkExecution (rows.trans (congrArg Except.ok source)) ops final
     else throw "accepted selector moves differ from resolved ownership"
 
 /-- The same decoded program witnesses both the accepted graph execution
