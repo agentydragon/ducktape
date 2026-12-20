@@ -51,19 +51,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if child.UID.String() != request.GetExecutionIdentityUid() {
 			return nil, errIdentityNotFound
 		}
-		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID.String())}
+		target = &policyapi.SessionIdentity{UID: types.UID(child.UID.String())}
 		break
 	}
-	// Reconstruct the previous writer's exact output for retries. Never discard
-	// constraints from the stored policy when comparing with the request.
-	legacySpec, err := launcherPolicySpec(sandbox.name, ownerUID, target, request.GetGrants())
-	if err != nil {
-		return nil, err
-	}
-	if target != nil {
-		target = &policyapi.SessionIdentity{UID: target.UID}
-	}
-	spec, err := launcherPolicySpec("", ownerUID, target, request.GetGrants())
+	spec, err := launcherPolicySpec(ownerUID, target, request.GetGrants())
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +87,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
 	binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
-	if err := s.storeLauncherGrant(ctx, set, legacySpec, binding, ownerUID, identityUID); err != nil {
+	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
 		return nil, err
 	}
 	return &policypb.PutSandboxLauncherGrantResponse{}, nil
@@ -104,7 +95,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 
 // launcherPolicySpec retains the former Kubernetes launcher admission boundary. The Actions
 // service selects grants for its caller, but it cannot supply a broader rule or a different target.
-func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIdentity, grants []string) (policyapi.PolicySetSpec, error) {
+func launcherPolicySpec(uid uuid.UUID, target *policyapi.SessionIdentity, grants []string) (policyapi.PolicySetSpec, error) {
 	var spec policyapi.PolicySetSpec
 	var operations []string
 	for _, grant := range grants {
@@ -114,7 +105,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 		case "send_message":
 			spec.Rules = []policyapi.Rule{{
 				Type: "session_inbox_access", Operations: []string{"send_message"},
-				Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: name, UID: types.UID(uid.String())}}},
+				Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{UID: types.UID(uid.String())}}},
 			}}
 		default:
 			return policyapi.PolicySetSpec{}, status.Errorf(codes.InvalidArgument, "unknown launcher grant %q", grant)
@@ -124,7 +115,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 		slices.Sort(operations)
 		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "session_access", Operations: slices.Compact(operations), TargetIdentity: target})
 		if slices.Contains(operations, "create") {
-			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session", "read"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name, UID: string(target.UID)}}}})
+			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session", "read"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{UID: string(target.UID)}}}})
 		}
 	}
 	if len(spec.Rules) == 0 {
@@ -139,7 +130,7 @@ func launcherOwned(object metav1.Object, ownerUID uuid.UUID) bool {
 	})
 }
 
-func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicySet, legacySpec policyapi.PolicySetSpec, binding *policyapi.PolicyBinding, ownerUID, identityUID uuid.UUID) error {
+func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicySet, binding *policyapi.PolicyBinding, ownerUID, identityUID uuid.UUID) error {
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Set, set.Name)
 		switch {
@@ -173,17 +164,8 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err != nil {
 				return err
 			}
-			if !launcherOwned(&stored, ownerUID) {
+			if !launcherOwned(&stored, ownerUID) || !proto.Equal(existing.Spec, desired.Spec) {
 				return identitystore.ErrPolicyExists
-			}
-			if !proto.Equal(existing.Spec, desired.Spec) {
-				legacy, err := policySetMessage(&policyapi.PolicySet{Spec: legacySpec})
-				if err != nil {
-					return err
-				}
-				if !proto.Equal(existing.Spec, legacy.Spec) {
-					return identitystore.ErrPolicyExists
-				}
 			}
 		}
 		record, err = tx.Policy(identitystore.Binding, binding.Name)

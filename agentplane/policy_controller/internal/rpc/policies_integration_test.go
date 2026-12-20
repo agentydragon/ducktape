@@ -729,8 +729,11 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 		t.Fatalf("expected UID-only launcher targets: %v", rules)
 	}
 
-	// Simulate a grant written before the switch. Only the exact old names
-	// paired with these UIDs are a replay.
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatalf("retry UID-only grant: %v", err)
+	}
+
+	// Even matching names add constraints absent from the requested grant.
 	rules[0].TargetIdentity.Name = sandbox.identity
 	env.BoundIdentity.Name = sandbox.identity
 	env.Sandbox.Name = sandbox.name
@@ -738,15 +741,8 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
-		t.Fatalf("retry legacy grant: %v", err)
-	}
-	env.Sandbox.Name = "different"
-	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
-		t.Fatal(err)
-	}
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, req)
-	wantCode(t, "different legacy name", err, codes.AlreadyExists)
+	wantCode(t, "stored named targets", err, codes.AlreadyExists)
 }
 
 func TestEditCannotRepairMissingPinsByName(t *testing.T) {
