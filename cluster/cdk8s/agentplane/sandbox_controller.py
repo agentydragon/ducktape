@@ -172,7 +172,7 @@ def _add_controller_workload(
         scope,
         env,
         serves=[environment_endpoint, endpoint],
-        create_service=not env.route_environment_api,
+        create_service=True,
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
@@ -276,15 +276,9 @@ class SandboxController(Construct):
                 environments_scope, env, environments_workload, authority, runtime_proxy_readers, template_writers
             )
 
-        if env.route_environment_api:
-            if not env.embed_environment_api:
-                raise ValueError("Environment traffic requires embedded API readiness")
-            controller = (
-                runner_gateway.sessions_service(namespace).pods.selector
-                if env.embed_environment_controller
-                else environments_workload.deployment.match_labels
-            )
-            metrics = _EMBEDDED_METRICS if env.embed_environment_controller else _METRICS_PORT
+        else:
+            controller = runner_gateway.sessions_service(namespace).pods.selector
+            metrics = _EMBEDDED_METRICS
             k8s.KubeService(
                 environments_scope,
                 "controller-metrics",
@@ -358,8 +352,7 @@ class SandboxController(Construct):
                     endpoint_selector=caller.selector,
                     egress=[environments.egress()],
                 )
-        if self.env.embed_environment_api:
-            # Keep both paths open for pinned connections and traffic rollback.
+        if self.env.embed_environment_controller:
             embedded = replace(environments, pods=runner_gateway.sessions_service(namespace).pods)
             callers = [
                 *environment_callers,
@@ -384,24 +377,23 @@ class SandboxController(Construct):
                 endpoint_selector=embedded.pods.selector,
                 ingress=[caller.admit(embedded.pod_port) for caller in callers],
             )
-            if self.env.embed_environment_controller:
-                runtime = environment_sandbox.pods(namespace)
-                port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
-                NetworkPolicy(
-                    self,
-                    "embedded-controller",
-                    metadata=ApiObjectMetadata(name="embedded-controller", namespace=namespace),
-                    endpoint_selector=embedded.pods.selector,
-                    ingress=[cilium.SCRAPERS.admit(_EMBEDDED_METRICS.number)],
-                    egress=[EgressRule.to_endpoints(runtime.cilium, port)],
-                )
-                NetworkPolicy(
-                    self,
-                    "embedded-runtime",
-                    metadata=ApiObjectMetadata(name="embedded-runtime", namespace=namespace),
-                    endpoint_selector=runtime.selector,
-                    ingress=[embedded.pods.admit(port)],
-                )
+            runtime = environment_sandbox.pods(namespace)
+            port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
+            NetworkPolicy(
+                self,
+                "embedded-controller",
+                metadata=ApiObjectMetadata(name="embedded-controller", namespace=namespace),
+                endpoint_selector=embedded.pods.selector,
+                ingress=[cilium.SCRAPERS.admit(_EMBEDDED_METRICS.number)],
+                egress=[EgressRule.to_endpoints(runtime.cilium, port)],
+            )
+            NetworkPolicy(
+                self,
+                "embedded-runtime",
+                metadata=ApiObjectMetadata(name="embedded-runtime", namespace=namespace),
+                endpoint_selector=runtime.selector,
+                ingress=[embedded.pods.admit(port)],
+            )
         ServiceMonitor(
             self,
             "service-monitor",
@@ -532,9 +524,7 @@ def mount_settings(
             )
         ),
         namespace=namespace,
-        metrics_bind_address=f":{_EMBEDDED_METRICS.number}"
-        if embedded and env.embed_environment_controller
-        else ("0" if embedded else f":{_METRICS_PORT.number}"),
+        metrics_bind_address=f":{_EMBEDDED_METRICS.number}" if embedded else f":{_METRICS_PORT.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
         runner_gateway_target=environments.authority,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,

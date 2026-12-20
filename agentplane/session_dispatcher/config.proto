@@ -17,14 +17,8 @@ message Settings {
   // Omit for existing standalone Dispatcher replicas.
   bool embed_environments = 33;
 
-  // Serve the Environment API while the standalone controller owns reconciliation.
-  bool embed_environment_api_only = 35;
-  option (buf.validate.message).cel = {
-    id: "settings.environment_api_only"
-    message: "embed_environment_api_only cannot run alongside embed_environments"
-    expression: "!this.embed_environment_api_only || !this.embed_environments"
-  };
-
+  reserved 35;
+  reserved embed_environment_api_only;
   reserved 34;
   reserved environment_shadow;
 

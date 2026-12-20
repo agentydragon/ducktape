@@ -63,9 +63,6 @@ func run(ctx context.Context, c config) error {
 		return listenAndServe(ctx, c)
 	}
 	serve := func(ctx context.Context) error { return c.environments.RunEmbedded(ctx, c.databaseURL) }
-	if c.settings.GetEmbedEnvironmentApiOnly() {
-		serve = c.environments.RunAPI
-	}
 	return runTogether(ctx, func(ctx context.Context) error {
 		return listenAndServe(ctx, c)
 	}, serve)
