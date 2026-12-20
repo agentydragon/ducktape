@@ -199,7 +199,7 @@ def _crashed_dispatcher_process(
     return stopped_container_task(
         crictl_command,
         container["containerID"].removeprefix("containerd://"),
-        executable="sessions",
+        executable="control-plane",
         evidence=undeclared_outputs_dir() / "dispatcher-mid-delivery-crash.json",
         evidence_context={"pod_uid": pod["metadata"]["uid"]},
     )

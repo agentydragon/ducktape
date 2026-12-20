@@ -8,7 +8,7 @@ package(
 py_library(
     name = "dispatcher_process",
     srcs = ["dispatcher_process.py"],
-    data = ["//agentplane/session_dispatcher/cmd:sessions"],
+    data = ["//agentplane/controlplane/cmd:control-plane"],
     deps = [
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/identity/auth:delegation_pb2",

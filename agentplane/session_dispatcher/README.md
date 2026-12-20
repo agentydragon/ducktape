@@ -1,6 +1,6 @@
 # Session Dispatcher
 
-Sessions serves Dispatcher and gRPC health at `sessions:8080` for durable Session admission,
+The [Control Plane](../controlplane/README.md) serves Dispatcher, EnvironmentService and gRPC health at `sessions:8080` for durable Session admission,
 watches, automatic wake and delivery. The TLS listener presents
 `spiffe://agentplane/session-dispatcher` and admits live workload Identity SVIDs, exact service
 SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SERVING until the
@@ -58,12 +58,12 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 ## Source and tests
 
 Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
-`internal/app/` owns deployment settings, startup, migrations and server composition,
+`controlplane/` owns deployment settings, startup, migrations and server composition,
 `dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
 `internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
-- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads YAML
+- `../controlplane/cmd/main.go`, `controlplane/` implement process and listener wiring. The process loads YAML
   settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
   protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
@@ -81,7 +81,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../net/listener/README.md).
 
-Build `//agentplane/session_dispatcher/cmd:sessions` or `//agentplane/session_dispatcher:image`.
+Build `//agentplane/controlplane/cmd:control-plane` or `//agentplane/session_dispatcher:image`.
 The same binary embeds Goose migrations and applies them before request handling or workers start.
 `sessions --migrate-only` initializes a database using the same lifecycle and
 `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. PostgreSQL session locks serialize simultaneous

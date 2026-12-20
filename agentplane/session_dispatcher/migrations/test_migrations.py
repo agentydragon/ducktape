@@ -9,7 +9,7 @@ from sqlalchemy import Engine, text
 
 from agentplane.testing.postgres_url import go_postgres_url
 
-_SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/session_dispatcher/cmd/sessions_/sessions"
+_SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/controlplane/cmd/control-plane_/control-plane"
 _VERSION = "runner_gateway_dispatcher_goose_version"
 
 
