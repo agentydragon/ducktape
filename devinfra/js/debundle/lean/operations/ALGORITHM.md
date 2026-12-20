@@ -1886,6 +1886,14 @@ move the array is adjacent to the class. Check the reverse move of the
 class past the array starting from the store containing just the table.
 An eager static write to the table fails the private class check.
 
+A computed key such as `[table.first]` can itself be a path to an
+own data property. Resolve it against the store at that field and
+check its conversion to a property key. When the record and the array
+both read the table, run both declaration orders from the shared store.
+Require equal final heaps and bindings above both orders' thresholds.
+This covers a computed `"__proto__"` data key; the special prototype
+initializer uses a different syntax.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached

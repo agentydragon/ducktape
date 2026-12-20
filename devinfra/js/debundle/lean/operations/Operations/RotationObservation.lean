@@ -651,6 +651,45 @@ private def spaced? (work : Prepared p q) (ps : List HostPromise) :
     simp only [M.bind_apply, start]
     exact (back w hw d n (by omega)).symm⟩⟩
 
+/-- Evaluate a short declaration sequence above its threshold. A
+nested literal needs a replay budget but has no crossed peer here. -/
+private structure Completed (s : State World.probe) (us : List LinkedUnit) where
+  threshold : Nat
+  next : State World.probe
+  run : ∀ w d n, threshold ≤ n+2 →
+    Machine.runUnits (n+2) us (linkState w d s) = .ok () (linkState w d next)
+
+private def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
+  | [] => some ⟨0,s,fun _ _ _ _ => rfl⟩
+  | u :: us => do
+    if let some b := MachinePrefix.ordinary? false s u then
+      let tail ← complete? b.next us
+      return ⟨max b.threshold tail.threshold,tail.next,by
+        intro w d n enough
+        have run := (b.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+        change step (n+2) u _ = _ at run
+        rw [cons, M.bind_apply, run]
+        exact tail.run w d n (by omega)⟩
+    let b ← MachineNestedArray.plan? (u.id+1) s u
+    let tail ← complete? b.next us
+    return ⟨max b.ticks tail.threshold,tail.next,by
+      intro w d n enough
+      obtain ⟨_,_,start,replay⟩ := b.proof w
+      have run := (replay _ ⟨fun _ _ _ => ⟨rfl,rfl⟩⟩ (n+2) (by omega)).symm.trans (start d)
+      change step (n+2) u _ = _ at run
+      rw [cons,M.bind_apply,run]
+      exact tail.run w d n (by omega)⟩
+
+private def reordered? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
+    Option (Rotation ps s us vs) := do
+  let left ← complete? s us
+  let right ← complete? s vs
+  let ⟨same⟩ ← StateMatch.probe left.next right.next
+  return ⟨max left.threshold right.threshold,⟨by
+    intro w _ d n enough
+    rw [left.run w d n (by omega),right.run w d n (by omega),same]
+    exact .refl _⟩⟩
+
 /-- Run a retained declaration before the call. Once the reader has
 crossed the call, delay this declaration past the reader. -/
 private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : List LinkedUnit) :
@@ -662,7 +701,8 @@ private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : L
   let start ← MachinePrefix.prefixBudget? work.pair.before.ready pre
   let full ← MachinePrefix.prefixBudget? work.pair.before.ready (pre ++ [keep])
   let ⟨first,⟨across⟩⟩ ← series? ps call full.next rows
-  let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep]
+  let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep] <|>
+    reordered? ps start.next (rows ++ [keep]) ([keep] ++ rows)
   let ⟨sched⟩ ← work.suffix.get.toOption
   return ⟨by
     apply equivalentAt (k := max (max start.threshold full.threshold) (max first second))

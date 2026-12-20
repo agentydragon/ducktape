@@ -192,6 +192,9 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("const table = { first: '__proto__', second: 'two' }; " ++
+    "const index = { [table.first]: 'first', [table.second]: 'second' }; report(0); " ++
+    "const rows = [[table.first],[table.second]]; export { index, rows };") [0,3]
   insertion ("const table = { first: 'one', second: 'two' }; " ++
     "class Reader { read() { return table.second; } } report(0); " ++
     "const rows = [[table.first],[table.second]]; export { Reader, rows };") [0,3]
