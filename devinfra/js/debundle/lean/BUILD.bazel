@@ -3253,6 +3253,23 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_machine_enum_body",
+    srcs = ["EsmSplit/CoreJS/MachineEnumBody.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_enum_first_write",
+        ":corejs_machine_expression",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_enum_body_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEnumBody"],
+    required_theorems = ["CoreJS.OrdinaryEnum.Body.evaluates"],
+    deps = [":corejs_machine_enum_body"],
+)
+
+lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
     module_system = True,
