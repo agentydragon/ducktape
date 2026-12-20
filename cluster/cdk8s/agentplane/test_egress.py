@@ -276,9 +276,8 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(sessions.fqdn not in rule.get("hosts", []) for rule in basic["spec"]["forProvider"]["rules"])
     proxy_settings = mounted_settings.egress(staging_manifests)
-    assert {sessions_authority, history.authority, environments.authority} <= set(
-        proxy_settings["tls_passthrough_targets"]
-    )
+    assert environments.authority not in proxy_settings["tls_passthrough_targets"]
+    assert {sessions_authority, history.authority} <= set(proxy_settings["tls_passthrough_targets"])
 
     session_routes: list[dict[str, Any]] = []
     history_configured: list[dict[str, Any]] = []

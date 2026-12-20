@@ -63,7 +63,7 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
@@ -108,25 +108,10 @@ def _add_dispatcher_workload(
         scope,
         env,
         serves=[endpoint],
-        extra_ports=[
-            Port(
-                name="environments", number=environment_service.environments_service(env.namespace).pod_port
-            ).container_port()
-        ]
-        if env.embed_environment_controller
-        else [],
         container=endpoint.name,
         image=image,
         env_variables={database_env: database_url, **(container_env or {})},
-        readiness=health.readiness(
-            additional=TlsGrpcHealth(
-                port=environment_service.environments_service(env.namespace).pod_port,
-                ca_file=workload_tls.TRUST_BUNDLE_FILE,
-                server_uri=SANDBOX_CONTROLLER_URI,
-            )
-            if env.embed_environment_controller
-            else None
-        ),
+        readiness=health.readiness(),
         liveness=health.liveness(),
         startup=health.startup(),
         resources=ContainerResources(
@@ -284,13 +269,7 @@ class RunnerGateway(Construct):
             )
         sessions_settings = config_pb2.Settings(
             embed_environments=env.embed_environment_controller or None,
-            # Inventory must sync before Dispatcher readiness. After cutover the Service
-            # has no endpoints on cold start, so use the local authenticated listener.
-            environment_service_target=(
-                f"127.0.0.1:{environment_service.environments_service(namespace).pod_port}"
-                if env.embed_environment_controller
-                else None
-            ),
+            environment_service_target=f"127.0.0.1:{endpoint.pod_port}" if env.embed_environment_controller else None,
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
@@ -343,7 +322,11 @@ class RunnerGateway(Construct):
             cilium.dns_egress(),
             database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
-            environment_service.environments_service(namespace).egress(),
+            *(
+                []
+                if self.env.embed_environment_controller
+                else [environment_service.environments_service(namespace).egress()]
+            ),
             *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]

@@ -142,14 +142,13 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
     embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
     assert embedded["metrics_bind_address"] == ":8084"
-    port = embedded["environment_service"]["rpc"]["listen_address"].rsplit(":", 1)[1]
+    assert embedded["environment_service"]["shared_listener_only"]
+    assert "rpc" not in embedded["environment_service"]
     pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
     container = one(pod["containers"])
     probe = container["readinessProbe"]["exec"]["command"]
-    assert probe[probe.index("--second-target") + 1] == f"127.0.0.1:{port}"
-    # The Dispatcher needs its initial inventory before the Service has any ready endpoints.
-    assert mounted_settings.sessions(staging_manifests)["environment_service_target"] == f"127.0.0.1:{port}"
-    assert probe[probe.index("--second-server-uri") + 1] == SANDBOX_CONTROLLER_URI
+    assert "--second-target" not in probe
+    assert mounted_settings.sessions(staging_manifests)["environment_service_target"] == "127.0.0.1:8080"
     assert "--second-target" not in container["livenessProbe"]["exec"]["command"]
 
 

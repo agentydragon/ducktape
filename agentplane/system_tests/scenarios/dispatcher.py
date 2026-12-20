@@ -802,7 +802,7 @@ async def _wakes_only_opted_in_sandbox(
         )
         assert stopped.configuration.running
         assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
-        assert (await cluster.get_object("service", "environments"))["spec"]["selector"] == {
+        assert (await cluster.get_object("service", WORKLOAD))["spec"]["selector"] == {
             "app.kubernetes.io/name": WORKLOAD
         }
         (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
@@ -814,9 +814,9 @@ async def _wakes_only_opted_in_sandbox(
 
         async def snapshot(pod: dict[str, Any], generation: int) -> None:
             async with EnvironmentServiceClient.connect(
-                f"{pod['status']['podIP']}:8082",
+                f"{pod['status']['podIP']}:8080",
                 channel_credentials=credentials,
-                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+                server_name=f"{WORKLOAD}.{cluster.namespace}.svc.cluster.local",
             ) as client:
                 watch = client.stub.WatchEnvironment(
                     environments_pb.WatchEnvironmentRequest(environment_uid=uid), timeout=15

@@ -699,7 +699,7 @@ def add_backend_services(
         tls_passthrough_services=[
             *session_receivers,
             runner_gateway.sessions_service(env.namespace),
-            environment_service.environments_service(env.namespace),
+            *([] if env.embed_environment_controller else [environment_service.environments_service(env.namespace)]),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
         ],
