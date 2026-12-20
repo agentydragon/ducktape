@@ -122,17 +122,34 @@ func seedPolicy(t *testing.T, store *identitystore.Store, object client.Object) 
 		uid = uuid.New()
 		object.SetUID(types.UID(uid.String()))
 	}
+	row := identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid}
+	if binding, ok := object.(*policyapi.PolicyBinding); ok {
+		if ref := binding.Spec.Subject.Identity; ref != nil {
+			if ref.Name != "" {
+				identity, err := store.Get(t.Context(), ref.Name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ref.Name, ref.UID = "", identity.UID.String()
+			}
+			row.IdentityUID = uuid.NullUUID{UUID: uuid.MustParse(ref.UID), Valid: true}
+			row.IdentityOwned = binding.OwnedByIdentity(types.UID(ref.UID))
+		}
+		for i, ref := range binding.Spec.PolicySetRefs {
+			if ref.Name != "" {
+				pin := uuid.NewString()
+				if target, err := store.Policy(t.Context(), identitystore.Set, ref.Name); err == nil {
+					pin = target.UID.String()
+				}
+				binding.Spec.PolicySetRefs[i] = policyapi.SetReference{UID: pin}
+			}
+		}
+	}
 	data, err := json.Marshal(object)
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: data}
-	if binding, ok := object.(*policyapi.PolicyBinding); ok && binding.Spec.Subject.Identity != nil {
-		if identity, err := store.Get(t.Context(), binding.Spec.Subject.Identity.Name); err == nil {
-			row.IdentityUID = uuid.NullUUID{UUID: identity.UID, Valid: true}
-			row.IdentityOwned = binding.OwnedByIdentity(types.UID(identity.UID.String()))
-		}
-	}
+	row.Object = data
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&row) }); err != nil {
 		t.Fatal(err)
 	}
