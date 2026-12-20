@@ -92,7 +92,7 @@ private def stage (text : String) (world : World)
       pure (.ok ())
     IO.ofExcept result
 
-/-- A framed hook may still enqueue a forbidden payload from an admitted checkpoint. -/
+/-- The frame itself now rules out a hook that queues a private handle. -/
 private def forbiddenHook (k : BindingSpec) (s : State w) : Except String Unit := do
   let allow := CallIsolation.outside 999
   let .isTrue ok := (inferInstance : Decidable (accessOk s [] allow = true)) | throw "unsafe input"
@@ -101,13 +101,19 @@ private def forbiddenHook (k : BindingSpec) (s : State w) : Except String Unit :
   let access := accessOk_sound ok
   have active : Runs (fun _ => True) 999 s.region := ⟨outside, trivial⟩
   let bad : Call w := fun _ _ _ => do enqueueJobs [.microtask (.obj ⟨999,0⟩)]; return .undef
-  have badFrame : CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node) bad := by
-    intro _ _ _ _ _ _
-    exact (reachFrame_enqueueJobs _).bind fun _ _ => reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
+  have _unframed : ¬ CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node) bad := by
+    intro framed
+    have undef : SafeVal (fun node => allow node) .undef := by simp [SafeVal, Val.nodes]
+    have kept := (framed .undef .undef [] undef undef (by simp)).checkpoint s access active roots
+    have queued : CheckpointRoots (fun node => allow node)
+        {s with jobs := s.jobs ++ [Job.microtask (.obj ⟨999,0⟩)].toArray} := kept
+    have leak := queued.queued (.microtask (.obj ⟨999,0⟩)) (by simp) (.obj ⟨999,0⟩)
+      (by simp [Job.nodes, Val.nodes])
+    exact Bool.noConfusion leak
   let issue := reportedCall bad (fun f => Machine.construct 85 f f) hostCode [] (.handle k.slot) (.prim .undef) []
   match ran : issue s with
   | .ok msg t =>
-    let check := CheckpointRoots.checkCall allow badFrame access active roots (show issue s = .ok msg t from ran)
+    let check := CheckpointRoots.check allow (CheckpointRoots.additions s t)
     unless check matches .error "queued job exposes private state" do throw "accepted hidden callback"
   | _ => throw "bad hook did not report"
 

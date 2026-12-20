@@ -82,7 +82,7 @@ theorem run_frame (away : Away r R A) (errors : NativeErrorsFramed W G r R cells
     (c : Config) (safe : ConfigSafe A c) :
     ReachFrame G r R cells A (ResultSafe A) (run (W := W) fuel c) := by
   induction fuel generalizing c with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
   | succ n ih =>
     rw [run]
     cases stopped : c.stop? (W := W) with

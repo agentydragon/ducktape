@@ -71,6 +71,9 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
         · cases hc; exact safe target hn
         · exact hs.closed _ _ sourceAllowed (.cell hc hn)
     · exact hs
+  · intro s _ _ roots
+    unfold newCell
+    split <;> exact ⟨roots.queued, roots.errors⟩
 
 theorem reachFrame_newCells {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a)) (bs : List (Name × Binding))
@@ -181,14 +184,14 @@ theorem reachFrame_initSelf {r R cells A} (away : Away r R A) (env : Env) (self 
 
 theorem reachFrame_errorValue {r R cells A P} (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A P (throwVal v : M W α) :=
-  ReachFrame.of_frames (frames_throwVal r R v) (fun _ hs _ => ⟨safe, hs⟩)
+  ReachFrame.of_frames (frames_throwVal r R v) (fun _ _ _ roots => roots) (fun _ hs _ => ⟨safe, hs⟩)
 
 theorem reachFrame_typeError {r R cells A P} (why : String) :
     ReachFrame G r R cells A P (throwErr .type why : M W α) :=
   reachFrame_errorValue (.error .type why) (fun _ hn => by cases hn)
 
 theorem reachFrame_fuel {r R cells A P} : ReachFrame G r R cells A P (outOfFuel : M W α) :=
-  ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
 
 private theorem ReachFrame.bind_stateRead {β : Type} {r R cells A} {P : β → Prop} {Q : α → Prop}
     {read : State W → β} {next : β → M W α}
@@ -220,6 +223,7 @@ theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessib
     refine ⟨?_, hs⟩
     intro b hb n hn
     exact hs.closed _ _ accessible (.cell hb hn)
+  · exact fun _ _ _ roots => roots
 
 /-- The same allocation capability covers abrupt exits at every result type. -/
 abbrev NativeErrorsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
@@ -346,6 +350,7 @@ private theorem reachFrame_boundCells {r R cells A} (away : Away r R A) (env : E
         have eq : (name, b) = p := by simpa [he, hc] using hp
         subst p
         exact hs.closed _ _ (safe.lookup he) (.cell hc hn)
+  · exact fun _ _ _ roots => roots
 
 theorem reachFrame_copyBindings {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a)) (env : Env) (xs : List Name)

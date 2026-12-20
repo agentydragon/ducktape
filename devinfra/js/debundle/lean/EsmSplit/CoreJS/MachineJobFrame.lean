@@ -28,13 +28,20 @@ theorem runJob_thenable (promise receiver : Addr) (method : Val) :
   simp only [runJob, executeJob, M.bind_apply, getState]
   cases call fuel (.host Promise.runThenable) (.obj promise) [.obj receiver, method] s <;> rfl
 
-private theorem report_frame (e : Val) :
+private theorem report_frame (e : Val) (safe : SafeVal A e) :
     ReachFrame G r R cells A (fun _ => True)
       (modifyState (W := W) fun s => { s with microtaskErrors := s.microtaskErrors.push e }) := by
-  refine ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => ?_, fun _ hs _ => ⟨trivial, ?_⟩⟩
+  refine ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => ?_, fun _ hs _ => ⟨trivial, ?_⟩, ?_⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl,
       fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩⟩
   · exact hs.withCheckpoint _ _
+  · intro s _ _ roots
+    refine ⟨roots.queued, ?_⟩
+    intro v mem
+    change v ∈ s.microtaskErrors.push e at mem
+    rcases Array.mem_push.mp mem with old | rfl
+    · exact roots.errors v old
+    · exact safe
 
 /-- Dispatch one job whose stored operands are safe. A handler may return
 or throw a fresh value, so its call frame supplies the argument to the
@@ -47,10 +54,10 @@ theorem runJob_frame (calls : CallFramed G r R cells A (call (W := W) fuel))
   | microtask callback =>
     rw [runJob_microtask]
     apply (calls callback .undef [] roots undef (by simp)).request
-    intro result _
+    intro result safe
     cases result with
     | ok => exact reachFrame_pure r R cells A () trivial
-    | error e => exact report_frame e
+    | error e => exact report_frame e safe
   | resolveThenable promise receiver method =>
     have target := roots (.obj promise) (by simp [Job.nodes])
     have recv : SafeVal A receiver := fun n h => roots n (by simp [Job.nodes, h])
@@ -74,7 +81,7 @@ theorem runJob_frame (calls : CallFramed G r R cells A (call (W := W) fuel))
       | none =>
         cases kind with
         | fulfill => exact reachFrame_pure r R cells A argument arg
-        | reject => exact .of_frames (frames_throwVal r R argument) (fun _ hs _ => ⟨arg, hs⟩)
+        | reject => exact .of_frames (frames_throwVal r R argument) (fun _ _ _ roots => roots) (fun _ hs _ => ⟨arg, hs⟩)
     · intro result safe
       cases capability with
       | none =>

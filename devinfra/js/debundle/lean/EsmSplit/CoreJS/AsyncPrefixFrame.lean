@@ -102,19 +102,27 @@ theorem settlement_edges {A : HeapNode → Prop} {obj : Obj} {value : Val} (safe
 
 /-- Settling a pending promise keeps the caller's envelope: the result is safe, and the reactions become jobs. -/
 theorem settlePending_reachFrame {r R cells A} (away : Away r R A) {promise : Addr} (hp : A (.obj promise))
-    (reactions : List PromiseReaction) (reject : Bool) {value : Val} (safe : SafeVal A value) :
+    (reactions : List PromiseReaction) (reject : Bool) {value : Val} (safe : SafeVal A value)
+    (stored : ∀ n ∈ (PromiseSlot.pending reactions).nodes, A n) :
     ReachFrame G r R cells A (fun _ => True) (settlePending promise reactions reject value : M W Unit) :=
   (reachFrame_modifyObj away promise hp _ (fun o => settlement_edges (obj := o) safe reject)
-    (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)).bind fun _ _ => reachFrame_enqueueJobs _
+    (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)).bind fun _ _ =>
+    reachFrame_enqueueJobs _ (by
+      intro job member
+      obtain ⟨reaction, saved, rfl⟩ := List.mem_map.mp member
+      apply PromiseReaction.job_safe _ safe
+      exact fun n edge => stored n (List.mem_flatMap.mpr ⟨reaction,saved,edge⟩))
 
 theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :
     ReachFrame G r R cells A (SafeVal A) (settle promise reject value : M W Val) := by
   unfold settle
   apply (reachFrame_getNonProxyObj away hp).bind
-  intro obj _
+  intro obj closed
   split
-  · exact (settlePending_reachFrame away hp _ reject safe).bind fun _ _ =>
+  · rename_i reactions slot
+    exact (settlePending_reachFrame away hp reactions reject safe
+      (fun n edge => closed n (Obj.promise_nodes slot edge))).bind fun _ _ =>
       reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
   · exact reachFrame_unknown r R cells A _ _
 

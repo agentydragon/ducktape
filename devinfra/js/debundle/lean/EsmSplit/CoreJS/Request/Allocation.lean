@@ -71,6 +71,9 @@ theorem reachFrame_alloc {r R cells A} (o : Obj) (safe : ∀ node ∈ o.nodes, A
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) := by
   apply ReachFrame.of_frames (frames_alloc r R o)
+  · intro s _ _ roots
+    unfold alloc
+    split <;> exact ⟨roots.queued, roots.errors⟩
   intro s hs hr
   cases run : alloc o s with
   | ok a t =>
@@ -120,6 +123,8 @@ private theorem parent_safe (r R cells A) (proto : Option WVal)
       ReachFrame G r R cells A (fun a => A (.obj a))
         (requireObj "object prototype" v : M W Addr) := by
       apply ReachFrame.of_frames (frames_requireObj r R v)
+      · intro s _ _ roots
+        cases v <;> exact roots
       intro s hs hr
       cases v <;>
         first
@@ -157,7 +162,7 @@ theorem reachFrame_objectCreate {r R cells A} (args : List Val)
       have eq : node = .obj a := by simpa [Obj.nodes] using hn
       exact eq ▸ hp a rfl
   have bad (why : String) : ReachFrame G r R cells A (SafeVal A) (throwErr .type why : M W Val) :=
-    ReachFrame.of_frames (frames_throwVal r R _) fun s hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩
+    ReachFrame.of_frames (frames_throwVal r R _) (fun _ _ _ roots => roots) fun s hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩
   cases h : args.getD 0 .undef <;> simp only [objectCreate, h, requireObj, pure_bind]
   all_goals
     try

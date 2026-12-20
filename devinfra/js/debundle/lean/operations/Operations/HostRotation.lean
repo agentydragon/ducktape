@@ -108,8 +108,7 @@ reply after a single region update, keeping any pending jobs in scope. -/
 private theorem acrossPut {start : State w} {r : Nat}
     (nz : r ≠ 0) (closed : CoreJS.Access [] (Outside r) start)
     (ok : MachinePrivateReset.safe r call) (heap : Array Obj) (cells : Array Binding)
-    (roots : (Machine.execStmt (n+2) call.env call.stmt {start with region := call.id+1}).StateOutcome
-      (CheckpointRoots (Outside r)))
+    (roots : CheckpointRoots (Outside r) start)
     (abrupt : (step (n+2) call start).Abrupt) :
     (step (n+2) call (start.put r heap cells)).Abrupt ∧
       ∀ exit obs, Observes (Res.abruptAs (step (n+2) call start)) exit obs ↔
@@ -130,17 +129,16 @@ private theorem assigned (start : State w) (dest : Addr) (v : Val) :
   simp only [State.put, State.assign, set!_same rfl]
   rw [modify_eq_set! _ _ _ #[]]
 
-/-- Besides isolation at link time we need safety of the pending jobs and
-errors at the actual abrupt result. Each replacement uses only the roots
-of its input run. -/
+private theorem initial (w : World) (d : Display) (s : State World.probe) (r : Nat) :
+    CheckpointRoots (Outside r) (linkState w d s) := by
+  constructor <;> simp [linkState]
+
+/-- The linked state starts with an empty checkpoint. The statement
+frame protects both private regions even if a callback enqueues jobs. -/
 theorem Checked.abrupt (h : Checked s call first read)
     (enough : max h.supplier.ticks 8 ≤ n+2)
     (stops : (step (n+2) call (linkState w d s)).Abrupt)
-    (source : (Machine.execStmt (n+2) call.env call.stmt
-      {linkState w d s with region := call.id+1}).StateOutcome (CheckpointRoots (Outside (first.id+1))))
-    (dest : (Machine.execStmt (n+2) call.env call.stmt
-      {linkState w d h.supplier.mid with region := call.id+1}).StateOutcome
-        (CheckpointRoots (Outside h.dependent.dest.region))) (tail : List LinkedUnit) :
+    (tail : List LinkedUnit) :
     let left := Machine.runUnits (n+2) (call :: first :: read :: tail) (linkState w d s)
     let right := Machine.runUnits (n+2) (first :: read :: call :: tail) (linkState w d s)
     left.Abrupt ∧ right.Abrupt ∧ ∀ exit obs, Observes left exit obs ↔ Observes right exit obs := by
@@ -149,14 +147,14 @@ theorem Checked.abrupt (h : Checked s call first read)
   change step (n+2) read _ = _ at write
   obtain ⟨heap,cells,eq⟩ := (h.own w (n+2)).inRegion_put init
   obtain ⟨moved,one⟩ := acrossPut (Nat.succ_ne_zero _)
-    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells source stops
+    (accessOk_outsideRegion (s := linkState w d s) h.isolated) h.privateCall heap cells (initial _ _ _ _) stops
   have midEq : step (n+2) call (linkState w d h.supplier.mid) =
       step (n+2) call ((linkState w d s).put (first.id+1) heap cells) := by rw [eq]; rfl
   rw [← midEq] at moved one
   obtain ⟨heap',cells',eq'⟩ := assigned (linkState w d h.supplier.mid) h.dependent.dest h.dependent.value
   obtain ⟨last,two⟩ := acrossPut h.dependent.nz
     (accessOk_outsideRegion (s := linkState w d h.supplier.mid) h.dependent.closed)
-    h.dependent.safe heap' cells' dest moved
+    h.dependent.safe heap' cells' (initial _ _ _ _) moved
   rw [← eq'] at last two
   dsimp only
   rw [cons, M.bind_abrupt stops, cons, M.bind_apply, init]

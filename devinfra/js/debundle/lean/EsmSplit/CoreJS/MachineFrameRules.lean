@@ -14,7 +14,7 @@ variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
 theorem weakenFrame {P Q : α → Prop} {m : M W α}
     (frame : ReachFrame G r R cells A P m) (pick : ∀ v, P v → Q v) :
     ReachFrame G r R cells A Q m := by
-  refine ⟨frame.replace, frame.preserves, ?_⟩
+  refine ⟨frame.replace, frame.preserves, ?_, frame.checkpoint⟩
   intro s access runs
   have result := frame.accessible s access runs
   cases eq : m s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢

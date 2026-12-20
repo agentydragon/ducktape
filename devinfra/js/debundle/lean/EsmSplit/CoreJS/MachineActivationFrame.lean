@@ -120,7 +120,7 @@ theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
     (frame : ReachFrame G r R cells A (ActivationSafe A) (execute c)) :
     ReachFrame G r R cells A (SafeVal A) (asyncActivation call execute promise c) := by
   apply asyncActivationInput_frame away outside functionRoot promiseRoot calls objects execute promise hp c
-  refine ⟨frame.replace, frame.preserves, ?_⟩
+  refine ⟨frame.replace, frame.preserves, ?_, frame.checkpoint⟩
   intro s access runs
   have result := frame.accessible s access runs
   cases eq : execute c s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢

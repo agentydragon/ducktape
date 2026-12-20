@@ -91,13 +91,12 @@ theorem visiblePut {w : World} {s : State w} {r : Nat}
 open CoreJS.LinkedBehavior.JobObservation
 
 /-- Compare abrupt exits of a linked statement and its replay after a
-private allocation. The exit value and all checkpoint roots must be safe
-in the original execution; the replay requires no second reachability check. -/
+private allocation. The frame propagates the initial checkpoint roots
+through the call, including all newly queued work. -/
 theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
     (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
     (heap : Array Obj) (cells : Array Binding)
-    (roots : (Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1}).StateOutcome
-      (CheckpointRoots (Outside r))) (exit : Exit) (obs : Snapshot w) :
+    (initial : CheckpointRoots (Outside r) s) (exit : Exit) (obs : Snapshot w) :
     let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
     Observes (Res.abruptAs (run s)) exit obs ↔
       Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
@@ -107,6 +106,7 @@ theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
     simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
     exact ⟨ok.1.1, trivial⟩
   have graph := frame.accessible _ access active
+  have roots := frame.checkpoint _ access active ⟨initial.queued, initial.errors⟩
   have atRow := frame.framesAt _ access active
   dsimp only
   rw [atRow.inRegion_replace, inRegion_result]

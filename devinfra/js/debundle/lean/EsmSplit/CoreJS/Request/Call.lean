@@ -26,6 +26,8 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact result.withCells hs.supplied
     · exact trivial
     · exact trivial
+  · intro s hs hr
+    exact hf.checkpoint s (hs.withCells roots) hr
 
 def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
     (call : Call W) : Prop :=

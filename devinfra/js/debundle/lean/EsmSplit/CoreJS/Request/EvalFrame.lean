@@ -45,7 +45,7 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
               (perform (callFn k) (construct k) code cells req : M W Told))
     (told : Told) : ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val) := by
   induction n generalizing told with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
   | succ n ih =>
     unfold converse
     refine conversationStep_reachFrame _ _ told ?_ ?_
@@ -68,7 +68,7 @@ theorem opaque_world_reachFrame (r R A) (n : Nat) (env : Env) (code : Nat)
     ReachFrame G r R (opaqueCells env decls funs free) A (fun _ => True)
       (execStmt n env (.opaque code decls funs free .world) : M W Flow) := by
   cases n with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
   | succ n =>
     unfold execStmt
     apply (reachFrame_toW r R _ A env.this receiver).bind
