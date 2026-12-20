@@ -374,15 +374,6 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         for doc in staging_manifests
         if doc["kind"] == "PolicySet"
     }
-    account_grants = {
-        (
-            grant["spec"]["forProvider"]["serviceAccount"]["namespace"],
-            grant["spec"]["forProvider"]["serviceAccount"]["name"],
-        ): set(grant["spec"]["forProvider"]["roleSets"])
-        for grant in staging_manifests
-        if grant["kind"] == "ServiceAccountGrant"
-    }
-
     for preset, spec in presets.items():
         launch_policies = spec.policy_sets
         assert all(not rule["type"].startswith("kubernetes_") for name in launch_policies for rule in policies[name]), (
@@ -397,10 +388,9 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
     for preset in ("public-coder", "finance-agent", "haku"):
         ref = kubernetes_account_ref.account(staging.ENV.namespace, preset)
         assert ref.credential_name in presets[preset].policy_sets
-        assert (ref.namespace, ref.name) in account_grants
+        find_resource(staging_manifests, "ServiceAccount", ref.name)
 
     for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
-        find_resource(staging_manifests, "KubernetesRoleSet", name)
         assert policies[name]
         assert all(rule["type"] == "egress" for rule in policies[name])
         assert f"{name}-identity" not in policies

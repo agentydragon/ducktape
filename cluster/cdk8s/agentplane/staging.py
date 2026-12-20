@@ -5,13 +5,6 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
-from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
-    KubernetesRoleSet,
-    KubernetesRoleSetSpec,
-    KubernetesRoleSetSpecForProvider,
-)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
@@ -1283,18 +1276,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         image_pull_secret_names=SANDBOX_PULL_SECRETS,
     ).add_platform_resources()
     # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
-    role_sets: dict[str, KubernetesRoleSet] = {}
-    for name, grants in sorted(_ASSIGNABLE_ROLE_SETS.items()):
-        role_sets[name] = KubernetesRoleSet(
-            chart,
-            f"kubernetes-role-set-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=KubernetesRoleSetSpec(
-                for_provider=KubernetesRoleSetSpecForProvider(
-                    rules=agent_access_profiles.role_set_rules_for_grants(grants)
-                )
-            ),
-        )
+    for name in sorted(_ASSIGNABLE_ROLE_SETS):
         if name in ASSIGNABLE_EGRESS_RULES:
             PolicySet(
                 chart,
@@ -1302,16 +1284,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
                 spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
             )
-    role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
-        chart,
-        "kubernetes-role-set-claude-ai-static",
-        metadata=ApiObjectMetadata(name=agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET, namespace=env.namespace),
-        spec=KubernetesRoleSetSpec(
-            for_provider=KubernetesRoleSetSpecForProvider(
-                rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
-            )
-        ),
-    )
     profiles = {
         **_ASSIGNABLE_ROLE_SETS,
         agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET: agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
@@ -1329,8 +1301,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             for account, selected in account_sets.items()
         },
     )
-    _add_launch_accounts(chart, env, role_sets=role_sets)
-    _add_standing_identity_access(chart, env, role_sets=role_sets)
+    _add_launch_accounts(chart, env)
+    _add_standing_identity_access(chart, env)
     for group in staging_config.INBOX_GROUPS:
         PolicySet(
             chart,
@@ -1496,7 +1468,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     return chart
 
 
-def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:
+def _add_launch_accounts(chart: Chart, env: Environment) -> None:
     """The accounts a launched Sandbox's Identity acts as at the API server: the shared diagnostics
     account every launch holds, and one per preset that grants Kubernetes roles (operator,
     2026-11-09), so each agent has one kubectl identity."""
@@ -1506,22 +1478,18 @@ def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[s
         account=shared_diagnostics(env.namespace),
         policy_namespace=env.namespace,
         description="Read-only namespace diagnostics every agent may use.",
-        role_sets=[role_sets[agent_access_profiles.SHARED_DIAGNOSTICS_POLICY]],
     )
-    for preset, selected_sets in agent_access_profiles.PRESET_ROLE_SETS.items():
+    for preset in agent_access_profiles.PRESET_ROLE_SETS:
         KubernetesAccount(
             chart,
             f"kubernetes-account-{preset}",
             account=kubernetes_account_ref.account(env.namespace, preset),
             policy_namespace=env.namespace,
             description=f"The '{preset}' preset's Kubernetes identity.",
-            role_sets=[role_sets[role_set] for role_set in selected_sets],
         )
 
 
-def _add_standing_identity_access(
-    chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]
-) -> None:
+def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
     """The standing Action callers' Identities and their exact Kubernetes accounts and grants."""
     for caller, description in (
         (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
@@ -1540,9 +1508,6 @@ def _add_standing_identity_access(
         account=kubernetes_account_ref.account(env.namespace, CLAUDE_AI.identity),
         policy_namespace=env.namespace,
         description=f"The {CLAUDE_AI.identity} agent's own Kubernetes identity.",
-        role_sets=[
-            role_sets[role_set] for role_set in (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-        ],
     )
 
 
