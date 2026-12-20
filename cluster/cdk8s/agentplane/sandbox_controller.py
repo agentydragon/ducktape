@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Set
 from dataclasses import dataclass, replace
 
-from cdk8s import ApiObjectMetadata, Size
+from cdk8s import ApiObjectMetadata, Duration as CdkDuration, Size
 from cdk8s_plus_34 import (
     ContainerResources,
     Cpu,
@@ -176,6 +176,8 @@ def _add_controller_workload(
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
         env_variables={DATABASE_URL_ENV: database_url},
+        # Allow the manager's 50s graceful shutdown to drain the elected writer.
+        termination_grace=CdkDuration.seconds(60),
         startup=http_probe(
             "/healthz",
             port=_HEALTH_PORT,

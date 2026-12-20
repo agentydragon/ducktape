@@ -11479,7 +11479,7 @@ spec:
       serviceAccountName: environments
       setHostnameAsFQDN: false
       shareProcessNamespace: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
         - labelSelector:
             matchLabels:

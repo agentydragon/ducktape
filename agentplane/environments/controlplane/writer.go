@@ -12,6 +12,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// Leave time for the 30s Runtime handshake, its status write and marker release.
+const writerTimeout = 45 * time.Second
+
 // Election decides who may start work, but expiry cannot recall an issued
 // write. Serialize passes across elections with a non-expiring, CAS-released
 // marker. Never steal it, even on restart of the same Pod.
@@ -51,7 +54,7 @@ func (g *writerGate) run(ctx context.Context, work func(context.Context) error) 
 
 	// Check after admission. Cancellation stops new passes, but an admitted
 	// pass drains independently. Panic or deadline leaves the fence closed.
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerTimeout)
 	defer cancel()
 	if err = g.leader(ctx); err == nil {
 		err = work(drain)

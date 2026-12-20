@@ -102,7 +102,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 			LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
 			Client:    clientset.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: fleet + "-" + rand.Text()},
 		}
-		drain := 25 * time.Second
+		drain := writerTimeout + 5*time.Second
 		options.GracefulShutdownTimeout = &drain
 		options.LeaderElection = true
 		options.LeaderElectionResourceLockInterface = lock
