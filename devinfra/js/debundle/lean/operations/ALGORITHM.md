@@ -250,6 +250,13 @@ failed equation or shows a discrepancy in native JavaScript.
 
 ## Representation
 
+[Graph identities](Operations/Graph/Identity.lean) distinguish local ordinals
+from flattened IDs. [Module intake](Operations/Graph/Module.lean) reserves
+dynamic targets before planning. [Replay](Operations/Graph/Replay.lean)
+proves that skipping refusals produces the same result as applying the
+accepted subsequence. The graph-specific preservation proofs instantiate
+this result with `GraphState.apply`.
+
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
 checked facts for the next. Suggested records are logical proof inputs,
 not a new wire format.
