@@ -8,12 +8,12 @@ namespace EsmSplit.Approaches.Operations.MachineNestedArray
 
 open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachinePathArray
 
-variable {peer r : Nat} {s : State World.probe} {env : Env}
+variable {keep : Nat → Prop} {r : Nat} {s : State World.probe} {env : Env}
 
 /-- A replay records the private writes. The machine evaluates all property
 paths on the state reached at each element. A nested call can require a
 minimum remaining budget without consuming those ticks in its caller. -/
-structure Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret)
+structure ReplayOn (keep : Nat → Prop) (r : Nat) (s : State World.probe) (c : Control) (result : Ret)
     (reserve : Nat := 0) where
   ticks : Nat
   next : State World.probe
@@ -21,23 +21,23 @@ structure Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : 
   writes : ∀ w, M w Unit
   own : ∀ w, Local r (fun _ => False) (writes w)
   run : ∀ w d, writes w (linkState w d s) = .ok () (linkState w d next)
-  replay : ∀ w (_d : Display) (t : State w), Preserved peer s t → t.region = r →
-    ∃ z, writes w t = .ok () z ∧ Preserved peer next z ∧ z.region = r ∧ ∀ n k,
+  replay : ∀ w (_d : Display) (t : State w), PreservedOn keep s t → t.region = r →
+    ∃ z, writes w t = .ok () z ∧ PreservedOn keep next z ∧ z.region = r ∧ ∀ n k,
       Machine.run (n+reserve+ticks) (c,k) t = Machine.run (n+reserve) (.ret result,k) z
 
-def nil (reg : s.region = r) : Replay peer r s (.args env []) (.vals []) :=
+def nil (reg : s.region = r) : ReplayOn keep r s (.args env []) (.vals []) :=
   ⟨1,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun _ _ => rfl⟩⟩
 
-def leaf {e : Expr} (reg : s.region = r) (read : MachinePathRecord.Input peer s env e) :
-    Replay peer r s (.expr env e) (.val read.value) :=
+def leaf {e : Expr} (reg : s.region = r) (read : MachinePathRecord.Input keep s env e) :
+    ReplayOn keep r s (.expr env e) (.val read.value) :=
   ⟨read.cost,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun n k => read.read t holds k n⟩⟩
 
 def cons {e : Expr} {es : List Expr} {v : Val} {vs : List Val}
-    (plain : e.argument.1 = false) (first : Replay peer r s (.expr env e) (.val v))
-    (tail : Replay peer r first.next (.args env es) (.vals vs)) :
-    Replay peer r s (.args env (e :: es)) (.vals (v :: vs)) :=
+    (plain : e.argument.1 = false) (first : ReplayOn keep r s (.expr env e) (.val v))
+    (tail : ReplayOn keep r first.next (.args env es) (.vals vs)) :
+    ReplayOn keep r s (.args env (e :: es)) (.vals (v :: vs)) :=
   ⟨tail.ticks+first.ticks+3,tail.next,tail.inside,fun w => first.writes w >>= fun _ => tail.writes w,
     fun w => (first.own w).bind' fun _ => tail.own w,by
       intro w d
@@ -61,9 +61,9 @@ def cons {e : Expr} {es : List Expr} {v : Val} {vs : List Val}
       | [] | [_] | _ :: _ :: _ => rfl⟩
 
 def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
-    (away : r ≠ 0 ∧ r ≠ peer+1) (args : Replay peer r s (.args env es) (.vals vs))
+    (away : r ≠ 0 ∧ keep r) (args : ReplayOn keep r s (.args env es) (.vals vs))
     (made : alloc (arrayObject vs) args.next = .ok a u) (region : u.region = r) :
-    Replay peer r s (.expr env (.arr es)) (.val (.obj a)) := by
+    ReplayOn keep r s (.expr env (.arr es)) (.val (.obj a)) := by
   have linked (w : World) (d : Display) :
       alloc (arrayObject vs) (linkState w d args.next) = .ok a (linkState w d u) := by
     have h := wi_alloc (display := d) w (arrayObject vs) args.next
@@ -76,7 +76,7 @@ def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
     rfl
   intro w d t holds reg
   obtain ⟨mid,wrote,next,inside,read⟩ := args.replay w d t holds reg
-  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away args.inside (local_alloc _) (linked w d) next inside
+  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away.2 args.inside (local_alloc _) (linked w d) next inside
   refine ⟨z,?_,kept,ok,?_⟩
   · simp only [M.bind_apply,wrote,done]
     rfl
@@ -93,18 +93,18 @@ def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
   | [] | [_] | _ :: _ :: _ => exact step
 
 def empty {a : Addr} (reg : s.region = r) :
-    Replay peer r s (.props env a []) .unit :=
+    ReplayOn keep r s (.props env a []) .unit :=
   ⟨1,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun _ _ => rfl⟩⟩
 
 def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
     {ps : List PropDef} {mid : State World.probe}
-    (away : r ≠ 0 ∧ r ≠ peer+1) (own : a.region = r)
+    (away : r ≠ 0 ∧ keep r) (own : a.region = r)
     (decoded : text.toString? = some key)
-    (rhs : Replay peer r s (.expr env e) (.val v))
+    (rhs : ReplayOn keep r s (.expr env e) (.val v))
     (made : createData a (.str key) v rhs.next = .ok () mid)
-    (tail : Replay peer r mid (.props env a ps) .unit) :
-    Replay peer r s (.props env a (.init (.str text) e :: ps)) .unit := by
+    (tail : ReplayOn keep r mid (.props env a ps) .unit) :
+    ReplayOn keep r s (.props env a (.init (.str text) e :: ps)) .unit := by
   have linked := createData_from_probe (show a.region ≠ 0 by rw [own]; exact away.1) made
   refine ⟨rhs.ticks+5+tail.ticks,tail.next,tail.inside,fun w =>
     rhs.writes w >>= fun _ => createData a (.str key) v >>= fun _ => tail.writes w,
@@ -113,7 +113,7 @@ def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
     simp only [M.bind_apply,rhs.run,linked,tail.run]
   intro w d t holds reg
   obtain ⟨u,h,kept,ok,read⟩ := rhs.replay w d t holds reg
-  obtain ⟨z,put,next,inside,_⟩ := MachinePathRecord.advance (m := createData a (.str key) v) d away rhs.inside
+  obtain ⟨z,put,next,inside,_⟩ := MachinePathRecord.advance (m := createData a (.str key) v) d away.2 rhs.inside
     (local_defineOwn own (.str key) _) (linked w d) kept ok
   obtain ⟨final,done,stable,region,rest⟩ := tail.replay w d z next inside
   refine ⟨final,?_,stable,region,?_⟩
@@ -125,10 +125,10 @@ def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
   exact rest n k
 
 def record {a : Addr} {ps : List PropDef} {u : State World.probe}
-    (away : r ≠ 0 ∧ r ≠ peer+1) (reg : s.region = r)
+    (away : r ≠ 0 ∧ keep r) (reg : s.region = r)
     (made : alloc { proto := some objectProto, props := [] } s = .ok a u)
-    (fields : Replay peer r u (.props env a ps) .unit) :
-    Replay peer r s (.expr env (.obj ps)) (.val (.obj a)) := by
+    (fields : ReplayOn keep r u (.props env a ps) .unit) :
+    ReplayOn keep r s (.expr env (.obj ps)) (.val (.obj a)) := by
   let o : Obj := { proto := some objectProto, props := [] }
   have linked (w : World) (d : Display) :
       alloc o (linkState w d s) = .ok a (linkState w d u) := by
@@ -140,7 +140,7 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   · intro w d
     simp only [M.bind_apply,linked,fields.run]
   intro w d t holds inside
-  obtain ⟨u',hit,next,ok,_⟩ := MachinePathRecord.advance d away reg (local_alloc _) (linked w d) holds inside
+  obtain ⟨u',hit,next,ok,_⟩ := MachinePathRecord.advance d away.2 reg (local_alloc _) (linked w d) holds inside
   obtain ⟨z,done,kept,region,read⟩ := fields.replay w d u' next ok
   refine ⟨z,?_,kept,region,?_⟩
   · simp only [M.bind_apply,hit,done]
@@ -154,16 +154,16 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   simp only [enter,map_eq_pure_bind,guarded,attempt,M.bind_apply,hit]
   exact read (n+1) (.objectDone a :: k)
 
-def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ r ≠ peer+1)
+def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ keep r)
     (reg : s.region = r) (made : makeFunc env f f.display s = .ok v u) (inside : u.region = r) :
-    Replay peer r s (.expr env (.func f)) (.val v) := by
+    ReplayOn keep r s (.expr env (.func f)) (.val v) := by
   let write := fun w => (makeFunc env f f.display >>= fun _ => pure () : M w Unit)
   refine ⟨1,u,inside,write,fun w => (local_makeFunc env f).bind' fun _ => local_pure _,?_,?_⟩
   · intro w d
     simp only [write,M.bind_apply,makeFunc_from_probe made w d]
     rfl
   intro w d t holds region
-  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away reg (local_makeFunc env f)
+  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away.2 reg (local_makeFunc env f)
     (makeFunc_from_probe made w d) holds region
   refine ⟨z,?_,kept,ok,?_⟩
   · simp only [write,M.bind_apply,done]
@@ -174,9 +174,9 @@ def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ r �
   rfl
 
 mutual
-def element? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
+def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
     (s : State World.probe) (reg : s.region = r) :
-    (e : Expr) → Option ((v : Val) × Replay peer r s (.expr env e) (.val v))
+    (e : Expr) → Option ((v : Val) × ReplayOn keep r s (.expr env e) (.val v))
   | .func f => do
     match made : makeFunc env f f.display s with
     | .ok v t =>
@@ -184,7 +184,7 @@ def element? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
       return ⟨v,closure away reg made inside⟩
     | _ => none
   | .arr es => do
-    let ⟨vs,args⟩ ← elements? peer r env away s reg es
+    let ⟨vs,args⟩ ← elements? keep r env away s reg es
     match made : alloc (arrayObject vs) args.next with
     | .ok a u =>
       let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none
@@ -194,45 +194,45 @@ def element? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
     match made : alloc { proto := some objectProto, props := [] } s with
     | .ok a u =>
       let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none
-      let fields ← fields? peer r env away a ((alloc_region made).trans reg) u inside ps
+      let fields ← fields? keep r env away a ((alloc_region made).trans reg) u inside ps
       return ⟨.obj a,record away reg made fields⟩
     | _ => none
   | e => do
-    let some read := MachinePathRecord.input? peer s env e | none
+    let some read := MachinePathRecord.input? keep s env e | none
     return ⟨read.value,leaf reg read⟩
 termination_by e => sizeOf e
 
-def elements? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
+def elements? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
     (s : State World.probe) (reg : s.region = r) :
-    (es : List Expr) → Option ((vs : List Val) × Replay peer r s (.args env es) (.vals vs))
+    (es : List Expr) → Option ((vs : List Val) × ReplayOn keep r s (.args env es) (.vals vs))
   | [] => some ⟨[],nil reg⟩
   | e :: es => do
     let .isTrue plain := (inferInstance : Decidable (e.argument.1 = false)) | none
-    let ⟨v,head⟩ ← element? peer r env away s reg e
-    let ⟨vs,tail⟩ ← elements? peer r env away head.next head.inside es
+    let ⟨v,head⟩ ← element? keep r env away s reg e
+    let ⟨vs,tail⟩ ← elements? keep r env away head.next head.inside es
     return ⟨v :: vs,cons plain head tail⟩
 termination_by es => sizeOf es
 
-def fields? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
+def fields? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
     (a : Addr) (own : a.region = r) (s : State World.probe) (reg : s.region = r) :
-    (ps : List PropDef) → Option (Replay peer r s (.props env a ps) .unit)
+    (ps : List PropDef) → Option (ReplayOn keep r s (.props env a ps) .unit)
   | [] => some (empty reg)
   | .init (.str text) e :: ps => do
     let some ⟨key,decoded⟩ := text.toString?.attach | none
-    let ⟨v,rhs⟩ ← element? peer r env away s reg e
+    let ⟨v,rhs⟩ ← element? keep r env away s reg e
     match made : createData a (.str key) v rhs.next with
     | .ok () mid =>
       let .isTrue inside := (inferInstance : Decidable (mid.region = r)) | none
-      let tail ← fields? peer r env away a own mid inside ps
+      let tail ← fields? keep r env away a own mid inside ps
       return field away own decoded rhs made tail
     | _ => none
   | _ => none
 termination_by ps => sizeOf ps
 end
 
-def publish? {peer id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
-    (tree : Replay peer (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
-    Option (Plan peer s (id,.decl kind x e,env)) := do
+def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
+    (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
+    Option (PlanOn keep s (id,.decl kind x e,env)) := do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
@@ -267,13 +267,18 @@ def publish? {peer id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val
         rw [M.bind_apply,read,← M.bind_apply,show n+3+reserve = n+reserve+3 by omega,SharedPrefix.finish]
       simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same,M.bind_apply,done]⟩
 
-def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
+def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) : (u : LinkedUnit) → Option (PlanOn keep s u)
   | (id,.decl kind x (.arr es),env) => do
-    let .isTrue diff := (inferInstance : Decidable (id+1 ≠ peer+1)) | none
-    let some ⟨v,tree⟩ := element? peer (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
+    let .isTrue diff := (inferInstance : Decidable (keep (id+1))) | none
+    let some ⟨v,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
       {s with region := id+1} rfl (.arr es) | none
     publish? kind x tree
   | _ => none
+
+abbrev Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret)
+    (reserve : Nat := 0) := ReplayOn (privateRegion peer) r s c result reserve
+
+def plan? (peer : Nat) := planOn? (privateRegion peer)
 
 end EsmSplit.Approaches.Operations.MachineNestedArray
 
