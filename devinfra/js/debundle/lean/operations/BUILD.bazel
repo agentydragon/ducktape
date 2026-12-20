@@ -2769,6 +2769,7 @@ lean_library(
         ":operations_projected_stop",
         ":operations_rotation_observation",
         ":operations_schedule_evidence",
+        ":operations_schedule_prepare",
         ":operations_seed_read_pivot",
         ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean:corejs_host_promise",
@@ -2915,6 +2916,17 @@ lean_library(
     testonly = False,
     srcs = ["Operations/ExecutionBudget.lean"],
     module_system = True,
+)
+
+lean_library(
+    name = "operations_schedule_prepare",
+    testonly = False,
+    srcs = ["Operations/Schedule/Prepare.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
 )
 
 lean_library(

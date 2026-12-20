@@ -2640,3 +2640,12 @@ admitted deployment world, startup display and reference budget. It still
 checks source completion, input consumption, collection sites and the installed
 program. Without a family the existing bounded transfer still applies, but
 that one checkpoint does not justify machine coverage at every budget.
+
+### Shared schedule preparation
+
+[Preparation](Operations/Schedule/Prepare.lean) shares lazy link comparison,
+alignment, script and changed-unit detection across recognizers. Declining
+the exact rule supplies a diagnostic for the next decision. Only a checked
+result can supply evidence. For instance an insertion can save a checkpoint
+family while reporting up-to-stop; strict startup still requires all-outcomes
+and publishing files additionally requires the whole machine family.

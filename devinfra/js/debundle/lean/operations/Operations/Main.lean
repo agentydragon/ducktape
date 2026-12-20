@@ -114,9 +114,9 @@ def main (args : List String) : IO UInt32 := do
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, route, entry, startupBlocker, allOutcomesFailure } =>
+      | some { strength, proved, reference, route, evidence, entry, startupBlocker, allOutcomesFailure } =>
         let fields := fields ++ startupBlocker.toList.map fun b => ("startupBlocker", Json.str b)
-        fields ++ [("entry", .str entry), ("proofRoute", .str route),
+        fields ++ [("entry", .str entry), ("proofRoute", .str route), ("proofEvidence", .str evidence),
           ("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
