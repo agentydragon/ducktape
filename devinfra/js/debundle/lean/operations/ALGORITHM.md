@@ -1834,6 +1834,14 @@ record. For `{ items: ["a", "b"] }` the array allocation therefore falls
 between the record allocation and the write to `items`. Check the next
 field against the store containing that write.
 
+For [a member read moving past another declaration](const_initializer_test.mjs),
+compare both orders from the same linked state. For example, after
+`var FONT = { code: 2 };`, evaluate `const DEFAULT = FONT.code;`
+before and after allocating `SIZES`. Require equal final stores and
+equal fuel thresholds for the entire prefix. Save the machine proof
+with the checked suffix and retain the original exchange refusal for
+the placement report.
+
 When [private declarations intervene](nested_member_read_test.mjs)
 between suppliers and the array or record that reads them, check two
 moves. For example, change `call; suppliers; gap; reader` first to

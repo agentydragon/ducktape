@@ -180,7 +180,19 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
+private def memberAcrossArray : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
+      "const DEFAULT = FONT.code; export { DEFAULT, SIZES };"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
+  let .behavioral .upToStop (.machine _) _ := next.layout.proof
+    | throw (IO.userError "expected an exact saved machine proof for the member read")
+
 public def main : IO Unit := do
+  memberAcrossArray
   insertion ("console.log('before'); var observer = n => helper(n); var unrelated = () => 3; " ++
     "console.log('between'); var helper = n => n * 2; export { observer, unrelated, helper };") [4]
   insertion ("class Reader { make() { return new Item(); } } " ++

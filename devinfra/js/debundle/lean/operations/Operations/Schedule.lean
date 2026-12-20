@@ -280,6 +280,9 @@ private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) 
   | .decl .const _ _, .expr _ =>
     let ⟨rev⟩ ← MachineLiteralScript.preparedLeft? ready vs us (some steps.reverse)
     return ⟨fun w hw d n => (rev w hw d n).symm⟩
+  | .decl .., .decl _ _ (.get ..) | .decl _ _ (.get ..), .decl .. =>
+    let ⟨same⟩ ← MachinePrefix.compare? ready us vs false
+    return ⟨fun w _ d n => same w d (n+2)⟩
   | _, _ => none
 
 /-- Both placement rules have resolved public cells. Exact exchanges also
