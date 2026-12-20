@@ -87,6 +87,42 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 	if err != nil {
 		return nil, err
 	}
+	return s.createSubscription(ctx, r, owner)
+}
+
+// SetupThreadSubscription only provisions the initial watch. The provider
+// independently authorizes the Session's recorded Identity before delivery.
+// TODO: revisit creation and renewal after the authored Thread trial.
+func (s *Service) SetupThreadSubscription(ctx context.Context, r *dispatcherpb.SetupThreadSubscriptionRequest) (*dispatcherpb.SetupThreadSubscriptionResponse, error) {
+	caller, err := s.subscriptionReader(ctx, r.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	if caller != (store.ServiceCaller{SPIFFEID: peertls.AppURI}) {
+		return nil, status.Error(codes.PermissionDenied, "operator required")
+	}
+	id, err := uuid.Parse(r.GetThreadId())
+	if err != nil || id == uuid.Nil || id.String() != r.GetThreadId() {
+		return nil, status.Error(codes.InvalidArgument, "canonical Thread UUID required")
+	}
+	row, err := s.Store.GetSession(ctx, r.SessionId)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if r.ExpectedIdentityUid == "" || row.ExecutionIdentity.GetUid() != r.ExpectedIdentityUid {
+		return nil, status.Error(codes.FailedPrecondition, "Session Identity changed")
+	}
+	sub, err := s.createSubscription(ctx, &notificationspb.CreateSubscriptionRequest{
+		SessionId: r.SessionId, IdempotencyKey: "thread-setup:" + id.String(), LifetimeDays: proto.Int32(30),
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Threads{Threads: &notificationspb.ThreadSource{ThreadId: id.String()}}},
+	}, caller)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.SetupThreadSubscriptionResponse{Subscription: sub}, nil
+}
+
+func (s *Service) createSubscription(ctx context.Context, r *notificationspb.CreateSubscriptionRequest, owner store.Caller) (*dispatcherpb.MailboxSubscription, error) {
 	if r.GetIdempotencyKey() == "" || strings.ContainsRune(r.GetIdempotencyKey(), 0) || utf8.RuneCountInString(r.GetIdempotencyKey()) > 200 {
 		return nil, status.Error(codes.InvalidArgument, "idempotency_key must have 1 to 200 characters")
 	}
@@ -99,8 +135,11 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	principal := peertls.NotificationsURI
-	if provider == "actions" {
+	switch provider {
+	case "actions":
 		principal = peertls.ActionsURI
+	case "threads":
+		principal = peertls.ThreadsURI
 	}
 	spec := store.SubscriptionSpec{
 		Key: r.IdempotencyKey, Days: days, Provider: provider,

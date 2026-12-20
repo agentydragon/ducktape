@@ -53,6 +53,10 @@ flowchart LR
         runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
+        threads[Authored Threads · staging]
+        threads -->|Identity and workload checks| policy
+        threads -->|Optional notification provider gRPC| gw
+        threads --> threaddb[(Threads PostgreSQL)]
         notif[GitHub Observer TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
         docsserver[Static docs server: HTTP 8080 and TLS 8443]
@@ -268,7 +272,8 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 
 - **Sessions and Threads.** A Session is a runner's raw Event stream; a Thread is its conversation
   view, folded by the History Service. Runners push Events to the History Service, the only way into
-  retained history.
+  retained history. Separately, the staging Threads service stores explicitly authored messages
+  and revisions in its own database. It delivers changes to subscribed Sessions over mTLS.
 - **Runner control uses native gRPC.** Every Environments proxy replica independently dials each current
   Runtime's private server using mTLS and opens a state watch. Its calls carry the live
   Sandbox UID, accepted workload Pod UID and observed Runtime boot ID. The Sandbox Controller's
@@ -664,6 +669,21 @@ Alloy. Runners use an unauthenticated local gRPC route in their egress sidecar; 
 launcher relay at the guest gateway. Both relays forward to Alloy, and the sidecar and relay export
 their own traces directly there as well.
 
+## Authored Threads
+
+The [Thread service](../thread_service/README.md) is available as a binary. These are its
+admission paths; deployment and browser wiring are pending.
+
+```mermaid
+flowchart LR
+    operator[App SVID] -->|gRPC| threads[ThreadService]
+    agent[Workload SVID] -->|gRPC| threads
+    delegated[Actions SVID] -->|gRPC with effective Identity| threads
+    threads -->|gRPC| policy[PolicyService]
+    threads -->|Provider watch and deliveries| sessions[Dispatcher]
+    threads --> db[(Threads PostgreSQL)]
+```
+
 ## History and browser sync
 
 ```mermaid
@@ -733,6 +753,7 @@ flowchart LR
     observer -->|watch assignments and publish GitHub events| dispatcher
     actions[Actions] -->|watch assignments and publish request events| dispatcher
     dispatcher -->|watch send grants| policy[PolicyService]
+    threads[Threads · optional] -->|Watch assignments and publish authored changes| dispatcher
 ```
 
 Dispatcher owns [subscriptions](../notifications/docs/api.md), mailbox delivery and

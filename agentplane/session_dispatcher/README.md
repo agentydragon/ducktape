@@ -193,7 +193,10 @@ subscription_limits:
   sessions_per_identity: 64
 ```
 
-Only the Session's owning Identity can manage its subscriptions. List and watch also admit
+The Session's owning Identity manages its subscriptions. For the authored Thread trial, the
+app alone may call `SetupThreadSubscription` with a Session ID, expected owner UID and Thread ID.
+It creates one 30-day watch from change zero with a retry key derived from the Thread ID.
+The Threads provider must still verify membership. List and watch also admit
 Dispatcher service callers (the app's drawer via `GET /v1/sessions/{session_id}/subscriptions[:watch]`),
 without creation keys. Creation retries compare the
 normalized source and original lifetime within the Session, even after renewal or cancellation.
@@ -232,10 +235,10 @@ digest is part of the RPC contract.
 
 ### Provider subscriptions
 
-The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) admit Actions and
-Notifications over mTLS. Each subscription pins its provider's SPIFFE ID.
+The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) admit Actions,
+Notifications and Threads over mTLS. Each subscription pins its provider's SPIFFE ID.
 
-1. Open `WatchProviderSubscriptions` for `github` or `actions`. Replace the local set on
+1. Open `WatchProviderSubscriptions` for `github`, `actions` or `threads`. Replace the local set on
    reconnect, then process upserts and removals. Retry pending work from that local set.
    Decode `source_spec` as a [Source](../notifications/api/notifications.proto).
    Verify the Session Identity's UID and source access, including ownership of an Action request,
