@@ -281,6 +281,16 @@ It checks member names and unit ordinals on that same list. The
 [omission controls](Operations/SelectorReadbackTest.lean) use valid
 one-owner layouts against a two-owner spec.
 
+The authored receipt includes `layoutDecisions` once resolution succeeds.
+Each chunk reports the effective routing mode, whether it was defaulted,
+the catchall target, residual unit ordinals, and private helpers added
+after the original selectors ran. Compare `priority` with `owners` and
+each module's `emitted` flag to see which priority entries produced files.
+`unchangedChunks` lists passive inline policies and empty priorities outside
+the authored layout. These declarations do not require a chunk binding.
+Module comments require an emitted file. Annotation names must resolve to
+one member even when the annotation contains only a note.
+
 The spec reader rejects `split_intervals: true`. A private helper belongs
 to its selected owner; a separate file requires a separate selector and row.
 Readback checks these original owner records directly.

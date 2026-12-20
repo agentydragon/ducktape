@@ -382,7 +382,15 @@ test("extracting the readers alone would read Math.PI before the guarded initial
 });
 
 test("private functions follow their reader while a shared provider stays with the catchall", async () => {
-  const { ast, importOutput } = runSpec("bindings_private");
+  const { ast, importOutput, verdict } = runSpec("bindings_private");
+  const [decision] = verdict.layoutDecisions.chunks;
+  assert.equal(decision.catchall, "rest");
+  assert.deepEqual(decision.owners, ["rest", "api"]);
+  assert.deepEqual(
+    decision.privateHelpers.map(({ binding }) => binding),
+    ["leaf", "wrap"]
+  );
+  assert.deepEqual(decision.residualUnits, verdict.moves.find(({ owner }) => owner === "rest").units);
   const declared = (file) =>
     ast(file)
       .body.filter((node) => node.type === "FunctionDeclaration")

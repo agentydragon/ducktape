@@ -58,6 +58,7 @@ def batch (steps : List Resolved.Step) : Batch := Id.run do
   return ⟨count, moves.toList, check⟩
 
 structure History where
+  layoutDecisions : Option Json := none
   checks : List Check := []
   refused : List Json := []
   moves : List (Nat × Resolved.Move) := []
@@ -72,7 +73,7 @@ def Batch.history (b : Batch) (renames : List Resolved.Rename := []) : History :
 def History.accepted (h : History) : List Nat := h.checks.flatMap (·.ids)
 
 def History.fields (h : History) (keepGoing : Bool) : List (String × Json) := Id.run do
-  let mut fields := []
+  let mut fields := h.layoutDecisions.toList.map fun decisions => ("layoutDecisions", decisions)
   let inventory := Lean.toJson <| h.moves.map fun (id, move) =>
     move.toJson.setObjVal! "id" (Lean.toJson id)
   if !h.moves.isEmpty then fields := fields ++ [("moves", inventory)]

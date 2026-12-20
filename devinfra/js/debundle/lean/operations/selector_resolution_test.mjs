@@ -171,6 +171,8 @@ test("a module with no claims cannot import a moved owner", async () => {
 
   const accepted = await attempt("empty-owner", "members: []\nimports: []\n");
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  const [decision] = accepted.verdict.layoutDecisions.chunks;
+  assert.equal(decision.modules.find(({ owner }) => owner === "empty").emitted, false);
   assert.deepEqual(
     accepted.verdict.moves.map(({ owner }) => owner),
     ["left"]

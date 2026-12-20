@@ -617,6 +617,38 @@ private theorem modulesConsumed {files loaded} {sources : List (CertifiedChunk l
   rw [c.modules, chunk, modulesFor, List.toList_toArray]
   exact List.mem_filterMap.mpr ⟨m, present, by simp⟩
 
+/-- Explain the effective policy and the units assigned without a direct
+selector. Use the certified pre-expansion claims, not a second helper scan. -/
+private def CertifiedChunk.decisions {loaded files} (c : CertifiedChunk loaded files) : Json :=
+  let checked := c.origin.checked
+  let chunk := c.spec.chunk
+  let owners := checked.chunk.placement.ownership.owners
+  let mode := match c.spec.mode with
+    | .inlineInEntry => "inline_in_entry"
+    | .catchallFile _ => "catchall_file"
+    | .perAtomicGroup => "per_atomic_group"
+    | .coarseAtomicGroups _ => "coarse_atomic_groups"
+  let helpers := (SelectorResolution.pins checked.modules).filterMap fun pin => do
+    let [unit] := checked.index.getD pin.binding [] | none
+    guard (!c.origin.taken.contains unit)
+    return Json.mkObj [("owner", .str pin.owner), ("binding", .str pin.binding), ("unit", Lean.toJson unit)]
+  let modules := c.spec.modules.map fun m =>
+    let owner := m.canonicalPath.getD m.path
+    Json.mkObj [("owner", .str owner), ("emitted", .bool (owners.contains owner)),
+      ("privateHelpers", .bool m.spec.privateHelpers)]
+  Json.mkObj [("chunk", .str chunk), ("file", .str c.file), ("mode", .str mode),
+    ("defaultMode", .bool (!loaded.config.unassignedMode.any (·.1 == chunk))),
+    ("catchall", Lean.toJson c.spec.mode.catchall), ("residualUnits", Lean.toJson checked.remaining),
+    ("privateHelpers", Lean.toJson helpers), ("modules", Lean.toJson modules),
+    ("priority", Lean.toJson c.spec.importOrder), ("owners", Lean.toJson owners)]
+
+private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loaded files)) : Json :=
+  let active := Std.HashSet.ofList (sources.map (·.spec.chunk))
+  let inactive := (loaded.config.unassignedMode.toList.map (·.1) ++
+    loaded.config.importOrder.toList.map (·.1)).eraseDups.filter (!active.contains ·)
+  Json.mkObj [("chunks", Lean.toJson (sources.map CertifiedChunk.decisions)),
+    ("unchangedChunks", Lean.toJson inactive)]
+
 /-- One publication contract for the staged files, their decoder and any callback. -/
 private structure AuthoredPublication
     {files : GraphInput} {init : GraphState} {existing : List String}
@@ -698,6 +730,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
+  let decisions := layoutDecisions sources
+  let record (history : Receipt.History) := report.set { history with layoutDecisions := some decisions }
+  record {}
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
@@ -737,13 +772,13 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       return .error { r with refusal := why }
   let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    report.set { moves := batch.moves, rejected := batch.check }
+    record { moves := batch.moves, rejected := batch.check }
   let (run, found) ← ofLog refusal result
-  report.set batch.history
+  record batch.history
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
-  report.set (batch.history plan.names.kept.toList)
+  record (batch.history plan.names.kept.toList)
   return ← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
