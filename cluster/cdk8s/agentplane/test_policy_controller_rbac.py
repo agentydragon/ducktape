@@ -48,13 +48,14 @@ def _reader_scopes(settings: config_pb2.Settings) -> dict[str, set[str]]:
     return {caller: set(scope.namespaces) for caller, scope in settings.workload_reader_scopes.items()}
 
 
-def test_service_account_access_is_read_only(
-    settings: config_pb2.Settings, controller_permissions: set[Permission]
-) -> None:
-    accounts_namespace = settings.kubernetes.accounts_namespace
-    assert accounts_namespace != STAGING_NAMESPACE
-    assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
-    assert not _allowed(controller_permissions, "", "serviceaccounts", "create", "delete", "patch", "update")
+def test_controller_cannot_bind_roles(controller_permissions: set[Permission]) -> None:
+    for resource in ("roles", "clusterroles", "rolebindings", "clusterrolebindings"):
+        assert not _allowed(
+            controller_permissions, "rbac.authorization.k8s.io", resource, "bind", "create", "patch", "update", "delete"
+        )
+    assert not _allowed(
+        controller_permissions, "", "serviceaccounts", "get", "list", "watch", "create", "delete", "patch", "update"
+    )
 
 
 @pytest.mark.parametrize(

@@ -1108,13 +1108,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         memory_limit=None,
     )
     policy_controller_rbac.PolicyControllerRbac(
-        chart,
-        "policy-controller-rbac",
-        env,
-        account=controller.account,
-        assignable_grants=[],
-        accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
-        workload_namespaces={NAMESPACE},
+        chart, "policy-controller-rbac", env, account=controller.account, workload_namespaces={NAMESPACE}
     )
 
 

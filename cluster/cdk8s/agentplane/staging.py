@@ -127,7 +127,6 @@ from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTempl
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
-from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
 from cluster.cdk8s.agentplane.model_selections import (
     CHATGPT_SUB_ROUTES,
     QWEN4_CHAT_ROUTES,
@@ -981,7 +980,6 @@ def environment() -> Environment:
         history_event_block_writes=True,
         threads=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
-        kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
@@ -1138,13 +1136,6 @@ _ASSIGNABLE_ROLE_SETS = {
     **agent_access_profiles.policy_set_grants(),
     TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
 }
-
-# Both the controller's own bind permissions and its delegation in other namespaces
-# cover the preset role sets and the standing Claude account's additional static roles.
-ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
-    *(grant for grants in _ASSIGNABLE_ROLE_SETS.values() for grant in grants),
-    *agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
-)
 
 
 def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
@@ -1347,13 +1338,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     controller.add_platform_resources()
     policy_controller_rbac.PolicyControllerRbac(
-        chart,
-        "policy-controller-rbac",
-        env,
-        account=controller.account,
-        assignable_grants=ASSIGNABLE_GRANTS,
-        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
-        workload_namespaces=workload_namespaces,
+        chart, "policy-controller-rbac", env, account=controller.account, workload_namespaces=workload_namespaces
     )
     reader = ServiceAccount(
         chart,

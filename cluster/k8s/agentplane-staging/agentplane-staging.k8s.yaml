@@ -19393,14 +19393,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - coordination.k8s.io
     resources:
       - leases
@@ -19415,46 +19407,6 @@ rules:
     verbs:
       - create
       - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - rolebindings
-    verbs:
-      - create
-      - delete
-      - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - agentplane-sandbox-tool-config-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - claude-ai-coinbase-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - claude-ai-sandbox-reader
-    resources:
-      - roles
-    verbs:
-      - bind
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - ovh-billing-reader
-    resources:
-      - roles
-    verbs:
-      - bind
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -19465,36 +19417,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: policy-controller
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: policy-controller
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: policy-controller-accounts
-  namespace: agentplane-staging-k8s-accounts
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: policy-controller-accounts
-  namespace: agentplane-staging-k8s-accounts
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: policy-controller-accounts
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -19618,56 +19540,6 @@ roleRef:
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
-    name: policy-controller
-    namespace: agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: agentplane-staging-policy-controller
-rules:
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - rolebindings
-      - clusterrolebindings
-      - roles
-      - clusterroles
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - clusterrolebindings
-    verbs:
-      - create
-      - delete
-      - patch
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resourceNames:
-      - agent-readable-namespace-logs
-      - agent-readable-namespace-metadata
-      - cluster-diagnostics-reader
-      - public-coder-agent-cluster-metadata-reader
-      - public-coder-agent-node-reader
-    resources:
-      - clusterroles
-    verbs:
-      - bind
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: agentplane-staging-policy-controller
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: agentplane-staging-policy-controller
-subjects:
-  - kind: ServiceAccount
     name: policy-controller
     namespace: agentplane-staging
 ---
