@@ -220,6 +220,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
                 action_profiles={"change_model": frozenset({"broker-reviewed"})} if service_profile else {},
             ),
             history=None,
+            threads=None,
         ),
     )
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
