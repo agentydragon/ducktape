@@ -260,6 +260,12 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
+    threads = groups[actions.THREADS_GROUP]
+    expected = {"read_thread", "read_message", "post_message", "edit_message"}
+    assert set(threads["direct_tools"]) == expected
+    for name in expected:
+        assert threads["actions"][name]["allowed_profiles"] == ["caller_identity"]
+        assert threads["actions"][name]["direct_tool_profile_id"] == "caller_identity"
     assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
@@ -324,7 +330,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
         staging.ENV,
-        actions=replace(staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, history=None),
+        actions=replace(
+            staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, threads=None, history=None
+        ),
     )
     assert actions.session_dispatcher_callers(env_without_actions) == {}
     assert actions.history_service_callers(env_without_actions) == {}
@@ -367,6 +375,7 @@ def test_service_action_groups_scope_peers_and_egress(
             orchestration_v1=None,
             environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
             sessions=group if group_key == actions.SESSIONS_GROUP else None,
+            threads=None,
             history=group if group_key == actions.HISTORY_GROUP else None,
         ),
     )
@@ -404,7 +413,12 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
     env = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
+            staging.ENV.actions,
+            orchestration_v1=orchestration,
+            environments=None,
+            sessions=None,
+            threads=None,
+            history=None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -447,6 +461,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
         orchestration_v1=orchestration,
         environments=None,
         sessions=None,
+        threads=None,
         history=None,
     )
     env = replace(staging.ENV, actions=props)

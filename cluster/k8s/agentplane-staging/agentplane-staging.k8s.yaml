@@ -4780,6 +4780,11 @@ spec:
               - interrupt_turn
               - list_sessions
               - submit_input
+            threads:
+              - read_thread
+              - read_message
+              - post_message
+              - edit_message
           executionProfileId: caller_identity
           type: exact_actions
         type: action_auto_approve
@@ -7561,6 +7566,7 @@ data:
       headlamp:
         base_url: https://headlamp.allegedly.works/
         cluster_name: main
+      authored_threads: true
     egress_admin_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/egress-proxy
@@ -7802,6 +7808,14 @@ data:
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
     shutdown_drain_timeout: 5s
+    thread_service:
+      target: threads.agentplane-staging.svc.cluster.local:8080
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/threads
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/app
 immutable: false
 ---
 apiVersion: v1
@@ -13689,6 +13703,35 @@ data:
             uncheck_node: tana.uncheck_node
           executor_kind: EXECUTOR_KIND_MCP
         available: true
+      threads:
+        title: Threads
+        description: Read, post and edit authored messages as the caller Identity.
+        executor:
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_THREADS
+        available: true
+        actions:
+          edit_message:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          post_message:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          read_message:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          read_thread:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+        direct_tools:
+          - edit_message
+          - post_message
+          - read_message
+          - read_thread
     execution_profiles:
       action_service:
         description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
@@ -13783,6 +13826,15 @@ data:
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/history-ingress
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/actions
+      request_timeout: 40s
+    thread_service:
+      target: threads.agentplane-staging.svc.cluster.local:8080
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/threads
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
