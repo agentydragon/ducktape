@@ -217,6 +217,9 @@ public def main : IO Unit := do
       kind ++ " describe = (row) => row.id + ':' + row.items.length; export { describe, table };") [0,2]
   insertion ("console.log('before'); const label = ({ __proto__: null }.enumMember = 'label'); " ++
     "export { label };") [1]
+  for arg in ["{ __proto__: null }","Kind || { __proto__: null }"] do
+    insertion ("console.log('before'); var Kind = (e => (e.enumMember = 'label', e))(" ++
+      arg ++ "); console.log(Object.hasOwn(Kind, 'enumMember')); export { Kind };") [1]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]

@@ -1841,6 +1841,16 @@ private region and publish the assigned string. The [ordinary object
 control](adjacent_exchange_test.mjs) keeps its prototype and fails this
 check.
 
+For an [enum initializer](Operations/MachineFreshEnum.lean) of the form
+`(e => (e.k = "label", e))({ __proto__: null })`, allocate the closure
+before the argument. A fallback `Kind || { __proto__: null }` requires
+the original binding to be private and still hold `undefined`. Check
+the actual callee, allocate the parameter cell, write the property,
+then read the parameter again. The arrow must return the same receiver.
+Replay the closure, receiver and parameter allocations and the write in
+that order. Reserve eighteen steps for the nested call; it does not
+consume those steps in the caller.
+
 For [division by a numeric literal](Operations/MachineDivision.lean),
 select a numeric member from the host promises that survive write
 filtering. A read such as `Math.PI` costs seven transitions. Reuse the

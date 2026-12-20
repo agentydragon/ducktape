@@ -10,9 +10,11 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior MachinePathArray
 
 variable {peer r : Nat} {s : State World.probe} {env : Env}
 
-/-- A replay records only the private allocations. The machine still
-evaluates all property paths, on the state reached at each element. -/
-structure Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret) where
+/-- A replay records the private writes. The machine evaluates all property
+paths on the state reached at each element. A nested call can require a
+minimum remaining budget without consuming those ticks in its caller. -/
+structure Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : Ret)
+    (reserve : Nat := 0) where
   ticks : Nat
   next : State World.probe
   inside : next.region = r
@@ -21,7 +23,7 @@ structure Replay (peer r : Nat) (s : State World.probe) (c : Control) (result : 
   run : ∀ w d, writes w (linkState w d s) = .ok () (linkState w d next)
   replay : ∀ w (_d : Display) (t : State w), Preserved peer s t → t.region = r →
     ∃ z, writes w t = .ok () z ∧ Preserved peer next z ∧ z.region = r ∧ ∀ n k,
-      Machine.run (n+ticks) (c,k) t = Machine.run n (.ret result,k) z
+      Machine.run (n+reserve+ticks) (c,k) t = Machine.run (n+reserve) (.ret result,k) z
 
 def nil (reg : s.region = r) : Replay peer r s (.args env []) (.vals []) :=
   ⟨1,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
@@ -47,6 +49,7 @@ def cons {e : Expr} {es : List Expr} {v : Val} {vs : List Val}
       refine ⟨z,?_,kept,region,?_⟩
       · rw [M.bind_apply,wrote]; exact done
       intro n k
+      simp only [Nat.add_zero] at read rest ⊢
       have same : e.argument.2 = e := by cases e <;> first | rfl | contradiction
       rw [show n+(tail.ticks+first.ticks+3) = n+1+tail.ticks+1+first.ticks+1 by omega]
       change Machine.run (n+1+tail.ticks+1+first.ticks)
@@ -78,6 +81,7 @@ def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
   · simp only [M.bind_apply,wrote,done]
     rfl
   intro n k
+  simp only [Nat.add_zero] at read ⊢
   rw [show n+(args.ticks+2) = n+1+args.ticks+1 by omega]
   change Machine.run (n+1+args.ticks) (.args env es,.arrayDone :: k) t = _
   rw [read]
@@ -115,6 +119,7 @@ def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
   refine ⟨final,?_,stable,region,?_⟩
   · simp only [M.bind_apply,h,put,done]
   intro n k
+  simp only [Nat.add_zero]
   rw [MachineObject.initStep decoded (fun k n => read n k) put,
     ite_eq_right (by omega),show n+(rhs.ticks+5+tail.ticks)-(rhs.ticks+5) = n+tail.ticks by omega]
   exact rest n k
@@ -140,6 +145,7 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   refine ⟨z,?_,kept,region,?_⟩
   · simp only [M.bind_apply,hit,done]
   intro n k
+  simp only [Nat.add_zero]
   rw [show n+(fields.ticks+2) = n+1+fields.ticks+1 by omega]
   let enter : M w Next := do
     let addr ← alloc o
@@ -199,14 +205,14 @@ def fields? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
 termination_by ps => sizeOf ps
 end
 
-def publish? {peer id : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
-    (tree : Replay peer (id+1) {s with region := id+1} (.expr env e) (.val v)) :
+def publish? {peer id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
+    (tree : Replay peer (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
     Option (Plan peer s (id,.decl kind x e,env)) := do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
     let ⟨_,written⟩ ← MachineObject.publish? tree.next kind env x dest v bound
-    return ⟨tree.ticks+4,{tree.next.assign dest v with region := 0},by
+    return ⟨tree.ticks+reserve+4,{tree.next.assign dest v with region := 0},by
       intro w
       let put : M w Unit := if kind == .var then writeVar env x v else initVar env x v
       refine ⟨tree.writes w >>= fun _ => put >>= fun _ => pure .normal,?_,?_,?_⟩
@@ -227,13 +233,13 @@ def publish? {peer id : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind 
         simp only [LinkedUnit.id,M.bind_apply,ran,put,written w d]
         rfl
       intro t holds fuel enough
-      obtain ⟨n,rfl⟩ : ∃ n, fuel = n+3+tree.ticks+1 := ⟨fuel-(tree.ticks+4),by omega⟩
+      obtain ⟨n,rfl⟩ : ∃ n, fuel = n+3+reserve+tree.ticks+1 := ⟨fuel-(tree.ticks+reserve+4),by omega⟩
       obtain ⟨z,done,_,_,read⟩ := tree.replay w [] {t with region := id+1} ⟨holds.kept⟩ rfl
-      have same : Machine.execStmt (n+3+tree.ticks+1) env (.decl kind x e)
+      have same : Machine.execStmt (n+3+reserve+tree.ticks+1) env (.decl kind x e)
           {t with region := id+1} = (put >>= fun _ => pure .normal) z := by
-        change (Machine.run (n+3+tree.ticks) (.expr env e,[.declStmt env kind x]) >>= Ret.flow?)
+        change (Machine.run (n+3+reserve+tree.ticks) (.expr env e,[.declStmt env kind x]) >>= Ret.flow?)
           {t with region := id+1} = _
-        rw [M.bind_apply,read,← M.bind_apply,SharedPrefix.finish]
+        rw [M.bind_apply,read,← M.bind_apply,show n+3+reserve = n+reserve+3 by omega,SharedPrefix.finish]
       simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same,M.bind_apply,done]⟩
 
 def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
