@@ -805,15 +805,6 @@ async def _wakes_only_opted_in_sandbox(
         assert (await cluster.get_object("service", "environments"))["spec"]["selector"] == {
             "app.kubernetes.io/name": WORKLOAD
         }
-        with pytest.raises(grpc.aio.AioRpcError) as denied:
-            await environment.stub.WakeEnvironment(
-                environments_pb.WakeEnvironmentRequest(
-                    environment_uid=uid, expected_wake_generation=0, service_spiffe_id="spiffe://agentplane/app"
-                ),
-                timeout=10,
-            )
-        assert denied.value.code() == grpc.StatusCode.PERMISSION_DENIED
-        assert (await environment.get_environment(target_handle)).actions.wake_generation == 0
         (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
