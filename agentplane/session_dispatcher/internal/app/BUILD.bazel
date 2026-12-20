@@ -60,6 +60,7 @@ go_test(
     embed = [":app"],
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/protosettings",
         "//agentplane/session_dispatcher:config_go_proto",
