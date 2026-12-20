@@ -1784,6 +1784,13 @@ their store, then check the array against the store containing the
 derived record. Each step checks reachability from the call anew.
 Compose the individual moves only after comparing both linked orders.
 
+For a [nested array](Operations/MachineNestedArray.lean), check elements
+from left to right. An inner array allocates after all its elements,
+including any nested arrays, have run. Replay those allocations in the
+declaration's private region and show that each yields the same address
+before and after the call. Use the resulting heap for the next path
+read. Write the outer array to the binding only after the last allocation.
+
 A supplier can also stay in a common prefix. In
 `const table = { first: 'one' }; report(0); const rows = [table.first];`,
 check the prefix against both schedules, including captured environments,

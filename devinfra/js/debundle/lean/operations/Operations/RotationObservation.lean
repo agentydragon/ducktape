@@ -5,6 +5,7 @@ public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineDivision
 public import Operations.MachineFreeze
+public import Operations.MachineNestedArray
 public import Operations.MachinePathArray
 public import Operations.MachinePathRecord
 public import Operations.MachineSchedule
@@ -265,7 +266,8 @@ private def advance? (s : State World.probe) (call row : LinkedUnit) :
     Option (Advance s call row) := do
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),h.rows⟩
-  let plan ← MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row
+  let plan ← MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
+    MachineNestedArray.plan? call.id s row
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
     accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
     MachineScope.supported call.stmt)) | none

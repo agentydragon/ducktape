@@ -4706,6 +4706,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_nested_array",
+    testonly = False,
+    srcs = ["Operations/MachineNestedArray.lean"],
+    module_system = True,
+    deps = [":operations_machine_path_record"],
+)
+
+lean_proof_test(
+    name = "machine_nested_array_axioms_test",
+    modules = ["Operations.MachineNestedArray"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineNestedArray.cons",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.array",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.elements?",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.plan?",
+    ],
+    deps = [":operations_machine_nested_array"],
+)
+
+lean_library(
     name = "operations_machine_region",
     testonly = False,
     srcs = ["Operations/MachineRegion.lean"],
@@ -5930,6 +5950,7 @@ lean_library(
         ":operations_machine_collection",
         ":operations_machine_division",
         ":operations_machine_freeze",
+        ":operations_machine_nested_array",
         ":operations_machine_path_array",
         ":operations_machine_path_record",
         ":operations_machine_schedule",
