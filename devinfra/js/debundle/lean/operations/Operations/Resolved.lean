@@ -122,14 +122,40 @@ def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : 
       return moduleTarget module id owner
     return module
 
-/-- Resolve names to graph paths once, before checking any move. -/
-def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
-    : Except String (List Step) := do
+/-- An owner cannot enter planning without its ordered requests. -/
+structure OwnerRow where
+  owner : String
+  requests : List String
+
+structure CompleteChunk where
+  chunk : String
+  file : String
+  ownership : EsmSplit.ResolvedOwnership
+  members : Array (List (String × String))
+  requests : List String
+  owners : List OwnerRow
+
+abbrev CompleteLayout := List CompleteChunk
+
+/-- Resolve every mandatory row before planning even the first move. -/
+def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Except String CompleteLayout :=
+  chunks.mapM fun c => do
+    let resolve := importPath c.chunk c.file bindings
+    let some row := c.placement.chunkImports
+      | throw s!"missing chunk_imports.{c.chunk}; write [] for no requests"
+    let requests ← row.mapM resolve
+    let owners ← c.placement.ownership.owners.mapM fun owner => do
+      let some entries := c.placement.imports.lookup owner
+        | throw s!"{c.chunk}::{owner}: missing imports; write [] for no requests"
+      return ({ owner, requests := ← entries.mapM resolve } : OwnerRow)
+    return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
+             members := c.placement.members, requests, owners }
+
+def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List Step) := do
   let mut result := #[]
-  for chunkPlacement in chunks do
-    let chunk := chunkPlacement.chunk
-    let file := chunkPlacement.file
-    let placement := chunkPlacement.placement
+  for placement in layout do
+    let chunk := placement.chunk
+    let file := placement.file
     let some index := input.files.findIdx? (·.1.name == file)
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
@@ -156,23 +182,22 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
             invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
-    let some requests := placement.chunkImports
-      | throw s!"missing chunk_imports.{chunk}; write [] for no requests"
-    let imports ← requests.mapM (importPath chunk file chunkModules)
     let mut moves := #[]
-    for owner in placement.ownership.owners do
-      let some entries := placement.imports.lookup owner
-        | throw s!"{chunk}::{owner}: missing imports; write [] for no requests"
-      let order ← entries.mapM (importPath chunk file chunkModules)
+    for row in placement.owners do
+      let owner := row.owner
       let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
       moves := moves.push ({
         chunk, owner
         operation := { source := file, target := moduleTarget file chunk owner, units := selected,
-                       importOrder := .declared order }
+                       importOrder := .declared row.requests }
         members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names)
       } : Move)
-    result := result.push ({ moves := moves.toList, imports := [(file, imports)] } : Step)
+    result := result.push ({ moves := moves.toList, imports := [(file, placement.requests)] } : Step)
   return result.toList
+
+def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
+    Except String (List Step) := do
+  planSteps input (← complete chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,

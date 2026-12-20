@@ -101,17 +101,19 @@ private def suite (root : System.FilePath) : IO Unit := do
     let strict := SelectorRealization.check initialized [chosen] run edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
-      let _ ← IO.ofExcept (checkRequests [chunk] [] tree)
+      let layout ← IO.ofExcept (Resolved.complete [chunk] [])
+      let _ ← IO.ofExcept (checkRequests layout tree)
       -- The two equal constants commute. Only the exact request order
       -- distinguishes these layouts, including extra bare edges.
       for row in ( [[.module "right", .module "left"], [.module "left"],
           [.module "left", .module "right", .module "extra"]] : List (List Resolved.ImportEntry)) do
         let changed := { chunk with placement := { placement with chunkImports := some row } }
-        if (checkRequests [changed] [] tree).isOk then
+        let other ← IO.ofExcept (Resolved.complete [changed] [])
+        if (checkRequests other tree).isOk then
           throw (IO.userError "accepted a different authored entry row")
       let redirect ← IO.ofExcept (NativeJs.resolveSource "import './right.mjs'; export const first = 7;")
       let changed := {tree with files := tree.files.insert "main/left.mjs" redirect.program}
-      if (checkRequests [chunk] [] changed).isOk then
+      if (checkRequests layout changed).isOk then
         throw (IO.userError "accepted a bare request in an explicitly empty owner")
       IO.ofExcept (staged tree)
       have _once := proof.once

@@ -20,21 +20,12 @@ def fileRequests (tree : Readback) (file : String) : Except String (List String)
 
 /-- Enumerate the original selector rows independently of the moves, including
 the chunk itself and owners with no requests. -/
-def authoredRequests (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
-    Except String (List (String × List String)) := do
-  let mut result := #[]
-  for c in chunks do
-    let resolve := importPath c.chunk c.file bindings
-    let some row := c.placement.chunkImports | throw s!"missing chunk_imports.{c.chunk}"
-    result := result.push (c.file, ← row.mapM resolve)
-    for owner in c.placement.ownership.owners do
-      let some row := c.placement.imports.lookup owner | throw s!"{c.chunk}::{owner}: missing imports"
-      result := result.push (moduleTarget c.file c.chunk owner, ← row.mapM resolve)
-  return result.toList
+def authoredRequests (layout : CompleteLayout) : List (String × List String) :=
+  layout.flatMap fun c => (c.file, c.requests) :: c.owners.map fun row =>
+    (moduleTarget c.file c.chunk row.owner, row.requests)
 
-def RequestsMatch (chunks : List ChunkPlacement) (bindings : List ChunkModule) (tree : Readback) : Prop :=
-  ∃ rows, authoredRequests chunks bindings = .ok rows ∧
-    ∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2
+def RequestsMatch (layout : CompleteLayout) (tree : Readback) : Prop :=
+  ∀ pair ∈ authoredRequests layout, fileRequests tree pair.1 = .ok pair.2
 
 private def checkRows (tree : Readback) : (rows : List (String × List String)) →
     Except String (PLift (∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2))
@@ -52,13 +43,9 @@ private def checkRows (tree : Readback) : (rows : List (String × List String)) 
           · exact tail pair h⟩
       else throw s!"{file}: expected ordered requests {expected}, read {actual}"
 
-def checkRequests (chunks : List ChunkPlacement) (bindings : List ChunkModule) (tree : Readback) :
-    Except String (PLift (RequestsMatch chunks bindings tree)) := do
-  match found : authoredRequests chunks bindings with
-  | .error why => throw why
-  | .ok rows =>
-    let ⟨checked⟩ ← checkRows tree rows
-    return ⟨rows, found, checked⟩
+def checkRequests (layout : CompleteLayout) (tree : Readback) :
+    Except String (PLift (RequestsMatch layout tree)) :=
+  checkRows tree (authoredRequests layout)
 
 /-- Require real source scans and collision claims from precisely the retained owners.
 A keep-going move subset can have fewer aliases than the original attempt. -/
