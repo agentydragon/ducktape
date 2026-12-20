@@ -68,7 +68,8 @@ Strict files require `all-budget-checkpoints`; strict AST checks establish a
 `reference-checkpoint` only. A preview reports `preview-observation` with
 `previewMachineGuarantee`, or `placement` without it. `guarantee` remains
 the layout classification. `proofRoute` identifies the saved schedule route,
-not a startup claim. `entry` names the rooted program and `referenceFuel`
+while `proofEvidence` identifies the stored proof (ordered links, a checkpoint
+family, identity or observation). Neither alone certifies startup. `entry` names the rooted program and `referenceFuel`
 is the machine budget, distinct from the wall-clock timeout.
 `presentation: "common-display"` means both sides use the requested spellings;
 a rename may change a function's observable name relative to the original text.

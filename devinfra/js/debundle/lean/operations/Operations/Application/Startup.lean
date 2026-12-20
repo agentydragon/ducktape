@@ -113,6 +113,12 @@ def CheckContext.normalStartup (context : CheckContext) : Json :=
 
 /-- Classify the saved route before admission. A placement level alone
 does not establish either a normal startup or an all-budget checkpoint. -/
+private def proofEvidence {ps p q} : MoveProof ps p q → String
+  | .ordered _ => "ordered-links"
+  | .certified _ | .behavioral _ (.machine _) _ => "checkpoint-family"
+  | .behavioral _ (.initial _) _ => "identity"
+  | .behavioral _ (.observation _) _ => "observation"
+
 private def proofRoute {ps p q} : MoveProof ps p q → String
   | .ordered _ => "ordered"
   | .certified _ => "machine"
@@ -161,7 +167,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
-  let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof)
+  let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof) (proofEvidence proof)
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then

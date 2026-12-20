@@ -34,7 +34,10 @@ machine agreement at every budget.
    distinguishes the stale binding on a truthy reply and checks that a
    throwing microtask leaves no successful observation.
 3. **Saved schedule guarantee.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
-   interprets the checked schedule. Exact exchanges agree at every machine
+   interprets the checked schedule. The CLI reports the stored evidence
+   (`proofEvidence`) independently of the transfer route and guarantee.
+   `strictSource_iff` checks publication eligibility even when a weaker
+   classification carries a complete checkpoint family. Exact exchanges agree at every machine
    budget before and after draining jobs. Weaker exchanges retain either
    this family or a machine observation at the displayed strength. An
    ordered placement with a checked scope also requires agreement at

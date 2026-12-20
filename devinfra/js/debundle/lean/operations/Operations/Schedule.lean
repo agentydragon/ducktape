@@ -18,6 +18,7 @@ public import Operations.Projected.Stop
 public import Operations.RotationObservation
 public import Operations.WeakMapMachine
 public import Operations.Schedule.Evidence
+import Operations.Schedule.Prepare
 public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.Host.HostPromise
 public import EsmSplit.CoreJS.Modules.LinkWorld
@@ -514,6 +515,22 @@ theorem checkDensePlacement_discarded_scalar (ps : List HostPromise) {p q : Prog
   cases offered : ps.contains .nativeArrayIteration <;>
     simp [checkDensePlacement?, checkDenseWork?, MachineFamily.prepare, reject, guard]
 
+/-- Declining this rule is not a counterexample. The decision below
+can still use an independent dense or pivot proof. -/
+private def exactRule (promises : List HostPromise) {source candidate : Program}
+    (pair : CheckedProbePair source candidate) (rows : OrderedMachine.ScheduleRows pair)
+    (allowInitializerSwap : Bool)
+    (prepared : Schedule.Preparation pair) :
+    Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
+  let ⟨initial, work, compact, plan, changed⟩ := prepared
+  let some ⟨ready⟩ := initial.get |
+    throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
+  if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
+    if let some row := changed.get then
+      throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
+    return ← checkExactExchange promises work.get compact plan swap.1
+  return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -537,32 +554,13 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
   let before := rows.before.full
   let after := rows.after.full
-  -- Both checks compare the two linked heaps, whose closures carry their whole
-  -- function bodies: compare them once.
-  let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
-  -- When exchanges are allowed, one scan selects the route and finds
-  -- the cut. Ordered moves never force the suffix or exchange script.
-  let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
-  -- A checked suffix contributes no positions (Prepared.window_script).
-  -- Otherwise replay and diagnostics need the actual full schedules.
-  let compact := Thunk.mk fun _ =>
-    if work.get.suffix.get.isOk then ExchangeScript.planFor work.get.left work.get.right
-    else ExchangeScript.planFor rows.before.units rows.after.units
-  -- List-based fallbacks share a single expansion if one actually asks.
-  let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
-  -- A projected exchange can hide a redirected receiver. Only the dense
-  -- proof compares the two actual spread operands independently.
-  let changed := Thunk.mk fun _ =>
-    let unmatched := unmatchedUnitIds work.get.left work.get.right
-    work.get.right.find? (fun u => unmatched.contains u.id)
-  let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-    let some ⟨ready⟩ := initial.get |
-      throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
-    if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
-      if let some row := changed.get then
-        throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
-      return ← checkExactExchange promises work.get compact plan swap.1
-    return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
+  let prepared := Schedule.prepare pair rows
+  let initial := prepared.initial
+  let work := prepared.work
+  let compact := prepared.compact
+  let plan := prepared.plan
+  let changed := prepared.changed
+  let attempt := exactRule promises pair rows allowInitializerSwap prepared
   match attempt with
   | .ok checked => return checked
   | .error refusal => do
