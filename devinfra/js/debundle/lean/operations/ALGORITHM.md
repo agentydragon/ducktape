@@ -1552,6 +1552,14 @@ refuses both orders at operation 3. Key first exposes units 0 and 1.
 Table first exposes 2 and 3. Each input has its own primary diagnostic
 and neither publishes files.
 
+To explain exposure of a moved region, [walk the linked heap](../EsmSplit/CoreJS/WindowEnvelope.lean)
+from the prefix and crossed units' captures and allocations, handed
+objects and global records. Keep the first path into the region,
+including the capturing binding and the unit that owns it.
+[The exposure controls](effect_exchange_test.mjs) check the reported
+path. This traversal needs no execution; proving a move still requires
+checking the proposed set of reachable records.
+
 **Promise domain.** [CommonValidator.Result](Operations/CommonValidator.lean)
 requires exactness for every promise list and checkpoints in every world.
 Moving `const key = true` ahead of a read of `Object.defineProperty`

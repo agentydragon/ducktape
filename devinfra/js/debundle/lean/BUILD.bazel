@@ -5155,6 +5155,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_window_envelope",
+    srcs = ["EsmSplit/CoreJS/WindowEnvelope.lean"],
+    module_system = True,
+    deps = [":corejs_linked_pivot_structure"],
+)
+
+assert_no_deps(
+    name = "window_envelope_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_window_envelope"],
+)
+
+lean_library(
     name = "corejs_kept_pivot",
     srcs = ["EsmSplit/CoreJS/KeptPivot.lean"],
     module_system = True,
@@ -5163,6 +5176,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_image",
         ":corejs_linked_pivot_structure",
+        ":corejs_window_envelope",
     ],
 )
 
