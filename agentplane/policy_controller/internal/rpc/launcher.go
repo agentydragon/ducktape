@@ -210,7 +210,11 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 	return policyError(ctx, err)
 }
 
-// Only the ordered UID-pinned references identify the granted sets, including replacements.
-func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
-	return reflect.DeepEqual(a, b)
+// Accept either writer's exact output. Never remove constraints from stored data.
+func sameLauncherBinding(stored, requested policyapi.PolicyBindingSpec) bool {
+	if reflect.DeepEqual(stored, requested) {
+		return true
+	}
+	pinned := requested.DeepCopy()
+	return omitGeneratedNames(pinned) == nil && reflect.DeepEqual(stored, *pinned)
 }

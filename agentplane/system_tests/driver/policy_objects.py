@@ -134,10 +134,11 @@ class PolicyObjects:
             if not sandbox.identity_uid:
                 raise ValueError("Sandbox Identity UID is required to watch its PolicyBindings")
             bindings = await client.bindings_for_identity(sandbox.identity_uid)
+        basic_uid = (await self.get_policy_set("basic")).identity.uid
         names = [
             binding.identity.name
             for binding in bindings
-            if any(ref.name == "basic" for ref in binding.spec.policy_set_refs)
+            if any(ref.uid == basic_uid and ref.name in ("", "basic") for ref in binding.spec.policy_set_refs)
         ]
         if not names:
             names = [
