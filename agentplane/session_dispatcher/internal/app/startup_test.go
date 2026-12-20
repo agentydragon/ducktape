@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -32,4 +34,34 @@ func TestInventoryCanBootstrapBeforeDispatcherAdmission(t *testing.T) {
 	check(dispatcherpb.SessionDispatcher_ServiceDesc, codes.Unavailable)
 	close(ready)
 	check(dispatcherpb.SessionDispatcher_ServiceDesc, codes.Unimplemented)
+}
+
+func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
+	methods := auth.Methods{}
+	for method, caller := range map[string]string{
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:  peertls.NotificationsURI,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName: peertls.RuntimeProxyURI,
+	} {
+		rule, err := auth.Services([]string{caller})
+		if err != nil {
+			t.Fatal(err)
+		}
+		methods[method] = rule
+	}
+	server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(s *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(s, &dispatcherpb.UnimplementedSessionDispatcherServer{})
+		environmentpb.RegisterEnvironmentServiceServer(s, &environmentpb.UnimplementedEnvironmentServiceServer{})
+	}, peertls.NotificationsURI, peertls.RuntimeProxyURI)
+	for _, caller := range []string{peertls.NotificationsURI, peertls.RuntimeProxyURI} {
+		conn := grpcmethods.AsCaller(server, caller)
+		for name := range methods {
+			want := codes.PermissionDenied
+			if (name == dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName) == (caller == peertls.NotificationsURI) {
+				want = codes.Unimplemented // reached the handler
+			}
+			if got := status.Code((grpcmethods.Method{Name: name}).Call(t.Context(), conn)); got != want {
+				t.Errorf("%s calling %s: %s, want %s", caller, name, got, want)
+			}
+		}
+	}
 }
