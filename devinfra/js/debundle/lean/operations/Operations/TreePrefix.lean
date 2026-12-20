@@ -1,6 +1,6 @@
 module
 
-public import Operations.ReplyTree
+public import Operations.Reply.Tree
 
 @[expose] public section
 

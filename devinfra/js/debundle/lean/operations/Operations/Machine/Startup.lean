@@ -1,8 +1,8 @@
 module
 
-public import Operations.GraphRealization
+public import Operations.Graph.Realization
 public import Operations.Machine.StartupEvidence
-public import Operations.StartupTransfer
+public import Operations.Startup.Transfer
 
 @[expose] public section
 

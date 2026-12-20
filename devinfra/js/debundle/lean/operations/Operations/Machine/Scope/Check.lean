@@ -12,7 +12,7 @@ public import Operations.Machine.Scope.Loop
 public import Operations.Machine.Scope.Method
 public import Operations.Machine.Scope.Reference
 public import Operations.Machine.Scope.Statements
-public import Operations.OrderedObject
+public import Operations.Ordered.Object
 public import EsmSplit.CoreJS.PrimitiveLiteral
 
 @[expose] public section

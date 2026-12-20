@@ -4,7 +4,7 @@ public import Operations.LinkedPivotPlacement
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Family
 public import Operations.Machine.Prefix
-public import Operations.OrderedPlacement
+public import Operations.Ordered.Placement
 
 @[expose] public section
 

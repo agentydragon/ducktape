@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.PrivateReset
-public import Operations.ReachedRecord
+public import Operations.Reached.Record
 public import Operations.JointPlacementMachine
 public import EsmSplit.CoreJS.PropertyReadFootprint
 

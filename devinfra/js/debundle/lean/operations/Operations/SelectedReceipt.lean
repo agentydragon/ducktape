@@ -1,7 +1,7 @@
 module
 
 public import Operations.BatchSelection
-public import Operations.InstalledStartup
+public import Operations.Installed.Startup
 public import Operations.PreparedReadback
 
 public section

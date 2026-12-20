@@ -1,6 +1,6 @@
 module
 
-public import Operations.GraphRealization
+public import Operations.Graph.Realization
 import EsmSplit.CoreJS.SyntaxMatch
 
 public section

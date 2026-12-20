@@ -1,7 +1,7 @@
 module
 
-public import Operations.OrderedMachine
-public import Operations.GraphTrace
+public import Operations.Ordered.Machine
+public import Operations.Graph.Trace
 public import Operations.Machine.Projection
 public import Operations.Machine.Checkpoint
 public import Operations.Machine.Exchange

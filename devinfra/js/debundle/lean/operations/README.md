@@ -73,7 +73,7 @@ does not publish files and keeps the reference-bound startup check.
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
-[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/Machine/Exchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
+[Startup transfer](Operations/Startup/Transfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/Machine/Exchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
 
 This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
@@ -138,19 +138,19 @@ uses the program decoded from the staged files and reinstalled with the
 checked template registry. It connects the configured export (including an
 alias) to the retained function and the live Boolean export to its cell under
 the checked rename. For a normally completed registration,
-[Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
+[Validated.sequence](Operations/Callback/Startup.lean) proves that any finite
 sequence of Boolean calls through the retained handle returns the original
 snapshot on each call and writes each argument to the live export. For the
-checked guard `if (typeof bit === "string") throw bit;`, [Evidence.abrupt](Operations/DisplayDerived.lean)
+checked guard `if (typeof bit === "string") throw bit;`, [Evidence.abrupt](Operations/Display/Derived.lean)
 proves that the first string after a Boolean prefix is thrown before assignment.
 The delivery loop skips the suffix. If the host catches that string and
 starts a fresh Boolean sequence, the first call sees the store left by the
-throw. [Validated.observeBoth](Operations/CallbackStartup.lean) tracks the
+throw. [Validated.observeBoth](Operations/Callback/Startup.lean) tracks the
 same retained handle, snapshot and live export through both sequences on
 the source and reinstalled output. An empty second sequence preserves
 the last value written before the throw.
 
-The [test runner](Operations/DisplayMoveTest.lean) evaluates both linked
+The [test runner](Operations/Display/Test/MoveTest.lean) evaluates both linked
 programs and checks parameter allocations, returns, live writes, callback
 identity and name, and the retained snapshot. The [Node regression](display_move_test.mjs)
 exercises the source and CLI-published files, including first, middle and last
@@ -165,7 +165,7 @@ It is unavailable for AST-only checks and authored placements. Without the
 option the default world stops at the unresolved `subscribe` binding.
 
 The default is an atomic log. For both registration protocols, the
-[publication proof](Operations/OrderedDelivery.lean) uses the whole accepted
+[publication proof](Operations/Ordered/Delivery.lean) uses the whole accepted
 log, including each move inside a batch. The resulting graph must still
 pass the ordered writer and rename checks.
 
@@ -594,7 +594,7 @@ moves source unit 0 into `elements.mjs`.
 ]
 ```
 
-Operations [decodes the entire log](Operations/OperationLog.lean) before
+Operations [decodes the entire log](Operations/Request/Parse.lean) before
 applying any step. Omitting `op` selects `move`. Unknown or misplaced fields
 reject the whole log, even with `--keep-going`. For example, a batch declares
 `imports` on the batch itself and `importOrder` on a child move. Each phase
@@ -666,7 +666,7 @@ each original module's public cells. Every graph move is checked against the ori
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
 world that satisfies the [host profile](#host-promises)'s stable intrinsics
-(`GraphState.preservesBaseline`). The separate [common validator](Operations/CommonNext.lean)
+(`GraphState.preservesBaseline`). The separate [common validator](Operations/Common/Next.lean)
 stores a machine certificate. For that case the theorem gives equal machine
 checkpoints and program results in every world at every display and budget.
 An import-free input with a batch takes the graph route.
@@ -1292,7 +1292,7 @@ An ordered layout relates the two installed CoreJS programs, including
 any stand-ins. In the [BigInt example](static_graph_test.mjs), the placement
 check reports `all-outcomes` for a move that keeps the provider first. The
 reference world stops at that provider before the moved unit runs. The
-[ordered graph test](Operations/MoveTest.lean) checks that both installations
+[ordered graph test](Operations/Test/MoveTest.lean) checks that both installations
 contain the opaque provider and that deployment startup refuses the graph.
 Certified mode and `--placement-only --lower-all` both reject the BigInt
 literal during decoding.
@@ -1742,7 +1742,7 @@ renamed. Accepted renames appear in the verdict's `renames`.
 Renames default to off. With `--renames=on`, a collision or other
 refusal stops the whole run. Even a valid prefix of aliases cannot publish.
 
-For a [direct name selector](Operations/SelectorResolution.lean), the checker
+For a [direct name selector](Operations/Selector/Resolution.lean), the checker
 looks up the original spelling in the split source declarations. It requires
 one source ordinal, the requested owner and the requested alias at that row.
 For example, swapping two equal-valued declarators must swap their ordinals
@@ -1757,8 +1757,8 @@ and the graph check both reject declaration targets. Use `bindings` to
 select declarators, or keep the declaration as context before the statement
 you want to move.
 
-[Coverage](Operations/SelectorCoverage.lean) accounts for each requested
-owner in each input chunk. Every group must move. [Publication](Operations/SelectorReadback.lean)
+[Coverage](Operations/Selector/Coverage.lean) accounts for each requested
+owner in each input chunk. Every group must move. [Publication](Operations/Selector/Readback.lean)
 checks the selections against the resolved owners and the moves actually
 applied to the graph. The [CLI tests](selector_resolution_test.mjs)
 load the emitted entry and each selected module in Node.
@@ -1920,7 +1920,7 @@ against the original (`Strength`); `guarantees` lists it per accepted move or ba
 | `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
 Two moves can both establish `all-outcomes` and give Lean clients different
-evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
+evidence. In the [linked schedule test](Operations/Graph/Test/TraceTest.lean),
 moving an inert `var` declaration past two initializers keeps the executable
 order. The checker returns `OrderedLinks` for the original and split programs,
 even when exchanges are allowed. Reversing the two independent initializers

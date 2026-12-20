@@ -1,6 +1,6 @@
 module
 
-public import Operations.InstalledExact
+public import Operations.Installed.Exact
 public import EsmSplit.CoreJS.OrderedLinks
 
 namespace EsmSplit.Approaches.Operations.MachineFuelBoundary

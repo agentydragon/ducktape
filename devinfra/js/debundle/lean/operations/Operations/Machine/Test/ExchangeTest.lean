@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.MachineCallIsolation
-import Operations.StartupTransfer
+import Operations.Startup.Transfer
 import Operations.SuspendExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input

@@ -9,7 +9,7 @@ public import Operations.StaticSegment
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.Machine.Capture
-public import Operations.ArithmeticPlacement
+public import Operations.Arithmetic.Placement
 public import Operations.PropertyRead
 
 public section

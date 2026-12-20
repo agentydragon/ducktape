@@ -50,7 +50,7 @@ listed values using `assert.deepStrictEqual` so that `-0` differs from
 
 ## Preview compatibility when migrating batch checks
 
-In the [WeakMap batch](../Operations/ExplicitBatchOrderTest.lean), requesting
+In the [WeakMap batch](../Operations/Test/ExplicitBatchOrderTest.lean), requesting
 `key.mjs` then `alias.mjs` gives an `up-to-stop` preview. The graph
 checker no longer retries with earlier requests. Requesting `table.mjs`
 first is a separate input with a full proof.

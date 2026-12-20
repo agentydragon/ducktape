@@ -1,6 +1,6 @@
 module
 
-public import Operations.ExchangeCut
+public import Operations.Exchange.Cut
 public import Operations.Machine.GuardedRegistration
 
 @[expose] public section

@@ -1,8 +1,8 @@
 module
 
 public import Operations.Machine.CallBoundary
-public import Operations.SourceAllocation
-public import Operations.SourceMethod
+public import Operations.Source.Allocation
+public import Operations.Source.Method
 import EsmSplit.CoreJS.MachineCall
 import EsmSplit.CoreJS.MachineExpression
 

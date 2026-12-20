@@ -1,6 +1,6 @@
 module
 
-import Operations.GraphRealization
+import Operations.Graph.Realization
 import Operations.NormalExport
 import Operations.PlacementIntent
 import Operations.Reference

@@ -1,6 +1,6 @@
 module
 
-public import Operations.CommonValidator
+public import Operations.Common.Validator
 
 public section
 

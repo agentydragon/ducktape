@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.Outer.Rows
-public import Operations.DeploymentStartup
+public import Operations.Deployment.Startup
 public import Operations.Graph
 public import EsmSplit.CoreJS.EntryExports
 

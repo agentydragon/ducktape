@@ -1,6 +1,6 @@
 module
 
-import Operations.GraphTrace
+import Operations.Graph.Trace
 import Operations.Machine.Sites
 import NativeJs.Input
 

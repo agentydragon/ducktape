@@ -1,7 +1,7 @@
 module
 
 public import Operations.Graph
-public import Operations.CommonEntry
+public import Operations.Common.Entry
 
 public section
 

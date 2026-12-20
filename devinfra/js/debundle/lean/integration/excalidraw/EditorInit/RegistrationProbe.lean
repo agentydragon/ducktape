@@ -2,7 +2,7 @@ module
 
 public import EditorInit.RegistrationWorld
 public import NativeJs.ConstructorSites
-public import Operations.GraphTrace
+public import Operations.Graph.Trace
 public import Operations.Reference
 
 public section

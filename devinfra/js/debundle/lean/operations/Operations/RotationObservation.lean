@@ -1,6 +1,6 @@
 module
 
-public import Operations.HostRotation
+public import Operations.Host.Rotation
 public import Operations.Machine.ArgumentFrame
 public import Operations.Machine.ArrayArgument
 public import Operations.Machine.BaseClass
