@@ -110,7 +110,7 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
  CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY,object json NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES ($1,'{"metadata":{}}')`, uid); err != nil {
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES ($1,'{"metadata":{"deletionTimestamp":null},"spec":{"payload":"\u0000\ud800"}}')`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if delay, err := budget.ReserveWakeAttempt(ctx, key, uid, 1); err != nil || delay != 0 {
