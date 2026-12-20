@@ -47,7 +47,3 @@ func projectSetReferences(refs []policyapi.SetReference, names *[]string, pins *
 func (s *PolicyBindingParameters) ProjectReferences() error {
 	return projectSetReferences(s.PolicySetRefs, &s.PolicySets, &s.PolicySetUIDs)
 }
-
-func (s *ServiceAccountGrantParameters) ProjectReferences() error {
-	return projectSetReferences(s.RoleSetRefs, &s.RoleSets, &s.RoleSetUIDs)
-}

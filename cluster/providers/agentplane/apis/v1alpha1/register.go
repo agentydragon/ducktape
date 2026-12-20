@@ -28,8 +28,6 @@ var (
 	StandingWorkloadRegistrationGroupVersionKind = SchemeGroupVersion.WithKind("StandingWorkloadRegistration")
 	EnvironmentTemplateGroupVersionKind          = SchemeGroupVersion.WithKind("EnvironmentTemplate")
 	EgressCredentialGroupVersionKind             = SchemeGroupVersion.WithKind("EgressCredential")
-	ServiceAccountGrantGroupVersionKind          = SchemeGroupVersion.WithKind("ServiceAccountGrant")
-	KubernetesRoleSetGroupVersionKind            = SchemeGroupVersion.WithKind("KubernetesRoleSet")
 	IdentityKind                                 = reflect.TypeOf(Identity{}).Name()
 	IdentityGroupVersionKind                     = SchemeGroupVersion.WithKind(IdentityKind)
 	PolicyBindingGroupVersionKind                = SchemeGroupVersion.WithKind("PolicyBinding")

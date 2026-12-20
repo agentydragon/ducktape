@@ -17,9 +17,7 @@ import (
 
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "SetReference", "PolicyBindingSpec",
-	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
 	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor", "GitHubStackRule", "GitHubStackMemberSelector", "PostgresRule", "SessionIdentity",
-	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus",
 }
 
 // These fields belonged to Crossplane declarations, not PolicyService resources. Keep their
@@ -28,8 +26,7 @@ var reservedFields = map[string][]struct {
 	number int
 	name   string
 }{
-	"PolicyBindingSpec":       {{number: 2, name: "policy_sets"}, {number: 4, name: "policy_set_uids"}},
-	"ServiceAccountGrantSpec": {{number: 2, name: "role_sets"}, {number: 4, name: "role_set_uids"}},
+	"PolicyBindingSpec": {{number: 2, name: "policy_sets"}, {number: 4, name: "policy_set_uids"}},
 }
 
 func main() {

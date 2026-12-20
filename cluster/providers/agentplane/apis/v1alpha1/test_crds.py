@@ -49,18 +49,6 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
         state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
-            (
-                "KubernetesRoleSet",
-                "kubernetesrolesets",
-                {"rules": [{"type": "cluster_role_binding", "clusterRole": "read"}]},
-                {"rules": [{"type": "role_binding", "clusterRole": "read"}]},
-            ),
-            (
-                "ServiceAccountGrant",
-                "serviceaccountgrants",
-                {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
-                {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
-            ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             (
                 "StandingWorkloadRegistration",
@@ -353,17 +341,6 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
 
 
 async def _check_reference_policies(api: k8s.CustomObjectsApi) -> None:
-    service_account_grant = _resource(
-        "ServiceAccountGrant",
-        "role-set-resolution",
-        {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
-        {"roleSets": {"read": {"resolve": "Always"}}},
-    )
-    created = await api.create_namespaced_custom_object(
-        GROUP, "v1alpha1", "test", "serviceaccountgrants", service_account_grant
-    )
-    assert created["spec"]["referencePolicies"] == {"roleSets": {"read": {"resolve": "Always"}}}
-
     binding = _resource(
         "PolicyBinding",
         "identity-resolution",

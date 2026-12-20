@@ -48,17 +48,11 @@ type storedBindingSpec struct {
 	PolicySetRefs []storedPin   `json:"policySetRefs"`
 }
 
-type storedGrantSpec struct {
-	ServiceAccount policyapi.ServiceAccountTarget `json:"serviceAccount"`
-	ExpiresAt      *metav1.Time                   `json:"expiresAt,omitempty"`
-	RoleSetRefs    []storedPin                    `json:"roleSetRefs"`
-}
-
-type storedGrant[S storedBindingSpec | storedGrantSpec, T policyapi.Status | policyapi.ServiceAccountGrantStatus] struct {
+type storedBinding struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              S `json:"spec"`
-	Status            T `json:"status,omitempty"`
+	Spec              storedBindingSpec `json:"spec"`
+	Status            policyapi.Status  `json:"status,omitempty"`
 }
 
 func checkedPin(name, raw string) (storedPin, error) {
@@ -100,18 +94,9 @@ func marshalPolicy(object policyObject) ([]byte, error) {
 			}
 			dst.Identity = &pin
 		}
-		return json.Marshal(storedGrant[storedBindingSpec, policyapi.Status]{
+		return json.Marshal(storedBinding{
 			TypeMeta: obj.TypeMeta, ObjectMeta: obj.ObjectMeta, Status: obj.Status,
 			Spec: storedBindingSpec{Subject: dst, ExpiresAt: obj.Spec.ExpiresAt, PolicySetRefs: pins},
-		})
-	case *policyapi.ServiceAccountGrant:
-		pins, err := storedPins(obj.Spec.RoleSetRefs)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(storedGrant[storedGrantSpec, policyapi.ServiceAccountGrantStatus]{
-			TypeMeta: obj.TypeMeta, ObjectMeta: obj.ObjectMeta, Status: obj.Status,
-			Spec: storedGrantSpec{ServiceAccount: obj.Spec.ServiceAccount, ExpiresAt: obj.Spec.ExpiresAt, RoleSetRefs: pins},
 		})
 	default:
 		return json.Marshal(object)

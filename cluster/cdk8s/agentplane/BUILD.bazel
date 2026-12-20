@@ -1403,7 +1403,6 @@ py_library(
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_set",
-        "//cluster/cdk8s/providers/agentplane:service_account_grant",
         "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
