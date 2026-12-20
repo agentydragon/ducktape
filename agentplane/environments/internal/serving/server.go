@@ -52,13 +52,24 @@ import (
 // API binds the same authenticated handlers on the legacy and combined listeners.
 // Each listener owns its credentials and health service. Runtime proxy calls stay separate.
 type API struct {
-	methods    auth.Methods
-	management environmentpb.EnvironmentServiceServer
-	authority  environmentruntimepb.LifecycleAuthorityServer
-	drain      watchDrain
+	sharedHealth    *health.Server
+	dispatcherReady chan struct{}
+	methods         auth.Methods
+	management      environmentpb.EnvironmentServiceServer
+	authority       environmentruntimepb.LifecycleAuthorityServer
+	drain           watchDrain
 }
 
 func (s *Server) API() API { return s.api }
+
+// SharedHealth returns the aggregate probe and its one-shot Dispatcher gate.
+// With two listeners the deployment probes each server separately.
+func (a API) SharedHealth() (*health.Server, func()) {
+	if a.sharedHealth == nil {
+		return nil, nil
+	}
+	return a.sharedHealth, func() { close(a.dispatcherReady) }
+}
 
 func (a API) AddMethods(dst auth.Methods) error {
 	for method := range a.methods {
@@ -207,6 +218,8 @@ func New(
 		api: api, rows: records,
 	}
 	if settings.GetSharedListenerOnly() {
+		result.api.sharedHealth = rpcHealth
+		result.api.dispatcherReady = make(chan struct{})
 		return result, nil
 	}
 	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.SandboxControllerURI)
@@ -295,6 +308,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.address, s.serving = address, true
 	s.mu.Unlock()
+	dispatcherReady := s.api.dispatcherReady
 	for {
 		changed := s.policyHealth.Changed()
 		var proxyChanged <-chan struct{}
@@ -302,11 +316,14 @@ func (s *Server) Start(ctx context.Context) error {
 			proxyChanged = s.proxy.health.Changed()
 		}
 		status := healthpb.HealthCheckResponse_NOT_SERVING
-		if s.Check(nil) == nil {
+		if dispatcherReady == nil && s.Check(nil) == nil {
 			status = healthpb.HealthCheckResponse_SERVING
 		}
 		s.rpcHealth.SetServingStatus("", status)
 		select {
+		case <-dispatcherReady:
+			dispatcherReady = nil
+			continue
 		case <-changed:
 			continue
 		case <-proxyChanged:

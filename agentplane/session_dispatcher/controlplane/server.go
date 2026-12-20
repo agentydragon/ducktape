@@ -286,6 +286,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	// The embedded manager owns Environment handlers, policy watches and
 	// lifecycle fencing. Reuse them without changing either service's delegation.
+	var healthServer *health.Server
+	var dispatcherReady func()
 	var registerEnvironment func(*grpc.Server)
 	var watchOption grpc.ServerOption
 	if c.environmentAPI != nil {
@@ -298,6 +300,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 			if err := api.AddMethods(methods); err != nil {
 				return err
 			}
+			healthServer, dispatcherReady = api.SharedHealth()
 			registerEnvironment = api.Register
 			watchOption = api.WatchOption()
 		}
@@ -323,8 +326,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		registerEnvironment(server)
 	}
 	defer server.Stop()
-	healthServer := health.NewServer()
-	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	if healthServer == nil {
+		healthServer = health.NewServer()
+		healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+		dispatcherReady = func() { healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING) }
+	}
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
 	go func() { reportUnexpected(ctx, failed, "Environment inventory", catalog.Run(ctx)) }()
@@ -350,11 +356,14 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return ctx.Err()
 	}
 	close(admit)
-	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
-	defer stopGate()
+	go func() {
+		if identities.WaitCurrent(ctx) == nil {
+			dispatcherReady()
+		}
+	}()
 	result := graceful.Wait(ctx, failed)
-	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
-	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	// Shutdown also ignores a racing first snapshot or Environment recovery.
+	healthServer.Shutdown()
 	cancel()
 	closing, release := graceful.DrainContext(context.Background())
 	defer release()
