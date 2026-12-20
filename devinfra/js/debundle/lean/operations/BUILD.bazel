@@ -4706,6 +4706,32 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_null_receiver",
+    testonly = False,
+    srcs = ["Operations/MachineNullReceiver.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_nested_array",
+        "//devinfra/js/debundle/lean:corejs_allocation_shape",
+        "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_fresh_receiver",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_null_receiver_axioms_test",
+    modules = ["Operations.MachineNullReceiver"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.literalStep",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.assignment",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.replay",
+        "EsmSplit.Approaches.Operations.MachineNullReceiver.plan?",
+    ],
+    deps = [":operations_machine_null_receiver"],
+)
+
+lean_library(
     name = "operations_machine_nested_array",
     testonly = False,
     srcs = ["Operations/MachineNestedArray.lean"],
@@ -5953,6 +5979,7 @@ lean_library(
         ":operations_machine_division",
         ":operations_machine_freeze",
         ":operations_machine_nested_array",
+        ":operations_machine_null_receiver",
         ":operations_machine_path_array",
         ":operations_machine_path_record",
         ":operations_machine_schedule",

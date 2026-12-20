@@ -215,6 +215,8 @@ public def main : IO Unit := do
     insertion ("const table = [{ id: 'first', items: ['a','b'] }, { id: 'second', items: ['c'] }]; " ++
       "!(function () { globalThis.seen = 'prologue'; })(); " ++
       kind ++ " describe = (row) => row.id + ':' + row.items.length; export { describe, table };") [0,2]
+  insertion ("console.log('before'); const label = ({ __proto__: null }.enumMember = 'label'); " ++
+    "export { label };") [1]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]

@@ -3284,6 +3284,7 @@ lean_proof_test(
     name = "corejs_fresh_receiver_axioms_test",
     modules = ["EsmSplit.CoreJS.FreshReceiver"],
     required_theorems = [
+        "CoreJS.FreshPropertyWrite.firstWrite",
         "CoreJS.FreshPropertyWrite.local_allocate",
         "CoreJS.FreshPropertyWrite.setFrom_nullProto",
     ],

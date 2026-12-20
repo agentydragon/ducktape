@@ -49,32 +49,9 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   have modified : modifyObj a withoutPrototype s1 = .ok () s2 := by
     simp only [modifyObj, current, s2]
   have receiver := modifyObj_self (alloc_objAt allocates) modified
-  have directProxy : inspectProxy (.obj a) s2 = .ok none s2 := by
-    simp [inspectProxy, State.proxyOf, receiver, withoutPrototype]
-  have noProxyLookup : proxyLookup s2 a (.str key) = none := by
-    cases count : s2.objectCount with
-    | zero => simp [proxyLookup, count, findOnPrototype]
-    | succ n =>
-      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, receiver, withoutPrototype]
-  have inspectLookup : inspectProxyLookup a (.str key) s2 = .ok none s2 := by
-    simp [inspectProxyLookup, noProxyLookup]
-  have get : getNonProxyObj a s2 = .ok (withoutPrototype emptyObject) s2 := by
-    simp [getNonProxyObj, receiver, withoutPrototype, emptyObject]
   change (setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) >>= fun _ => pure (Val.str value)) s2 =
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2
-  have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
-      writeObj a (insertField (.str key) (.str value)) s2 := by
-    have dispatch :
-        setFromWith (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 =
-          setFrom (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 := by
-      change setFromWithFuel proxySetDispatchLimit (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 = _
-      rw [setFromWithFuel.eq_1]
-      rw [setFromWithOutcomeFuel.eq_1]
-      simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
-    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject,
-      Obj.integerView, ObjKind.integerView?]
-    rw [dispatch]
-    exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
+  have step := firstWrite (callFn (n+4)) decodes value receiver
   simp only [M.bind_apply, step]
 
 theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)

@@ -1830,6 +1830,17 @@ references, including the roots. An overlap with either key supplier
 prevents this crossing. The same frame protects the new table and the
 checkpoint roots on a throw or stop.
 
+For [assignment on a fresh receiver](Operations/MachineNullReceiver.lean),
+the literal `{ __proto__: null }` allocates an empty object and clears
+its prototype in seven transitions. Retain its address, decode the
+string key and check the [first write](../EsmSplit/CoreJS/FreshReceiver.lean).
+The ordinary lookup sees no proxy, own property or prototype, so it
+cannot call an inherited setter. A string right operand gives fifteen
+transitions for the assignment. Replay the write in the declaration's
+private region and publish the assigned string. The [ordinary object
+control](adjacent_exchange_test.mjs) keeps its prototype and fails this
+check.
+
 For [division by a numeric literal](Operations/MachineDivision.lean),
 select a numeric member from the host promises that survive write
 filtering. A read such as `Math.PI` costs seven transitions. Reuse the

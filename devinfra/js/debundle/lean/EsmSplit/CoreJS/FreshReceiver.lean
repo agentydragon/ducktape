@@ -49,6 +49,38 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
   simp only [M.bind_apply]
   cases writeObj a (insertField k v) s <;> rfl
 
+theorem firstWrite {w : World} {s2 : State w} {a : Addr} {text : JSString} {key : String}
+    (call : Call w) (decodes : text.toString? = some key) (value : JSString)
+    (receiver : s2.objAt a = some (withoutPrototype emptyObject)) :
+    setProp call (.obj a) (.str text) (.str value) s2 =
+      writeObj a (insertField (.str key) (.str value)) s2 := by
+  have converted : toKey (.str text) s2 = .ok (.str key) s2 := by
+    unfold toKey
+    simp only [toStr, pure_bind, decodes]
+    rfl
+  have directProxy : inspectProxy (.obj a) s2 = .ok none s2 := by
+    simp [inspectProxy, State.proxyOf, receiver, withoutPrototype, emptyObject]
+  have noProxyLookup : proxyLookup s2 a (.str key) = none := by
+    cases count : s2.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, receiver, withoutPrototype, emptyObject]
+  have inspectLookup : inspectProxyLookup a (.str key) s2 = .ok none s2 := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have get : getNonProxyObj a s2 = .ok (withoutPrototype emptyObject) s2 := by
+    simp [getNonProxyObj, receiver, withoutPrototype, emptyObject]
+  have dispatch :
+      setFromWith call a (.obj a) (.str key) (.str value) s2 =
+        setFrom call a (.obj a) (.str key) (.str value) s2 := by
+    change setFromWithFuel proxySetDispatchLimit call a (.obj a) (.str key) (.str value) s2 = _
+    rw [setFromWithFuel.eq_1]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
+  simp only [setProp, M.bind_apply, converted, directProxy, get, withoutPrototype, emptyObject,
+    Obj.integerView, ObjKind.integerView?]
+  rw [dispatch]
+  exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
+
 end CoreJS.FreshPropertyWrite
 
 end

@@ -199,14 +199,12 @@ def fields? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
 termination_by ps => sizeOf ps
 end
 
-def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
-  | (id,.decl kind x (.arr es),env) => do
+def publish? {peer id : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
+    (tree : Replay peer (id+1) {s with region := id+1} (.expr env e) (.val v)) :
+    Option (Plan peer s (id,.decl kind x e,env)) := do
     let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
-    let .isTrue diff := (inferInstance : Decidable (id+1 ≠ peer+1)) | none
     guard (s.cellAt dest).isSome
-    let some ⟨v,tree⟩ := element? peer (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
-      {s with region := id+1} rfl (.arr es) | none
     let ⟨_,written⟩ ← MachineObject.publish? tree.next kind env x dest v bound
     return ⟨tree.ticks+4,{tree.next.assign dest v with region := 0},by
       intro w
@@ -231,12 +229,19 @@ def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Pl
       intro t holds fuel enough
       obtain ⟨n,rfl⟩ : ∃ n, fuel = n+3+tree.ticks+1 := ⟨fuel-(tree.ticks+4),by omega⟩
       obtain ⟨z,done,_,_,read⟩ := tree.replay w [] {t with region := id+1} ⟨holds.kept⟩ rfl
-      have same : Machine.execStmt (n+3+tree.ticks+1) env (.decl kind x (.arr es))
+      have same : Machine.execStmt (n+3+tree.ticks+1) env (.decl kind x e)
           {t with region := id+1} = (put >>= fun _ => pure .normal) z := by
-        change (Machine.run (n+3+tree.ticks) (.expr env (.arr es),[.declStmt env kind x]) >>= Ret.flow?)
+        change (Machine.run (n+3+tree.ticks) (.expr env e,[.declStmt env kind x]) >>= Ret.flow?)
           {t with region := id+1} = _
         rw [M.bind_apply,read,← M.bind_apply,SharedPrefix.finish]
       simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same,M.bind_apply,done]⟩
+
+def plan? (peer : Nat) (s : State World.probe) : (u : LinkedUnit) → Option (Plan peer s u)
+  | (id,.decl kind x (.arr es),env) => do
+    let .isTrue diff := (inferInstance : Decidable (id+1 ≠ peer+1)) | none
+    let some ⟨v,tree⟩ := element? peer (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
+      {s with region := id+1} rfl (.arr es) | none
+    publish? kind x tree
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineNestedArray

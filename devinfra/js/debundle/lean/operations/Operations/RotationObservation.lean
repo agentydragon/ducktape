@@ -6,6 +6,7 @@ public import Operations.MachineCollection
 public import Operations.MachineDivision
 public import Operations.MachineFreeze
 public import Operations.MachineNestedArray
+public import Operations.MachineNullReceiver
 public import Operations.MachinePathArray
 public import Operations.MachinePathRecord
 public import Operations.MachineSchedule
@@ -267,7 +268,7 @@ private def advance? (s : State World.probe) (call row : LinkedUnit) :
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),h.rows⟩
   let plan ← MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>
-    MachineNestedArray.plan? call.id s row
+    MachineNestedArray.plan? call.id s row <|> MachineNullReceiver.plan? call.id s row
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ s.region = 0 ∧
     accessOk s [] (reachable call) ∧ (call.env.capture call.stmt.free).nodes.all (reachable call) ∧
     MachineScope.supported call.stmt)) | none
@@ -526,7 +527,8 @@ def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   let pre := ((work.left.zip work.right).takeWhile (fun (a,b) => a.id == b.id)).map Prod.fst
   let call :: rows := work.left.drop pre.length | none
-  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)))
+  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)
+    | .decl _ _ (.assign (.member (.obj [.proto .null]) _) _)))
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ (rows ++ [call])) work.right).toOption
   let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ (call :: rows)) work.left).toOption
   let setup ← MachinePrefix.prefixBudget? work.pair.before.ready pre
