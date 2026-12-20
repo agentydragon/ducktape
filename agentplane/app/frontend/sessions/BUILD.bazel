@@ -484,6 +484,7 @@ ts_library(
     srcs = ["page.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":authored",
         ":chronological_debug",
         ":client",
         ":command_delivery_history",
@@ -1195,3 +1196,38 @@ agentplane_vitest_test(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "authored_client",
+    srcs = ["authored_client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:session_dispatcher_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/thread_service/api/threads:threads_pb",
+    ],
+)
+
+ts_library(
+    name = "authored",
+    srcs = ["authored.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":authored_client",
+        ":client",
+        ":session_client",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/shell:topbar",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/thread_service/api/threads:threads_pb",
+        "//util/frontend:markdown",
+    ],
+)

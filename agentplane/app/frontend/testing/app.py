@@ -25,6 +25,7 @@ class Flag(StrEnum):
     """A switch on the harness's mock services; the value is its name in harness.tsx's `Flag`."""
 
     ROUTE_GROUPS = "routeGroups"
+    AUTHORED_THREADS = "authoredThreads"
     CENTRAL_SAMPLER_ENABLED = "centralSamplerEnabled"
     CLAUDE_PAUSED = "claudePaused"
     WATCH_STALE = "watchStale"

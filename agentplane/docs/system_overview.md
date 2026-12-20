@@ -126,6 +126,8 @@ flowchart LR
     app -->|App SVID mTLS: health and aggregate journal storage measurement| sampler
     app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
     app -->|App SVID mTLS via environments:8082: EnvironmentService, diagnostics and health| sandboxctl
+    app -->|App SVID: operator posts and reads| threads
+    actions -->|Actions SVID: delegated Identity| threads
     app -->|service SVID mTLS: History reads| hs
     app -->|service SVID mTLS: operator watches and health| notif
     app -->|mTLS plus operator authority: Action and MCP Linkage RPCs| actions
