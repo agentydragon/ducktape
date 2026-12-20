@@ -1,6 +1,7 @@
 module
 
 import Operations.RecordRotation
+import Operations.MachinePrivateReset
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -21,6 +22,14 @@ private def moved (source : String) : IO (Program × Program) := do
   let work := MachineFamily.prepare pair rows
   if (RecordRotation.compare? [] pair.before.ready work.left work.right).isSome then
     throw (IO.userError "promoted a stop across the opaque call")
+  let [call,first,read] := work.left | throw (IO.userError "missing call and declaration pair")
+  let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first
+    | throw (IO.userError "missing local initializer")
+  let .isTrue safe := decEq (MachinePrivateReset.safe (first.id+1) call) true
+    | throw (IO.userError "report reaches the private declaration")
+  have _normal := MachinePrivateReset.normalSwap safe (loc World.probe 18)
+  if (MachinePrivateReset.ownDeclaration? read).isSome then
+    throw (IO.userError "treated a dependent read as private")
   return (graph.installed,next.layout.installed)
 
 private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) : IO Unit := do

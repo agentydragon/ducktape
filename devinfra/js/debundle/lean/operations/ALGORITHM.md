@@ -1583,6 +1583,16 @@ Each crossing can scan its own prefix. After the last crossing the checker
 still compares the resulting rows, including captures, with the actual
 target. A truncated script cannot certify a different target.
 
+For `report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large;`,
+the [statement frame](Operations/MachinePrivateReset.lean) uses the
+captured free names of the call and checks that it allocates outside the
+private declaration's region. A normal swap with a local declaration
+preserves the full store. On an abrupt exit, replacing the private row
+preserves observations only with a closure proof for host handles, pending
+jobs and microtask errors. The [record check](Operations/ReachedFieldsTest.lean)
+recognizes the allocating row. The dependent read still needs a separate
+proof that the call preserves the record.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
