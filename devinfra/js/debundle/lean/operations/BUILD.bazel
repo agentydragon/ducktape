@@ -4625,6 +4625,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_division",
+    testonly = False,
+    srcs = ["Operations/MachineDivision.lean"],
+    module_system = True,
+    deps = [":operations_machine_collection"],
+)
+
+lean_proof_test(
+    name = "machine_division_axioms_test",
+    modules = ["Operations.MachineDivision"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDivision.operand",
+        "EsmSplit.Approaches.Operations.MachineDivision.member",
+        "EsmSplit.Approaches.Operations.MachineDivision.check?",
+    ],
+    deps = [":operations_machine_division"],
+)
+
+lean_library(
     name = "operations_machine_symbol",
     testonly = False,
     srcs = ["Operations/MachineSymbol.lean"],
@@ -4684,6 +4703,26 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePathRecord.plan?",
     ],
     deps = [":operations_machine_path_record"],
+)
+
+lean_library(
+    name = "operations_machine_nested_array",
+    testonly = False,
+    srcs = ["Operations/MachineNestedArray.lean"],
+    module_system = True,
+    deps = [":operations_machine_path_record"],
+)
+
+lean_proof_test(
+    name = "machine_nested_array_axioms_test",
+    modules = ["Operations.MachineNestedArray"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineNestedArray.cons",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.array",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.elements?",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.plan?",
+    ],
+    deps = [":operations_machine_nested_array"],
 )
 
 lean_library(
@@ -5843,11 +5882,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_iterator_key",
+    testonly = False,
+    srcs = ["Operations/MachineIteratorKey.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_allocation_shape",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_iterator_key_axioms_test",
+    modules = ["Operations.MachineIteratorKey"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineIteratorKey.evaluates",
+        "EsmSplit.Approaches.Operations.MachineIteratorKey.short",
+    ],
+    deps = [":operations_machine_iterator_key"],
+)
+
+lean_library(
     name = "operations_machine_class_members",
     testonly = False,
     srcs = ["Operations/MachineClassMembers.lean"],
     module_system = True,
-    deps = [":operations_machine_class_world"],
+    deps = [
+        ":operations_machine_class_world",
+        ":operations_machine_iterator_key",
+        ":operations_machine_region",
+    ],
 )
 
 lean_library(
@@ -5884,7 +5948,9 @@ lean_library(
         ":operations_host_rotation",
         ":operations_machine_base_class",
         ":operations_machine_collection",
+        ":operations_machine_division",
         ":operations_machine_freeze",
+        ":operations_machine_nested_array",
         ":operations_machine_path_array",
         ":operations_machine_path_record",
         ":operations_machine_schedule",

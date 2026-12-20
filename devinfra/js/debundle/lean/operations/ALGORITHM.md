@@ -1658,6 +1658,16 @@ the delayed declaration restores equality of the complete state.
 The [literal crossing tests](literal_host_crossing_test.mjs) include
 a call that records an event and the unsafe `hook(() => tag)` case.
 
+Check the [rotation](Operations/RotationObservation.lean) in either
+direction. For example, moving a class ahead of a literal declaration
+also delays the literal past the class. Check the literal as the private
+declaration and the class as the intervening statement. Keep the source
+and candidate links, written host reads and common suffix in their
+original order. Reverse only the equivalences of normal returns and
+visible exits of the checked slices. The same argument applies to a
+block of literals crossing an [enum initializer](adjacent_exchange_test.mjs)
+whose first assignment may invoke a setter.
+
 For a declaration inserted after a common prefix, compare the two
 schedules to the same run with the declaration first. This requires the
 prefix to pass the frame check too. In the [class examples](class_definitions_test.mjs),
@@ -1667,6 +1677,16 @@ and the final binding write. A `var` binding must be live and writable
 after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](Operations/ReachedFieldsTest.lean)
 checks the stored observation for a declaration and three expression forms.
+
+For a [computed iterator key](symbol_keys_test.mjs), first check that
+the global `Symbol` binding is stable after filtering writes. A shadowed
+binding fails this check. The [key evaluation](Operations/MachineIteratorKey.lean)
+takes seven transitions and returns the well-known iterator symbol.
+A literal name takes one transition. For each [member](Operations/MachineClassMembers.lean),
+count a transition to enter the key, one to install the result and one
+to return from the rest of the list. Each member starts in the state
+left by its predecessor. The checker also proves that every shorter
+budget stops before completing the class.
 
 [Host rotation](Operations/HostRotation.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
@@ -1774,6 +1794,20 @@ their store, then check the array against the store containing the
 derived record. Each step checks reachability from the call anew.
 Compose the individual moves only after comparing both linked orders.
 
+For a [nested array](Operations/MachineNestedArray.lean), check elements
+from left to right. An inner array allocates after all its elements,
+including any nested arrays, have run. Replay those allocations in the
+declaration's private region and show that each yields the same address
+before and after the call. Use the resulting heap for the next path
+read. Write the outer array to the binding only after the last allocation.
+
+A supplier can also stay in a common prefix. In
+`const table = { first: 'one' }; report(0); const rows = [table.first];`,
+check the prefix against both schedules, including captured environments,
+and run it to obtain the store for the crossing. The required budget
+covers both the shared prefix and the moved declarations. If the call
+can reach the table, the private read proof fails.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached
@@ -1782,6 +1816,13 @@ reach. Check the call's captures and close its reachable heap under
 references, including the roots. An overlap with either key supplier
 prevents this crossing. The same frame protects the new table and the
 checkpoint roots on a throw or stop.
+
+For [division by a numeric literal](Operations/MachineDivision.lean),
+select a numeric member from the host promises that survive write
+filtering. A read such as `Math.PI` costs seven transitions. Reuse the
+machine's binary expression proof to evaluate the entire quotient in
+eleven. At smaller budgets the read can stop after resolving the binding
+or before returning its property. Neither step touches a private cell.
 
 The [symbol rule](Operations/MachineSymbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](fresh_symbol_test.mjs) call
