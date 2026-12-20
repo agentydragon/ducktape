@@ -7339,7 +7339,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.files",
         "EsmSplit.Approaches.Operations.SelectorRealization.Installed.readback",
         "EsmSplit.Approaches.Operations.SelectorReadback.applyEdits",
-        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Staged.pin",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.liveCell",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.injective",

@@ -169,17 +169,13 @@ def checkPin (staged : Staged sources run plan tree actual)
     (plan.names.state.checked.parts.find? (·.file.name == source.val.chunk.file)) | throw "missing scope"
   let ⟨render⟩ ← verify (plan.names.state.startupDisplay.render v.key = part.renames.display pin.val.binding)
     "startup display differs from emitted spelling"
-  let ⟨known⟩ ← verify ((scan part.file).resolved.contains pin.val.binding = true) "unresolved binding"
-  let ⟨display⟩ ← verify (part.renames.display pin.val.binding =
-    spelling plan.names.kept.toList move.val (pin.val.binding, pin.val.readable)) "stale physical alias"
   return ⟨by
-    obtain ⟨unit, unique, _, _, _, _, member, alias, _⟩ :=
-      staged.intent.selected source.property pin.property move.property owner.1 owner.2
+    obtain ⟨unit, _, certified, _, _, _, _, _, unique, _, member, alias, _, found, display, restore, _⟩ :=
+      staged.pin full source.property pin.property move.property owner.1 owner.2
+    have equal := Option.some.inj (found.symm.trans scope)
+    subst certified
     rw [source.val.indexed] at declared
     cases List.cons.inj (unique.symm.trans declared) |>.1
-    have restore := ((staged.decoded full).2.1.safe _ (List.mem_of_find?_eq_some scope)).1 _ known
-    rw [staged.retained] at display
-    rw [display] at restore
     refine ⟨binding, ⟨_, unique, located, member, alias⟩, ⟨_, scope, display, restore⟩, ?_⟩
     intro n
     rw [v.reads.2.2.2.2 n, render, display]⟩

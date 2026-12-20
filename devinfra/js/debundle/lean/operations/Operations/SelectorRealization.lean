@@ -456,28 +456,33 @@ theorem Sound.injective (proof : Sound sources run edits tree)
 /-- From one accepted authored pin, recover its unique declaration, physical
 file slot, requested spelling and restored identity. No caller-supplied
 assignment, unit ID, module, statement or name map is needed. -/
-theorem Sound.pin (proof : Sound sources run edits tree)
+theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+    (staged : Staged sources run plan tree actual) (full : input.standIns = [])
     {source : SelectorResolution.Checked input} (present : source ∈ sources)
     {pin : SelectorResolution.Pin} (direct : pin ∈ SelectorResolution.pins source.modules)
     {move : Move} (accepted : move ∈ run.moves)
     (chunk : move.chunk = source.chunk.chunk) (owner : move.owner = pin.owner) :
+    let shown := spelling (requests enabled run.moves) move (pin.binding, pin.readable)
     ∃ ordinal id part rank raw physical logical site,
       (SelectorResolution.declarations input source.chunk.file).getD pin.binding [] = [ordinal] ∧
       initial.locateUnit (.ofNat id) = some (source.chunk.file, .ofNat ordinal) ∧
+      ordinal ∈ move.operation.units ∧ (pin.binding, pin.readable) ∈ (move.members.lookup ordinal).getD [] ∧
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
-      edits.state.checked.parts.find? (·.file.name == source.chunk.file) = some part ∧
-      part.renames.display pin.binding = pin.readable ∧ part.renames.restore pin.readable = pin.binding ∧
+      plan.names.state.checked.parts.find? (·.file.name == source.chunk.file) = some part ∧
+      part.renames.display pin.binding = shown ∧ part.renames.restore shown = pin.binding ∧
       tree.files.get? move.operation.target = some raw ∧ ESTreeUnits.nodes raw = .ok physical ∧
-      ESTreeUnits.nodes (GraphRealization.restore edits.state move.operation.target raw) = .ok logical ∧
-      GraphRealization.Located initial edits.state move.operation.target physical logical
+      ESTreeUnits.nodes (GraphRealization.restore plan.names.state move.operation.target raw) = .ok logical ∧
+      GraphRealization.Located initial plan.names.state move.operation.target physical logical
         (LinkedInput.executableSlots physical) id rank site := by
+  obtain ⟨_, proof, routes⟩ := staged.decoded full
+  rw [staged.retained] at routes
   obtain ⟨ordinal, decl, _, _, src, target, member, alias, _⟩ :=
     proof.intent.selected present direct accepted chunk owner
-  obtain ⟨⟨id, origin, placed⟩, part, scope, aliases⟩ := proof.routed move accepted ordinal member
+  obtain ⟨⟨id, origin, placed⟩, part, scope, aliases⟩ := routes move accepted ordinal member
   obtain ⟨resolved, display⟩ := aliases _ alias
   have restore := (proof.safe part (List.mem_of_find?_eq_some scope)).1 _ resolved
   change part.renames.restore (part.renames.display pin.binding) = pin.binding at restore
-  change part.renames.display pin.binding = pin.readable at display
+  change part.renames.display pin.binding = spelling (requests enabled run.moves) move (pin.binding, pin.readable) at display
   rw [display] at restore
   rw [src] at origin scope
   obtain ⟨assignment, replayed, _, _, perm⟩ := proof.physical.placement.owners
@@ -489,7 +494,7 @@ theorem Sound.pin (proof : Sound sources run edits tree)
     (List.mem_flatMap.mpr ⟨m, (List.mem_filter.mp inFiles).1, body⟩)
   obtain ⟨_, _, _, rank, raw, physical, logical, site, _, read, shown, restored, located⟩ :=
     proof.physical.atOwner replayed (perm.mem_iff.mp placed) original
-  exact ⟨ordinal, id, part, rank, raw, physical, logical, site, decl, origin, target, scope, display,
+  exact ⟨ordinal, id, part, rank, raw, physical, logical, site, decl, origin, member, alias, target, scope, display,
     restore, read, shown, restored, located⟩
 
 end EsmSplit.Approaches.Operations.SelectorRealization
