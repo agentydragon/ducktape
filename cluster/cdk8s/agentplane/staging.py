@@ -200,6 +200,7 @@ _CALLER_ACTIONS = {
         "list_sessions",
         "submit_input",
     ],
+    "threads": ["read_thread", "read_message", "post_message", "edit_message"],
     "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
 }
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
@@ -1099,6 +1100,11 @@ def environment() -> Environment:
                 direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
                 action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+            ),
+            threads=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["threads"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], frozenset({_CALLER_IDENTITY_PROFILE})),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], _CALLER_IDENTITY_PROFILE),
             ),
             history=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["history"]),
