@@ -2,7 +2,7 @@
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 
-After a refusal on the original rows, the [linked checker](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean) can make one projected comparison. For each order, [receiver preparation](../../EsmSplit/CoreJS/RecordReceiver.lean) collects direct and factory facts at crossing reads. It indexes earlier calls by callee cell and factory uses by receiver cell. A later call cannot justify an earlier read. [Projection](../../EsmSplit/CoreJS/PrefixProjection.lean) prepares the rows once per side. Where substitutions disagree, both sides emit the original row.
+After a refusal on the original rows, the [linked checker](../Operations/Schedule.lean) can make one projected comparison. For each order, [receiver preparation](../../EsmSplit/CoreJS/RecordReceiver.lean) collects direct and factory facts at crossing reads. It indexes earlier calls by callee cell and factory uses by receiver cell. A later call cannot justify an earlier read. [Projection](../../EsmSplit/CoreJS/PrefixProjection.lean) prepares the rows once per side. Where substitutions disagree, both sides emit the original row.
 
 For a flat, primitive-valued literal, the projection checks a closed region set. It excludes the receiver and all linked regions that can reach it. Hoisted closures outside that set may capture the receiver. Each executing unit must fit inside the set, including its captures and anything already handed to the host.
 

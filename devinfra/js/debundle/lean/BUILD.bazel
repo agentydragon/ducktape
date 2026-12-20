@@ -3292,51 +3292,19 @@ lean_library(
 
 lean_proof_test(
     name = "machine_enum_body_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineEnumBody"],
+    modules = [
+        "EsmSplit.CoreJS.MachineEnumBody",
+        "EsmSplit.CoreJS.OrdinaryEnumAdmission",
+    ],
     required_theorems = [
         "CoreJS.OrdinaryEnum.Body.evaluates",
         "CoreJS.OrdinaryEnum.Factory.evaluates",
         "CoreJS.OrdinaryEnum.Factory.invoke",
     ],
-    deps = [":corejs_machine_enum_body"],
-)
-
-lean_library(
-    name = "corejs_ordinary_enum",
-    srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
-    module_system = True,
     deps = [
-        ":corejs_enum_first_write",
-        ":corejs_fresh_enum",
-        ":corejs_ready_completion",
+        ":corejs_machine_enum_body",
+        ":corejs_ordinary_enum_admission",
     ],
-)
-
-lean_library(
-    name = "corejs_ordinary_enum_move",
-    srcs = ["EsmSplit/CoreJS/OrdinaryEnumMove.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_evaluator_frame",
-        ":corejs_ordinary_enum",
-        ":corejs_throw_pivot",
-    ],
-)
-
-lean_proof_test(
-    name = "ordinary_enum_axioms_test",
-    modules = [
-        "EsmSplit.CoreJS.OrdinaryEnum",
-        "EsmSplit.CoreJS.OrdinaryEnumAdmission",
-        "EsmSplit.CoreJS.OrdinaryEnumMove",
-    ],
-    required_theorems = [
-        "CoreJS.OrdinaryEnum.evalBody",
-        "CoreJS.OrdinaryEnum.evalBody_short",
-        "CoreJS.OrdinaryEnum.evalFactory",
-        "CoreJS.OrdinaryEnum.Site.agrees",
-    ],
-    deps = [":corejs_ordinary_enum_move"],
 )
 
 lean_library(
@@ -4442,19 +4410,19 @@ lean_proof_test(
 lean_proof_test(
     name = "class_binding_access_axioms_test",
     modules = [
-        "EsmSplit.CoreJS.ClassAliasWindow",
         "EsmSplit.CoreJS.ClassBindingAccess",
+        "EsmSplit.CoreJS.LinkedImage",
+        "EsmSplit.CoreJS.LinkedPivotReads",
     ],
     required_theorems = [
         "CoreJS.LinkedBehavior.CheckedReads.prefix",
-        "CoreJS.LinkedBehavior.classAliasWindow?",
-        "CoreJS.classBinding_access",
         "CoreJS.classBinding_request_access",
         "CoreJS.runUnits_preserve",
     ],
     deps = [
-        ":corejs_class_alias_window",
         ":corejs_class_binding_access",
+        ":corejs_linked_image",
+        ":corejs_linked_pivot_reads",
     ],
 )
 
@@ -5074,31 +5042,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_linked_pivot_init",
-    srcs = ["EsmSplit/CoreJS/LinkedPivotInit.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_linked_pivot_reads",
-        ":corejs_linked_pivot_structure",
-        ":corejs_pivot_inputs",
-        ":corejs_quiet_ahead",
-        ":corejs_ready_completion",
-    ],
-)
-
-lean_library(
-    name = "corejs_throw_pivot",
-    srcs = ["EsmSplit/CoreJS/ThrowPivot.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_hidden_region",
-        ":corejs_linked_pivot_init",
-        ":corejs_ready_completion",
-        ":corejs_throw_equivalent",
-    ],
-)
-
-lean_library(
     name = "corejs_window_envelope",
     srcs = ["EsmSplit/CoreJS/WindowEnvelope.lean"],
     module_system = True,
@@ -5184,7 +5127,6 @@ assert_no_deps(
     name = "corejs_class_alias_call_shape_no_frame_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_eval$",
-        "//devinfra/js/debundle/lean:corejs_class_alias_window$",
         "//devinfra/js/debundle/lean:corejs_request_frame$",
     ],
     targets = [
@@ -5233,20 +5175,6 @@ executable_test(
 )
 
 lean_library(
-    name = "corejs_class_alias_window",
-    srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_class_alias_cross_shape",
-        ":corejs_class_alias_owner_shape",
-        ":corejs_class_binding_access",
-        ":corejs_class_method_frame",
-        ":corejs_linked_pivot_init",
-        ":corejs_throw_pivot",
-    ],
-)
-
-lean_library(
     name = "corejs_host_write_filter",
     srcs = ["EsmSplit/CoreJS/HostWriteFilter.lean"],
     module_system = True,
@@ -5256,45 +5184,15 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_linked_pivot_certificate",
-    srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_captured_run",
-        ":corejs_class_alias_window",
-        ":corejs_fresh_enum",
-        ":corejs_hidden_region",
-        ":corejs_host_write_filter",
-        ":corejs_kept_pivot",
-        ":corejs_link_world",
-        ":corejs_linked_pivot_check",
-        ":corejs_linked_pivot_init",
-        ":corejs_ordered_run",
-        ":corejs_ordinary_enum_move",
-        ":corejs_prefix_projection",
-        ":corejs_state_match",
-        ":corejs_step_window",
-        ":corejs_structural_refusal",
-        ":corejs_throw_pivot",
-    ],
-)
-
 lean_proof_test(
     name = "corejs_dense_depth_axioms_test",
     modules = [
-        "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.PrefixProjection",
     ],
     required_theorems = [
         "CoreJS.PrefixProjection.prepareRows",
-        "CoreJS.LinkedBehavior.exactAtDepth",
-        "CoreJS.LinkedBehavior.LinkedRows.Certificate.holds",
-        "CoreJS.LinkedBehavior.checkLinkedRows",
-        "CoreJS.LinkedBehavior.checkLinkedSchedules",
     ],
     deps = [
-        ":corejs_linked_pivot_certificate",
         ":corejs_prefix_projection",
     ],
 )
@@ -7795,9 +7693,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedCells",
         "EsmSplit.CoreJS.KeptPivot",
         "EsmSplit.CoreJS.LinkedPivot",
-        "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.LinkedPivotCheck",
-        "EsmSplit.CoreJS.LinkedPivotInit",
         "EsmSplit.CoreJS.LinkedPivotReads",
         "EsmSplit.CoreJS.EvalLiteralValue",
         "EsmSplit.CoreJS.LiteralValue",
@@ -7832,7 +7728,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.StatementFrame",
         "EsmSplit.CoreJS.Strength",
         "EsmSplit.CoreJS.ThrowEquivalent",
-        "EsmSplit.CoreJS.ThrowPivot",
     ],
     required_theorems = [
         "CoreJS.State.cellAt_assign_self",
@@ -8085,6 +7980,7 @@ lean_proof_test(
         ":corejs_eval_literal_value",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",
+        ":corejs_factory_frame",
         ":corejs_frame",
         ":corejs_fuel",
         ":corejs_heap_access",
@@ -8097,8 +7993,8 @@ lean_proof_test(
         ":corejs_linked_cells",
         ":corejs_linked_image",
         ":corejs_linked_pivot",
-        ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
+        ":corejs_linked_pivot_reads",
         ":corejs_literal_value",
         ":corejs_move",
         ":corejs_native_record",
@@ -8127,7 +8023,6 @@ lean_proof_test(
         ":corejs_statement_frame",
         ":corejs_strength",
         ":corejs_throw_equivalent",
-        ":corejs_throw_pivot",
     ],
 )
 

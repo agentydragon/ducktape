@@ -2356,6 +2356,18 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The [schedule checker](Operations/Schedule.lean) uses the same machine
+proofs whether the caller supplies programs or a checked pair of links.
+The recursive pivot checker and its separate completion, class-alias
+and enum proofs have been removed. A refusal from `pivotFailure` explains
+a failed exchange; it supplies no evidence for moving a declaration.
+The [record fixture](Operations/RecordRotationTest.lean) uses
+`checkMoveSchedule` to accept a read through the original import and
+reject a redirect to an equal-valued copy. The [field fixture](Operations/FieldHelperTest.lean)
+checks the class alias through `HostRotation.classAlias?`. The machine
+[enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean) still has to
+justify each assignment and the factory's return value.
+
 An undeclared request used to send the whole batch through a second planner
 that rebuilt each intermediate layout. A batch now requires a request list
 for every target and a supplied or persisted row for every existing module

@@ -770,8 +770,7 @@ When no such exchange applies, an allocation-only declaration can still
 serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
-([`QuietAhead.lean`](../EsmSplit/CoreJS/QuietAhead.lean),
-[`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+([machine allocation budgets](Operations/LinkedPivotPlacement.lean)): its
 initializer is made of primitives, binding reads, functions, regular
 expressions, literal arithmetic, local unary operators, arrays, object
 literals with string keys and classes whose static fields read no binding,
@@ -785,7 +784,7 @@ reads the binding. It also refuses if a crossed or earlier unit captures a
 binding there, including through an opaque statement's captures. Either could
 observe the binding before initialization, where the source throws a
 `ReferenceError`. The proof
-([`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
+([schedule check](Operations/Schedule.lean))
 relates normal completions and uncaught exceptions; see
 [Uncaught exceptions](#uncaught-exceptions).
 
@@ -847,7 +846,7 @@ pointer into it. Before the moved declaration, only the region's own
 allocation-only declaration may touch it. So crossed code cannot write the
 read bindings, and the moved initializer reads the same values. Lean also
 proves that such a declaration does not throw where it now runs
-([`LinkedPivotInit.lean`](../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+([machine reads](Operations/LinkedPivotRead.lean)): its
 initializer is made of primitives, binding reads, arrays and string-keyed
 object literals, and each binding it reads exists at link time and is
 initialized by its own lexical declaration among the units placed earlier.
@@ -1945,7 +1944,7 @@ that number as the property key and writes the string `"high"` to `"4"`.
 Supply the prototype-absence promise for each of those keys. One initializer
 can mix numeric pairs and string fields. All keys must be distinct after
 number-to-string conversion, including across both kinds of assignment.
-[Enum proof](../EsmSplit/CoreJS/OrdinaryEnum.lean)
+[Enum proof](../EsmSplit/CoreJS/MachineEnumBody.lean)
 
 If each unit can throw, reordering them can change which exception escapes.
 The checker refuses this move of unit 1 (`second`) into `second.mjs`:

@@ -105,7 +105,7 @@ def inferCall? (facts : FactSet) (f : Func) (env : Env) : Option (Σ' S, PLift (
   - reads of parameters and captured cells (`var`: always readable; `let`/`const`: initialized per `Facts`);
   - `===`/`!==`/`void 0`/`typeof`, conditionals, `in`, `for…in` over a fresh own-region object, `""+x` on primitives;
   - calls of closures that already have facts. Facts compose bottom-up over the call graph, and recursion is refused.
-- Fuel: `bound` is explicit; below it both sides are `.fuel`, as in `completionChecked_sound` ([`ThrowPivot.lean`](../../EsmSplit/CoreJS/ThrowPivot.lean)).
+- Fuel: `bound` is explicit; below it both sides are `.fuel`, as in the former `completionChecked_sound`.
 - **Init facts**: the same pass on a CommonJS body or helper call gives a postcondition instead: "if it returns normally, `W.createContext` is a data property holding the closure of part p, with captured cells `mf`, `gf`".
 
 ### 3. Heap facts and why they stay true
@@ -142,7 +142,7 @@ Where any case fails, moves that read `P` are refused, naming the writer or the 
 
 ### 5. The pivot rule
 
-New arm in `checkMove` ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)), before the `nonLocalAllocation` refusal:
+Original proposal for the retired `checkMove`, before the `nonLocalAllocation` refusal:
 
 ```lean
 -- `x = callee(args)`, `x = (0, ns.k)(args)`, `x = ns.default.k(args)`; the callee resolves through heap facts

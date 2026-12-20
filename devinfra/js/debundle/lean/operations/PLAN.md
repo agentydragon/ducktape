@@ -142,7 +142,7 @@ refutes exact machine equality for this order. The four-file spec puts
 29 before 35 explicitly. The checker never needs to guess that edit.
 
 **Stable reads.** After a refusal on the original rows, the
-[linked checker](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) can still
+[linked checker](Operations/Schedule.lean) can still
 retry on projected schedules. It now collects [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
 once per linked order, restores unmatched substitutions on both sides
 and checks one projected pair. It no longer tries a direct receiver and
