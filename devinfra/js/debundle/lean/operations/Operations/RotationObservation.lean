@@ -495,21 +495,26 @@ def computed? (work : Prepared p q) (ps : List HostPromise) :
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrameWith away ok.2.2.2.1 ok.2.2.2.2 n⟩⟩
 
-/-- A path literal may follow several private suppliers, or another
-literal built from them. Recheck the call at each reached store. -/
+/-- Initialize the common prefix once. A path literal may then cross a
+call alone or with its private suppliers. Recheck the call at each store. -/
 def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let call :: rows := work.left | none
-  guard (rows.length ≥ 2 && rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)))
-  let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ [call]) work.right).toOption
-  let ⟨left⟩ ← (MachineExchange.checkOrdered (call :: rows) work.left).toOption
-  let ⟨cost,⟨runs⟩⟩ ← series? ps call work.pair.before.ready rows
+  let pre := ((work.left.zip work.right).takeWhile (fun (a,b) => a.id == b.id)).map Prod.fst
+  let call :: rows := work.left.drop pre.length | none
+  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)))
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ (rows ++ [call])) work.right).toOption
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ (call :: rows)) work.left).toOption
+  let setup ← MachinePrefix.prefixBudget? work.pair.before.ready pre
+  let ⟨cost,⟨runs⟩⟩ ← series? ps call setup.next rows
   let ⟨sched⟩ ← work.suffix.get.toOption
   return ⟨by
-    apply equivalentAt (k := cost)
+    apply equivalentAt (k := max setup.threshold cost)
     intro w hw d n enough
     apply scheduleSame sched
-    rw [← work.left_active, ← work.right_active, ← left.runs w n, ← right.runs w n]
+    rw [← work.left_active, ← work.right_active, ← left.runs w n, ← right.runs w n,
+      MachineExchange.append, MachineExchange.append]
+    have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
+    simp only [M.bind_apply, start]
     exact runs w hw d n (by omega)⟩
 
 /-- Read the pivot and peers from the candidate, then check the entire

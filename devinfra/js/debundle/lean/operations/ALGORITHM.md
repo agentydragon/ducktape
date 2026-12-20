@@ -1784,6 +1784,13 @@ their store, then check the array against the store containing the
 derived record. Each step checks reachability from the call anew.
 Compose the individual moves only after comparing both linked orders.
 
+A supplier can also stay in a common prefix. In
+`const table = { first: 'one' }; report(0); const rows = [table.first];`,
+check the prefix against both schedules, including captured environments,
+and run it to obtain the store for the crossing. The required budget
+covers both the shared prefix and the moved declarations. If the call
+can reach the table, the private read proof fails.
+
 For [computed keys](computed_keys_test.mjs) such as `[small]` and
 `[large]`, first run the shared prefix that initializes the two bindings.
 Check key evaluation, conversion and the property writes on the reached

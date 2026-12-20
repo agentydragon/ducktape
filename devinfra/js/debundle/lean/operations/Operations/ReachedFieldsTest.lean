@@ -199,6 +199,8 @@ public def main : IO Unit := do
     "*[Symbol.iterator]() { yield 'png'; yield 'avif'; } } " ++
     "console.log([...Catalog.create()].join(','), Catalog.prototype[Symbol.iterator].name); " ++
     "export { Catalog };") [1] [.ecmascript]
+  insertion ("const table = { first: 'one', second: 'two' }; report(0); " ++
+    "const rows = [table.first, table.second]; export { rows };") [0,2]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]
