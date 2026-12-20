@@ -32,10 +32,10 @@ private abbrev host (answer : Request) : World where
       | _, _ => .unknown "unexpected interaction"
     (request, msg :: log)
 
-private def exercise {initial existing mode input sources excluded attempts}
-    {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
+private def exercise {initial existing mode input sources}
+    {run : Selection initial existing mode} {scan enabled} {plan : Plan run scan enabled}
     {tree actual output}
-    (files : Installed (input := input) sources excluded attempts run failed plan tree actual output)
+    (files : Installed (input := input) sources run plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed)
     (answer : Request) (refused : Bool) (expected : Float) :
     Except String Unit := do
@@ -118,7 +118,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
       sourceSha256 := some digest }).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))
   let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
   unless run.moves.map (·.operation.units) == [[0, 2], [1, 3]] do throw (IO.userError "wrong owner groups")
@@ -134,8 +134,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)
   IO.ofExcept (← certifyOutput parts (out / "emitted") (out / "work") fun tree => pure do
-    let ⟨covered⟩ ← SelectorCoverage.check [chosen] [] (steps.flatMap (·.moves)) run
-      (SelectorCoverage.noneRefused run)
+    let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
     let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves (operations false run.steps.toList) final
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained [chosen] run.moves = true))
       | throw "stale selector"
@@ -143,7 +142,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
     let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded (fun _ => pure ⟨physical⟩)
     let family ← MachineFamily.check initial.installed final.layout.installed
     let ⟨output, read⟩ ← DisplayMove.result (reinstall (GraphRealization.decode input final tree) final.templates)
-    have files : Installed [chosen] [] (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run)
+    have files : Installed [chosen] run
         plan tree _ output := ⟨staged, full, read⟩
     if direct then
       let ⟨_all⟩ ← DecisionSequence.check files family

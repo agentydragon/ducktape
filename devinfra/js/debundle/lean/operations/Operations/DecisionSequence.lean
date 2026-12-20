@@ -108,10 +108,10 @@ def historiesEq : SyntaxMatch.MatchEq Histories
     let ⟨second⟩ ← DecisionPrefix.historyEq b e
     return ⟨first ▸ second ▸ rfl⟩
 
-def check {initial existing mode input sources excluded attempts}
-    {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
+def check {initial existing mode input sources}
+    {run : Selection initial existing mode} {scan enabled} {plan : Plan run scan enabled}
     {tree actual output}
-    (files : Installed (input := input) sources excluded attempts run failed plan tree actual output)
+    (files : Installed (input := input) sources run plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed) :
     Except String (PLift (Checked initial.installed output plan.names.state.startupDisplay)) := do
   let ⟨external⟩ ← PublicIdentity.requireFact (worldFunction spec.decideName = none) "primitive decision"

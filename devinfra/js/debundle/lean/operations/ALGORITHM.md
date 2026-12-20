@@ -270,6 +270,12 @@ freezes the requests once for a single atomic batch. Neither a prefix
 of owners nor a subset of aliases can publish. [CLI tests](authored_spec_test.mjs) exercise omitted and empty rows,
 side-effect edges and exclusions. [Receipt replay](operation_receipt_test.mjs)
 checks that the resulting operations reproduce the emitted tree.
+[Coverage](Operations/SelectorCoverage.lean) requires the published keys
+to be a permutation of the distinct requested keys, with no duplicates.
+It checks member names and unit ordinals on that same list. The
+[omission controls](Operations/SelectorReadbackTest.lean) use valid
+one-owner layouts against a two-owner spec.
+
 The spec reader rejects `split_intervals: true`. A private helper belongs
 to its selected owner; a separate file requires a separate selector and row.
 Readback checks these original owner records directly.

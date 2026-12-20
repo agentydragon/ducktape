@@ -34,28 +34,6 @@ def execute (initial : GraphState) (existing : List String) (sequential : Bool) 
       rw [List.toList_toArray]
       exact GraphState.applyAll_accepted ran⟩, levels)
 
-def empty (initial : GraphState) (existing : List String) : Selection initial existing true :=
-  ⟨#[], initial, applyAll_nil _ _⟩
-
-/-- Only successful chunks extend this prefix. -/
-def Selection.push (run : Selection initial existing true) (step : Step) :
-    Except Refusal (Selection initial existing true) :=
-  match accepted : run.state.apply step.operation existing with
-  | .error why => .error why
-  | .ok state =>
-    .ok ⟨run.steps.push step, state, by
-      have prior := run.ran
-      simp only [operations, Array.toList_push, List.map_append, List.map_cons, List.map_nil, ite_true] at prior ⊢
-      exact applyAll_snoc prior accepted⟩
-
-theorem Selection.push_steps {run next : Selection initial existing true} {step : Step}
-    (ok : run.push step = .ok next) : next.steps.toList = run.steps.toList ++ [step] := by
-  unfold Selection.push at ok
-  split at ok
-  · contradiction
-  · cases ok
-    simp
-
 abbrev Facts := GraphModule → RenameFacts
 
 @[expose] def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :

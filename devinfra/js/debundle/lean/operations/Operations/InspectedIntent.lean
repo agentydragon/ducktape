@@ -17,7 +17,7 @@ structure Source (f : ScalarAuthored.Frozen) where
   parsed : ScalarAuthored.inputs f = .ok (input,spec)
   origin : SelectorResolution.WithOrigins input ScalarTree.entry spec
   steps : List Resolved.Step
-  converted : Resolved.steps input [origin.checked.chunk] [] [] = .ok steps
+  converted : Resolved.steps input [origin.checked.chunk] [] = .ok steps
 
 def ofHandoff {f} (h : ScalarAuthored.Handoff f) : Source f :=
   ⟨h.input,h.spec,h.parsed,h.origin,h.steps,h.converted⟩

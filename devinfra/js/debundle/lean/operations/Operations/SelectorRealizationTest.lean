@@ -27,10 +27,10 @@ private def stage (root : System.FilePath) (label : String) (author : GraphState
 comparison. The physical checker must still validate the staged files. -/
 private def gate {ps input initial existing mode}
     (initialized : GraphState.init ps entry input = .ok initial)
-    (chosen : SelectorResolution.Checked input) (attempts : List Move)
-    (run : Selection initial existing mode) (failed : SelectorCoverage.Refusals run)
+    (chosen : SelectorResolution.Checked input)
+    (run : Selection initial existing mode)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
-  let ⟨covered⟩ ← SelectorCoverage.check [chosen] [] attempts run failed
+  let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
   let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
     (operations mode run.steps.toList) plan.names.state
   if kept : SelectorResolution.retained [chosen] run.moves = true then
@@ -65,13 +65,13 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   for extra in [placement, repeated] do
     let .error why := checkSingle extra | throw (IO.userError "accepted an extra alias on a claimed unit")
     unless why.contains "resolved members" do throw (IO.userError why)
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
-    let staged := gate initialized chosen (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run) plan
+    let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
     let printed ← IO.FS.readFile (root / "pair" / "main/pair.mjs")
     unless printed.contains "first" && printed.contains "second" do
@@ -90,17 +90,15 @@ private def suite (root : System.FilePath) : IO Unit := do
       sourceSha256 := some digest }).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
-  let attempts := steps.flatMap (·.moves)
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let edits ← IO.ofExcept ((edit run).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
-    let staged := gate initialized chosen attempts run (SelectorCoverage.noneRefused run) plan
-    let strict := SelectorRealization.check initialized [chosen] [] attempts run
-      (SelectorCoverage.noneRefused run) edits
+    let staged := gate initialized chosen run plan
+    let strict := SelectorRealization.check initialized [chosen] run edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
       let _ ← IO.ofExcept (checkRequests [chunk] [] tree)
@@ -140,8 +138,7 @@ private def suite (root : System.FilePath) : IO Unit := do
       (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
     let stale ← stage root "label" mislabeled.state fun tree => do
       IO.ofExcept (staged tree)
-      pure ((SelectorRealization.check initialized [chosen] [] attempts run
-        (SelectorCoverage.noneRefused run) mislabeled tree).map fun _ => ())
+      pure ((SelectorRealization.check initialized [chosen] run mislabeled tree).map fun _ => ())
     unless (stale matches .error "unexpected rename log") && !(← (root / "label").pathExists) do
       throw (IO.userError "accepted stale owner label with unchanged operation")
     let changed := { a with operation := { a.operation with to := "other" } }
@@ -150,43 +147,9 @@ private def suite (root : System.FilePath) : IO Unit := do
     let bad ← stage root "changed" wrong.state fun tree => do
       let _ ← IO.ofExcept (GraphRealization.check input initial wrong.state tree)
       if (strict tree).isOk then throw (IO.userError "changed physical alias passed")
-      pure ((SelectorRealization.check initialized [chosen] [] attempts run
-        (SelectorCoverage.noneRefused run) wrong tree).map fun _ => ())
+      pure ((SelectorRealization.check initialized [chosen] run wrong tree).map fun _ => ())
     unless (bad matches .error "unexpected rename log") && !(← (root / "changed").pathExists) do
       throw (IO.userError "accepted a different alias plan")
-    -- Check a refusal and a disjoint survivor against a separately declared subset.
-    let retry := { chunk with placement := { placement with
-      imports := [("left", [.module "missing"]), ("right", [])]
-      chunkImports := some [.module "right"] } }
-    let chosen ← IO.ofExcept (SelectorResolution.certify input modules retry receipt)
-    let [request] ← IO.ofExcept (Resolved.steps input [retry] [] []) | throw (IO.userError "expected one chunk")
-    let attempts := request.moves
-    let first := { request with moves := attempts.take 1 }
-    let start := empty initial []
-    let [remaining] ← IO.ofExcept (Resolved.steps input [retry] [] [⟨"main", "left"⟩]) |
-      throw (IO.userError "expected one remaining step")
-    match refused : start.push first with
-    | .ok _ => throw (IO.userError "accepted missing provider")
-    | .error _ =>
-      match kept : start.push remaining with
-      | .error why => throw (IO.userError why.reason)
-      | .ok subset =>
-        let failed := ((SelectorCoverage.noneRefused start).record refused).advance kept
-        let survivor ← IO.ofExcept ((edit subset).mapError (·.reason))
-        let selected ← IO.ofExcept ((planEdits subset facts true true).mapError (·.2.reason))
-        let stagedSubset := gate initialized chosen attempts subset failed selected
-        let verify := SelectorRealization.check initialized [chosen] [] attempts subset failed survivor
-        IO.ofExcept (← stage root "subset" survivor.state fun tree => do
-          IO.ofExcept (stagedSubset tree)
-          let ⟨proof⟩ ← IO.ofExcept (verify tree)
-          have _disjoint : ∀ m ∈ failed.moves, SelectorCoverage.key m ∉ subset.moves.map SelectorCoverage.key :=
-            fun _ mem => proof.noLeak mem
-          return .ok ())
-        let leak ← stage root "leak" edits.state fun tree => do
-          let _ ← IO.ofExcept (strict tree)
-          return stagedSubset tree
-        if leak.isOk || (← (root / "leak").pathExists) then
-          throw (IO.userError "published output including the refused owner")
 
 public def main : IO Unit :=
   IO.FS.withTempDir suite

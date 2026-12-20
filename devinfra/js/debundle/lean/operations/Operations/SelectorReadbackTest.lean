@@ -96,46 +96,13 @@ private def omissions : IO Unit := do
   let (input, chunk, hits) ← IO.ofExcept (resolve source modules)
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let all := (← IO.ofExcept (Resolved.steps input [chunk] [] [])).flatMap (·.moves)
-  -- Build an independently valid subset. Neither the accepted rows nor
-  -- the graph tells us whether the caller authorized this exclusion.
-  for omitted in ["left", "right"] do
-    let exclude : List ChunkOwner := [⟨"main", omitted⟩]
-    let survivor := if omitted == "left" then "right" else "left"
-    let subset := { chunk with placement := { chunk.placement with chunkImports := some [.module survivor] } }
-    let steps ← IO.ofExcept (Resolved.steps input [subset] [] exclude)
+  -- A valid one-owner program still fails coverage for the original two owners.
+  for subset in [#[direct], #[structural]] do
+    let (_, other, _) ← IO.ofExcept (resolve source subset)
+    let steps ← IO.ofExcept (Resolved.steps input [other] [])
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
-    let _ ← IO.ofExcept (check [chunk] run.moves (operations false steps) run.state)
-    unless run.moves.length == 1 && SelectorResolution.retained [checked] run.moves do
-      throw (IO.userError "expected one valid surviving move")
-    let verify := fun skipped attempted =>
-      SelectorCoverage.check [checked] skipped attempted run (SelectorCoverage.noneRefused run)
-    let _ ← IO.ofExcept (verify exclude run.moves)
-    if (verify [] run.moves).isOk || (verify [] all).isOk || (verify exclude all).isOk then
-      throw (IO.userError s!"accepted lost or excluded attempt for {omitted}")
-  -- Force a real refusal, but on a different declaration under the
-  -- requested owner's key. A key-only partition would accept this.
-  let [first, second] := all | throw (IO.userError "expected two requests")
-  let start := empty initial []
-  let noMoves := fun skipped =>
-    SelectorCoverage.check [checked] skipped [] start (SelectorCoverage.noneRefused start)
-  let _ ← IO.ofExcept (noMoves [⟨"main", "left"⟩, ⟨"main", "right"⟩])
-  if (noMoves []).isOk then throw (IO.userError "empty run without exclusions passed")
-  let wrong := { first with operation := { first.operation with units := [99] } }
-  let bad : Step := ⟨[wrong], []⟩
-  let subset := { chunk with placement := { chunk.placement with chunkImports := some [.module second.owner] } }
-  let [remaining] ← IO.ofExcept (Resolved.steps input [subset] [] [⟨"main", first.owner⟩]) |
-    throw (IO.userError "expected one surviving step")
-  match rejected : start.push bad with
-  | .ok _ => throw (IO.userError "expected invalid ordinal to fail")
-  | .error _ =>
-    let failed := (SelectorCoverage.noneRefused start).record rejected
-    match accepted : start.push remaining with
-    | .error why => throw (IO.userError why.reason)
-    | .ok kept =>
-      unless kept.moves.map (·.owner) == [second.owner] do throw (IO.userError "wrong survivor")
-      if (SelectorCoverage.check [checked] [] all kept (failed.advance accepted)).isOk then
-        throw (IO.userError "refusal on a different selection excused a required owner")
+    if (SelectorCoverage.check [checked] run).isOk then
+      throw (IO.userError "accepted a partial selector layout")
   let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
   if (SelectorResolution.certify input modules partialChunk hits).isOk then
     throw (IO.userError "lost structural owner while retaining the direct pin")
@@ -145,7 +112,7 @@ private def omissions : IO Unit := do
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
   let (batch, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
   let ops := operations false steps
@@ -161,11 +128,6 @@ private def controls : IO Unit := do
     throw (IO.userError "swapped resolver ordinals passed with an unchanged graph")
   if (check [chunk] batch.moves (operations false (steps.map fun step => { step with moves := step.moves.reverse })) batch.state).isOk then
     throw (IO.userError "batch assembly reordered the accepted owners")
-  -- An exclusion cannot rewrite a request for the excluded owner.
-  let subset ← IO.ofExcept (Resolved.steps input [chunk] [] [⟨"main", "left"⟩])
-  for sequential in [false, true] do
-    if (execute initial [] sequential subset).isOk then
-      throw (IO.userError "silently dropped a declared provider")
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -174,7 +136,7 @@ names. A different graph with its own valid startup and syntax must still
 answer to the original resolver rows before the directory is promoted. -/
 private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
-  let steps ← IO.ofExcept (Resolved.steps input [chosen] [] [])
+  let steps ← IO.ofExcept (Resolved.steps input [chosen] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
   let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
   let edits := renames run.moves
@@ -230,7 +192,7 @@ private def renamedOwners : IO Unit := do
       throw (IO.userError "a different resolution passed against fixed authored pins")
     unless reason == "main::left: binding a has stale resolved ownership or alias at source ordinal 0" do
       throw (IO.userError reason)
-  let moves := (← IO.ofExcept (Resolved.steps input [alias] [] [])).flatMap (·.moves)
+  let moves := (← IO.ofExcept (Resolved.steps input [alias] [])).flatMap (·.moves)
   if SelectorResolution.retained [checked] moves then
     throw (IO.userError "accepted an alias swap after conversion")
   physical root expected expected input "requested" true
@@ -312,7 +274,7 @@ private def explicitOrInferred : IO Unit := do
       chunkImports := some #[.module "owner", .module "other"] }
     let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
     let chunks := [result.checked.chunk]
-    let moves := (← IO.ofExcept (Resolved.steps files chunks [] [])).flatMap (·.moves)
+    let moves := (← IO.ofExcept (Resolved.steps files chunks [])).flatMap (·.moves)
     return (chunks, moves)
   let (c1, m1) ← one inferH
   let (c2, m2) ← one pinH

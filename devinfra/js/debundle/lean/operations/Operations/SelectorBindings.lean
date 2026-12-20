@@ -15,8 +15,8 @@ open DisplayMove (inspectValue verify)
 open PublicIdentity (Cells)
 
 variable {initial : GraphState} {existing : List String} {mode : Bool} {input : GraphInput}
-    {sources : List (SelectorResolution.Checked input)} {excluded : List ChunkOwner}
-    {attempts : List Move} {run : Selection initial existing mode} {failed : Refusals run}
+    {sources : List (SelectorResolution.Checked input)}
+    {run : Selection initial existing mode}
     {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
     {tree : Readback} {actual : Except String Program} {output : Program}
     {w : World} {d : Display} {fuel : Nat}
@@ -28,7 +28,7 @@ def replay (start : GraphState) (facts : Facts) (rows : List Decision) :=
 
 /-- Accepted, refused and disabled renames all use the actual decision log.
 The spelling at every retained owner comes from this same subset. -/
-theorem retained (staged : Staged sources excluded attempts run failed plan tree actual)
+theorem retained (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
     replay run.state scan plan.rows = .ok plan.names.state ∧
     ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
@@ -68,7 +68,7 @@ variable {original : CoreJS.Module} {current send : String} {ids : Cells}
 
 /-- The permutation alone would not imply lookup agreement in the presence
 of duplicate keys. Transport the source namespace's uniqueness first. -/
-theorem linked (files : Installed sources excluded attempts run failed plan tree actual output)
+theorem linked (files : Installed sources run plan tree actual output)
     (l : CheckedLink initial.installed w plan.names.state.startupDisplay)
     (r : CheckedLink output w plan.names.state.startupDisplay)
     (member : original ∈ initial.before.modules)
@@ -83,7 +83,7 @@ theorem linked (files : Installed sources excluded attempts run failed plan tree
 
 /-- Instantiate a pre-drain proof on the actual staged decoder result.
 The equality transfers every outcome but supplies no progress on its own. -/
-theorem transfer (files : Installed sources excluded attempts run failed plan tree actual output)
+theorem transfer (files : Installed sources run plan tree actual output)
     (same : beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
       beforeJobs w plan.names.state.startupDisplay fuel plan.names.state.layout.installed) :
     beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
@@ -145,7 +145,7 @@ theorem Snapshot.reads (v : Snapshot s d ids lexical slot) : v.Observations := b
 /-- Match the actual function key against a unique authored declaration
 and its physical scope. Derive the observed name from the decision log,
 including the case where this pin's requested rename was refused. -/
-def checkPin (staged : Staged sources excluded attempts run failed plan tree actual)
+def checkPin (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) (v : Snapshot s plan.names.state.startupDisplay ids lexical slot)
     (source : { x // x ∈ sources }) (pin : { x // x ∈ SelectorResolution.pins source.val.modules })
     (move : { x // x ∈ run.moves }) :
@@ -189,7 +189,7 @@ def checkPin (staged : Staged sources excluded attempts run failed plan tree act
 /-- From a single reached source checkpoint, recover both public addresses,
 the registered closure and its live capture on the actual installation.
 Only a normal return drains jobs as part of the machine run. -/
-theorem checkpoint (files : Installed sources excluded attempts run failed plan tree actual output)
+theorem checkpoint (files : Installed sources run plan tree actual output)
     (l : CheckedLink initial.installed w plan.names.state.startupDisplay)
     (r : CheckedLink output w plan.names.state.startupDisplay)
     (member : original ∈ initial.before.modules)

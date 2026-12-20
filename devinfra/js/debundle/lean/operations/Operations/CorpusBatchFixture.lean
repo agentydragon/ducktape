@@ -38,7 +38,7 @@ def loadWithInput (root : System.FilePath) (entry config : String) (ps : List Co
     importOrder := (tree.config.importOrder.toList.lookup "main").getD #[]
     chunkImports := tree.config.chunkImports.toList.lookup "main" }
   let origin ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
-  let steps ← IO.ofExcept (Resolved.steps files [origin.checked.chunk] [⟨"main", entry⟩] [])
+  let steps ← IO.ofExcept (Resolved.steps files [origin.checked.chunk] [⟨"main", entry⟩])
   return (files, ← IO.ofExcept (GraphState.init ps entry files), origin.checked.chunk, steps)
 
 def load (root : System.FilePath) (entry config : String) (ps : List CoreJS.HostPromise)

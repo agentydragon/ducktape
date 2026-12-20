@@ -178,14 +178,14 @@ private def checkFresh (state : GraphState) : Except String (PLift (Fresh state)
 
 abbrev Routed := RoutedAs facts (fun _ alias => alias.2)
 
-variable {sources : List (SelectorResolution.Checked input)} {excluded : List ChunkOwner}
-  {attempts : List Move} {run : Selection initial existing mode} {failed : Refusals run}
+variable {sources : List (SelectorResolution.Checked input)}
+  {run : Selection initial existing mode}
   {edits : Edits run} {tree : Readback}
 
-structure Evidence (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
-    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+structure Evidence (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing mode)
     {scan : Facts} {claims : RenameClaims} (edits : Names run.state scan claims) (tree : Readback) : Prop where
-  covered : Covers sources excluded attempts run failed
+  covered : Covers sources run
   intent : SelectorResolution.Published sources run edits (GraphRealization.decode input edits.state tree)
   physical : GraphRealization.Realized input initial edits.state (operations mode run.steps.toList) tree
   safe : ∀ part ∈ edits.state.checked.parts,
@@ -196,12 +196,12 @@ structure Evidence (sources : List (SelectorResolution.Checked input)) (excluded
 
 private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
     {edits : Names run.state scan claims} (initialized : GraphState.init ps entry input = .ok initial)
-    (covered : Covers sources excluded attempts run failed)
+    (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
     (fresh : Fresh run.state) :
-    Evidence sources excluded attempts run failed edits tree := by
+    Evidence sources run edits tree := by
   have renamed := unguard edits.ran
   have installed := (GraphState.rename_sequence renamed).2
   have context := GraphState.applyAll_context run.ran
@@ -224,32 +224,32 @@ private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
 owner's label is not the same accepted edit. -/
 def label (r : Rename) := (r.chunk, r.owner, r.operation)
 
-structure Sound (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
-    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+structure Sound (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing mode)
     (edits : Edits run) (tree : Readback) : Prop
-    extends Evidence sources excluded attempts run failed edits tree where
+    extends Evidence sources run edits tree where
   editsMatch : edits.kept.toList.map label = (renames run.moves).map label
   routed : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u
 
 theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
-    (covered : Covers sources excluded attempts run failed)
+    (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
     (fresh : Fresh run.state)
     (matched : edits.kept.toList.map label = (renames run.moves).map label)
     (routes : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u) :
-    Sound sources excluded attempts run failed edits tree :=
+    Sound sources run edits tree :=
   ⟨evidence initialized covered agree kept physical fresh, matched, routes⟩
 
 /-- The fully decoded boundary. No planner-supplied assignment or display
 table is trusted, and neither a trace nor successful startup is required. -/
 def check {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
-    (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
-    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+    (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing mode)
     (edits : Edits run) (tree : Readback) :
-    Except String (PLift (Sound sources excluded attempts run failed edits tree)) := do
-  let ⟨covered⟩ ← SelectorCoverage.check sources excluded attempts run failed
+    Except String (PLift (Sound sources run edits tree)) := do
+  let ⟨covered⟩ ← SelectorCoverage.check sources run
   let ⟨agree⟩ ← SelectorReadback.check (sources.map (·.chunk)) run.moves
     (operations mode run.steps.toList) edits.state
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained sources run.moves = true)) |
@@ -283,28 +283,28 @@ def spelling (kept : List Rename) : Move → String × String → String :=
 
 /-- Evidence attached to the very same staged tree and decoder result
 used by the startup gate. An opaque preview earns only selector readback. -/
-structure Staged (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
-    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+structure Staged (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing mode)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (tree : Readback) (actual : Except String Program) : Prop where
-  covered : Covers sources excluded attempts run failed
+  covered : Covers sources run
   intent : SelectorResolution.Published sources run plan.names actual
   attempted : plan.rows.map Prod.fst = requests enabled run.moves
   retained : plan.names.kept.toList = retainedEdits plan.rows
   decoded : input.standIns = [] →
     actual = GraphRealization.decode input plan.names.state tree ∧
-    Evidence sources excluded attempts run failed plan.names tree ∧
+    Evidence sources run plan.names tree ∧
     ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
       RoutedAs scan (spelling plan.names.kept.toList) initial plan.names.state m u
 
 def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
-    (covered : Covers sources excluded attempts run failed)
+    (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) plan.names.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program)
     (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
-    Except String (PLift (Staged sources excluded attempts run failed plan tree actual)) := do
+    Except String (PLift (Staged sources run plan tree actual)) := do
   let intent := SelectorResolution.published initialized run plan.names agree kept read
   have exactLog := plan.evidence.exact
   have retained : plan.names.kept.toList = retainedEdits plan.rows := by
@@ -323,7 +323,7 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
 /-- Full selector publication reinstalls the actual CLI decoder result,
 including in deployment mode, after an arbitrary subset of rename refusals. -/
 theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
-    (staged : Staged sources excluded attempts run failed plan tree actual)
+    (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
     reinstall actual plan.names.state.templates =
       .ok plan.names.state.layout.installed := by
@@ -334,44 +334,44 @@ theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan e
 /-- Selector coverage and restoration for the concrete output. Unlike
 a strict graph readback this certifies the files only: startup needs
 separate execution evidence. A preview cannot supply the full input. -/
-structure Installed (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
-    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+structure Installed (sources : List (SelectorResolution.Checked input))
+    (run : Selection initial existing mode)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (tree : Readback) (actual : Except String Program) (output : Program) : Prop where
-  staged : Staged sources excluded attempts run failed plan tree actual
+  staged : Staged sources run plan tree actual
   full : input.standIns = []
   read : reinstall actual plan.names.state.templates = .ok output
 
 theorem Staged.files {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
-    (staged : Staged sources excluded attempts run failed plan tree actual)
+    (staged : Staged sources run plan tree actual)
     (full : input.standIns = []) :
-    Installed sources excluded attempts run failed plan tree actual plan.names.state.layout.installed :=
+    Installed sources run plan tree actual plan.names.state.layout.installed :=
   ⟨staged, full, staged.installed full⟩
 
 /-- Full placement supplies the installation equality, never the startup
 witness. Only a strict report can discharge that obligation for certification. -/
 theorem Installed.readback {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
     {actual placementOnly}
-    (files : Installed sources excluded attempts run failed plan tree actual plan.names.state.layout.installed)
+    (files : Installed sources run plan tree actual plan.names.state.layout.installed)
     (matched : placementOnly = false → MatchedStartup plan.names.state.promises plan.names.state.installed
       plan.names.state.layout.installed plan.names.state.startupDisplay) :
     plan.names.state.Readback placementOnly actual :=
   plan.names.state.readback files.staged.intent.graph.decoded files.read matched
 
 theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual output}
-    (files : Installed sources excluded attempts run failed plan tree actual output) :
+    (files : Installed sources run plan tree actual output) :
     output = plan.names.state.layout.installed :=
   Except.ok.inj (files.read.symm.trans (files.staged.installed files.full))
 
 /-- No two occurrences of a file unit, even under different owners, are possible. -/
-theorem Sound.once (proof : Sound sources excluded attempts run failed edits tree) :
+theorem Sound.once (proof : Sound sources run edits tree) :
     (edits.state.checked.program.fileUnitPlacements.map Prod.fst).Nodup := by
   obtain ⟨_, _, unique, _, places⟩ := proof.physical.placement.owners
   exact (places.map Prod.fst).nodup_iff.mpr unique
 
 /-- Link the reinstalled decoder result at the same world and display. A
 public name still denotes the same live address, not just an equal value. -/
-theorem Sound.liveCell (proof : Sound sources excluded attempts run failed edits tree)
+theorem Sound.liveCell (proof : Sound sources run edits tree)
     {output : Program}
     (read : reinstall (GraphRealization.decode input edits.state tree) edits.state.templates = .ok output)
     {w : World} {display : Display} (before : LinkedBehavior.CheckedLink initial.installed w display)
@@ -386,22 +386,17 @@ theorem Sound.liveCell (proof : Sound sources excluded attempts run failed edits
   exact ⟨published, result, same.mem_iff.mp exported⟩
 
 /-- Resolved names in one lexical scope cannot capture each other. -/
-theorem Sound.injective (proof : Sound sources excluded attempts run failed edits tree)
+theorem Sound.injective (proof : Sound sources run edits tree)
     {part : GraphPart} (member : part ∈ edits.state.checked.parts)
     {x y : String} (hx : (facts part.file).resolved.contains x) (hy : (facts part.file).resolved.contains y)
     (same : part.renames.display x = part.renames.display y) : x = y := by
   have restore := (proof.safe part member).1
   exact (restore x hx).symm.trans ((congrArg part.renames.restore same).trans (restore y hy))
 
-theorem Sound.noLeak (proof : Sound sources excluded attempts run failed edits tree)
-    {m : Move} (refused : m ∈ failed.moves) : key m ∉ run.moves.map key := by
-  intro published
-  exact (List.nodup_append.mp proof.covered.owners.unique).2.2 _ (List.mem_map_of_mem refused) _ published rfl
-
 /-- From one accepted authored pin, recover its unique declaration, physical
 file slot, requested spelling and restored identity. No caller-supplied
 assignment, unit ID, module, statement or name map is needed. -/
-theorem Sound.pin (proof : Sound sources excluded attempts run failed edits tree)
+theorem Sound.pin (proof : Sound sources run edits tree)
     {source : SelectorResolution.Checked input} (present : source ∈ sources)
     {pin : SelectorResolution.Pin} (direct : pin ∈ SelectorResolution.pins source.modules)
     {move : Move} (accepted : move ∈ run.moves)
