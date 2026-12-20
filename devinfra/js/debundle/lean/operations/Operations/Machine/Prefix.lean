@@ -158,7 +158,7 @@ private def fold? (s : State World.probe) :
 
 /-- A binary, conditional or own-property read depends on the bindings in the reached
 state. Its derivation supplies the exact cost for every world and display. -/
-private def computed? (s : State World.probe) :
+def computed? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x e, env) => do
     guard (e matches .binary .. | .cond .. | .get ..)
@@ -180,7 +180,7 @@ private def computed? (s : State World.probe) :
   | _ => none
 
 /-- Use the closure and captured cells at the point of the call. -/
-private def constantCall? (s : State World.probe) :
+def constantCall? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl .const x (.call (.var f) []), env) => do
     let c ← SharedPrefix.callee? s env f
