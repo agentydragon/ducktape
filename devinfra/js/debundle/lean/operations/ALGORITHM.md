@@ -1801,6 +1801,13 @@ declaration's private region and show that each yields the same address
 before and after the call. Use the resulting heap for the next path
 read. Write the outer array to the binding only after the last allocation.
 
+An [array of records](fixtures/effect_exchange/entry.mjs) also contains
+allocations before its element expressions finish. Allocate each record
+first, evaluate each field value, then write the result to the fresh
+record. For `{ items: ["a", "b"] }` the array allocation therefore falls
+between the record allocation and the write to `items`. Check the next
+field against the store containing that write.
+
 A supplier can also stay in a common prefix. In
 `const table = { first: 'one' }; report(0); const rows = [table.first];`,
 check the prefix against both schedules, including captured environments,

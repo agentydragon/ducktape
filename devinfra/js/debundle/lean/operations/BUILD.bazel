@@ -4720,6 +4720,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineNestedArray.cons",
         "EsmSplit.Approaches.Operations.MachineNestedArray.array",
         "EsmSplit.Approaches.Operations.MachineNestedArray.elements?",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.record",
+        "EsmSplit.Approaches.Operations.MachineNestedArray.fields?",
         "EsmSplit.Approaches.Operations.MachineNestedArray.plan?",
     ],
     deps = [":operations_machine_nested_array"],
