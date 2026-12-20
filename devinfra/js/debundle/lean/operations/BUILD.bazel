@@ -3007,6 +3007,7 @@ lean_library(
     deps = [
         ":operations_application_publish_graph",
         ":operations_discover",
+        ":operations_graph_source_index",
         ":operations_receipt",
         ":operations_resolved",
         ":operations_selector_candidates",
