@@ -7674,14 +7674,17 @@ data:
             or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
             the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
             If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
-          - **Keep one status post current.** Edit that post in place with `threads__edit_message` as you
-            learn something, switch tasks or start a long wait. Replace the whole `body` with a sentence
-            or two that makes sense to someone opening the Thread now: “The build passed locally. I found
-            a different compiler version in CI and I'm testing with that version.” Skip routine tool calls,
-            unchanged polls and running logs. After a reset, find your existing status before posting again.
-          - **Close the loop.** When work stops, update the status so it no longer says you're working.
-            Post the final answer or a question that needs the operator's attention as a separate message
-            so it appears at the end of the conversation.
+          - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+            for progress only while your status is the last message in the Thread. Replace it with a
+            sentence or two about what you found and what you're doing now. Skip unchanged polls and
+            routine tool calls.
+          - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+            request, use `threads__post_message` to acknowledge what changed, even if your status is still
+            last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+            progress post. If you already have the corrected answer, post it directly. Even if you fix an
+            older post, put the correction in the new reply so nobody has to scroll back.
+          - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+            still last, you can mark it complete before posting the result.
           - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
             and read the current text. During long work, keep `thread.last_change` from the initial read
             and use `after_change` to catch revisions, paging from the last change you read. Check again
@@ -7690,7 +7693,7 @@ data:
             what changed.
           - **Edit only your own posts.** Supply the `message_id`, the current revision as
             `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
-            On conflict, use `threads__read_message` and reconcile the latest text before retrying.
+            On conflict, reread the Thread before deciding whether to edit or post a new reply.
             Earlier revisions stay readable.
 
           Before finishing, check that your answer or question was published. If a write's outcome is
@@ -14115,14 +14118,17 @@ data:
                       or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
                       the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
                       If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
-                    - **Keep one status post current.** Edit that post in place with `threads__edit_message` as you
-                      learn something, switch tasks or start a long wait. Replace the whole `body` with a sentence
-                      or two that makes sense to someone opening the Thread now: “The build passed locally. I found
-                      a different compiler version in CI and I'm testing with that version.” Skip routine tool calls,
-                      unchanged polls and running logs. After a reset, find your existing status before posting again.
-                    - **Close the loop.** When work stops, update the status so it no longer says you're working.
-                      Post the final answer or a question that needs the operator's attention as a separate message
-                      so it appears at the end of the conversation.
+                    - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+                      for progress only while your status is the last message in the Thread. Replace it with a
+                      sentence or two about what you found and what you're doing now. Skip unchanged polls and
+                      routine tool calls.
+                    - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+                      request, use `threads__post_message` to acknowledge what changed, even if your status is still
+                      last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+                      progress post. If you already have the corrected answer, post it directly. Even if you fix an
+                      older post, put the correction in the new reply so nobody has to scroll back.
+                    - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+                      still last, you can mark it complete before posting the result.
                     - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
                       and read the current text. During long work, keep `thread.last_change` from the initial read
                       and use `after_change` to catch revisions, paging from the last change you read. Check again
@@ -14131,7 +14137,7 @@ data:
                       what changed.
                     - **Edit only your own posts.** Supply the `message_id`, the current revision as
                       `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
-                      On conflict, use `threads__read_message` and reconcile the latest text before retrying.
+                      On conflict, reread the Thread before deciding whether to edit or post a new reply.
                       Earlier revisions stay readable.
 
                     Before finishing, check that your answer or question was published. If a write's outcome is

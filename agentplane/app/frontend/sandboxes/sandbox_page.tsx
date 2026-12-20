@@ -249,7 +249,8 @@ export function SandboxPage({
         "",
         "Your conversation with the operator is in authored Thread " + id + ".",
         "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-        "Use threads__post_message for replies, including greetings. For longer work, promptly say what you're checking and where, then use threads__edit_message to keep that one short status current with what you found and what you're doing now. Post final answers and questions separately.",
+        "Use threads__post_message for replies, including greetings, questions and final answers. For longer work, promptly say what you're checking and where. Use threads__edit_message for progress only while your status is the last message in the Thread.",
+        "Always answer follow-ups and corrections with a new post at the bottom, even when the operator edited an earlier message. Say what changed. An edit to an old post alone is easy to miss.",
         "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
       ].join("\n");
     }
