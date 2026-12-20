@@ -246,23 +246,14 @@ after rollout. This check establishes export progress. The
 [exact journal comparison](task_dag.md#sampler_journal_audit--verify-exported-prefixes)
 remains separate.
 
-#### Check space after HTTP pruning
+#### Return journal space to the disk
 
-Measure `sampler_event` and `sampler_event_block` in Sampler and `session_event` and
-`session_event_block` in History, including their TOAST relations and indexes. Check
-`pg_stat_user_tables`, `pg_stat_all_tables` for TOAST, and `pg_stat_progress_vacuum`.
-Record dead tuple estimates and vacuum times. Check old snapshots and slot horizons
-if dead tuples persist. Let an active vacuum finish. If autovacuum has caught up,
-skip the manual pass. Otherwise run ordinary `VACUUM (ANALYZE)` on affected tables
-one at a time with bounded lock waits. Watch WAL, replica lag, free space and append latency.
-
-Compare relation sizes and PVC free space on each replica before and after maintenance.
-Where available, use the free space map to estimate reusable pages. Separate
-the bytes released by dropping detached tables from space reusable inside journal
-relations. Payload savings and dead tuple counts do not measure filesystem recovery.
-Escalate a rewrite or `VACUUM FULL` separately with its lock, headroom and recovery
-plan. Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
-separately if archived objects were deleted. PostgreSQL vacuum does not compact S3 volumes.
+The [December 20 sizes](../debug/2026_11_25_staging_storage.md#after-the-journal-rewrites-december-20)
+show the HTTP and Code Mode rewrites' space reusable inside the journal tables but not returned
+to the volume. [`JOURNAL_TABLE_SQUEEZE`](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk)
+rewrites them. PostgreSQL rewrites do not compact S3 volumes: check
+[SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
+separately for deleted archive objects.
 
 #### Measure steady-state WAL production
 
@@ -896,8 +887,7 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. [Measure space reuse](task_dag.md#http_body_vacuum--check-postgresql-space-reuse-after-pruning)
-   after the remaining rewrites.
+1. [Return the emptied journal space to the disk](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk).
    Review redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
