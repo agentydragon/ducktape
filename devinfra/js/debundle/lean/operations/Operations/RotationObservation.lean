@@ -388,16 +388,12 @@ theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
 pivot to the front on both sides of the proof, checking even the shared
 prefix for references and propagating any stop there. -/
 theorem insertion {s t : State w} {first : LinkedUnit} {n : Nat} (pre peers : List LinkedUnit)
-    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
-    (init : step (n+2) first s = .ok .normal t)
-    (access : Access [] (Outside (first.id+1)) s)
-    (roots : CheckpointRoots (Outside (first.id+1)) s)
-    (root : s.region = 0) (ok : (pre ++ peers).all (MachinePrivateReset.safe (first.id+1))) :
+    (late : SameAt (Machine.runUnits (n+2) (pre ++ peers ++ [first]) s)
+      (Machine.runUnits (n+2) (pre ++ peers) t))
+    (early : SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t)) :
     SameAt (Machine.runUnits (n+2) (pre ++ peers ++ [first]) s)
       (Machine.runUnits (n+2) (pre ++ first :: peers) s) := by
-  apply (window (pre ++ peers) loc init access roots root ok).trans
-  simp only [List.all_append,Bool.and_eq_true] at ok
-  have early := window pre loc init access roots root ok.1
+  apply late.trans
   have run := early.bind (fun _ => Machine.runUnits (n+2) peers)
   change SameAt ((Machine.runUnits (n+2) (pre ++ [first]) >>= fun _ => Machine.runUnits (n+2) peers) s)
     ((Machine.runUnits (n+2) pre >>= fun _ => Machine.runUnits (n+2) peers) t) at run
@@ -846,6 +842,57 @@ def enumWindow? (work : Prepared p q) (ps : List HostPromise) :
     simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
     exact ⟨safe.1.1,trivial⟩⟩⟩
 
+/-- Keep the pivot and any closures that can reach it out of the
+peer envelope. The candidate list is checked against the actual store. -/
+private def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
+  decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
+
+private def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
+  decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
+    MachineScope.supported u.stmt
+
+open CoreJS.Machine in
+private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 ∉ hidden)
+    (ok : respects hidden b u) (n : Nat) (w : World) :
+    let A := fun node => outsideMask hidden b node = true
+    let G := fun g => g ∉ hidden
+    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
+  let A := fun node => outsideMask hidden b node = true
+  let G := fun g => g ∉ hidden
+  have away : Away (b.id+1) (fun _ => False) A := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro node allowed
+    simp only [A,outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+    exact allowed.2
+  have frames := machineFrames (W := w) (G := G) (n+2) away
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro i; simp [A,outsideMask,HeapNode.addr,nonroot])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ safe => safe.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
+  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
+
+private theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
+    (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
+    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+    (init : step (n+2) first s = .ok .normal t)
+    (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
+    (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
+    SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
+  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_ (accessOk_sound closed)
+    roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
+  refine ⟨?_,fun _ _ impossible => impossible⟩
+  intro node allowed
+  simp only [outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+  exact allowed.2
+
 /-- Read the pivot and peers from the candidate, then check the entire
 source slice against the reverse rotation, including captured names. -/
 def window? (work : Prepared p q) (ps : List HostPromise) :
@@ -856,8 +903,10 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
   guard (!peers.isEmpty)
   let ready := work.pair.before.ready
   let h ← declaration? work ps ready first
-  let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (first.id+1)) ∧
-    (pre ++ peers).all (MachinePrivateReset.safe (first.id+1)))) | none
+  let hidden ← if accessOk ready [] (outsideRegion (first.id+1)) then some []
+    else observerClosure? ready (first.id+1)
+  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk ready [] (outsideMask hidden first) ∧
+    (pre ++ peers).all (respects hidden first))) | none
   let ⟨left⟩ ← (MachineExchange.checkOrdered (pre ++ peers ++ [first]) xs).toOption
   let ⟨right⟩ ← (MachineExchange.checkOrdered (pre ++ first :: peers) ys).toOption
   let ⟨sched⟩ ← work.suffix.get.toOption
@@ -865,44 +914,12 @@ def window? (work : Prepared p q) (ps : List HostPromise) :
     intro w hw d n enough
     rw [← right.runs w n, ← left.runs w n]
     have init := h.step w hw d (n+2) enough
-    exact insertion pre peers (h.localStep w hw _) init (accessOk_outsideRegion ok.1)
-      (initial _ _ _ _) sched.root ok.2⟩⟩
-
-/-- A captured binding may have incoming edges from the first
-private closure. Exclude both declarations when closing the window. -/
-def outsidePair (a b : LinkedUnit) (node : HeapNode) : Bool :=
-  node.addr.region != a.id+1 && node.addr.region != b.id+1
-
-def respects (a b u : LinkedUnit) : Bool :=
-  u.id != a.id && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsidePair a b) &&
-    MachineScope.supported u.stmt
-
-open CoreJS.Machine in
-private theorem pairFrame {a b u : LinkedUnit} (ok : respects a b u) (n : Nat) (w : World) :
-    let A := fun node => outsidePair a b node = true
-    let G := fun g => g ≠ a.id+1
-    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
-  let A := fun node => outsidePair a b node = true
-  let G := fun g => g ≠ a.id+1
-  have away : Away (b.id+1) (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro node allowed
-    simp only [A,outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
-    exact allowed.2
-  have frames := machineFrames (W := w) (G := G) (n+2) away
-    (by intro addr h; simp [A,outsidePair,HeapNode.addr,h.1, show addr.region ≠ a.id+1 from h.2])
-    (by intro addr h; simp [A,outsidePair,HeapNode.addr,h.1, show addr.region ≠ a.id+1 from h.2])
-    (by intro i; simp [A,outsidePair,HeapNode.addr])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
-  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
+    have loc := h.localStep w hw (n+2)
+    have all := ok.2.2
+    simp only [List.all_append,Bool.and_eq_true] at all
+    exact insertion pre peers
+      (maskedWindow ok.1 _ loc init ok.2.1 ok.2.2 (by constructor <;> simp [linkState]) sched.root)
+      (maskedWindow ok.1 _ loc init ok.2.1 all.1 (by constructor <;> simp [linkState]) sched.root)⟩⟩
 
 /-- Execute a shared declaration that closes over the pivot. A peer
 cannot observe the pivot indirectly through this captured binding. -/
@@ -911,8 +928,8 @@ private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUni
     Option (Rotation ps work.pair.before.ready (a :: (peers ++ [b])) (a :: b :: peers)) := do
   let first ← declaration? work ps work.pair.before.ready a
   let second ← declaration? work ps first.next b
-  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsidePair a b) ∧
-    peers.all (respects a b) ∧ first.next.region = 0)) | none
+  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsideMask [a.id+1] b) ∧
+    peers.all (respects [a.id+1] b) ∧ first.next.region = 0)) | none
   return ⟨max first.ticks second.ticks,⟨by
     intro w hw d n enough
     have start := first.step w hw d (n+2) (by omega)
@@ -920,13 +937,8 @@ private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUni
     change step (n+2) a _ = _ at start
     change step (n+2) b _ = _ at next
     simp only [cons _ a, cons _ b, M.bind_apply, start, next]
-    refine framedWindow (G := fun g => g ≠ a.id+1) peers (second.localStep w hw _) next ?_
-      (accessOk_sound ok.1) ?_ ok.2.2 (fun u mem => pairFrame (List.all_eq_true.mp ok.2.1 u mem) n w)
-    · refine ⟨?_,fun _ _ impossible => impossible⟩
-      intro node allowed
-      simp only [outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
-      exact allowed.2
-    · constructor <;> simp [linkState]⟩⟩
+    exact maskedWindow (hidden := [a.id+1]) (by simp) peers (second.localStep w hw _) next
+      ok.1 ok.2.1 (by constructor <;> simp [linkState]) ok.2.2⟩⟩
 
 /-- Move a reader together with its aliases to the front on both
 sides, then compare the helper in the store reached by these rows. -/

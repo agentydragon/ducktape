@@ -192,6 +192,10 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
+    "record('start'); const label = 'area'; function describe() { return label; } " ++
+    "var events; function record(event) { events = (events || '') + event; } " ++
+    "export { describe, area, events };") [4,5]
   insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
     "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
     "export { Kind };") [2] [.objectPrototypeOwnAbsent "first", .objectPrototypeOwnAbsent "second", .ecmascript]

@@ -1636,6 +1636,16 @@ For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
 call and frozen destinations.
 
+In the [authored layout](fixtures/resolved/source/main.js), the hoisted
+`describe` closes over `label` before `record("start")` runs. The
+[window check](Operations/RotationObservation.lean) follows incoming
+edges to propose a list of closures to keep private alongside `label`.
+It then checks the whole store for outgoing edges from the remaining
+regions into that set. Every statement crossed on either side must
+allocate outside the hidden regions and capture only allowed names.
+A call through `describe` or another hoist that captures it fails this
+check. The root region must remain available for intrinsics.
+
 For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
 data descriptor counts as present even when its value is `undefined`.
 A miss requires a checked ordinary receiver and a matching
