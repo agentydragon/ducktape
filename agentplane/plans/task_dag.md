@@ -1671,7 +1671,7 @@ generation carries its Session but not its step or attempt
 PR, that a frame's `metadata` merges into its turn's logging metadata; then the Sampler sends the step
 and attempt in each frame. The upstream post leaves the project, so it waits for the operator's go.
 
-**Exit.** A LiteLLM release we run merges frame metadata into turn logging and a luna generation in
+**Exit.** A LiteLLM release we run merges frame metadata into turn logging and a WebSocket generation in
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
 `SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
 
