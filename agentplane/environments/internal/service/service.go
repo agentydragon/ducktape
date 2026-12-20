@@ -149,7 +149,14 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 		return nil, err
 	}
 	executor, direct := admission.(auth.ServiceAdmission)
-	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
+	if !direct {
+		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
+	}
+	return s.wake(ctx, request, executor.Caller.SPIFFEID)
+}
+
+func (s *Service) wake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, executor string) (*environmentpb.WakeEnvironmentResponse, error) {
+	if !s.wakeExecutors.Has(executor) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
 	target, err := s.requestTarget(ctx, request)
@@ -177,8 +184,9 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 // A delegated actor remains only the credential for authenticating the request; its own reader
 // role never becomes authority for the effective Identity.
 type environmentCaller struct {
-	service  *auth.ServicePrincipal
-	identity *auth.Identity
+	localSessions bool
+	service       *auth.ServicePrincipal
+	identity      *auth.Identity
 }
 
 // environmentSubject is the admitted effective caller, refused unless it names a complete service
@@ -226,6 +234,9 @@ func (s *Service) canReadSandbox(ctx context.Context, identity *auth.Identity, t
 
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
 func (s *Service) broadReader(ctx context.Context, caller environmentCaller) bool {
+	if caller.localSessions {
+		return caller.service != nil && s.serviceReaders.Has(caller.service.SPIFFEID)
+	}
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return false

@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -29,7 +30,7 @@ const listPage = 25
 // Inventory follows WatchEnvironments as a Sandbox catalog. Like an informer, it keeps the last complete view while
 // its stream reconnects, and a new stream's snapshot replaces that view.
 type Inventory struct {
-	environments environmentpb.EnvironmentServiceClient
+	environments Source
 	namespace    string
 	identities   auth.IdentityUIDReader
 
@@ -46,6 +47,41 @@ type Inventory struct {
 // New reads Environments in namespace through environments and resolves the Identity each one names through
 // identities. Run keeps its watched view.
 func New(environments environmentpb.EnvironmentServiceClient, namespace string, identities auth.IdentityUIDReader) (*Inventory, error) {
+	if environments == nil {
+		return nil, errors.New("EnvironmentService client is required")
+	}
+	return NewSource(Remote{environments}, namespace, identities)
+}
+
+type Source interface {
+	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
+	ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest, ...grpc.CallOption) (*environmentpb.ListEnvironmentsResponse, error)
+	Follow(context.Context, func(*environmentpb.WatchEnvironmentsResponse) error) error
+}
+
+type Remote struct {
+	environmentpb.EnvironmentServiceClient
+}
+
+func (r Remote) Follow(ctx context.Context, send func(*environmentpb.WatchEnvironmentsResponse) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := r.WatchEnvironments(ctx, &environmentpb.WatchEnvironmentsRequest{})
+	if err != nil {
+		return err
+	}
+	for {
+		frame, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		if err := send(frame); err != nil {
+			return err
+		}
+	}
+}
+
+func NewSource(environments Source, namespace string, identities auth.IdentityUIDReader) (*Inventory, error) {
 	if environments == nil || namespace == "" || identities == nil {
 		return nil, errors.New("EnvironmentService client, namespace and Identity reader are required")
 	}
@@ -65,56 +101,50 @@ func (i *Inventory) Run(ctx context.Context) error {
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (i *Inventory) follow(ctx context.Context) (bool, error) {
-	stream, err := i.environments.WatchEnvironments(ctx, &environmentpb.WatchEnvironmentsRequest{})
-	if err != nil {
-		return false, err
-	}
 	pending := map[string]*environmentpb.EnvironmentDescriptor{}
 	synced := false
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			return synced, err
-		}
+	err := i.environments.Follow(ctx, func(frame *environmentpb.WatchEnvironmentsResponse) error {
 		switch frame := frame.GetFrame().(type) {
 		case *environmentpb.WatchEnvironmentsResponse_Snapshot:
 			if synced {
-				return synced, errors.New("WatchEnvironments sent a snapshot chunk after its snapshot completed")
+				return errors.New("WatchEnvironments sent a snapshot chunk after its snapshot completed")
 			}
 			for _, environment := range frame.Snapshot.GetEnvironments() {
 				if err := check(environment); err != nil {
-					return synced, err
+					return err
 				}
 				pending[environment.GetUid()] = environment
 			}
 		case *environmentpb.WatchEnvironmentsResponse_SnapshotComplete:
 			if synced {
-				return synced, errors.New("WatchEnvironments completed its snapshot twice")
+				return errors.New("WatchEnvironments completed its snapshot twice")
 			}
 			i.replace(pending)
 			synced = true
 		case *environmentpb.WatchEnvironmentsResponse_Upsert:
 			if err := check(frame.Upsert); err != nil {
-				return synced, err
+				return err
 			}
 			if !synced {
 				pending[frame.Upsert.GetUid()] = frame.Upsert
-				continue
+				return nil
 			}
 			i.put(frame.Upsert)
 		case *environmentpb.WatchEnvironmentsResponse_Removed:
 			if frame.Removed.GetUid() == "" {
-				return synced, errors.New("WatchEnvironments removed an Environment without a UID")
+				return errors.New("WatchEnvironments removed an Environment without a UID")
 			}
 			if !synced {
 				delete(pending, frame.Removed.GetUid())
-				continue
+				return nil
 			}
 			i.remove(frame.Removed.GetUid())
 		default:
-			return synced, errors.New("unknown WatchEnvironments frame")
+			return errors.New("unknown WatchEnvironments frame")
 		}
-	}
+		return nil
+	})
+	return synced, err
 }
 
 // check refuses a descriptor without its exact identity.
