@@ -65,7 +65,7 @@ private def importedReceiver : IO Unit := do
     ⟨"entry", [⟨"records", [], [common,copy], [("options","options"),("copy","copy")]⟩,
       ⟨"entry", [⟨"records",[(receiver,"options")]⟩], xs, [("label","label"),("spacing","spacing")]⟩]⟩
   let source := program "options" [spacing,label]
-  let check := fun receiver => checkStructuralSchedule [] source (program receiver [label,spacing]) {}
+  let check := fun receiver => checkMoveSchedule [] source (program receiver [label,spacing]) true
   let .ok _ := check "options" | throw (IO.userError "refused the original imported field")
   if (check "copy").isOk then throw (IO.userError "substitution hid the redirected receiver")
 

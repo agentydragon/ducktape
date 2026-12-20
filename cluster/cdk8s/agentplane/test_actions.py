@@ -23,7 +23,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     NOTIFICATIONS_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from cluster.cdk8s.agentplane import (
@@ -72,7 +71,7 @@ def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        environment_service_endpoint=environment_service.peer(env.namespace, embedded=env.embed_environment_controller),
         placement=None,
         registry_secret_name=None,
     ).add_platform_resources()
@@ -287,9 +286,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     }
     dispatcher = runner_gateway.sessions_service(namespace)
     history = history_service.service(namespace)
-    environments = environment_service.environments_service(namespace)
+    environments = runner_gateway.sessions_service(namespace)
     assert staging_settings["environment_service"]["target"] == environments.authority
-    assert staging_settings["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert staging_settings["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     deployment = find_resource(staging_manifests, "Deployment", actions.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(item for item in pod["containers"] if item["name"] == actions.NAME)
@@ -344,12 +343,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 @pytest.mark.parametrize(
     ("group_key", "expected_services", "expected_peers"),
     [
-        (actions.ENVIRONMENTS_GROUP, {environment_service.NAME}, {"environment_service"}),
-        (
-            actions.SESSIONS_GROUP,
-            {environment_service.NAME, runner_gateway.NAME},
-            {"environment_service", "session_delegation_dispatcher"},
-        ),
+        (actions.ENVIRONMENTS_GROUP, {runner_gateway.NAME}, {"environment_service"}),
+        (actions.SESSIONS_GROUP, {runner_gateway.NAME}, {"environment_service", "session_delegation_dispatcher"}),
         (actions.HISTORY_GROUP, {history_service.NAME}, {"session_delegation_history"}),
     ],
 )

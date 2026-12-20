@@ -278,24 +278,33 @@ test("refuse to run ahead a class whose static field reads a binding", () => {
   );
 });
 
-// Lean proves completion only for a fragment of initializers; these stay in
-// order when they would cross an effect.
-for (const [label, input, units] of [
-  [
-    "a negated binding",
+test("refuse to run ahead an initializer with a negated binding", () => {
+  rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); const flag = 1; const record = { negated: !flag }; export { flag, record };',
     [1, 2],
-  ],
-  [
-    "a duplicate object literal key with a non-literal value",
-    '!(function () { globalThis.seen = "prologue"; })(); const record = { key: 1, key: [2] }; export { record };',
-    [1],
-  ],
-]) {
-  test(`refuse to run ahead an initializer with ${label}`, () => {
-    rejectMove(input, units, /may not complete ahead of crossed units/, workerLeaf);
-  });
-}
+    /may not complete ahead of crossed units/,
+    workerLeaf
+  );
+});
+
+test("the last definition wins when a duplicate key holds a fresh array", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "duplicate-key-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    '!(function () { globalThis.seen = "prologue"; })(); const record = { key: 1, key: [2] }; export { record };'
+  );
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", units: [1], ...workerLeaf }]));
+  const verdict = move(entry, log, out, 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  for (const dir of [root, out]) {
+    const consumer = path.join(dir, "consumer.mjs");
+    writeFileSync(consumer, 'import { record } from "./entry.mjs"; console.log(globalThis.seen); export { record };');
+    assert.deepEqual(observeModule(consumer), { output: "prologue\n", exports: { record: { key: [2] } } });
+  }
+});
 
 test("refuse an object literal key with an isolated surrogate before the move check", () => {
   // Decoding already refuses it; the completion fragment excludes it as well.

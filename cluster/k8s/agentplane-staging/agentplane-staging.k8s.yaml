@@ -7602,10 +7602,10 @@ data:
     sandbox_namespace: agentplane-staging
     session_dispatcher_target: sessions.agentplane-staging.svc.cluster.local:8080
     environment_service:
-      target: environments.agentplane-staging.svc.cluster.local:8082
+      target: sessions.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/sandbox-controller
+        server_uri: spiffe://agentplane/session-dispatcher
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/app
@@ -9915,10 +9915,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -9990,10 +9990,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -10409,10 +10409,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -10484,10 +10484,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -10925,10 +10925,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -11000,10 +11000,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -11302,11 +11302,11 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: environments
+            app.kubernetes.io/name: sessions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:
@@ -11396,7 +11396,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: environments
+      app.kubernetes.io/name: sessions
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -11404,7 +11404,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
+            - port: "8080"
               protocol: TCP
 ---
 apiVersion: cert-manager.io/v1
@@ -11498,6 +11498,14 @@ spec:
         - ports:
             - port: "8082"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: egress
@@ -11516,6 +11524,14 @@ spec:
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:
@@ -11536,6 +11552,14 @@ spec:
         - ports:
             - port: "8082"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: policy-controller
@@ -11554,6 +11578,14 @@ spec:
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:
@@ -11574,6 +11606,14 @@ spec:
         - ports:
             - port: "8082"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: actions
@@ -11593,6 +11633,14 @@ spec:
         - ports:
             - port: "8082"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: agentplane-environment-runtime
@@ -11611,6 +11659,14 @@ spec:
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:
@@ -11636,11 +11692,27 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: sessions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11652,11 +11724,27 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: policy-controller
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: app
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: app
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11668,11 +11756,27 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: actions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: agentplane-environment-runtime
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
@@ -11684,11 +11788,27 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: crossplane-system
             pkg.crossplane.io/provider: crossplane-provider-agentplane
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crossplane-system
+            pkg.crossplane.io/provider: crossplane-provider-agentplane
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2
@@ -11957,10 +12077,10 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-    environments_target: environments.agentplane-staging.svc.cluster.local:8082
+    environments_target: sessions.agentplane-staging.svc.cluster.local:8080
     environments_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-      server_uri: spiffe://agentplane/sandbox-controller
+      server_uri: spiffe://agentplane/session-dispatcher
       cert_file: /run/agentplane/workload-tls/tls.crt
       key_file: /run/agentplane/workload-tls/tls.key
       client_uri: spiffe://agentplane/runtime-proxy
@@ -12030,11 +12150,11 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: environments
+            app.kubernetes.io/name: sessions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
+            - port: "8080"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -13770,10 +13890,10 @@ data:
         client_uri: spiffe://agentplane/actions
       request_timeout: 15s
     environment_service:
-      target: environments.agentplane-staging.svc.cluster.local:8082
+      target: sessions.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/sandbox-controller
+        server_uri: spiffe://agentplane/session-dispatcher
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
@@ -13952,11 +14072,11 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: environments
+            app.kubernetes.io/name: sessions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
+            - port: "8080"
               protocol: TCP
     - toFQDNs:
         - matchName: fcm.googleapis.com
@@ -15064,10 +15184,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -15139,10 +15259,10 @@ data:
         environments:
           service_prefixes:
             - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          upstream: sessions.agentplane-staging.svc.cluster.local:8080
           transport:
             tls_connect:
-              server_uri: spiffe://agentplane/sandbox-controller
+              server_uri: spiffe://agentplane/session-dispatcher
         history:
           service_prefixes:
             - /agentplane.history_service.HistoryService/
@@ -17204,10 +17324,10 @@ data:
         - agentplane-staging
       accounts_namespace: agentplane-staging-k8s-accounts
       environment_service:
-        target: environments.agentplane-staging.svc.cluster.local:8082
+        target: sessions.agentplane-staging.svc.cluster.local:8080
         tls:
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-          server_uri: spiffe://agentplane/sandbox-controller
+          server_uri: spiffe://agentplane/session-dispatcher
           cert_file: /run/agentplane/workload-tls/tls.crt
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/policy-controller
@@ -17473,11 +17593,11 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: environments
+            app.kubernetes.io/name: sessions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
-            - port: "8082"
+            - port: "8080"
               protocol: TCP
   endpointSelector:
     matchLabels:

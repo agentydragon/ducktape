@@ -56,7 +56,7 @@ func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
 		{"UID only", named(policyapi.SandboxTarget{UID: currentUID}), recipient(), true},
 		{"replaced UID", named(policyapi.SandboxTarget{UID: formerUID}), recipient(), false},
 		{"empty selector", named(policyapi.SandboxTarget{}), recipient(), false},
-		{"named without a UID", named(policyapi.SandboxTarget{Name: "test-recipient"}), recipient(), true},
+		{"named without a UID", named(policyapi.SandboxTarget{Name: "test-recipient"}), recipient(), false},
 		{"named with its UID", named(policyapi.SandboxTarget{Name: "test-recipient", UID: currentUID}), recipient(), true},
 		{"named with another incarnation's UID", named(policyapi.SandboxTarget{Name: "test-recipient", UID: formerUID}), recipient(), false},
 		{"another Sandbox named", named(policyapi.SandboxTarget{Name: "test-elsewhere"}), recipient(), false},
@@ -65,8 +65,8 @@ func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
 		{"a tag it does not hold", policyapi.SandboxTargets{InboxTags: []string{"test-other-group"}}, recipient("test-group"), false},
 		{"a tag, to an untagged Sandbox", policyapi.SandboxTargets{InboxTags: []string{"test-group"}}, recipient(), false},
 		{
-			"a tag it no longer holds beside its name",
-			policyapi.SandboxTargets{InboxTags: []string{"test-group"}, Sandboxes: []policyapi.SandboxTarget{{Name: "test-recipient"}}},
+			"a tag it no longer holds beside its UID",
+			policyapi.SandboxTargets{InboxTags: []string{"test-group"}, Sandboxes: []policyapi.SandboxTarget{{UID: currentUID}}},
 			recipient(), true,
 		},
 	}

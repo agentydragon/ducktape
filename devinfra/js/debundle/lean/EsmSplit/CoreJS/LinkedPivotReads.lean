@@ -84,18 +84,6 @@ theorem isolated_rows {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
   rw [executed] at kept
   exact ⟨closed, kept.heap, kept.cells⟩
 
-/-- Bindings the initializer reads outside its own region, with the names
-as resolved in the pivot's scope. -/
-@[expose] def foreignReadBindings : LinkedUnit → List RegionBinding
-  | (id, .decl _ _ e, env) =>
-    e.readsNow.filterMap fun name => do
-      let addr ← env.vars.lookup name
-      if addr.region = id + 1 then none else some ⟨name, addr⟩
-  | _ => []
-
-@[expose] def foreignReads (pivot : LinkedUnit) : List Addr :=
-  (foreignReadBindings pivot).map (·.addr)
-
 theorem mem_foreignReads {id kind name e env z addr}
     (reads : z ∈ e.readsNow) (found : env.vars.lookup z = some addr)
     (foreignRegion : addr.region ≠ id + 1) :

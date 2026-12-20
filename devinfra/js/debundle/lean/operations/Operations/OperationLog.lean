@@ -1,6 +1,7 @@
 module
 
-public import Operations.Graph
+public import Lean.Data.Json
+public import Operations.Request.Operation
 import Operations.RequestFields
 
 public section

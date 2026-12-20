@@ -10,7 +10,7 @@ import Operations.MachineDirectCall
 import Operations.MachineTerminalExport
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.CheckedLink
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node

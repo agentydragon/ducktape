@@ -1,6 +1,5 @@
 module
 
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.SetConstructorFrame
 import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
@@ -9,14 +8,13 @@ public section
 
 open CoreJS
 
--- Recursive depth cannot be substituted for machine transitions in a
--- PrefixProjection certificate, even for a single constant argument.
+-- The argument list still needs a return transition after its
+-- only string operand and the empty tail have both evaluated.
 example (env : Env) (s : State w) :
-    evalArgs 2 env [.str "x"] s = .ok [.str "x"] s ∧
     Machine.run 2 (.args env [.str "x"], []) s = .fuel ∧
     Machine.run 5 (.args env [.str "x"], []) s = .fuel ∧
     Machine.run 6 (.args env [.str "x"], []) s = .ok (.vals [.str "x"]) s :=
-  ⟨rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl⟩
 
 -- Await suspends before either the later argument or the constructor runs.
 -- Both frames are needed to resume this exact expression.

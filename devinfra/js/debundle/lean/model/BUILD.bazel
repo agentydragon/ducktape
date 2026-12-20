@@ -719,7 +719,6 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
         "//devinfra/js/debundle/lean:corejs_set_constructor_frame",
     ],
