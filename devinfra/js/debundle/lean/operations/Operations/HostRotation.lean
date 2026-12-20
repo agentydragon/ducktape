@@ -34,6 +34,14 @@ def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s 
     return ⟨budget.next, none, budget.threshold,
       fun w => MachineRegion.declaration (MachineRegion.Operand.func f) (fun _ hit => inRegion_owns own hit) kind,
       fun w d fuel enough => (budget.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+  | (id, .decl kind name (.cls label self ctor ms), env) => do
+    let .isTrue ok := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name ∧
+      literalClassMembers ms ∧ ms.all MachineRegion.simpleStatic)) | none
+    let b ← MachineDeclaration.baseClass? s (id,.decl kind name (.cls label self ctor ms),env)
+    return ⟨b.next,none,b.threshold,
+      fun w => MachineRegion.declaration (MachineRegion.Operand.baseClass label self ctor ok.2.1 ok.2.2)
+        (fun _ hit => inRegion_owns ok.1 hit) kind,
+      fun w d fuel enough => (b.run fuel w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.obj fields), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
     let ⟨budget,operand⟩ ← MachineObject.budget? s id kind name fields env

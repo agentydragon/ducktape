@@ -192,6 +192,10 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("report(0); const table = [{ id: 'first', items: ['a', 'b'] }]; " ++
+    "const describe = row => row.id + ':' + row.items.length; " ++
+    "class Point { constructor(x) { this.x = x; } double() { return new Point(this.x * 2); } } " ++
+    "export { table, describe, Point };") [1,2,3]
   memberAcrossArray
   insertion ("console.log('before'); var observer = n => helper(n); var unrelated = () => 3; " ++
     "console.log('between'); var helper = n => n * 2; export { observer, unrelated, helper };") [4]

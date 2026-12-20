@@ -1834,6 +1834,13 @@ record. For `{ items: ["a", "b"] }` the array allocation therefore falls
 between the record allocation and the write to `items`. Check the next
 field against the store containing that write.
 
+The [third extraction](effect_exchange_test.mjs) moves a class
+after this table and a function. Check the whole series against the
+original prologue. At the store reached by both earlier declarations,
+allocate the class and its prototype, install the literal method keys,
+then publish the class. The constructor body and the method that
+creates another instance run only on subsequent calls.
+
 For [a member read moving past another declaration](const_initializer_test.mjs),
 compare both orders from the same linked state. For example, after
 `var FONT = { code: 2 };`, evaluate `const DEFAULT = FONT.code;`
