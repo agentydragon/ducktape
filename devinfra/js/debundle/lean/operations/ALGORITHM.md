@@ -2323,6 +2323,20 @@ and the outer cell stays fixed. The normal path agrees on the full
 state for the suffix. On a throw, only observations agree: the alias may
 already have been written. This gives an up-to-stop check.
 
+For [multiple insertions](Operations/MachineBatch.lean), pull each requested
+unit out of the remaining source rows. To move a declaration over some
+peers, compare two rotations to the front: one over the common prefix
+and the peers, the other over the prefix alone. Check isolation over
+both parts, including access through the initial linked heap. Compose
+the resulting machine observations with the untouched suffix and take
+the maximum required budget across moves. Check the final rows against
+the actual candidate before transferring the observation to both linked
+programs. This proves agreement up to a stop, even if an earlier row
+throws. In [the regression](Operations/ReachedFieldsTest.lean), two
+declarations can pass independent calls. Passing `report(last)` with
+`var last = 3` would change its argument from `undefined` to `3`; the
+second rotation fails.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

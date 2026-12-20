@@ -655,7 +655,7 @@ private def class? (ps : List HostPromise) (s : State World.probe) :
     else none
   | _ => none
 
-private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
+def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if first.stmt matches .decl _ _ (.cls _ _ _ _) | .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
       | .decl _ _ (.callMethod _ _ [.obj _]) | .decl _ _ (.callMethod _ _ [.str _])

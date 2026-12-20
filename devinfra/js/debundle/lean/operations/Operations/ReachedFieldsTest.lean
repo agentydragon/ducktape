@@ -1,6 +1,7 @@
 module
 
 import Operations.HostRotation
+import Operations.MachineBatch
 import Operations.RecordRotation
 import Operations.MachinePrivateReset
 import Operations.StartupTransfer
@@ -180,6 +181,22 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
+/-- Both moves cross the initial call. Only the second crosses a
+possible early read. Inspect the proposed graph even on refusal. -/
+private def batch (early : Bool) : IO Unit := do
+  let arg := if early then "last" else "1"
+  let source := "report(0); var first = 2; report(" ++ arg ++ "); var last = 3; console.log(first,last);"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",[1,3],.declared []⟩]
+  let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
+  let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
+  let incoming := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
+  if (HostRotation.batch? work [] incoming).isSome == early then
+    throw (IO.userError s!"unexpected machine batch verdict for {source}")
+
 private def memberAcrossArray : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("var FONT = { body: 1, code: 2 }; var SIZES = [1, 2, 3]; " ++
@@ -192,6 +209,9 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  batch false
+  batch true
+  insertion "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3]
   let reader := "const table = { first: 'one', second: 'two' }; " ++
     "class Reader { static mode() { return 'reader'; } read() { return table.second; } } "
   let rows := "report(1); const rows = [[table.first], [table.second]]; export { rows }; "

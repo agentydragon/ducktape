@@ -5,6 +5,7 @@ public import Operations.JointDecision
 public import Operations.LinkedExchange
 public import Operations.LinkedPivotPlacement
 public import Operations.MachineLiteralScript
+public import Operations.MachineBatch
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.ExchangeTransfer
@@ -601,6 +602,10 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return .script work.get (.generated plan)
+      if strength == .upToStop then
+        if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
+          return .exchanged allowed (.ordinary ⟨.upToStop,exports,.observation same⟩)
+            allOutcomesFailure (.script work.get (.generated plan))
       return .exchanged allowed (.ordinary ⟨strength, exports,
         route.evidence pair (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
