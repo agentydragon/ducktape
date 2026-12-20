@@ -123,3 +123,28 @@ func TestRetireSessionTargetNames(t *testing.T) {
 		t.Fatalf("stale target: %s, %v", got.Object, err)
 	}
 }
+
+func TestRetireRoleSetNames(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 28)
+	store := &Store{db: db}
+	set := PolicyRecord{Kind: RoleSet, Name: "read", UID: uuid.New(), Object: json.RawMessage(`{}`)}
+	doc := func(first string) string {
+		return fmt.Sprintf(`{"spec":{"roleSetRefs":[{%s"uid":%q},{"name":"wrong","uid":%q},{"name":"deleted","uid":%q}]},"status":{"opaque":1.00}}`, first, set.UID, set.UID, firstUID)
+	}
+	grant := PolicyRecord{Kind: Grant, Name: "grant", UID: uuid.New(), Object: json.RawMessage(doc(`"name":"read",`))}
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error {
+		if err := tx.Insert(&set); err != nil {
+			return err
+		}
+		return tx.Insert(&grant)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	migratetest.UpTo(t, db, schema, 30)
+	got, err := store.Policy(ctx, Grant, grant.Name)
+	if err != nil || got.Revision <= grant.Revision || string(got.Object) != doc("") {
+		t.Fatalf("role grant: %s, %v", got.Object, err)
+	}
+}
