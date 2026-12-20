@@ -914,13 +914,13 @@ private def spaced? (work : Prepared p q) (ps : List HostPromise) :
 
 /-- Evaluate a short declaration sequence above its threshold. A
 nested literal needs a replay budget but has no crossed peer here. -/
-private structure Completed (s : State World.probe) (us : List LinkedUnit) where
+structure Completed (s : State World.probe) (us : List LinkedUnit) where
   threshold : Nat
   next : State World.probe
   run : ∀ w d n, threshold ≤ n+2 →
     Machine.runUnits (n+2) us (linkState w d s) = .ok () (linkState w d next)
 
-private def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
+def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
   | [] => some ⟨0,s,fun _ _ _ _ => rfl⟩
   | u :: us => do
     if let some b := MachinePrefix.ordinary? false s u then

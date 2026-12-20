@@ -207,6 +207,13 @@ private def memberAcrossArray : IO Unit := do
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
+  let inputs := "report(0); var first = 2; var second = 3; "
+  let values := "var rows = [first,second]; console.log(rows);"
+  batch (inputs ++ "report(1); " ++ values) [1,2,4] true
+  let source := "report(0); var seed = { value: 3 }; "
+  let read := "var rows = [seed.value]; console.log(rows);"
+  batch (source ++ "report(1); " ++ read) [1,3] true
+  batch (source ++ "seed.value = 5; " ++ read) [1,3] false
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false

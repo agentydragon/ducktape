@@ -2362,6 +2362,15 @@ the destination region to be private. In the direct tests, reporting
 the array or record before initialization exposes this region and
 prevents the move.
 
+For `var rows = [seed.value]`, look in the common prefix for a run
+of declarations supplying the free bindings. Prove a temporary move
+of those declarations to the front in both schedules. Evaluate them
+there and check the initializer against the resulting store. Replay
+now protects the input regions as well as the destination. In
+[the test](Operations/ReachedFieldsTest.lean), an independent call
+cannot change the projected property. The write `seed.value = 5`
+reaches the protected region and prevents the move.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that
