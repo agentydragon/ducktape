@@ -4359,7 +4359,12 @@ executable_test(
     name = "initializer_call_body_test",
     src = "InitializerCallBodyTest.lean",
     module_system = True,
-    deps = [":corejs_initializer_call_body"],
+    deps = [
+        ":corejs_initializer_closure",
+        ":corejs_linked_pivot_structure",
+        ":corejs_machine",
+        ":corejs_state_match",
+    ],
 )
 
 lean_library(

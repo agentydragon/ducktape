@@ -112,6 +112,13 @@ and [the shape check](../EsmSplit/CoreJS/LocalPivotShape.lean) directly. The [mo
 checks the [site lookup](../EsmSplit/CoreJS/CollectionSite.lean) for
 `new Map()` before and after mutation in the machine trace.
 
+The [initializer wrapper test](../InitializerCallBodyTest.lean) checks
+isolation of the private row and [the actual closure](../EsmSplit/CoreJS/InitializerClosure.lean)
+before running both declarations. Compare the machine result and state
+after installing only the private row in the source result. This includes
+the receiver, thrown object and arguments handed to an unsupported call.
+A different captured cell fails even if the cells hold the same value.
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
