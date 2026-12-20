@@ -1,6 +1,7 @@
 module
 
 public import Operations.HostRotation
+public import Operations.MachineArrayArgument
 public import Operations.MachineBaseClass
 public import Operations.MachineCollection
 public import Operations.MachineDivision
@@ -373,8 +374,75 @@ private def planAdvance? (ps : List HostPromise) (s : State World.probe) (call r
       obtain rfl := List.mem_singleton.mp mem
       exact (frames safe.2).2⟩
 
+open MachinePrivateReset MachinePathArray in
+private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
+    (call : LinkedUnit) → Option (Advance ps s call row)
+  | (id,.decl .const x (.new (.prim (.globalRef name) []) [.arr es]),env) => do
+    let u : LinkedUnit := (id,.decl .const x (.new (.prim (.globalRef name) []) [.arr es]),env)
+    let plan ← MachineNestedArray.plan? id s row
+    let args ← MachinePathArray.check? (fun r => privateRegion id r ∧ r ≠ row.id+1) s env false es
+    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
+    let .isTrue ok := (inferInstance : Decidable (id+1 ≠ row.id+1 ∧ s.region = 0 ∧
+      accessOk s [] (reachable u) ∧ reachable u (.cell dest) ∧
+      args.values.all fun v => v.nodes.all (reachable u))) | none
+    return ⟨max plan.ticks (args.need+8+args.frames+1+2+6),plan.next,by
+      intro w d n enough
+      obtain ⟨_,_,ran,replay⟩ := plan.proof w
+      exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) _ (by omega)).symm.trans (ran d),by
+      intro w hw d n enough
+      let k := n+2-(8+args.frames+1+2+6)
+      have cost : n+2 = k+8+args.frames+1+2+6 := by unfold k; omega
+      let effect := MachineArrayArgument.call env x name args.values k (w := w)
+      have frames (r : Nat) (region : privateRegion id r) :
+          ReachFrame (Region u) r (fun _ => False) [] (Within u) (FlowSafe (Within u)) effect := by
+        refine MachineArrayArgument.frame (withinAway (u := u) region.1 (Ne.symm region.2)) ?_ ?_ ?_ ?_ ?_ _
+        · intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2
+        · intro a h; simpa [Region,Within,reachable,HeapNode.addr] using h.2
+        · intro i; simp [Within,reachable,HeapNode.addr]
+        · intro a hit
+          rw [bound] at hit
+          cases hit
+          exact ok.2.2.2.1
+        · exact fun v mem => List.all_eq_true.mp (List.all_eq_true.mp ok.2.2.2.2 v mem)
+      have eq (z : State w) (held : PreservedOn (fun r => privateRegion id r ∧ r ≠ row.id+1) s z) :
+          step (n+2) u z = CoreJS.inRegion id effect z := by
+        rw [cost]
+        simp only [step, u, CoreJS.inRegion_result, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+          MachineArrayArgument.reduce args (t := {z with region := id+1}) ⟨held.kept⟩ x name k (by omega),effect]
+      have start : Preserved id s (linkState w d s) := ⟨fun _ _ => ⟨rfl,rfl⟩⟩
+      obtain ⟨act,loc,initialRun,replay⟩ := plan.proof w
+      have run := (replay _ start (by simp) (n+2) (by omega)).symm.trans (initialRun d)
+      change step (n+2) row _ = _ at run
+      rw [cons _ row, M.bind_apply, run]
+      refine replayEffects (G := Region u) (H := Preserved id s) [u] loc run start
+        (fun z h => replay z h (by simp) _ (by omega)) ?_ (withinAway (Nat.succ_ne_zero _) ok.1)
+        (accessOk_sound ok.2.2.1) (by constructor <;> simp [linkState]) ok.2.1 ?_
+      · intro v mem z f t closed before ran
+        have hu := List.mem_singleton.mp mem
+        subst v
+        rw [eq z ⟨fun a h => before.kept a h.1⟩] at ran
+        constructor
+        intro r region
+        have kept := (frames r region).preserves _ (closed.withRegion (id+1)) ⟨Ne.symm region.2,Or.inr rfl⟩
+        obtain ⟨mid,done,rfl⟩ := inRegion_ok_state ran
+        rw [done] at kept
+        change Preserves r _ _ mid at kept
+        have old := before.kept r region
+        exact ⟨kept.cells.trans old.1,kept.heap.trans old.2⟩
+      · intro v mem
+        have hu := List.mem_singleton.mp mem
+        subst v
+        refine ⟨⟨ok.1,Or.inr rfl⟩,effect,frames _ ⟨Nat.succ_ne_zero _, Ne.symm ok.1⟩,?_⟩
+        intro z before heap cells
+        refine ⟨eq z ⟨fun a h => before.kept a h.1⟩,eq _ ⟨?_⟩⟩
+        intro r h
+        simp only [State.put, set!_getElem?, Ne.symm h.2, ↓reduceIte]
+        exact before.kept r h.1⟩
+  | _ => none
+
 private def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :
     Option (Advance ps s call row) := do
+  if let some h := constructor? ps s row call then return h
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachinePathArray.plan? call.id s row <|> MachinePathRecord.plan? call.id s row <|>

@@ -192,6 +192,9 @@ private def memberAcrossArray : IO Unit := do
     | throw (IO.userError "expected an exact saved machine proof for the member read")
 
 public def main : IO Unit := do
+  insertion ("function describe() { return table.large; } const table = { small: 's', large: 'l' }; " ++
+    "const seen = new Set([table.small, table.large]); const chosen = [[table.large]]; " ++
+    "export { chosen };") [1,3]
   insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
     "record('start'); const label = 'area'; function describe() { return label; } " ++
     "var events; function record(event) { events = (events || '') + event; } " ++

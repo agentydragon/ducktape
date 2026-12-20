@@ -2139,6 +2139,17 @@ The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
 
+For [a constructor receiving an array of fields](nested_member_read_test.mjs),
+the [machine reduction](Operations/MachineArrayArgument.lean) resolves
+the global reference first. A returning lookup preserves the private
+bindings and their heap objects. Check every argument read in that store,
+excluding the moved declaration's region. After the array allocation
+the constructor receives only the resulting values. Require them to
+stay inside the constructor's accessible regions. A private table
+supplying strings can remain hidden even when a hoist captures it.
+An exported callback that exposes the table through an earlier call
+invalidates the isolation check.
+
 For [a dense spread crossing a hook](fixtures/array_spread/reacquired.mjs),
 check each source array in the store reached by the earlier declarations.
 The hook must be unable to reach the source binding or the array.

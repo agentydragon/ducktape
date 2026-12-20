@@ -6043,6 +6043,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_host_rotation",
+        ":operations_machine_array_argument",
         ":operations_machine_base_class",
         ":operations_machine_collection",
         ":operations_machine_division",
