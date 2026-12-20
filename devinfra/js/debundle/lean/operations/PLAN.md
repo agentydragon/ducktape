@@ -239,9 +239,11 @@ links. It traces one retained reader through the initial check, the check
 after `write(2)` returns 2 and the checks after both throws of 7. The check
 after writing 5 supplies the starting state for the write of 9.
 
-**Next proof.** Extract the reader's identity and return values, the alias
-addresses and live values, and the stale snapshot from these successful
-checks. They remain guards inside the exercise.
+The [proof](Operations/LiveThrowFixture.lean) exposes the shared address
+of `count` and `alias` and the distinct address of `snapshot`. Each
+`Reading` identifies the held reader by strict equality and gives its
+result, both live values and the stale 0. The premise is a successful
+source exercise. The runner checks that premise on the concrete fixture.
 
 ### Exit criteria
 

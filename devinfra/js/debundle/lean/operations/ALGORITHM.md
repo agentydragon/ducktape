@@ -229,7 +229,13 @@ the starting lookup and state, and to the exercise to transfer the source's
 successful result and final state. The proof runs no extra clients.
 
 From that source success, `sharedSteps` recovers the held reader and the
-sequence of successful checks. The state where `write(2)` returns 2 feeds
+distinct live and snapshot addresses. `count` and `alias` resolve to the same
+address. At each step, `Reading` shows that a fresh lookup is strictly equal
+to the retained reader. Calling it returns the value of both live exports
+(0 → 2 → 5 → 9), while the snapshot stays at 0. All three export reads
+preserve the state returned by the call.
+
+The state where `write(2)` returns 2 feeds
 the next check. Each `writeThenThrow` (5, then 9) throws 7, and its exact
 exceptional state feeds the corresponding check. The first of those checks
 finishes where the second throwing call starts. The fixture still runs the
@@ -2351,6 +2357,10 @@ Once the arguments have been evaluated, [the machine constructor proof](../EsmSp
 preserves the earlier state through construction.
 
 ## Design updates
+
+The [counter proof](#after-drain) now exposes the observations implied by
+a successful source exercise. Each `ThrowRead` uses the successor of the
+raw throw. Rolling back either write would break the next `Reading`.
 
 The recursive evaluator and depth-indexed schedule proofs have been
 removed. The [machine](../EsmSplit/CoreJS/Machine.lean) runs the linked
