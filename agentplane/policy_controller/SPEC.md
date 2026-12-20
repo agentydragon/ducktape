@@ -52,12 +52,10 @@ each ordered PolicySet reference. Creation can resolve names under the writer
 lock. Missing targets fail admission. On update, supply the UIDs returned by
 PolicyService. Any supplied names must match those UIDs.
 
-ServiceAccountGrants still use ordered `roleSetRefs` with names and UIDs.
-A missing role set referenced by name alone gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. On edit, an omitted UID
-preserves the previous role set pin. Conflicting pins for the same
-name are invalid. A stored binding or grant without direct references grants
-nothing. Repair requires explicit UIDs.
+ServiceAccountGrants follow the same rules for ordered `roleSetRefs`. Migration
+30 removes a name only when it matches the live KubernetesRoleSet UID. Roll
+out the UID-aware RBAC reader and Crossplane provider before migration 30.
+A missing or conflicting pin grants nothing. Repair requires an explicit UID.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
 and 4. Crossplane declarations can still specify names and lookup policy. Follow
