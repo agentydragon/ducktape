@@ -207,6 +207,12 @@ private def memberAcrossArray : IO Unit := do
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
+  let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
+  batch ("report(0); " ++ nested) [1] true
+  batch ("report(tree); " ++ nested) [1] false
+  let record := "var dict = { next: () => 3, values: [] }; console.log(dict.next());"
+  batch ("report(0); " ++ record) [1] true
+  batch ("report(dict); " ++ record) [1] false
   let hoist := "function read() { return last; } function indirect() { return read(); } "
   let use := "var last = 3; console.log(indirect());"
   batch (hoist ++ "report(1); " ++ use) [3] true

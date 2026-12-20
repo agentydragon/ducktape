@@ -2355,6 +2355,13 @@ prefix and window against that exclusion. In the two-hop regression,
 `indirect()` can reach `last` through `read()`; calling it prevents
 the move even though the call site does not mention `last`.
 
+For a nested array or record, check the [allocation tree](Operations/MachineNestedArray.lean)
+at the linked state. Replay it over the common prefix alone and over
+the prefix followed by the crossed statements. Each replay requires
+the destination region to be private. In the direct tests, reporting
+the array or record before initialization exposes this region and
+prevents the move.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

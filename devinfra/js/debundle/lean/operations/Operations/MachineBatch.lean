@@ -97,6 +97,28 @@ private def hiddenMove? (s : State World.probe) (root : s.region = 0)
     rw [List.append_assoc (units pre ++ units peers),List.singleton_append] at moved
     exact moved⟩
 
+private def tree? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) :
+    (row : LinkedUnit) → Option (MachinePathArray.PlanOn keep s row)
+  | (id,.decl kind x e,env) => do
+    let .isTrue own := (inferInstance : Decidable (keep (id+1))) | none
+    let some ⟨_,tree⟩ := MachineNestedArray.element? keep (id+1) env ⟨Nat.succ_ne_zero _,own⟩
+      {s with region := id+1} rfl e | none
+    MachineNestedArray.publish? kind x tree
+  | _ => none
+
+private def replay? (ps : List HostPromise) (s : State World.probe) (pre peers : List PreparedUnit)
+    (row : LinkedUnit) (keep : Nat → Prop) [DecidablePred keep] :
+    Option (Move ps s pre peers row) := do
+  let plan ← tree? keep s row
+  let a ← planWindow? ps s (units pre ++ units peers) row plan (by simp) (by simp)
+  let b ← planWindow? ps s (units pre) row plan (by simp) (by simp)
+  return ⟨max a.ticks b.ticks,by
+    intro w hw d n enough tail
+    have late := (a.rows w hw d n (by omega)).append tail
+    have early := (b.rows w hw d n (by omega)).append (units peers ++ tail)
+    simp only [List.append_assoc,List.cons_append,List.nil_append] at late early ⊢
+    exact late.trans early.symm⟩
+
 private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (root : s.region = 0) (incoming : Thunk (Option (IncomingRegions s)))
     (pre peers : List PreparedUnit) (row : LinkedUnit)
@@ -104,7 +126,7 @@ private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     Option (Move ps s pre peers row) := do
   if fixed : peers = [] then
     return ⟨0,by subst peers; simp [units,SameAt.refl]⟩
-  let h ← declaration? work ps s row
+  let some h := declaration? work ps s row | replay? ps s pre peers row (· = row.id+1)
   let some ⟨outside⟩ := outsideAccess? s incoming (row.id+1) | hiddenMove? s root pre peers row h
   let .isTrue ok := (inferInstance : Decidable ((pre ++ peers).all (unitEnvOk (row.id+1)) = true)) | none
   return ⟨h.ticks,fun w hw d n enough tail => advance h root outside pre peers ok scope tail hw d n enough⟩
