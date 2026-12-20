@@ -104,8 +104,9 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             upsert = await anext(frames)
             assert upsert.HasField("upsert")
             assert upsert.upsert.identity == binding.identity
-            assert [ref.name for ref in upsert.upsert.spec.policy_set_refs] == [policy.identity.name]
-            assert upsert.upsert.spec.subject.identity.name == identity.identity.name
+            assert [(ref.name, ref.uid) for ref in upsert.upsert.spec.policy_set_refs] == [("", policy.identity.uid)]
+            subject = upsert.upsert.spec.subject.identity
+            assert (subject.name, subject.uid) == ("", identity.identity.uid)
             assert upsert.upsert.subject_identity_uid == identity.identity.uid
 
             revoke = pb.DeletePolicyBindingRequest(name=binding.identity.name, record_uid=str(uuid4()))
