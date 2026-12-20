@@ -651,8 +651,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
   let steps ← IO.ofExcept (Resolved.planSteps files layout)
-  let index := Receipt.index steps
-  let resolved := steps.flatMap (·.moves)
+  let batch := Receipt.batch steps
+  let resolved := batch.moves.map Prod.snd
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let initResult ← IO.ofExcept (show Except String { s // GraphState.init promises name files = .ok s } from
@@ -686,21 +686,14 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       return .error { r with refusal := why }
   let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    report.set { index, moves := resolved
-                 batchAttempt := Receipt.attempt index steps }
+    report.set { moves := batch.moves, rejected := batch.check }
   let (run, found) ← ofLog refusal result
-  let checks := Receipt.checks index run.steps.toList
-  let history : Receipt.History := { index, checks, moves := Receipt.finalMoves run.steps.toList }
-  report.set history
+  report.set batch.history
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
-    fun (i, why) => { operation := index.size + i, refusal := Refusal.ofReason why.reason })
-  let names := plan.names
-  -- An atomic refusal discards the entire rename batch, including any valid prefix.
-  let renameChecks := (names.kept.toList.zipIdx (index.size + 1)).map fun (r, n) =>
-    ({ ids := [n], request := .rename r.operation } : Receipt.Check)
-  report.set { history with checks := checks ++ renameChecks, renames := names.kept.toList }
-  return ← publish run plan (numberLevels (checks.map (·.ids.head!)) found)
+    fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
+  report.set (batch.history plan.names.kept.toList)
+  return ← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -973,7 +966,7 @@ def main (args : List String) : IO UInt32 := do
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
-    let fields := fields ++ refusalField "refusal" (← refusal.get) ++ refusalField "batchRefusal" checked.batchRefusal
+    let fields := fields ++ refusalField "refusal" (← refusal.get)
     let selectorFailureFields := match ← selectorFailure.get with
       | none => []
       | some diagnostics => [("selectorFailure", diagnostics)]
