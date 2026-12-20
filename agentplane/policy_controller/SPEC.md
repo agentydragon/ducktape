@@ -55,6 +55,8 @@ PolicyService. Any supplied names must match those UIDs.
 ServiceAccountGrants follow the same rules for ordered `roleSetRefs`. Migration
 30 removes a name only when it matches the live KubernetesRoleSet UID. Roll
 out the UID-aware RBAC reader and Crossplane provider before migration 30.
+Migration 31 requires UID-only references on insert and spec changes, while
+allowing status updates and revocation of stale grants.
 A missing or conflicting pin grants nothing. Repair requires an explicit UID.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2

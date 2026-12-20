@@ -3,6 +3,7 @@ package identitystore
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
@@ -147,4 +148,14 @@ func TestRetireRoleSetNames(t *testing.T) {
 	if err != nil || got.Revision <= grant.Revision || string(got.Object) != doc("") {
 		t.Fatalf("role grant: %s, %v", got.Object, err)
 	}
+	migratetest.UpTo(t, db, schema, 31)
+	const update = `UPDATE policy_object SET object=$2 WHERE uid=$1`
+	statusUpdate := strings.Replace(doc(""), `"opaque":1.00`, `"revoked":true`, 1)
+	postgres.Exec(t, db, update, grant.UID, strings.Replace(statusUpdate, `"roleSetRefs":`, `"roleSetRefs": `, 1))
+	const insert = `INSERT INTO policy_object (kind, name, uid, revision, object)
+		VALUES ('ServiceAccountGrant', 'new', $1, 1, $2)`
+	constraintViolation(t, exec(t, db, insert, uuid.New(), doc("")), "23514")
+	constraintViolation(t, exec(t, db, update, grant.UID, doc(`"name":"read",`)), "23514")
+	constraintViolation(t, exec(t, db, update, grant.UID, `{"spec":{"roleSetRefs":[]}}`), "23514")
+	postgres.Exec(t, db, update, grant.UID, fmt.Sprintf(`{"spec":{"roleSetRefs":[{"uid":%q}]}}`, set.UID))
 }
