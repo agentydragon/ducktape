@@ -59,11 +59,11 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 			plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, wakeServiceCallers)
 			environment := plane.Sessions
-			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: sandbox.GetUid(), Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
+			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: sandbox.GetUid(), ExpectedWakeGeneration: generation, Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("App executing a wake: %v", err)
 			}
 			before, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.GetUid()})
-			if err != nil || before.GetActions().GetWakeGeneration() != 0 {
+			if err != nil || before.GetActions().GetWakeGeneration() != generation {
 				t.Fatalf("after denied wake: %v %v", before, err)
 			}
 			manager, err := wake.NewManager(environment, namespace, queueStore)
