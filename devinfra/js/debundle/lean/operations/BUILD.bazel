@@ -2810,6 +2810,7 @@ lean_library(
         ":operations_ordered_placement",
         ":operations_private_throw_audit",
         ":operations_projected_stop",
+        ":operations_rotation_observation",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
         ":operations_weak_map_machine",
@@ -5764,6 +5765,29 @@ executable_test(
         ":operations_schedule",
         ":operations_startup_transfer",
     ],
+)
+
+lean_library(
+    name = "operations_rotation_observation",
+    testonly = False,
+    srcs = ["Operations/RotationObservation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_rotation",
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_proof_test(
+    name = "rotation_observation_axioms_test",
+    modules = ["Operations.RotationObservation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostRotation.SameAt.bind",
+        "EsmSplit.Approaches.Operations.HostRotation.equivalentAt",
+        "EsmSplit.Approaches.Operations.HostRotation.observation?",
+    ],
+    deps = [":operations_rotation_observation"],
 )
 
 lean_library(

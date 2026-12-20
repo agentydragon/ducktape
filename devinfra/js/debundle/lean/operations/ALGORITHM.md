@@ -1635,6 +1635,13 @@ queued jobs and microtask errors outside the private region, including
 reactions and callbacks added by a reentrant call. Applying that rule
 once per declaration proves equal observations at the abrupt exit.
 
+The [rotation check](Operations/RotationObservation.lean) compares the
+target scopes with the reordered source rows and checks the common suffix.
+Every completed run can be replayed above the budget for both declarations.
+This gives `upToStop` through the job drain. The scheduler checks the export
+cells and uses this proof before trying the linked pivot evaluator. It
+retains the original exact-exchange failure and startup script.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement
