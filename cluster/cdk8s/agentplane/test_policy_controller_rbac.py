@@ -16,6 +16,7 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
 from agentplane.policy_controller import config_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
@@ -106,6 +107,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
         GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
+        THREADS_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
         SANDBOX_CONTROLLER_URI: {STAGING_NAMESPACE},
     }
