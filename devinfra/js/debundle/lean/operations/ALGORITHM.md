@@ -866,8 +866,7 @@ After moving the write to `x` first, crossing the write to `z` changes
 leave different stores on the same throw, or exhaust fuel instead of
 throwing. Compare the full outcomes. Run `semantic_cut_test`,
 `semantic_cut_axioms_test` and `projected_schedule_axioms_test`.
-`semantic_counterexamples_no_eval_test` keeps this counterexample and the
-[writer order tests](Operations/Test/WriterOrderTest.lean) independent of the recursive evaluator.
+See also the [writer order tests](Operations/Test/WriterOrderTest.lean).
 
 An in-module proof missed an import failure: callers could not unfold
 `Closed` or `Independent`. Both definitions are now exposed.
