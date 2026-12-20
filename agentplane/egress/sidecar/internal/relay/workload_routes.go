@@ -28,7 +28,7 @@ type workloadRoute struct {
 	handler   *httputil.ReverseProxy
 }
 
-func (s *sidecar) prepareWorkloadRoutes() error {
+func (s *routing) prepareWorkloadRoutes() error {
 	if len(s.config.GetWorkloadRoutes()) == 0 {
 		return nil
 	}
@@ -83,7 +83,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 }
 
 // dialTLSRoute verifies the service TLS peer inside the authenticated central CONNECT tunnel.
-func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls.Config) (net.Conn, error) {
+func (s *routing) dialTLSRoute(ctx context.Context, target string, security *tls.Config) (net.Conn, error) {
 	ctx, cancel := s.routeEstablishmentContext(ctx)
 	defer cancel()
 	connection, err := s.dialRouteTunnel(ctx, target)
@@ -98,7 +98,7 @@ func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls
 	return secured, nil
 }
 
-func (s *sidecar) closeWorkloadRoutes() {
+func (s *routing) closeWorkloadRoutes() {
 	for _, route := range s.workloadRoutes {
 		route.transport.CloseIdleConnections()
 	}
@@ -107,7 +107,7 @@ func (s *sidecar) closeWorkloadRoutes() {
 // exchangeWorkloadConnectRoute carries native h2c gRPC frames through the caller's existing HTTP
 // CONNECT authority. The sidecar adds destination TLS and its Runner SVID after central admission;
 // the central proxy sees only opaque service TLS bytes.
-func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *workloadRoute) {
+func (s *routing) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *workloadRoute) {
 	upstream, err := s.dialTLSRoute(s.workloadContext, route.upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.upstream, "error", err)

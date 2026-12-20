@@ -15,7 +15,7 @@ import (
 
 // routeEstablishmentContext keeps the existing 10-second budget for routed setup unless the
 // configured CONNECT allowance calls for a larger one. A shorter caller deadline still applies.
-func (s *sidecar) routeEstablishmentContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func (s *routing) routeEstablishmentContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, max(10*time.Second, connectLimits(s.config.GetProxy()).HandshakeTimeout))
 }
 
@@ -38,7 +38,7 @@ func workloadRouteReason(err error) string {
 }
 
 // dialRouteTunnel opens a CONNECT tunnel through the central proxy, authenticated by the hop SVID.
-func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn, error) {
+func (s *routing) dialRouteTunnel(ctx context.Context, target string) (net.Conn, error) {
 	ctx, cancel := s.routeEstablishmentContext(ctx)
 	defer cancel()
 	request := &http.Request{Method: http.MethodConnect, URL: &url.URL{Host: target}, Host: target, Header: make(http.Header)}
