@@ -156,6 +156,13 @@ func TestRetireRoleSetNames(t *testing.T) {
 		VALUES ('ServiceAccountGrant', 'new', $1, 1, $2)`
 	constraintViolation(t, exec(t, db, insert, uuid.New(), doc("")), "23514")
 	constraintViolation(t, exec(t, db, update, grant.UID, doc(`"name":"read",`)), "23514")
-	constraintViolation(t, exec(t, db, update, grant.UID, `{"spec":{"roleSetRefs":[]}}`), "23514")
+	for _, refs := range []string{
+		`[]`, `null`, `[{}]`, `[{"name":"read"}]`, `[{"uid":"00000000-0000-0000-0000-000000000000"}]`,
+		fmt.Sprintf(`[{"uid":%q},{"name":"read","uid":%q}]`, set.UID, set.UID),
+	} {
+		raw := fmt.Sprintf(`{"spec":{"roleSetRefs":%s}}`, refs)
+		constraintViolation(t, exec(t, db, insert, uuid.New(), raw), "23514")
+		constraintViolation(t, exec(t, db, update, grant.UID, raw), "23514")
+	}
 	postgres.Exec(t, db, update, grant.UID, fmt.Sprintf(`{"spec":{"roleSetRefs":[{"uid":%q}]}}`, set.UID))
 }
