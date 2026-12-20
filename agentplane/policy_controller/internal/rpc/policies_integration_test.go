@@ -178,6 +178,19 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	if !proto.Equal(got, spec.Rules[0].Environments[0]) {
 		t.Fatalf("UID-only selector changed on write: %v", got)
 	}
+	if _, err := f.operator.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Name: "worker", Namespace: policyNS, Uid: replacement}); err != nil {
+		t.Fatal(err)
+	}
+	next := create()
+	bound.Name, bound.Uid = "worker", ""
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "cannot infer a UID-only bound Identity by name", err, codes.FailedPrecondition)
+	bound.Uid = next
+	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(changed.GetPolicySet(), next)
 }
 
 func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {

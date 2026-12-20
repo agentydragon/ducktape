@@ -309,10 +309,15 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 // explicit UID if the previous selector was unpinned or ambiguous.
 func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicySetSpec) error {
 	prior := map[string]string{}
+	var unnamed bool
 	if previous != nil {
 		for _, rule := range previous.Rules {
 			for _, selector := range rule.Environments {
-				if b := selector.BoundIdentity; b != nil && b.Name != "" {
+				if b := selector.BoundIdentity; b != nil && !b.Self {
+					if b.Name == "" {
+						unnamed = true
+						continue
+					}
 					if uid, seen := prior[b.Name]; seen && uid != b.UID {
 						prior[b.Name] = ""
 					} else {
@@ -328,7 +333,7 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 			if b == nil || b.Self {
 				continue
 			}
-			if uid, seen := prior[b.Name]; seen && b.UID == "" {
+			if uid, seen := prior[b.Name]; (seen || unnamed) && b.UID == "" {
 				if uid == "" {
 					return status.Errorf(codes.FailedPrecondition, "specify the bound Identity UID for %q", b.Name)
 				}
