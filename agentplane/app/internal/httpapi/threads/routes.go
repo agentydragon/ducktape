@@ -44,7 +44,7 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.watchHandler(mux), false)
 	const list = apppb.AppService_ListThreadMetadata_FullMethodName
 	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
-	server.RegisterRawRoute("POST /upstream/app"+list, connect.NewUnaryHandler(list, h.connectList, connect.WithRequireConnectProtocolHeader()), false)
+	server.RegisterRawRoute("POST /upstream/app"+list, httpapi.ConnectUnary(list, h.ListThreadMetadata), false)
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 	return nil
 }
@@ -60,19 +60,6 @@ func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
 	return updates, unsubscribe, nil
 }
 
-func connectError(err error) error {
-	st := status.Convert(err)
-	return connect.NewError(connect.Code(st.Code()), errors.New(st.Message()))
-}
-
-func (h *Handler) connectList(ctx context.Context, request *connect.Request[apppb.ListThreadMetadataRequest]) (*connect.Response[apppb.ListThreadMetadataResponse], error) {
-	page, err := h.ListThreadMetadata(ctx, request.Msg)
-	if err != nil {
-		return nil, connectError(err)
-	}
-	return connect.NewResponse(page), nil
-}
-
 func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
 	next, unsubscribe := h.metadataReceiver(ctx)
 	defer unsubscribe()
@@ -82,7 +69,7 @@ func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.Wat
 			return nil
 		}
 		if err != nil {
-			return connectError(err)
+			return httpapi.ConnectError(err)
 		}
 		if err := stream.Send(frame); err != nil {
 			return err
