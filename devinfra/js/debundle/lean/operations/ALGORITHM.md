@@ -2347,6 +2347,14 @@ the intervening code cannot reach `first`. Calling `first()` there
 prevents postponement, whether the declaration of `first` is in the
 common prefix or among the crossed statements.
 
+Hoisted functions may already point at the moved binding before the
+first unit runs. In that case, follow incoming references and exclude
+the observers along with the binding from each rotation's accessible
+heap. Check closure of the remaining heap and every statement in the
+prefix and window against that exclusion. In the two-hop regression,
+`indirect()` can reach `last` through `read()`; calling it prevents
+the move even though the call site does not mention `last`.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that

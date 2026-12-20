@@ -1137,10 +1137,10 @@ def enumWindow? (work : Prepared p q) (ps : List HostPromise) :
 
 /-- Keep the pivot and any closures that can reach it out of the
 peer envelope. The candidate list is checked against the actual store. -/
-private def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
+def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
   decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
 
-private def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
+def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
   decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
     MachineScope.supported u.stmt
 
@@ -1172,7 +1172,7 @@ private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
   exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
 
-private theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
+theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
     (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
     (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
     (init : step (n+2) first s = .ok .normal t)

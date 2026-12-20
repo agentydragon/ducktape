@@ -79,6 +79,24 @@ private structure Move (ps : List HostPromise) (s : State World.probe) (pre peer
     SameAt (Machine.runUnits (n+2) (units pre ++ units peers ++ row :: tail) (linkState w d s))
       (Machine.runUnits (n+2) ((units pre ++ row :: units peers) ++ tail) (linkState w d s))
 
+private def hiddenMove? (s : State World.probe) (root : s.region = 0)
+    (pre peers : List PreparedUnit) (row : LinkedUnit) (h : MachineCollection.Declaration ps s row) :
+    Option (Move ps s pre peers row) := do
+  let hidden ← observerClosure? s (row.id+1)
+  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
+    (units pre ++ units peers).all (respects hidden row))) | none
+  return ⟨h.ticks,by
+    intro w hw d n enough tail
+    have first := h.step w hw d (n+2) enough
+    have loc := h.localStep w hw (n+2)
+    have all := ok.2.2
+    simp only [List.all_append,Bool.and_eq_true] at all
+    have moved := (insertion (units pre) (units peers)
+      (maskedWindow ok.1 _ loc first ok.2.1 ok.2.2 (by constructor <;> simp [linkState]) root)
+      (maskedWindow ok.1 _ loc first ok.2.1 all.1 (by constructor <;> simp [linkState]) root)).append tail
+    rw [List.append_assoc (units pre ++ units peers),List.singleton_append] at moved
+    exact moved⟩
+
 private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (root : s.region = 0) (incoming : Thunk (Option (IncomingRegions s)))
     (pre peers : List PreparedUnit) (row : LinkedUnit)
@@ -87,7 +105,7 @@ private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
   if fixed : peers = [] then
     return ⟨0,by subst peers; simp [units,SameAt.refl]⟩
   let h ← declaration? work ps s row
-  let ⟨outside⟩ ← outsideAccess? s incoming (row.id+1)
+  let some ⟨outside⟩ := outsideAccess? s incoming (row.id+1) | hiddenMove? s root pre peers row h
   let .isTrue ok := (inferInstance : Decidable ((pre ++ peers).all (unitEnvOk (row.id+1)) = true)) | none
   return ⟨h.ticks,fun w hw d n enough tail => advance h root outside pre peers ok scope tail hw d n enough⟩
 

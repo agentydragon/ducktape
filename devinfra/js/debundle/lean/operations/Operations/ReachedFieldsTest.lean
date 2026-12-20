@@ -207,6 +207,10 @@ private def memberAcrossArray : IO Unit := do
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
+  let hoist := "function read() { return last; } function indirect() { return read(); } "
+  let use := "var last = 3; console.log(indirect());"
+  batch (hoist ++ "report(1); " ++ use) [3] true
+  batch (hoist ++ "report(indirect()); " ++ use) [3] false
   -- With both declarations requested, first is in the prefix. Otherwise
   -- it is one of the crossed rows. An early call invalidates both moves.
   for ids in [[1,3],[3]] do
