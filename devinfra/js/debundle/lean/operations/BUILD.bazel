@@ -2996,11 +2996,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/LegacyHolds.lean"],
     module_system = True,
-    deps = [
-        ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
-    ],
+    deps = [":operations_graph"],
 )
 
 lean_proof_test(
@@ -3008,7 +3004,8 @@ lean_proof_test(
     modules = ["Operations.LegacyHolds"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.BehaviorEvidence.holds",
-        "EsmSplit.Approaches.Operations.ScheduleAudit.holds",
+        "EsmSplit.Approaches.Operations.CheckedLayout.holds",
+        "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.OrderedPlacement.holds",
     ],

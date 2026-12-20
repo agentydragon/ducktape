@@ -2021,7 +2021,11 @@ variant that exposes the temporal dead zone at six ticks.
 
 [Linked pivot evidence](Operations/Schedule.lean) keeps the machine
 family whenever one was checked, including at weaker reported levels.
-A script alone carries no such proof. For an unresolved import, a private
+Otherwise the checker requires a machine observation at the reported
+level. For example, a script moving a private declaration past a throw
+must account for the thrown value and any visible effects. The structural
+check still selects a candidate and explains its refusals. Success there
+without a matching machine proof now refuses the exchange. For an unresolved import, a private
 throw or the supported WeakMap exchange, check a single swap at the
 start of the schedule before trying the linked pivot rule. Compare
 the actual target rows and their captures, the suffix and export cells.

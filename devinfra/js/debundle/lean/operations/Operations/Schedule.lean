@@ -39,17 +39,6 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-/-- Only the linked pivot certificate still needs the legacy interpretation. -/
-inductive ScheduleAudit (ps : List HostPromise) (a b : Program) : Strength → Prop where
-  | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
-      (certificate : rows.Certificate ps level) : ScheduleAudit ps a b level
-
-theorem ScheduleAudit.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
-    (evidence : ScheduleAudit ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
-    ScheduleAudit qs a b level := by
-  cases evidence with
-  | linked certificate => exact .linked (certificate.mono admit)
-
 /-- Keep the interpretation with the verdict. Machine placements retain just
 the admitted checkpoint proof, independent of the startup route. -/
 inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Type where
@@ -58,7 +47,6 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
       BehaviorEvidence ps a b level
   | observation {level : Strength}
       (same : Machine.Suspending.Equivalent level (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
-  | audit {level : Strength} (saved : ScheduleAudit ps a b level) : BehaviorEvidence ps a b level
 
 theorem restrictFamily {worlds : World → Prop} {ps : List HostPromise} {a b : Program}
     (checked : MachineFamily.CheckedFor worlds a b) (admit : ∀ w, HostPromise.Worlds ps w → worlds w) :
@@ -72,7 +60,6 @@ def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : P
   | .initial same => .initial same
   | .machine checked => .machine (restrictFamily checked admit)
   | .observation same => .observation (same.mono admit)
-  | .audit saved => .audit (saved.mono admit)
 
 /-- The first row selects the observation rule. The script alone cannot
 supply a proof; every branch inspects the installed schedules. -/
@@ -134,18 +121,6 @@ def scriptObservation? {ps : List HostPromise} {p q : Program}
   | .upToStop =>
     let ⟨same⟩ ← stoppedPreview? pair ps (Thunk.mk fun _ => steps.materialize)
     return ⟨by rw [h]; exact same⟩
-
-/-- When startup has an exact family, use its admitted machine guarantee
-for the schedule too. A script alone still needs its row certificate. -/
-def ExchangePlan.evidence {ps : List HostPromise} {p q : Program} {level : Strength}
-    (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) (audit : ScheduleAudit ps p q level) :
-    BehaviorEvidence ps p q level :=
-  match plan.checkedFor? pair with
-  | some checked => .machine checked.down
-  | none =>
-    match scriptObservation? level pair plan with
-    | some checked => .observation checked.down
-    | none => .audit audit
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
@@ -586,7 +561,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             (some firstFailure) (.script work.get (.generated plan))
     match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
-    | .ok ⟨strength, exports, certificate⟩ =>
+    | .ok ⟨strength, exports, _⟩ =>
       let allOutcomesFailure := if strength == .allOutcomes then none else some firstFailure
       let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
@@ -601,8 +576,12 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return .script work.get (.generated plan)
-      return .exchanged allowed (.ordinary ⟨strength, exports,
-        route.evidence pair (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
+      if let some checked := route.checkedFor? pair then
+        return .exchanged allowed (.ordinary ⟨strength,exports,.machine checked.down⟩) allOutcomesFailure route
+      if let some checked := scriptObservation? strength pair route then
+        return .exchanged allowed (.ordinary ⟨strength,exports,.observation checked.down⟩) allOutcomesFailure route
+      let why := "no machine proof for the requested change in initialization order"
+      throw (located refusal.units s!"{exact}; {why}" why exact)
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
