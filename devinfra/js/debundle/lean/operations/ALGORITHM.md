@@ -2649,3 +2649,7 @@ the exact rule supplies a diagnostic for the next decision. Only a checked
 result can supply evidence. For instance an insertion can save a checkpoint
 family while reporting up-to-stop; strict startup still requires all-outcomes
 and publishing files additionally requires the whole machine family.
+
+The [capture guard](Operations/Schedule/Capture.lean) unions capture IDs
+from both linked orders before comparing intervals. This keeps the barrier
+even if only one order discovers a receiver alias before the read.
