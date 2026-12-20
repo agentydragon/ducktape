@@ -143,7 +143,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer environmentConnection.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConnection)
-	wakeManager, err := wake.NewManager(environments, s.GetSandboxNamespace(), queueStore)
+	var budget wake.WakeBudget = queueStore
+	if s.GetEmbedEnvironments() && c.environments != nil && c.environments.SharesDatabase(c.databaseURL) {
+		budget = store.SharedWakeBudget{Store: queueStore}
+	}
+	wakeManager, err := wake.NewManager(environments, s.GetSandboxNamespace(), budget)
 	if err != nil {
 		return err
 	}

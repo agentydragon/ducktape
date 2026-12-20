@@ -373,6 +373,11 @@ func (a *Access) beginTeardown(ctx context.Context, resource *sandboxapi.Sandbox
 	case sandboxapi.OperatingModeRunning:
 		return &SandboxRunningError{Name: name}
 	case sandboxapi.OperatingModeSuspended:
+		// A concurrent wake can win the version check and leave the old
+		// suspended status visible on our retry.
+		if resource.Spec.Running && !resource.IdleAtCurrentGeneration() {
+			return &SandboxRunningError{Name: name}
+		}
 		return a.records.RequestDeletion(ctx, resource)
 	default:
 		return &SandboxModeUnknownError{Name: name}

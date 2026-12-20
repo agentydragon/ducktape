@@ -381,6 +381,26 @@ func TestMutationsRefuseTeardown(t *testing.T) {
 	}
 }
 
+func TestDeleteChecksWakeGenerationBeforeTeardown(t *testing.T) {
+	paused := testSandbox("idle", sandboxUID, sandboxapi.OperatingModeSuspended)
+	paused.Spec.Running = true
+	paused.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
+	paused.Status.SuspendedAtWakeGeneration = new(int64(3))
+	paused.Spec.WakeGeneration = 3
+	waking := paused.DeepCopy()
+	waking.Name = "waking"
+	waking.UID = otherUID
+	waking.Spec.WakeGeneration++
+	access, rows := newAccess(t, paused, waking)
+	var running *SandboxRunningError
+	if err := access.Delete(t.Context(), "waking", otherUID); !errors.As(err, &running) || rows.read(t, "waking").DeletionTimestamp != nil {
+		t.Fatalf("delete after wake: %v", err)
+	}
+	if err := access.Delete(t.Context(), "idle", sandboxUID); err != nil || rows.read(t, "idle").DeletionTimestamp == nil {
+		t.Fatalf("delete idle: %v", err)
+	}
+}
+
 func TestDeleteRequiresReportedSuspensionAndUsesUIDFence(t *testing.T) {
 	running := testSandbox("running", sandboxUID, sandboxapi.OperatingModeRunning)
 	unknown := testSandbox("unknown", otherUID, "")

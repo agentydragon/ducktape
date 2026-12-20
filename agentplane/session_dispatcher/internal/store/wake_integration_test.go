@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/google/uuid"
 )
@@ -93,5 +95,50 @@ func TestServiceWakeBudgetDoesNotSpendIdentityOrOtherServiceBudget(t *testing.T)
 	}
 	if wait, err := store.ReserveWakeAttempt(t.Context(), key, target, WakeLimit+1); err != nil || wait <= 0 {
 		t.Fatalf("expired generation did not consume a fresh slot: %s %v", wait, err)
+	}
+}
+
+func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	s, url := testStoreWithURL(t, 3)
+	writer, pid := connectStore(t, ctx, url)
+	budget := SharedWakeBudget{Store: writer}
+	key := identityWakeKey("test", "caller", "caller-uid")
+	uid := uuid.NewString()
+	if _, err := s.DB.ExecContext(ctx, `CREATE SCHEMA environment_records;
+ CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY,object json NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO environment_records.sandbox_record VALUES ($1,'{"metadata":{"deletionTimestamp":null},"spec":{"payload":"\u0000\ud800"}}')`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if delay, err := budget.ReserveWakeAttempt(ctx, key, uid, 1); err != nil || delay != 0 {
+		t.Fatalf("live target %v: %v", delay, err)
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	blocker := postgres.BackendPID(t, ctx, tx)
+	if _, err := tx.ExecContext(ctx, `UPDATE environment_records.sandbox_record SET object='{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}' WHERE uid=$1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := budget.ReserveWakeAttempt(ctx, key, uid, 2)
+		done <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, s.DB, pid, blocker)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, wake.ErrTargetGone) {
+		t.Fatalf("reservation after teardown: %v", err)
+	}
+	var n int
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM wake_attempt WHERE sandbox_uid=$1", uid).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("attempts=%d: %v", n, err)
 	}
 }

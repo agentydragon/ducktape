@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -14,6 +15,18 @@ import (
 // ReserveWakeAttempt counts distinct guarded wake generations per authenticated
 // caller across replicas. A retry of the same generation spends no new budget.
 func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
+	return s.reserveWakeAttempt(ctx, caller, sandboxUID, generation, false)
+}
+
+// SharedWakeBudget serializes the budget debit with teardown on the published
+// store. The later wake RPC still checks policy, deletion and wake generation.
+type SharedWakeBudget struct{ Store *Store }
+
+func (b SharedWakeBudget) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
+	return b.Store.reserveWakeAttempt(ctx, caller, sandboxUID, generation, true)
+}
+
+func (s *Store) reserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64, shared bool) (time.Duration, error) {
 	var table, lockKey, predicate, actorColumns, actorParameters string
 	var actorArgs []any
 	// Both statements bind the Sandbox, generation, and timestamp before the actor fields.
@@ -45,6 +58,36 @@ func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKe
 	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", lockKey); err != nil {
 			return err
+		}
+		if shared {
+			if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
+				if errors.Is(err, ErrSandboxDeleted) {
+					return wake.ErrTargetGone
+				}
+				return err
+			}
+			// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
+			// Hold the lock through the debit, never across the Environment RPC.
+			var raw []byte
+			err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
+			if errors.Is(err, sql.ErrNoRows) {
+				return wake.ErrTargetGone
+			}
+			if err != nil {
+				return err
+			}
+			// PostgreSQL JSON extraction can reject escapes in unrelated fields.
+			var target struct {
+				Metadata struct {
+					DeletionTimestamp *string `json:"deletionTimestamp"`
+				} `json:"metadata"`
+			}
+			if err := json.Unmarshal(raw, &target); err != nil {
+				return err
+			}
+			if target.Metadata.DeletionTimestamp != nil {
+				return wake.ErrTargetGone
+			}
 		}
 		var now time.Time
 		if err := tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {

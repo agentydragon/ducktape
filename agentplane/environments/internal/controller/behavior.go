@@ -9,9 +9,7 @@ import (
 // sandboxRunning reports whether the controller runs the Sandbox: `spec.running` holds and the Sandbox is not
 // idle-suspended at the current wake generation.
 func sandboxRunning(s *sandboxapi.Sandbox) bool {
-	idle := s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByIdle &&
-		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
-	return s.Spec.Running && !idle
+	return s.Spec.Running && !s.IdleAtCurrentGeneration()
 }
 
 func sandboxOperatingMode(s *sandboxapi.Sandbox) sandboxapi.OperatingMode {

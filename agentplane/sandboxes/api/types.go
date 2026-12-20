@@ -279,6 +279,13 @@ type Sandbox struct {
 	Status            SandboxStatus `json:"status,omitempty"`
 }
 
+// IdleAtCurrentGeneration reports whether idle suspension still overrides
+// the run request. A wake advances the generation before status catches up.
+func (s *Sandbox) IdleAtCurrentGeneration() bool {
+	return s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByIdle &&
+		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
+}
+
 // StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
 func (s *Sandbox) StopRequested() bool {
