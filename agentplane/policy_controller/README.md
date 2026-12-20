@@ -178,6 +178,47 @@ WHERE (kind = 'PolicyBinding' AND (
           OR coalesce(json_array_length(object->'spec'->'roleSetRefs'), 0) = 0));
 ```
 
+### UID-only PolicyBindings
+
+After the Crossplane provider reconciles, check the stored bindings in the policy
+database. The query groups records by the provider's create key and counts each
+binding once per column, even when it references several sets.
+
+```sql
+WITH bindings AS (
+    SELECT EXISTS (
+               SELECT 1 FROM policy_create_key k
+               WHERE k.kind = p.kind AND k.record_uid = p.uid
+                 AND k.key LIKE 'crossplane-provider-agentplane/%'
+           ) AS crossplane,
+           p.object #> '{spec,subject,identity}' AS subject,
+           p.object #> '{spec,policySetRefs}' AS refs
+    FROM policy_object p WHERE p.kind = 'PolicyBinding'
+)
+SELECT crossplane, count(*) AS bindings,
+       count(*) FILTER (WHERE subject->>'name' <> '') AS named_subjects,
+       count(*) FILTER (WHERE EXISTS (
+           SELECT 1 FROM json_array_elements(refs) r WHERE r->>'name' <> ''
+       )) AS named_sets,
+       count(*) FILTER (WHERE
+           coalesce(subject->>'uid', '') IN ('', '00000000-0000-0000-0000-000000000000')
+           OR coalesce(json_array_length(refs), 0) = 0
+           OR EXISTS (
+               SELECT 1 FROM json_array_elements(refs) r
+               WHERE coalesce(r->>'uid', '') IN ('', '00000000-0000-0000-0000-000000000000')
+           )
+       ) AS missing_or_zero_pins
+FROM bindings GROUP BY crossplane ORDER BY crossplane;
+```
+
+For a catalog where all Crossplane declarations use `Always`, expect a nonempty
+`crossplane = true` group and zeros in the last three columns. Named
+`IfNotPresent` declarations may retain names. The other group includes older
+grants and may include ServiceAccount subjects without Identity pins. These
+counts check the stored shape only. Before removing any legacy name, verify
+that its UID still identifies the same live object; a mismatched pair currently
+grants nothing.
+
 ### Running the catalog without Kubernetes
 
 Omit `kubernetes` from the settings above. Keep `policy_namespace`
