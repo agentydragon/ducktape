@@ -18,6 +18,7 @@ import grpc
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
+from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import (
     APIResponse,
     Locator,
@@ -116,7 +117,9 @@ async def review_thread_browser(
         yield browser
 
 
-async def test_retained_volume_lifecycle_over_binary_connect(browser_app: BrowserApp, page: Page) -> None:
+async def test_retained_volume_lifecycle_over_binary_connect(
+    browser_app: BrowserApp, page: Page, sandbox: SandboxCluster
+) -> None:
     prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
 
     def check_binary(response: Response) -> None:
@@ -141,7 +144,23 @@ async def test_retained_volume_lifecycle_over_binary_connect(browser_app: Browse
         await row.get_by_role("button", name="Delete volume").click()
         async with page.expect_response(prefix + "DeleteVolume") as deleting:
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
-        check_binary(await deleting.value)
+        # The test API server adds PVC protection but runs no controller to release an unused claim.
+        result = await deleting.value
+        assert result.status == 503
+        assert (await result.json())["code"] == "unavailable"
+        retry = row.get_by_role("button", name="Retry deleting volume")
+        await expect(retry).to_be_visible()
+        core = k8s_client.CoreV1Api(sandbox.server.api)
+        (claim,) = (await core.list_namespaced_persistent_volume_claim(sandbox.namespace)).items
+        assert claim.metadata.deletion_timestamp is not None
+        assert claim.spec.storage_class_name == "test-storage"
+        claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
+        await core.replace_namespaced_persistent_volume_claim(claim.metadata.name, sandbox.namespace, claim)
+
+        await retry.click()
+        async with page.expect_response(prefix + "DeleteVolume") as retrying:
+            await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
+        check_binary(await retrying.value)
         await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
 
 
