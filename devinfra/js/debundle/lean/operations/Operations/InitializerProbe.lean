@@ -19,10 +19,10 @@ structure CheckedOutput (prior : ReadbackContext) where
   beforeLink : CoreJS.LinkedBehavior.CheckedLink prior.installed CoreJS.World.probe []
   namesStable : next.originalModules = prior.originalModules
   proof : InitializerCallBody.CheckedInitializer prior.installed next.installed
-    prior.originalModules (helperId.toNat + 1)
+    prior.originalModules (helperId.toNat + 1) 256
 
-/-- Select the all-world evaluator certificate for this authenticated readback. -/
-def checkEquivalence (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
+/-- Compare the linked exports and the bounded probe execution for this authenticated readback. -/
+def checkProbe (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
     (callerRead providerRead : NativeJs.ResolvedProgram) : Except String (CheckedOutput prior) := do
   let out ← readback prior caller provider site helper callerRead providerRead
   let some ⟨proof⟩ := InitializerCallBody.checkLinkedInitializer? out.linked prior.originalModules

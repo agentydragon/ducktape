@@ -163,8 +163,8 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
-			PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: testSetUID}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: testUID}},
+			PolicySetRefs: []policyapi.SetReference{{UID: testSetUID}},
 		},
 	})
 
@@ -201,8 +201,8 @@ func indexFor(t *testing.T, selectors ...policyapi.EnvironmentSelector) *reader.
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
-			PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: testSetUID}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: testUID}},
+			PolicySetRefs: []policyapi.SetReference{{UID: testSetUID}},
 		},
 	})
 	if got := index.Resolve([]string{"test-set"}); len(got.Refused) > 0 || got.Rules() != 1 {

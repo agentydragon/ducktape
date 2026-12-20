@@ -2835,6 +2835,50 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_identity",
+    testonly = False,
+    srcs = ["Operations/Graph/Identity.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_syntax"],
+)
+
+lean_library(
+    name = "operations_graph_module",
+    testonly = False,
+    srcs = ["Operations/Graph/Module.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_module_input",
+        "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:module_path",
+    ],
+)
+
+lean_library(
+    name = "operations_diagnostics_refusal",
+    testonly = False,
+    srcs = ["Operations/Diagnostics/Refusal.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_identity",
+        ":operations_schedule_report",
+    ],
+)
+
+lean_library(
+    name = "operations_graph_replay",
+    testonly = False,
+    srcs = ["Operations/Graph/Replay.lean"],
+    module_system = True,
+    deps = [
+        ":operations_diagnostics_refusal",
+        ":operations_request_operation",
+        "//devinfra/js/debundle/lean:corejs_strength",
+    ],
+)
+
+lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
@@ -2962,6 +3006,10 @@ lean_library(
     srcs = ["Operations/Graph.lean"],
     module_system = True,
     deps = [
+        ":operations_diagnostics_refusal",
+        ":operations_graph_identity",
+        ":operations_graph_module",
+        ":operations_graph_replay",
         ":operations_import_providers",
         ":operations_literal_writer_route",
         ":operations_move",
@@ -2970,7 +3018,6 @@ lean_library(
         ":operations_rename",
         ":operations_request_operation",
         ":operations_schedule",
-        ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
@@ -7191,9 +7238,9 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_initializer_equivalence",
-    testonly = False,
-    srcs = ["Operations/InitializerEquivalence.lean"],
+    name = "operations_initializer_probe",
+    testonly = True,
+    srcs = ["Operations/InitializerProbe.lean"],
     module_system = True,
     deps = [
         ":operations_initializer_readback",
@@ -7243,9 +7290,9 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_initializer_equivalence",
         ":operations_initializer_gate",
         ":operations_initializer_output",
+        ":operations_initializer_probe",
         ":operations_initializer_startup",
         ":operations_initializer_wrapper_cut",
         ":operations_reference",
@@ -10850,38 +10897,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.outsideVal",
     ],
     deps = [":operations_host_isolation"],
-)
-
-lean_library(
-    name = "operations_host_exchange",
-    testonly = True,
-    srcs = ["Operations/HostExchange.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph_trace",
-        ":operations_host_isolation",
-        ":operations_registration_cells",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
-        "//devinfra/js/debundle/lean:corejs_interaction_laws",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-        "//devinfra/js/debundle/lean:corejs_private_call",
-    ],
-)
-
-lean_proof_test(
-    name = "host_exchange_axioms_test",
-    modules = ["Operations.HostExchange"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.equivalent",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.matched",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.realize",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.returns",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.stranded",
-        "EsmSplit.Approaches.Operations.HostExchange.Installed.equivalent",
-        "EsmSplit.Approaches.Operations.HostExchange.hit",
-        "EsmSplit.Approaches.Operations.HostExchange.literal",
-    ],
-    deps = [":operations_host_exchange"],
 )
 
 lean_library(

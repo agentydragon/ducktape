@@ -827,7 +827,7 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: binding, Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: string(c.Identity.UID)}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})

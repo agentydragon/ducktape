@@ -18,6 +18,7 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
@@ -30,10 +31,12 @@ type IdentityReader interface {
 type Peers struct {
 	Environment environmentpb.EnvironmentServiceClient
 	Dispatcher  dispatcherpb.SessionDispatcherClient
+	Threads     threadspb.ThreadServiceClient
+	History     historypb.HistoryServiceClient
+	Identities  IdentityReader
+
 	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
 	Observations readspb.GitHubObservationsClient
-	History      historypb.HistoryServiceClient
-	Identities   IdentityReader
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
@@ -41,6 +44,7 @@ type ServicePeerRequirements struct {
 	CallerOnly  bool
 	Environment bool
 	Dispatcher  bool
+	Threads     bool
 	History     bool
 	Identities  bool
 }
@@ -78,7 +82,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.CallerIdentity:
 		return true
 	case executionprofile.ActionService:
-		return !needs.CallerOnly && (!needs.Environment || e.service.Environment != nil) &&
+		return !needs.CallerOnly && !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
 			(!needs.History || e.service.History != nil) &&
 			(!needs.Identities || e.service.Identities != nil)

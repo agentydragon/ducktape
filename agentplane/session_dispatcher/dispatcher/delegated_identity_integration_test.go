@@ -188,8 +188,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	bind := func() {
 		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
-			PolicySetRefs: []policyapi.SetReference{{Name: "sessions", UID: sessionPolicySetUID}},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: otherIdentity.GetUid()}},
+			PolicySetRefs: []policyapi.SetReference{{UID: sessionPolicySetUID}},
 		}})
 	}
 	bind()
@@ -244,8 +244,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}}}}},
 	})
 	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"}, Spec: policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
-		PolicySetRefs: []policyapi.SetReference{{Name: "delegated-bind-session", UID: bindSessionPolicySetUID}},
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{UID: otherIdentity.GetUid()}},
+		PolicySetRefs: []policyapi.SetReference{{UID: bindSessionPolicySetUID}},
 	}})
 	createdID := uuid.NewString()
 	createAsOther := nativeCreateRequest(createdID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
