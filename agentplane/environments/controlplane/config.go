@@ -27,6 +27,17 @@ const (
 type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
+	api         chan serving.API
+}
+
+// EnvironmentAPI is the management and lifecycle surface of the embedded controller.
+type EnvironmentAPI = serving.API
+
+// ShareAPI publishes the handlers once during manager construction. A buffered
+// slot lets either startup path fail without blocking the other on shutdown.
+func (c *Config) ShareAPI() <-chan EnvironmentAPI {
+	c.api = make(chan serving.API, 1)
+	return c.api
 }
 
 // LoadConfig reads the Environments settings and database secret.
