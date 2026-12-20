@@ -14,4 +14,6 @@ go_library(
 go_binary(
     name = "recordmove",
     embed = [":recordmove_lib"],
+    pure = "on",
+    visibility = ["//agentplane/session_dispatcher:__pkg__"],
 )

@@ -49,6 +49,7 @@ go_test(
         "prepare_integration_test.go",
         "reader_integration_test.go",
         "records_integration_test.go",
+        "rehearsal_integration_test.go",
         "store_integration_test.go",
         "templates_integration_test.go",
         "volumes_integration_test.go",

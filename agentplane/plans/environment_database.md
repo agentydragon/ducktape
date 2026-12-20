@@ -18,12 +18,16 @@ agentplane_dispatcher_provider. Notifications are hints, not change capture.
 
 ## Handoff gates
 
-Use //agentplane/environments/recordmove with the two service secrets injected
+Run `/usr/local/bin/recordmove` in one updated Sessions container before
+removing its old database credential. The two service secrets are injected
 as AGENTPLANE_ENVIRONMENTS_DATABASE_URL and AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL.
 Verify both endpoints belong to the intended cluster. Never supply URLs on argv.
 
-1. Restore both backups to an isolated cluster and rehearse with competing writers,
-   a connected watch, and an active Runtime. Verify all Sessions replicas run the
+1. Rehearse with competing writers, a connected watch, and an active Runtime.
+   Where backups are enabled, restore both databases in isolation first. For
+   staging with backups intentionally disabled, use the isolated synthetic
+   restore test (TestRestoreAndMove) and retain the fenced source. It cannot
+   recover later writes to Sessions. Verify all Sessions replicas run the
    publication-aware binary, no standalone or shadow consumers remain, and the
    controller Lease has one holder. Freeze deployments and schema changes.
 2. Run `-phase prepare -timeout 5m`, then repeat `-phase copy -timeout 5m` under
