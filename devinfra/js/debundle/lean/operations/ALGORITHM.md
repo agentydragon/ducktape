@@ -1749,6 +1749,19 @@ throw or stop ends the comparison at its own visible snapshot. The
 [certificate test](Operations/ReachedFieldsTest.lean) covers both
 `const` and `var`, with and without the intervening declaration.
 
+If the reader is already first in both orders, run it once and
+apply the same two-region check in the resulting store. For example,
+`class Reader { make() { return new Item(); } }` captures `Item`.
+An intervening effect must have no access to either class before
+`Item` can move across it. Constructing a reader and invoking its
+method early would fail this check.
+
+An independent record such as `const empty = {};` can cross
+[a class with computed keys](symbol_keys_test.mjs) using the ordinary
+private window. Check the record's allocation and publication, then
+check that the prefix and class cannot reach its region. The computed
+keys and static fields still execute in their original order.
+
 For `var MIN = Math.min` crossing the prologue, first
 [scan writes](../EsmSplit/CoreJS/HostWriteFilter.lean) to the promised
 bindings and properties, including aliases identified by their linked

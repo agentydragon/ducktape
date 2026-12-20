@@ -408,7 +408,7 @@ private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : 
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
   let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first <|>
-    MachineDeclaration.function? ready first
+    MachineDeclaration.function? ready first <|> MachineObject.check? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
@@ -632,10 +632,41 @@ private theorem pairFrame {a b u : LinkedUnit} (ok : respects a b u) (n : Nat) (
   rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
   exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
 
+/-- Execute a shared declaration that closes over the pivot. A peer
+cannot observe the pivot indirectly through this captured binding. -/
+private def held? (work : Prepared p q) (ps : List HostPromise) :
+    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun xs ys => do
+  let a :: tail := xs | none
+  let some b := tail.getLast? | none
+  let peers := tail.dropLast
+  guard (!peers.isEmpty)
+  let ⟨left⟩ ← (MachineExchange.checkOrdered (a :: (peers ++ [b])) xs).toOption
+  let ⟨right⟩ ← (MachineExchange.checkOrdered (a :: b :: peers) ys).toOption
+  let first ← declaration? work ps work.pair.before.ready a
+  let second ← declaration? work ps first.next b
+  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsidePair a b) ∧
+    peers.all (respects a b) ∧ first.next.region = 0)) | none
+  return ⟨max first.ticks second.ticks,⟨by
+    intro w hw d n enough
+    rw [← left.runs w n, ← right.runs w n]
+    have start := first.step w hw d (n+2) (by omega)
+    have next := second.step w hw d (n+2) (by omega)
+    change step (n+2) a _ = _ at start
+    change step (n+2) b _ = _ at next
+    simp only [cons _ a, cons _ b, M.bind_apply, start, next]
+    refine framedWindow (G := fun g => g ≠ a.id+1) peers (second.localStep w hw _) next ?_
+      (accessOk_sound ok.1) ?_ ok.2.2 (fun u mem => pairFrame (List.all_eq_true.mp ok.2.1 u mem) n w)
+    · refine ⟨?_,fun _ _ impossible => impossible⟩
+      intro node allowed
+      simp only [outsidePair,Bool.and_eq_true,bne_iff_ne] at allowed
+      exact allowed.2
+    · constructor <;> simp [linkState]⟩⟩
+
 /-- Move the first closure before the call, then gather the second
 across the call and every intervening statement in the resulting state. -/
 def captured? (work : Prepared p q) (ps : List HostPromise) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+  if let some hit := held? work ps then return hit
   let call :: a :: tail := work.left | none
   guard (a.stmt matches .decl _ _ (.func _))
   let some b := tail.getLast? | none

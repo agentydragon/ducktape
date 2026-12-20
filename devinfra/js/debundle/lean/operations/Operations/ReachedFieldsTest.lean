@@ -181,6 +181,14 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 public def main : IO Unit := do
+  insertion ("class Reader { make() { return new Item(); } } " ++
+    "!(function () { globalThis.seen = 'prologue'; })(); class Item { value = 17; } " ++
+    "export { Reader, Item };") [0,2]
+  insertion ("const reader = n => helper(n); !(function () { globalThis.seen = 'prologue'; })(); " ++
+    "const helper = n => n + 7; export { reader, helper };") [0,2]
+  insertion ("const names = ['alpha', 'beta']; const prefix = 'item'; class Catalog { " ++
+    "static [prefix + 'Count'] = names.length; *[Symbol.iterator]() { yield names; } } " ++
+    "const empty = {}; export { Catalog, empty, names };") [0,3]
   insertion ("report(0); const left = { label: 'start' }; const right = { label: 'end' }; " ++
     "const unused = 0; const chosen = [[left.label, right.label]]; export { chosen };") [1,2,4]
   insertion ("var small = 's'; const large = 'l'; report('sizes'); " ++
