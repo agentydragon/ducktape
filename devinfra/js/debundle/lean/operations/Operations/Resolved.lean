@@ -124,13 +124,8 @@ def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : 
 
 /-- Resolve names to graph paths once, before checking any move. -/
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
-    (excluded : List ChunkOwner) : Except String (List Step) := do
+    : Except String (List Step) := do
   let mut result := #[]
-  for excludedOwner in excluded do
-    unless chunks.any fun chunkPlacement =>
-        chunkPlacement.chunk == excludedOwner.chunk &&
-          chunkPlacement.placement.ownership.owners.contains excludedOwner.owner do
-      throw s!"excluded owner {excludedOwner.chunk}::{excludedOwner.owner} is not in any resolved import order"
   for chunkPlacement in chunks do
     let chunk := chunkPlacement.chunk
     let file := chunkPlacement.file
@@ -166,7 +161,6 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
     let imports ← requests.mapM (importPath chunk file chunkModules)
     let mut moves := #[]
     for owner in placement.ownership.owners do
-      if excluded.contains { chunk, owner } then continue
       let some entries := placement.imports.lookup owner
         | throw s!"{chunk}::{owner}: missing imports; write [] for no requests"
       let order ← entries.mapM (importPath chunk file chunkModules)
@@ -180,17 +174,11 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : Li
     result := result.push ({ moves := moves.toList, imports := [(file, imports)] } : Step)
   return result.toList
 
-/-- What the operation log has done with owners that did not move: `(chunk ID, owner)`
-pairs, with the refusal reason for `refused`. -/
-structure Progress where
-  excluded : List ChunkOwner := []
-  refused : List (ChunkOwner × String) := []
-
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,
 the declaring unit and where its owner stands. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
-def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progress)
+def explain (chunks : List ChunkPlacement) (moves : List Move)
     (edges : List BackEdge) : Except String (List DependencyRow × List String) := do
   let mut rows := #[]
   let mut sentences : Array (String × Array String) := #[]
@@ -203,12 +191,7 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
       throw s!"chunk {chunk}: no unit {declaring.toNat}"
     let readable := placement.members[declaring.toNat]?.bind (·.lookup edge.binding)
     let standing : Standing := match unit.owner with
-      | some owner =>
-        if progress.excluded.contains { chunk, owner } then .excluded owner
-        else match progress.refused.lookup ({ chunk, owner } : ChunkOwner) with
-          | some reason => .refused owner reason
-          -- An owner that reads a later one moves in the same step, so every other owner has moved.
-          | none => .owned owner
+      | some owner => .owned owner
       | none => .unclaimed
     for (reader, readers) in edge.readers do
       let move := moves.find? (·.operation.target == reader)
@@ -233,10 +216,10 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
 
 /-- `refusal` with its back edges explained (`explain`): the sentences lead
 its reason, which keeps the checker's own wording after them. -/
-def Progress.explainRefusal (progress : Progress) (chunks : List ChunkPlacement) (moves : List Move)
+def explainRefusal (chunks : List ChunkPlacement) (moves : List Move)
     (refusal : Refusal) : Except String Refusal := do
   if refusal.backEdges.isEmpty then return refusal
-  let (rows, sentences) ← explain chunks moves progress refusal.backEdges
+  let (rows, sentences) ← explain chunks moves refusal.backEdges
   if rows.isEmpty then return refusal
   return { refusal with
     reason := s!"{". ".intercalate sentences} (checker: {refusal.reason})"

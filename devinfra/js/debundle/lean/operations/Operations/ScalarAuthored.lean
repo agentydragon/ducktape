@@ -58,7 +58,7 @@ structure Handoff (f : Frozen) where
   parsed : inputs f = .ok (input, spec)
   origin : SelectorResolution.WithOrigins input entry spec
   steps : List Resolved.Step
-  converted : Resolved.steps input [origin.checked.chunk] [] [] = .ok steps
+  converted : Resolved.steps input [origin.checked.chunk] [] = .ok steps
   inventory : SelectorResolution.executable input entry = [0, 1, 2, 3]
   remaining : origin.checked.remaining = [3]
   owners : (List.range 4).map (SelectorResolution.row origin.checked.chunk) = slots
@@ -89,7 +89,7 @@ def resolve (f : Frozen) : Except String (Handoff f) := do
       | throw "wrong selector owners"
     let .isTrue names := (inferInstance : Decidable ((SelectorResolution.placedMembers chunk).Perm spelling))
       | throw "wrong source or readable spelling"
-    match converted : Resolved.steps input [chunk] [] [] with
+    match converted : Resolved.steps input [chunk] [] with
     | .error why => throw why
     | .ok steps =>
       let ⟨batch⟩ ← checkBatch (Resolved.Step.batch steps)

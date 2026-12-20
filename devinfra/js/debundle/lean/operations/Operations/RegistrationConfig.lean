@@ -178,8 +178,8 @@ structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option
   registration : ∃ v : Checked plan.names.state config,
     v.Output actual ∧ v.Registered plan.names.state.layout.installed
 
-theorem selected {sources excluded attempts failed tree actual index keepGoing expected}
-    (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
+theorem selected {sources tree actual index keepGoing expected}
+    (staged : Staged (input := input) sources run plan tree actual)
     (full : input.standIns = [])
     (pinned : expected = if keepGoing then some (acceptedIds index run plan) else none)
     (matched : MatchedStartup plan.names.state.promises plan.names.state.installed

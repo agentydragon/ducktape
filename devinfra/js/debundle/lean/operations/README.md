@@ -1647,14 +1647,12 @@ A refusal caused by such a read (the chunk would gain an export) carries
 | `readerUnits`                                | its units that read it                                                     |
 | `binding`, `readable`                        | source spelling; the authored member name, when the declaring unit has one |
 | `chunk`, `module`, `declaringUnit`           | where the binding stays: chunk ID, module path and unit ordinal            |
-| `status`, `owner`, `ownerRefusal`            | why it stays (below)                                                       |
+| `status`, `owner`                            | why it stays (below)                                                       |
 
-| `status`    | The declaring unit                                                                      |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `unclaimed` | has no owner: a spec gap                                                                |
-| `refused`   | belongs to an `owner` whose move was refused (`ownerRefusal`): a `--keep-going` cascade |
-| `excluded`  | belongs to an `owner` left in the chunk by `--exclude`                                  |
-| `owned`     | belongs to an `owner` already in the checked layout                                     |
+| `status`    | The declaring unit                                  |
+| ----------- | --------------------------------------------------- |
+| `unclaimed` | has no owner: a spec gap                            |
+| `owned`     | belongs to an `owner` already in the checked layout |
 
 `reason` starts with one sentence per reading owner, then the checker's own
 message in parentheses. Rows without a resolved chunk (request files) carry
@@ -1662,8 +1660,7 @@ only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
 this is diagnostics: it is computed after the refusal and never changes it.
 
 Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
-for a spec gap, `dependency-refused` when the declaring owner's move failed,
-`excluded-dependency` or `owned-dependency` for those standings, and `direct`
+for a spec gap, `owned-dependency` for a selected provider, and `direct`
 when no dependency row explains the refusal. The schedule evidence is reported
 separately when a linked-schedule check also refused.
 

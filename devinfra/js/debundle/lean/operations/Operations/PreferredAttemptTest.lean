@@ -61,7 +61,7 @@ public def main : IO Unit := do
       if reversed then #[.chunk "side", .module "b", .module "a"]
       else #[.chunk "side", .module "a", .module "b"]
     let main ← resolve entry "main" #[pin "b", pin "a"] (some row)
-    let steps ← IO.ofExcept (Resolved.steps input [main, importer] [⟨"side",side⟩, ⟨"dep",dep⟩] [])
+    let steps ← IO.ofExcept (Resolved.steps input [main, importer] [⟨"side",side⟩, ⟨"dep",dep⟩])
     unless (steps.flatMap (·.moves)).all (fun m => m.operation.importOrder.order.isEmpty) do
       throw (IO.userError "missing explicit empty owner row")
     match execute current [] false steps with

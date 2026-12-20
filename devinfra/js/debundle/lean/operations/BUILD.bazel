@@ -7307,10 +7307,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorCoverage.check",
         "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.required",
-        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.strict",
-        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.skipped",
-        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.record",
-        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.advance",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.once",
     ],
     deps = [":operations_selector_coverage"],
 )
@@ -7343,7 +7340,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorReadback.Decided.exact",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
-        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.noLeak",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.liveCell",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.injective",
     ],

@@ -585,7 +585,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let chunks := authored.map (·.chunk)
-  let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules [])
+  let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules)
   let index := Receipt.index steps
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -605,10 +605,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | none => RenameFacts.ofNodes file.nodes
   let publish {mode : Bool}
       (run : SelectorReadback.Selection init existing mode)
-      (failed : SelectorCoverage.Refusals run)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     let names := plan.names
-    let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored [] resolved run failed)
+    let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
       (SelectorReadback.operations mode run.steps.toList) names.state)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
@@ -630,7 +629,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
       (fun tree actual => SelectorRealization.RequestsMatch chunks chunkModules tree ∧
-        SelectorRealization.Staged authored [] resolved run failed plan tree actual ∧
+        SelectorRealization.Staged authored run plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index false guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
@@ -647,13 +646,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           obtain ⟨v, shared⟩ := report.registered config selected
           exact RegistrationConfig.selected (keepGoing := false) staged full pinned (report.matched certified) v (shared route)⟩, verified⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
-    ({ refused } : Resolved.Progress).explainRefusal chunks resolved why
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let why ← explain [] r.refusal
+      let why ← Resolved.explainRefusal chunks resolved r.refusal
       return .error { r with refusal := why }
   let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps))
   if let .error _ := result then
@@ -671,7 +668,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let renameChecks := (names.kept.toList.zipIdx (index.size + 1)).map fun (r, n) =>
     ({ ids := [n], request := .rename r.operation } : Receipt.Check)
   report.set { history with checks := checks ++ renameChecks, renames := names.kept.toList }
-  return ← publish run (SelectorCoverage.noneRefused run) plan (numberLevels (checks.map (·.ids.head!)) found)
+  return ← publish run plan (numberLevels (checks.map (·.ids.head!)) found)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
