@@ -28,12 +28,36 @@ file baselines. Actions checks the account before and after the read and recheck
 push receipt before displaying the comparison. A GitHub App installation can see a different
 set of repositories, so it cannot stand in for the operator.
 
+### Advisory refreshes after GitHub writes
+
+After a successful GitHub MCP write, Actions can [nudge](api/reads.proto) an existing
+branch or pull request watch. Branch and file writes target the named branch. PR updates
+and merges target the PR. Conversation comments, reviews and inline replies target the
+corresponding PR feedback list. The [sender](../action_service/cmd/github_hints.go) uses
+explicit targets from known GitHub contracts and skips writes without a usable target.
+
+Only the Actions service SVID can send a hint. It contains a repository and target,
+never a result, token or proposed observation. Observer advances a matching refresh
+deadline and wakes followers. The worker checks access and reads GitHub as usual.
+Already due or in-flight work, failure backoff and API budget waits take precedence.
+Actions drops hints when its sender is busy; it never waits for delivery or retries
+the write. Webhooks and periodic repair still cover missed changes.
+
+### Deferred: service-backed Action executors
+
+If more integrations need durable background work, consider letting GitHub Observer
+implement GitHub Actions and their previews. Actions would still own the catalog,
+caller authorization, policy decisions, approvals and audit history. A GitHub executor
+could resolve targets, present a diff, enforce an approved branch head, recover ambiguous
+writes and schedule refreshes locally.
+
+Revisit with one Action such as `push_files` before defining a shared protocol. Work out
+which preview facts bind approval, how to preserve the linked account, how Actions can
+inspect typed policy evidence and when an interrupted write is safe to retry. Opaque
+preparation tokens alone cannot answer those questions. Execution stays in Actions for now.
+
 ### TODO: Further Actions integration
 
-- [ ] After a successful mutation, have Actions send a best-effort refresh hint to Observer with
-      the repository, affected ref or PR and returned SHA when available. Coalesce duplicates,
-      verify against GitHub, and keep webhook and periodic repair paths for lost or reordered hints.
-      Hint delivery failures must never retry a mutation or change the Action result.
 - [ ] Define account-scoped delegation before serving private previews remotely. Cover account
       changes and revocation, and isolate caches and request budgets by credential scope.
 

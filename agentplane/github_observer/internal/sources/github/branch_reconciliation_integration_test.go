@@ -226,3 +226,46 @@ func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 		t.Fatalf("got %d entries after losing access, want the baseline only", len(entries))
 	}
 }
+
+func TestNudgeRefreshesOnlyWatchedBranchWithoutPublishingTheHint(t *testing.T) {
+	h := newHarness(t)
+	sub := h.follow(githubmodel.Source{Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"}, Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}}})
+	claim := h.claim()
+	h.reconcileAll(claim)
+	h.requireNoneDue(claim)
+	nudge := func(branch string) {
+		t.Helper()
+		if err := h.provider.state.Nudge(t.Context(), fixture.AppID, "OWNER/repo", "branch", branch, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nudge("other")
+	h.requireNoneDue(claim)
+	h.world.update(func(w *world) { w.head = nextSHA })
+	nudge("devel")
+	nudge("devel")
+	requireEqual(t, len(h.entries()), 1)
+	h.reconcileAll(claim)
+	entries := h.entries()
+	requireEqual(t, len(entries), 2)
+	requireEqual(t, entries[1].SubscriptionIDs, sortedIDs(sub.ID))
+	h.requireNoneDue(claim)
+}
+
+func TestConversationNudgeRefreshesOnlySelectedFeedback(t *testing.T) {
+	h := newHarness(t)
+	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReviewComment}))
+	h.commentList(conversationPath)
+	h.commentList(inlinePath)
+	claim := h.claim()
+	h.reconcileAll(claim)
+	h.requireNoneDue(claim)
+	h.commentList(conversationPath, commentVersion(123, "new", time.Now().UTC().Add(time.Second)))
+	if err := h.provider.state.Nudge(t.Context(), fixture.AppID, baseRepositoryName, "pull_request", "7", "issue_comment"); err != nil {
+		t.Fatal(err)
+	}
+	h.reconcileAll(claim)
+	requireEqual(t, h.fake.Count(conversationPath), 2)
+	requireEqual(t, h.fake.Count(inlinePath), 1)
+	requireEqual(t, len(h.entries()), 1)
+}

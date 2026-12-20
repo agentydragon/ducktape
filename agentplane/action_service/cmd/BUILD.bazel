@@ -6,6 +6,7 @@ go_library(
     name = "main_lib",
     srcs = [
         "config.go",
+        "github_hints.go",
         "main.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/cmd",

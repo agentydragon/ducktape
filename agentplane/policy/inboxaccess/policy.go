@@ -36,7 +36,7 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	}
 	for _, target := range rule.Targets.Sandboxes {
 		if !target.Valid() {
-			return Rule{}, errors.New("Sandbox target requires a UID or legacy name")
+			return Rule{}, errors.New("Sandbox target requires a UID")
 		}
 	}
 	return Rule{Targets: *rule.Targets}, nil

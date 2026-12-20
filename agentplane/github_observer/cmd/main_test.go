@@ -288,20 +288,23 @@ func TestOnlyConfiguredGitHubServesTheSignedWebhookBesideGRPC(t *testing.T) {
 	}
 }
 
-func TestOnlyActionsCanRequestVisibility(t *testing.T) {
+func TestOnlyActionsCanRequestVisibilityOrNudge(t *testing.T) {
 	service := start(t, nil)
 	defer service.stop()
 	// A malformed target distinguishes reaching the handler from rejection by
 	// the admission interceptor without contacting GitHub.
 	for caller, conn := range service.callers {
 		_, err := readspb.NewGitHubReadsClient(conn).GetRepositoryVisibility(t.Context(), &readspb.Repository{}, grpc.WaitForReady(true))
-		code := status.Code(err)
-		if caller == "actions" {
-			if code != codes.InvalidArgument {
-				t.Errorf("Actions did not reach handler: %v", err)
+		_, hintErr := readspb.NewGitHubHintsClient(conn).Nudge(t.Context(), &readspb.RefreshHint{})
+		for _, err := range []error{err, hintErr} {
+			code := status.Code(err)
+			if caller == "actions" {
+				if code != codes.InvalidArgument {
+					t.Errorf("Actions did not reach handler: %v", err)
+				}
+			} else if code != codes.Unauthenticated && code != codes.PermissionDenied {
+				t.Errorf("caller %q: expected rejection, got %v", caller, err)
 			}
-		} else if code != codes.Unauthenticated && code != codes.PermissionDenied {
-			t.Errorf("caller %q: expected rejection, got %v", caller, err)
 		}
 	}
 }

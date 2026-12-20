@@ -71,3 +71,21 @@ message Review {
   string state = 3;
   string commit_sha = 4;
 }
+// Best effort only. A hint carries no observation, credentials or authority to
+// create a watch. Success does not imply the target exists or was refreshed.
+service GitHubHints {
+  rpc Nudge(RefreshHint) returns (NudgeResponse) {}
+}
+
+message RefreshHint {
+  Repository repository = 1;
+  oneof target {
+    string branch = 2;
+    int64 pull_request = 3;
+    int64 conversation = 4;
+    int64 reviews = 5;
+    int64 inline_comments = 6;
+  }
+}
+
+message NudgeResponse {}
