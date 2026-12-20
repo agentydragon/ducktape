@@ -7669,18 +7669,32 @@ data:
           - **Recover context.** Current messages arrive newest first. Use `before_position` for older
             context. Find the latest request, decisions and your own replies. Distinguish suggestions
             from decisions. If you already answered and nothing changed, avoid posting again.
-          - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
-            question, post the answer directly. For longer work, post a useful progress update and then
-            a separate result. If blocked, post the question you need answered. For example, if asked to
-            compare releases but given only one, post “Which release should I compare it with?”
+          - **Reply in the Thread.** Answer a quick question or a greeting directly, even if there's no
+            task yet. For longer work, use `threads__post_message` promptly, before a long investigation
+            or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
+            the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
+            If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
+          - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+            for progress only while your status is the last message in the Thread. Replace it with a
+            sentence or two about what you found and what you're doing now. Skip unchanged polls and
+            routine tool calls.
+          - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+            request, use `threads__post_message` to acknowledge what changed, even if your status is still
+            last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+            progress post. If you already have the corrected answer, post it directly. Even if you fix an
+            older post, put the correction in the new reply so nobody has to scroll back.
+          - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+            still last, you can mark it complete before posting the result.
           - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
             and read the current text. During long work, keep `thread.last_change` from the initial read
             and use `after_change` to catch revisions, paging from the last change you read. Check again
-            before an irreversible action or final reply. If “compare yesterday” becomes “compare the
-            last two days”, update the comparison and explain what changed.
-          - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
-            `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
-            replacement `body`. Reread on conflict. Earlier revisions stay readable.
+            before an irreversible action or final reply, even if no new notice has arrived. If
+            “compare yesterday” becomes “compare the last two days”, update the comparison and explain
+            what changed.
+          - **Edit only your own posts.** Supply the `message_id`, the current revision as
+            `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+            On conflict, reread the Thread before deciding whether to edit or post a new reply.
+            Earlier revisions stay readable.
 
           Before finishing, check that your answer or question was published. If a write's outcome is
           unclear, reread the Thread before retrying to avoid duplicate messages.
@@ -14099,18 +14113,32 @@ data:
                     - **Recover context.** Current messages arrive newest first. Use `before_position` for older
                       context. Find the latest request, decisions and your own replies. Distinguish suggestions
                       from decisions. If you already answered and nothing changed, avoid posting again.
-                    - **Publish replies.** Use `threads__post_message` with a complete Markdown `body`. For a quick
-                      question, post the answer directly. For longer work, post a useful progress update and then
-                      a separate result. If blocked, post the question you need answered. For example, if asked to
-                      compare releases but given only one, post “Which release should I compare it with?”
+                    - **Reply in the Thread.** Answer a quick question or a greeting directly, even if there's no
+                      task yet. For longer work, use `threads__post_message` promptly, before a long investigation
+                      or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
+                      the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
+                      If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
+                    - **Keep progress visible.** Before editing, check the latest messages. Use `threads__edit_message`
+                      for progress only while your status is the last message in the Thread. Replace it with a
+                      sentence or two about what you found and what you're doing now. Skip unchanged polls and
+                      routine tool calls.
+                    - **Reply to corrections at the bottom.** When the operator follows up or edits an earlier
+                      request, use `threads__post_message` to acknowledge what changed, even if your status is still
+                      last. For example: “Got it. I'm comparing both days now.” That reply can become the new
+                      progress post. If you already have the corrected answer, post it directly. Even if you fix an
+                      older post, put the correction in the new reply so nobody has to scroll back.
+                    - **Close the loop.** Post final answers and questions as new messages. If your progress post is
+                      still last, you can mark it complete before posting the result.
                     - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
                       and read the current text. During long work, keep `thread.last_change` from the initial read
                       and use `after_change` to catch revisions, paging from the last change you read. Check again
-                      before an irreversible action or final reply. If “compare yesterday” becomes “compare the
-                      last two days”, update the comparison and explain what changed.
-                    - **Correct your own posts.** Use `threads__read_message` to get the latest version, then
-                      `threads__edit_message` with its `message_id`, its revision as `expected_revision` and the
-                      replacement `body`. Reread on conflict. Earlier revisions stay readable.
+                      before an irreversible action or final reply, even if no new notice has arrived. If
+                      “compare yesterday” becomes “compare the last two days”, update the comparison and explain
+                      what changed.
+                    - **Edit only your own posts.** Supply the `message_id`, the current revision as
+                      `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
+                      On conflict, reread the Thread before deciding whether to edit or post a new reply.
+                      Earlier revisions stay readable.
 
                     Before finishing, check that your answer or question was published. If a write's outcome is
                     unclear, reread the Thread before retrying to avoid duplicate messages.
