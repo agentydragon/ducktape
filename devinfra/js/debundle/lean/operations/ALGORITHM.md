@@ -2356,6 +2356,12 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+The [custom move](../CustomMoveExample.lean) swaps two Boolean expression
+statements even though the generic syntax test refuses the inversion.
+[Linked scopes](../EsmSplit/CoreJS/SplitScopes.lean) give both statements
+their original IDs in the requested order. The machine proof compares
+every budget, including exhaustion, then applies the same job drain.
+
 The [guarantee audit](../debug/guarantee_audit/README.md) compares
 machine runs. A missing import and an infinite loop agree on normal
 results and user throws. Only the import reaches a stop. A missing

@@ -1405,16 +1405,26 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_split_scopes",
+    srcs = ["EsmSplit/CoreJS/SplitScopes.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_key_lookup",
+        ":corejs_link_allocation",
+        ":corejs_scope_kernel",
+        ":corejs_split_footprints",
+    ],
+)
+
+lean_library(
     name = "corejs_split",
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
     deps = [
         ":corejs_captured_run",
         ":corejs_eval_fuel",
-        ":corejs_key_lookup",
-        ":corejs_link_allocation",
         ":corejs_scope",
-        ":corejs_split_footprints",
+        ":corejs_split_scopes",
     ],
 )
 
@@ -7658,7 +7668,11 @@ lean_library(
     srcs = ["CustomMoveExample.lean"],
     module_system = True,
     visibility = ["//visibility:private"],
-    deps = [":corejs_move"],
+    deps = [
+        ":corejs_fragment",
+        ":corejs_machine",
+        ":corejs_split_scopes",
+    ],
 )
 
 lean_proof_test(
