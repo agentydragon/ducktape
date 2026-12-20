@@ -187,22 +187,22 @@ open CoreJS.LinkedBehavior.JobObservation
 /-- Compare abrupt exits of a linked statement and its replay after a
 private allocation. The frame propagates the initial checkpoint roots
 through the call, including all newly queued work. -/
-theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
-    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
+theorem observeEffect {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {id : Nat} {effect : M w Flow}
+    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (id+1))
     (frame : ReachFrame G r R [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
+      effect)
     (heap : Array Obj) (cells : Array Binding)
     (initial : CheckpointRoots A s) (exit : Exit) (obs : Snapshot w) :
-    let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
+    let run := inRegion id effect
     Observes (Res.abruptAs (run s)) exit obs ↔
       Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
-  have access := closed.withRegion (u.id+1)
+  have access := closed.withRegion (id+1)
   have graph := frame.accessible _ access active
   have roots := frame.checkpoint _ access active ⟨initial.queued, initial.errors⟩
   have atRow := frame.framesAt _ access active
   dsimp only
   rw [atRow.inRegion_replace, inRegion_result]
-  cases h : Machine.execStmt (n+2) u.env u.stmt {s with region := u.id+1} with
+  cases h : effect {s with region := id+1} with
   | throw v t =>
     rw [h] at graph roots
     have same := (visibleAway ⟨away.region,fun _ _ h => h⟩ graph.2 roots heap cells).snapshot_eq graph.1
@@ -213,6 +213,17 @@ theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pro
       (show SafeVal A .undef by simp [SafeVal, Val.nodes])
     simp only [Res.put, Res.abruptAs, Observes, same]
   | _ => rfl
+
+theorem observeAway {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
+    (away : Away r R A) (closed : Access [] A s) (active : Runs G r (u.id+1)) (n : Nat)
+    (frame : ReachFrame G r R [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow))
+    (heap : Array Obj) (cells : Array Binding)
+    (initial : CheckpointRoots A s) (exit : Exit) (obs : Snapshot w) :
+    let run := inRegion u.id (Machine.execStmt (n+2) u.env u.stmt : M w Flow)
+    Observes (Res.abruptAs (run s)) exit obs ↔
+      Observes (Res.abruptAs (run (s.put r heap cells))) exit obs := by
+  exact observeEffect away closed active frame heap cells initial exit obs
 
 theorem observePut {w : World} {s : State w} {r : Nat} {u : LinkedUnit}
     (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
