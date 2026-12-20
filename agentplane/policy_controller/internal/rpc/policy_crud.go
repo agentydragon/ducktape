@@ -365,6 +365,9 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policy
 func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBindingSpec) error {
 	if subject := spec.Subject.Identity; subject != nil {
 		expected := uuid.Nil
+		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == "" {
+			return status.Error(codes.FailedPrecondition, "stored Identity lacks a name, supply the subject UID explicitly")
+		}
 		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == subject.Name {
 			subject.UID = previous.Subject.Identity.UID
 			if subject.UID == "" {
@@ -403,9 +406,8 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 func priorPins(refs []policyapi.SetReference) map[string]string {
 	prior := make(map[string]string, len(refs))
 	for _, ref := range refs {
-		if ref.Name != "" {
-			prior[ref.Name] = ref.UID
-		}
+		// An empty key marks a pin we cannot associate with any name.
+		prior[ref.Name] = ref.UID
 	}
 	return prior
 }
@@ -430,15 +432,15 @@ func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []p
 			return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
 		}
 		requested[name] = want
-		if prior != nil && len(prior) == 0 && want == "" {
-			return status.Errorf(codes.FailedPrecondition, "stored record lacks %s references, supply UIDs explicitly", kind)
-		}
 		if old, ok := prior[name]; ok && (want == "" || want == old) {
 			if old == "" {
 				return status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)
 			}
 			refs[i].UID = old
 			continue
+		}
+		if _, unnamed := prior[""]; want == "" && prior != nil && (len(prior) == 0 || unnamed) {
+			return status.Errorf(codes.FailedPrecondition, "cannot match %s %q to a stored pin, supply its UID explicitly", kind, name)
 		}
 		if want == uuid.Nil.String() {
 			continue

@@ -774,6 +774,19 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	if err != nil || !proto.Equal(direct.GetBinding().GetSpec(), uidOnly.Spec) {
 		t.Fatalf("UID-only binding: %v, %v", direct, err)
 	}
+	update := &policypb.UpdatePolicyBindingRequest{Name: uidOnly.Name, RecordUid: direct.GetBinding().GetIdentity().GetUid(), Spec: proto.CloneOf(uidOnly.Spec)}
+	update.Spec.Subject.Identity = &resourcepb.IdentityRef{Name: "agent"}
+	_, err = f.provider.UpdatePolicyBinding(ctx, update)
+	wantCode(t, "cannot infer a UID-only subject by name", err, codes.FailedPrecondition)
+	update.Spec.Subject.Identity.Uid = subject.GetIdentity().GetIdentity().GetUid()
+	update.Spec.PolicySetRefs[1].Name = "other"
+	if _, err := f.provider.UpdatePolicyBinding(ctx, update); err != nil {
+		t.Fatalf("explicit pins: %v", err)
+	}
+	update.Spec.PolicySetRefs[1].Uid = ""
+	if _, err := f.provider.UpdatePolicyBinding(ctx, update); err != nil {
+		t.Fatalf("reuse named pin alongside UID-only pin: %v", err)
+	}
 	uidOnly.Name = "unknown"
 	uidOnly.Spec.PolicySetRefs[0].Uid = uuid.NewString()
 	_, err = f.provider.CreatePolicyBinding(ctx, uidOnly)
@@ -808,6 +821,9 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := createSet("base")
+	update.Spec.PolicySetRefs[0] = &resourcepb.SetReference{Name: "base"}
+	_, err = f.provider.UpdatePolicyBinding(ctx, update)
+	wantCode(t, "cannot follow a replacement in a mixed binding", err, codes.FailedPrecondition)
 	createSet("missing")
 	replayed, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
