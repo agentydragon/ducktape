@@ -394,3 +394,8 @@ bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}
 Run `writable_intrinsic_snapshot_test` for both visible writes and replacement
 inside a call. The latter reads through a copied receiver. Require refusal
 or the original export in a fresh Node process.
+
+Run `record_prefix_test` for all orders of a record, array, supplier and
+multiplication in both directions. `record_scalar_test` checks the final
+descriptor after repeated data definitions and rejects a changed initializer.
+`record_scalar_axioms_test` follows the shared composition checker.

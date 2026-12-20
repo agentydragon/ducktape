@@ -2653,3 +2653,14 @@ and publishing files additionally requires the whole machine family.
 The [capture guard](Operations/Schedule/Capture.lean) unions capture IDs
 from both linked orders before comparing intervals. This keeps the barrier
 even if only one order discovers a receiver alias before the read.
+
+### Composition of exact rows
+
+[Compose](Operations/Machine/Compose.lean) checks the linked identities
+and folds the same statement rules over both submitted orders. Each row
+supplies its exact failure threshold and successor state. The prefix uses
+the maximum threshold because each statement starts with the same fuel.
+Matching thresholds and complete stores give agreement at every fuel.
+The common lift restores the unchanged suffix and checks the link boundary.
+A record, array, lexical read, arithmetic initializer or forwarded closure
+needs no rule for the syntax of its neighbors.

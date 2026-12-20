@@ -379,7 +379,7 @@ private def testInitializerPlacement : IO Unit := do
     let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
       let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
       return ⟨exported, empty⟩
-    let joint := JointDecision.lexical? work boundary
+    let joint := Compose.check? work boundary
     unless joint.isSome == (n == 7 && tail == 1) do throw (IO.userError "wrong lexical exchange")
     if let some placed := joint then
       have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =

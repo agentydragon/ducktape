@@ -26,7 +26,7 @@ public def main : IO Unit := do
   let work := MachineFamily.prepare pair rows
   let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-  unless (JointDecision.forwarded? work boundary).isSome do throw (IO.userError "wrong reached cut")
+  unless (Compose.check? work boundary).isSome do throw (IO.userError "wrong reached cut")
   for units in [work.left,work.right] do
     let .fuel := Machine.runUnits 16 units pair.before.ready | throw (IO.userError "early completion")
     let .ok () _ := Machine.runUnits 17 units pair.before.ready | throw (IO.userError "late completion")

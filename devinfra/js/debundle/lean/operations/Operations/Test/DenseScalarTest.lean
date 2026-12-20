@@ -23,9 +23,10 @@ private def compare (a b : Program) (expected : Bool) (positions : List Nat := [
   unless (MachineFamily.checkPair work ps).isOk do throw (IO.userError "lost machine comparison")
   unless joint.isSome == expected && (dense ps).isSome == expected do
     throw (IO.userError "changed scalar admission")
-  unless published.isOk == expected &&
-      (published.toOption.any fun c => c.proof.strength == .allOutcomes) == expected do
-    throw (IO.userError "changed linked move")
+  let .ok (.exchanged _ verdict none (.machine family)) := published
+    | throw (IO.userError "missing unconditional composed exchange")
+  unless verdict.strength == .allOutcomes do throw (IO.userError "lost exact scalar proof")
+  have _ := family.before World.probe [] 0
   if (checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => some [0])).isSome then
     throw (IO.userError "accepted the wrong script")
   for wrong in [positions.dropLast, positions ++ [positions.headD 0, positions.headD 0]] do
