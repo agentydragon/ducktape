@@ -195,6 +195,10 @@ public def main : IO Unit := do
     "const labels = [catalog.active.label]; export { labels };") [1,2]
   insertion ("report(0); var sizes = { small: 1, large: 2 }; " ++
     "var chosen = [sizes.small, sizes.large]; export { chosen };") [1,2]
+  insertion ("console.log('before'); class Catalog { static create() { return new Catalog(); } " ++
+    "*[Symbol.iterator]() { yield 'png'; yield 'avif'; } } " ++
+    "console.log([...Catalog.create()].join(','), Catalog.prototype[Symbol.iterator].name); " ++
+    "export { Catalog };") [1] [.ecmascript]
   let angles := "!(function () { console.log('prologue'); })(); " ++
     "const ANGLE = Math.PI / 12; const E = Math.E / 2; var HALF = Math.PI / 2; export { ANGLE, E, HALF };"
   insertion angles [1] [.ecmascript]

@@ -1668,6 +1668,16 @@ after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](Operations/ReachedFieldsTest.lean)
 checks the stored observation for a declaration and three expression forms.
 
+For a [computed iterator key](symbol_keys_test.mjs), first check that
+the global `Symbol` binding is stable after filtering writes. A shadowed
+binding fails this check. The [key evaluation](Operations/MachineIteratorKey.lean)
+takes seven transitions and returns the well-known iterator symbol.
+A literal name takes one transition. For each [member](Operations/MachineClassMembers.lean),
+count a transition to enter the key, one to install the result and one
+to return from the rest of the list. Each member starts in the state
+left by its predecessor. The checker also proves that every shorter
+budget stops before completing the class.
+
 [Host rotation](Operations/HostRotation.lean) starts at the linked state.
 At budgets covering both declarations, a returning call gives equal
 results for every common suffix in the two orders. For an abrupt call

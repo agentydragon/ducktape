@@ -5862,11 +5862,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_iterator_key",
+    testonly = False,
+    srcs = ["Operations/MachineIteratorKey.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_allocation_shape",
+        "//devinfra/js/debundle/lean:corejs_machine_stable_intrinsic",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_iterator_key_axioms_test",
+    modules = ["Operations.MachineIteratorKey"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineIteratorKey.evaluates",
+        "EsmSplit.Approaches.Operations.MachineIteratorKey.short",
+    ],
+    deps = [":operations_machine_iterator_key"],
+)
+
+lean_library(
     name = "operations_machine_class_members",
     testonly = False,
     srcs = ["Operations/MachineClassMembers.lean"],
     module_system = True,
-    deps = [":operations_machine_class_world"],
+    deps = [
+        ":operations_machine_class_world",
+        ":operations_machine_iterator_key",
+        ":operations_machine_region",
+    ],
 )
 
 lean_library(

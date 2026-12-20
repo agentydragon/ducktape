@@ -369,33 +369,37 @@ theorem insertion {s t : State w} {first : LinkedUnit} {n : Nat} (pre peers : Li
   rw [List.append_assoc, List.singleton_append] at run
   exact ⟨fun _ => (run.normal _).symm, fun _ _ => (run.visible _ _).symm⟩
 
-private def localBudget? (s : State World.probe) : (u : LinkedUnit) →
-    Option {_b : MachineDeclaration.Budget s u // ∀ w n, Local (u.id+1) (fun _ => False)
-      (Machine.execStmt n u.env u.stmt : M w Flow)}
+private def class? (ps : List HostPromise) (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineCollection.Declaration ps s u)
   | (id,.decl k x (.cls label self ctor ms),env) => do
-    let budget ← MachineDeclaration.baseClass? s (id,.decl k x (.cls label self ctor ms),env)
-    if ok : LinkedBehavior.inRegion (id+1) env x ∧ literalClassMembers ms ∧ ms.all MachineRegion.simpleStatic then
-      return ⟨budget,fun w => MachineRegion.declaration
-        (MachineRegion.Operand.baseClass label self ctor ok.2.1 ok.2.2) (fun _ hit => inRegion_owns ok.1 hit) k⟩
+    let stable : Option (PLift (MachineClassMembers.SymbolRead (HostPromise.Worlds ps))) :=
+      if mem : .intrinsic .unreplacedSymbol ∈ HostPromise.closure ps then
+        some ⟨fun w hw => (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem).1⟩
+      else none
+    if ok : LinkedBehavior.inRegion (id+1) env x ∧ ms.all MachineRegion.simpleStatic then
+      let ⟨operands⟩ ← MachineClassMembers.operands? stable ms
+      let b ← MachineDeclaration.baseClassFor? _ stable s (id,.decl k x (.cls label self ctor ms),env)
+      return ⟨b.threshold,b.next,fun w hw => MachineRegion.declaration
+        (MachineRegion.Operand.baseClassWith label self ctor (operands w hw _ _) ok.2)
+        (fun _ hit => inRegion_owns ok.1 hit) k,fun w hw d n enough =>
+          (b.run n w hw d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
     else none
-  | u => do
-    let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? u
-    let budget ← MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u
-    return ⟨budget,loc⟩
+  | _ => none
 
 private def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
-  if first.stmt matches .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
+  if first.stmt matches .decl _ _ (.cls _ _ _ _) | .decl _ _ (.new _ []) | .decl _ _ (.obj (.init _ (.new _ []) :: _))
       | .decl _ _ (.callMethod _ _ [.obj _]) | .decl _ _ (.callMethod _ _ [.str _])
       | .decl _ _ (.binary .div (.get (.prim (.globalRef _) []) (.str _)) (.num _))
       | .decl _ _ (.call (.prim (.globalRef "Symbol") []) [.str _]) then
     let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
-    let h ← MachineCollection.check? kept ready first <|>
+    let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
       MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
       MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
       MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
-  let ⟨budget,loc⟩ ← localBudget? ready first
+  let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
+  let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
