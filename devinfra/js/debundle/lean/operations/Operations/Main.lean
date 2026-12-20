@@ -114,15 +114,22 @@ def main (args : List String) : IO UInt32 := do
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, startupBlocker, allOutcomesFailure } =>
+      | some { strength, proved, reference, route, entry, startupBlocker, allOutcomesFailure } =>
         let fields := fields ++ startupBlocker.toList.map fun b => ("startupBlocker", Json.str b)
-        fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
+        fields ++ [("entry", .str entry), ("proofRoute", .str route),
+          ("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return fields
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name)))]
+    let scope := if physical then "files" else "ast"
+    let agreement := if guarantees.placementOnly then
+        if done.preview.isSome then "preview-observation" else "placement"
+      else if physical then "all-budget-checkpoints" else "reference-checkpoint"
+    let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name))),
+      ("scope", .str scope), ("agreement", .str agreement), ("referenceFuel", Lean.toJson referenceFuel),
+      ("presentation", .str "common-display")]
     let evidence := if strict : guarantees.placementOnly = false then
         [("certificateStartup", (done.startup strict).val)]
       else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
