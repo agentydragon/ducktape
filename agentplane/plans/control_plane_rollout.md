@@ -98,18 +98,11 @@ incarnation changes, and proposed replacements. Compare revisions with the elect
 writer; reads are not atomic. Investigate teardown finalizers and deadlines separately.
 Roll back by removing the canary Deployment before revoking its access.
 
-Serving replicas may instead select one of three mutually exclusive settings:
-
-- `environment_shadow` runs scans alongside Sessions.
-- `embed_environment_api_only: true` serves management without entering the
-  reconciliation election. This API can write records and runs Environment migrations.
-- `embed_environments: true` also enables the elected reconciler.
-
-Both API modes require the Environments settings and database Secret, distinct
-bind addresses, controller identity and matching workload namespace. Only the last
-mode takes part in reconciliation.
-Keep it disabled until the ownership transfer is rehearsed. Session and Environment
-migrations still use separate databases. The Runtime Gateway remains standalone.
+The handoff used three mutually exclusive modes. Shadow scans and API-only
+serving have since been retired. Staging uses `embed_environments: true` for
+both management and reconciliation. The Dispatcher system test replaces an
+elected Sessions replica and checks that the Runtime incarnation survives
+leadership succession and scale-down.
 
 ## 4. Transfer management and reconciliation separately
 

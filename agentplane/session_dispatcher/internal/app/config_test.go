@@ -291,13 +291,10 @@ func TestCombinedFailureDrainsSibling(t *testing.T) {
 	}
 }
 
-func TestManagementOnlyExcludesReconciliation(t *testing.T) {
+func TestEmbeddedControllerRequiresSettings(t *testing.T) {
 	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
-	const api = "embed_environment_api_only: true\n"
+	const api = "embed_environments: true\n"
 	if _, err := loadTestConfig(t, requiredFile+api); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
-		t.Fatalf("API mode must load the Environment listener settings: %v", err)
-	}
-	if _, err := loadTestConfig(t, requiredFile+api+"embed_environments: true\n"); err == nil || err.Error() != "invalid Runner Gateway settings" {
-		t.Fatalf("expected conflicting modes to fail validation: %v", err)
+		t.Fatalf("Embedded mode must load the Environment listener settings: %v", err)
 	}
 }

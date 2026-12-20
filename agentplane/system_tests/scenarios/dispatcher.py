@@ -725,7 +725,7 @@ async def _wakes_only_opted_in_sandbox(
     crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
 ) -> None:
     deployments: dict[str, object] = {}
-    for name in (WORKLOAD, "environments", NATIVE_CLIENT_NAME, "notifications"):
+    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "notifications"):
         deployment = json.loads(await cluster.kubectl("get", "deployment", name, "-o", "json"))
         assert deployment["status"].get("readyReplicas") == deployment["spec"]["replicas"], f"{name} is not Ready"
         deployments[name] = {
@@ -1044,21 +1044,10 @@ async def _wakes_only_opted_in_sandbox(
 # gazelle:include_dep @pypi//protobuf
 
 
-async def controller_handoff(cluster: Cluster) -> None:
-    """Exercise both directions in the disposable Dispatcher deployment."""
-    settings = f"{WORKLOAD}-settings"
-    original = (await cluster.get_object("configmap", settings))["data"]["settings.yaml"]
-    embedded = yaml.safe_load(original)
-    assert embedded.pop("embed_environment_api_only")
-    embedded["embed_environments"] = True
+async def controller_succession(cluster: Cluster) -> None:
+    """Replace the elected Sessions replica while a managed Sandbox is running."""
 
-    async def roll(contents: str) -> None:
-        patch = json.dumps({"data": {"settings.yaml": contents}})
-        await cluster.kubectl("patch", "configmap", settings, "--type=merge", "-p", patch)
-        await cluster.kubectl("rollout", "restart", f"deployment/{WORKLOAD}")
-        await cluster.wait_for_rollout(f"deployment/{WORKLOAD}")
-
-    async def holder(prefix: str, previous: str = "") -> str:
+    async def holder(previous: str = "") -> str:
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(90), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
         ):
@@ -1066,25 +1055,14 @@ async def controller_handoff(cluster: Cluster) -> None:
                 lease = await cluster.get_object("lease", "agentplane-sandbox-controller")
                 owner = lease["spec"].get("holderIdentity", "")
                 assert isinstance(owner, str)
-                assert owner.startswith(prefix + "-")
+                assert owner.startswith(WORKLOAD + "-")
                 assert owner != previous
                 return owner
         raise AssertionError("election timed out")
 
-    standalone = await holder("environments")
-    deployment = await cluster.get_object("deployment", "environments")
-    replicas = deployment["spec"]["replicas"]
-    await cluster.kubectl(
-        "create", "rolebinding", "handoff", "--role=environments", f"--serviceaccount={cluster.namespace}:{WORKLOAD}"
-    )
+    first = await holder()
     async with AsyncExitStack() as cleanup:
-        cleanup.push_async_callback(cluster.kubectl, "delete", "rolebinding", "handoff")
-        cleanup.push_async_callback(roll, original)
-        await roll(yaml.safe_dump(embedded))
-        cleanup.push_async_callback(cluster.kubectl, "scale", "deployment/environments", f"--replicas={replicas}")
-        await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
-        first = await holder("sessions")
-        sandbox = f"handoff-{uuid4().hex[:8]}"
+        sandbox = f"succession-{uuid4().hex[:8]}"
         identity = await cleanup.enter_async_context(
             scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
         )
@@ -1105,12 +1083,9 @@ async def controller_handoff(cluster: Cluster) -> None:
 
         uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
         async with _replace_original_with_peer(cluster, uid, {}):
-            await holder("sessions", first)
+            await holder(first)
             await continuity()
-        await cluster.kubectl("scale", "deployment/environments", f"--replicas={replicas}")
-        await cluster.wait_for_rollout("deployment/environments")
-        await roll(original)
-        await holder("environments", standalone)
+        await holder(first)
         await continuity()
         async with native_environment_client(cluster) as environment:
             await delete_sandbox(environment, target)

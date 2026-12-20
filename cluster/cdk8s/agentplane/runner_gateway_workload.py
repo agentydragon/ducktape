@@ -17,9 +17,6 @@ from cdk8s_plus_34 import (
     EnvValue,
     MemoryResources,
     PercentOrAbsolute,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
     ServiceAccount,
     k8s,
 )
@@ -60,7 +57,6 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.monitoring import mimir
@@ -116,7 +112,7 @@ def _add_dispatcher_workload(
                 name="environments", number=environment_service.environments_service(env.namespace).pod_port
             ).container_port()
         ]
-        if env.embed_environment_api
+        if env.embed_environment_controller
         else [],
         container=endpoint.name,
         image=image,
@@ -127,7 +123,7 @@ def _add_dispatcher_workload(
                 ca_file=workload_tls.TRUST_BUNDLE_FILE,
                 server_uri=SANDBOX_CONTROLLER_URI,
             )
-            if env.embed_environment_api
+            if env.embed_environment_controller
             else None
         ),
         liveness=health.liveness(),
@@ -149,7 +145,7 @@ def _add_dispatcher_workload(
         telemetry_enabled=True,
         metrics_enabled=True,
         service_account=service_account,
-        automount_service_account_token=env.embed_environment_api,
+        automount_service_account_token=env.embed_environment_controller,
         registry_secret_name=registry_secret_name,
         placement=placement,
         go_memory_limit=True,
@@ -170,6 +166,7 @@ class RunnerGateway(Construct):
         *,
         database_url: EnvValue,
         sessions_image: str,
+        environment_database_url: EnvValue | None = None,
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
@@ -232,34 +229,12 @@ class RunnerGateway(Construct):
             memory_limit=memory_limit,
             service_account=account,
         )
-        if env.embed_environment_api:
+        if env.embed_environment_controller:
             api = Construct(sessions, "environment-api")
-            if env.embed_environment_controller:
-                sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
-            else:
-                meta = ApiObjectMetadata(name="sessions-environment-api", namespace=namespace)
-                role = Role(
-                    api,
-                    "role",
-                    metadata=meta,
-                    rules=[
-                        RolePolicyRule(
-                            resources=[custom_resource("", "pods"), custom_resource("", "serviceaccounts")],
-                            verbs=["get", "list", "watch"],
-                        ),
-                        # Independent volume management, separate from workload reconciliation.
-                        RolePolicyRule(
-                            resources=[custom_resource("", "persistentvolumeclaims")], verbs=["get", "create", "delete"]
-                        ),
-                        RolePolicyRule(resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get"]),
-                    ],
-                )
-                RoleBinding(api, "binding", metadata=meta, role=role).add_subjects(account)
+            sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
             sessions_workload.container.env.add_variable(
                 sandbox_controller.DATABASE_URL_ENV,
-                (Database.SESSION_DISPATCHER if env.embed_environment_controller else Database.ENVIRONMENTS).url(
-                    api, namespace=namespace
-                ),
+                environment_database_url if environment_database_url is not None else database_url,
             )
             sandbox_controller.mount_settings(
                 api,
@@ -306,13 +281,12 @@ class RunnerGateway(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
-            embed_environment_api_only=(env.embed_environment_api and not env.embed_environment_controller) or None,
             embed_environments=env.embed_environment_controller or None,
             # Inventory must sync before Dispatcher readiness. After cutover the Service
             # has no endpoints on cold start, so use the local authenticated listener.
             environment_service_target=(
                 f"127.0.0.1:{environment_service.environments_service(namespace).pod_port}"
-                if env.route_environment_api
+                if env.embed_environment_controller
                 else None
             ),
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
@@ -371,7 +345,7 @@ class RunnerGateway(Construct):
             *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
-        if self.env.embed_environment_api:
+        if self.env.embed_environment_controller:
             outbound.append(EgressRule.to_entities(Entity.KUBE_APISERVER))
             if self.env.resource_metrics_enabled:
                 outbound.append(mimir.GATEWAY.egress())

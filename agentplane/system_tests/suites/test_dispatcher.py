@@ -28,8 +28,8 @@ async def test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notif
 
 
 @pytest.mark.timeout(600)
-async def test_controller_handoff_failover_and_rollback(cluster: Cluster) -> None:
-    await dispatcher.controller_handoff(cluster)
+async def test_controller_succession_preserves_runtime(cluster: Cluster) -> None:
+    await dispatcher.controller_succession(cluster)
 
 
 if __name__ == "__main__":
