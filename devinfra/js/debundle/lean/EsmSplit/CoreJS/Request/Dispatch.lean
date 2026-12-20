@@ -31,6 +31,7 @@ private theorem reachFrame_logLine {r R cells A} (line : List String) :
         cases edge with
         | obj ho hm => exact hs.closed _ _ hn (.obj ho hm)
         | cell hc hm => exact hs.closed _ _ hn (.cell hc hm)⟩
+  · exact fun _ _ _ roots => ⟨roots.queued, roots.errors⟩
 
 theorem reachFrame_prim_log {r R cells A} (call : Call W) (args : List Val) :
     ReachFrame G r R cells A (SafeVal A) (prim call .log args) := by
@@ -511,13 +512,17 @@ theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise
     ReachFrame G r R cells A (fun _ => True) (performPromiseThen promise reaction : M W Unit) := by
   unfold performPromiseThen
   apply (reachFrame_getNonProxyObj away hp).bind
-  intro obj _
+  intro obj closed
   split
   · exact reachFrame_modifyObj away promise hp _
       (fun o n h => (react_nodes reaction o n h).imp id (safe n))
         (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)
-  · exact reachFrame_enqueueJobs _
-  · exact reachFrame_enqueueJobs _
+  · rename_i value slot
+    have argument : SafeVal A value := fun n edge => closed n (Obj.promise_nodes slot edge)
+    exact reachFrame_enqueueJobs _ (by simpa using PromiseReaction.job_safe safe argument .fulfill)
+  · rename_i reason slot
+    have argument : SafeVal A reason := fun n edge => closed n (Obj.promise_nodes slot edge)
+    exact reachFrame_enqueueJobs _ (by simpa using PromiseReaction.job_safe safe argument .reject)
   · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
@@ -738,9 +743,11 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       rw [h] at hp
       have address := safeVal_obj.1 hp
       apply (reachFrame_getNonProxyObj away address).bind
-      intro obj _
+      intro obj closed
       split
-      · rename_i reactions _
+      · rename_i reactions slot
+        have stored : ∀ n ∈ (PromiseSlot.pending reactions).nodes, A n :=
+          fun n edge => closed n (Obj.promise_nodes slot edge)
         cases reject
         · simp only [Bool.false_eq_true, ↓reduceIte]
           generalize resolution : args.getD 1 .undef = value at hv ⊢
@@ -749,22 +756,30 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
             simp only
             split
             · apply (reachFrame_promiseHandler away _ (safe_arg safe 2)).bind
-              intro handler _
+              intro handler retained
               cases handler with
               | none =>
-                exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv).bind
+                exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv stored).bind
                   fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
               | some then_ =>
-                exact (reachFrame_enqueueJobs _).bind fun _ _ =>
+                have method := retained then_ rfl
+                have queued : ∀ n ∈ (Job.resolveThenable promise (.obj a) then_).nodes, A n := by
+                  intro n edge
+                  simp only [Job.nodes, List.mem_cons, List.mem_append] at edge
+                  rcases edge with rfl | receiver | fn
+                  · exact address
+                  · exact hv n receiver
+                  · exact method n fn
+                exact (reachFrame_enqueueJobs _ (by simpa using queued)).bind fun _ _ =>
                   reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
             · exact reachFrame_unknown r R cells A _ _
           | _ =>
             first
             | exact reachFrame_unknown r R cells A _ _
-            | exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv).bind
+            | exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv stored).bind
                 fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
         · simp only [↓reduceIte]
-          exact (AsyncPrefix.settlePending_reachFrame away address reactions true hv).bind
+          exact (AsyncPrefix.settlePending_reachFrame away address reactions true hv stored).bind
             fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       · exact reachFrame_unknown r R cells A _ _
@@ -851,8 +866,8 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
   | enqueueMicrotask callback =>
-    exact (reachFrame_fromW r R cells A callback).bind fun v _ =>
-      (reachFrame_enqueueJobs [.microtask v]).bind fun _ _ =>
+    exact (reachFrame_fromW r R cells A callback).bind fun v safe =>
+      (reachFrame_enqueueJobs [.microtask v] (by simpa [Job.nodes, SafeVal] using safe)).bind fun _ _ =>
         reachFrame_pure r R cells A (P := fun _ => True) (Told.value (.prim .undef)) trivial
   | get o k => exact perform_get away call construct code hf root (intrinsic _) intrinsic o k
   | numericArray o =>

@@ -53,6 +53,11 @@ theorem continuation_frame (away : Away r R A) (callee : Val) (hc : SafeVal A ca
             exact ⟨⟨fun node hn => safe node (List.mem_append_left _ hn),
               safe _ (List.mem_append_right _ List.mem_cons_self)⟩, access⟩
           all_goals exact ⟨trivial, access⟩
+    · intro s _ _ roots
+      simp only [continuation?, M.bind_apply, getState]
+      cases (s.objAt a).bind (·.code) with
+      | none => exact roots
+      | some code => cases code <;> exact roots
   all_goals exact reachFrame_pure r R cells A none trivial
 
 /-- Inputs at the smaller fuel bound. A fresh body starts with no frames;

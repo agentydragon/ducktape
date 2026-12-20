@@ -177,6 +177,12 @@ private theorem reachFrame_hostInvoke {r R cells A} {respond : Nat → List (Opt
         exact hostFrame.accessible s hs hr
       · rw [ite_eq_right h]
         exact worldFrame.accessible s hs hr
+    · intro s hs hr
+      by_cases h : hostAnswers s name this args = true
+      · rw [ite_eq_left h]
+        exact hostFrame.checkpoint s hs hr
+      · rw [ite_eq_right h]
+        exact worldFrame.checkpoint s hs hr
   have stop := reachFrame_unknown (W := W) (G := G) (α := Val) r R cells A (SafeVal A)
     "resuming a generator requires suspension semantics"
   have resumesPut (s : State W) (H : Array Obj) (C : Array Binding) :
@@ -202,6 +208,10 @@ private theorem reachFrame_hostInvoke {r R cells A} {respond : Nat → List (Opt
     cases h : (s.programGenerator this && IntrinsicName.resumesGenerator name)
     · simpa only [Bool.false_eq_true, ↓reduceIte] using answered.accessible s hs hr
     · simpa only [↓reduceIte] using stop.accessible s hs hr
+  · intro s hs hr
+    cases h : (s.programGenerator this && IntrinsicName.resumesGenerator name)
+    · simpa only [Bool.false_eq_true, ↓reduceIte] using answered.checkpoint s hs hr
+    · simpa only [↓reduceIte] using stop.checkpoint s hs hr
 
 /-- `new` of a host value: a conversation that hands the world the new target and the arguments. -/
 theorem reachFrame_hostNew {r R cells A} {respond : Nat → List (Option Addr) → Told → M W Val}
@@ -319,6 +329,7 @@ theorem reachFrame_withArgumentsTag {r R cells A} (away : Away r R A)
             exact safeVal_obj.mp safe
           · contradiction
         | _ => contradiction
+      · exact fun _ _ _ roots => roots
     apply inspect.bind
     intro result reachable
     cases result with
@@ -673,6 +684,9 @@ private theorem reachFrame_checkProxyHandler {r R cells A} (away : Away r R A) {
     cases s.objAt handler with
     | none => exact hs
     | some _ => exact ⟨trivial, hs⟩
+  · intro s _ _ roots
+    unfold checkProxyHandler
+    cases s.objAt handler <;> exact roots
 
 private theorem reachFrame_proxyTargetCallable {r R cells A} (away : Away r R A) {target : Addr}
     (ht : A (.obj target)) :

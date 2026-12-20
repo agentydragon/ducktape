@@ -30,6 +30,8 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
     | throw v => exact ⟨by cases v <;> simp [SafeVal, Primitive.val, Val.nodes], hs⟩
     | error => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     | unknown => exact hs
+  · intro s hs hr roots
+    cases result <;> exact roots
 
 /-- A world observation reads only the private state and leaves the handle table alone. Its
 decoder runs on the actual state returned by that observation. -/
@@ -68,6 +70,13 @@ private theorem reachFrame_worldAnswer (r R cells A) {γ : Type}
         (hdecode value).accessible { s with world := { s.world with state } } (hs.world _ hs.handed)
           hr
     · exact hs
+  · intro s hs hr roots
+    unfold worldAnswer
+    split
+    · rename_i value state _
+      exact (hdecode value).checkpoint {s with world := {s.world with state}}
+        (hs.world _ hs.handed) hr ⟨roots.queued,roots.errors⟩
+    · exact roots
 
 /-- The registry symbol is a function of its key: no heap node, no state. -/
 theorem reachFrame_symbolFor (r R cells A) (key : Val) :
@@ -570,6 +579,8 @@ theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.o
     split
     · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     · exact hs
+  · intro s hs hr roots
+    split <;> exact roots
 
 /-- Reachable arguments keep their identity evidence when replacing
 an unrelated region, including the choice to leave a call to the world. -/
@@ -597,6 +608,8 @@ theorem reachFrame_objectIdentity {r R cells A} (away : Away r R A) (arg : Val)
     split
     · exact ⟨safe, hs⟩
     · exact hs
+  · intro s hs hr roots
+    split <;> exact roots
 
 theorem weakMapToStringEligible_put {r : Nat} (outside : 0 ≠ r) (s : State W)
     (H : Array Obj) (C : Array Binding) (this : Val) (args : List Val) :
@@ -619,6 +632,8 @@ theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val
     split
     · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     · exact hs
+  · intro s hs hr roots
+    split <;> exact roots
 
 theorem reachFrame_stringReplace {r R cells A} (outside : 0 ≠ r) (text search replacement : JSString) :
     ReachFrame G r R cells A (SafeVal A) (StringReplace.run text search replacement : M W Val) := by
@@ -642,6 +657,8 @@ theorem reachFrame_stringReplace {r R cells A} (outside : 0 ≠ r) (text search 
       · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
       · exact hs
     · exact hs
+  · intro s hs hr roots
+    split <;> first | exact roots | split <;> exact roots
 
 theorem regexpWordReplacement?_put {r R A} (away : Away r R A)
     (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
@@ -777,6 +794,8 @@ theorem reachFrame_hostCall (r R cells A)
     exact (framed (regexpWordReplacement? s name this args)).preserves s hs hr
   · intro s hs hr
     exact (framed (regexpWordReplacement? s name this args)).accessible s hs hr
+  · intro s hs hr
+    exact (framed (regexpWordReplacement? s name this args)).checkpoint s hs hr
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=

@@ -19,7 +19,7 @@ theorem converse_frame (code n : Nat)
         (perform (call k) (fun f args => construct k f f args) code cells req : M W Told))
     (told : Told) : ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val) := by
   induction n generalizing told with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
   | succ n ih =>
     rw [converse]
     refine conversationStep_reachFrame _ _ told ?_ ?_
@@ -56,9 +56,9 @@ structure ReentryFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → P
 theorem reentry_zero : ReentryFramed W G r R A 0 := by
   constructor
   · intro code inner told _
-    exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+    exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
   · intro inner _ target callee args _ _ _
-    exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+    exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
 
 /-- Advance both paths together. Each reentry uses the other path at
 strictly smaller fuel, with the cells supplied by that invocation. -/

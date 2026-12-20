@@ -306,6 +306,7 @@ theorem reachFrame_proxyLookup {r R cells A} (away : Away r R A) {a : Addr} (ha 
       subst value
       obtain ⟨_, path, _⟩ := findOnPrototype_path found
       exact path.proxySafe hs ha
+  · exact fun _ _ _ roots => roots
 
 /-- Prototype lookup stays within the capability envelope, including when a
 replacement changes the total heap size used as the walk's budget. -/
@@ -357,11 +358,15 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
         subst descriptor
         obtain ⟨_, path, _⟩ := findOnPrototype_path hit
         exact path.propertySafe hs ha
+  · intro s _ _ roots
+    unfold lookupProp
+    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
+      cases findProp s s.objectCount a key <;> exact roots
 
 theorem reachFrame_throwErr {α : Type} (r R cells A) (P : α → Prop) (kind : ErrorKind)
     (message : String) : ReachFrame G r R cells A P (throwErr kind message : M W α) :=
   ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
-    ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+    ⟨by simp [SafeVal, Val.nodes], hs⟩, fun _ _ _ roots => roots⟩
 
 theorem reachFrame_toKey (r R cells A) (v : Val) :
     ReachFrame G r R cells A (fun _ => True) (toKey v : M W PropertyKey) :=
@@ -536,6 +541,10 @@ theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
         refine ⟨fun p found n edge => ?_, hs⟩
         subst descriptor
         exact safeObj n (propertyAt_nodes h edge)
+  · intro s _ _ roots
+    cases propertyAt s o k with
+    | none => exact roots
+    | some result => cases result <;> exact roots
 
 theorem reachFrame_getOwnProperty {r R cells A} (away : Away r R A)
     {addr : Addr} (ha : A (.obj addr)) (k : PropertyKey) :
@@ -769,6 +778,7 @@ private theorem reachFrame_functionTagAbsent {r R cells A} (outside : 0 ≠ r) (
     exact Preserves.refl r R s
   · intro s hs _
     exact ⟨trivial, hs⟩
+  · exact fun _ _ _ roots => roots
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -1264,6 +1274,7 @@ private theorem reachFrame_missingIntegerIndex {r R cells A} (away : Away r R A)
     exact Preserves.refl r R s
   · intro s hs _
     exact ⟨trivial, hs⟩
+  · exact fun _ _ _ roots => roots
 
 theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -1726,6 +1737,7 @@ theorem reachFrame_isCallable {r R cells A} (away : Away r R A) (v : Val) (safe 
     exact Preserves.refl r R s
   · intro s h _
     exact ⟨trivial, h⟩
+  · exact fun _ _ _ roots => roots
 
 private theorem reachFrame_descField {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -2052,6 +2064,11 @@ private theorem reachFrame_walkPrototype {r R cells A} (away : Away r R A) (targ
       cases hit
       · exact ⟨trivial, hs⟩
       · exact hs
+  · intro s _ _ roots
+    unfold walkPrototype
+    cases parent.bind (findOnPrototype s (prototypeHit target) s.objectCount) with
+    | none => exact roots
+    | some hit => cases hit <;> exact roots
 
 theorem reachFrame_chainContains {r R cells A} (away : Away r R A) {target : Addr}
     (ht : A (.obj target)) (parent : Option Addr) (hp : ∀ a ∈ parent, A (.obj a)) :

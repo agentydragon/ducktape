@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
@@ -67,6 +68,8 @@ structure ReachFrame (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : L
   replace : ∀ s H C, Access cells A s → Runs G r s.region → m (s.put r H C) = (m s).put r H C
   preserves : ∀ s, Access cells A s → Runs G r s.region → (m s).Preserves r R s
   accessible : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P
+  checkpoint : ∀ s, Access cells A s → Runs G r s.region → CheckpointRoots A s →
+    (m s).StateOutcome (CheckpointRoots A)
 
 /-- Project the common replacement and preservation obligations at one framed state. -/
 theorem ReachFrame.framesAt {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
@@ -76,9 +79,11 @@ theorem ReachFrame.framesAt {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
   ⟨fun H C => frame.replace s H C access runs, frame.preserves s access runs⟩
 
 theorem ReachFrame.of_frames {r R cells A P} {m : M W α} (h : Frames r R m)
+    (queued : ∀ s, Access cells A s → Runs G r s.region → CheckpointRoots A s →
+      (m s).StateOutcome (CheckpointRoots A))
     (hs : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P) :
     ReachFrame G r R cells A P m :=
-  ⟨fun s H C _ hr => h.replace s H C hr.1, fun s _ hr => h.preserves s hr.1, hs⟩
+  ⟨fun s H C _ hr => h.replace s H C hr.1, fun s _ hr => h.preserves s hr.1, hs, queued⟩
 
 /-- Every framed state supplies `cells` inside the envelope. -/
 theorem ReachFrame.ofSupplied {r R cells A P} {m : M W α}
@@ -86,7 +91,8 @@ theorem ReachFrame.ofSupplied {r R cells A P} {m : M W α}
     ReachFrame G r R cells A P m :=
   ⟨fun s H C hs hr => (h hs.supplied).replace s H C hs hr,
     fun s hs hr => (h hs.supplied).preserves s hs hr,
-    fun s hs hr => (h hs.supplied).accessible s hs hr⟩
+    fun s hs hr => (h hs.supplied).accessible s hs hr,
+    fun s hs hr => (h hs.supplied).checkpoint s hs hr⟩
 
 theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     (hm : ReachFrame G r R cells A P m) (hf : ∀ a, P a → ReachFrame G r R cells A Q (f a)) :
@@ -116,6 +122,16 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
       have preserved := hm.preserves s hs hr
       simp only [h, Res.Preserves] at preserved
       exact (hf a hv.1).accessible t hv.2 (preserved.region ▸ hr))
+  · intro s hs hr roots
+    have kept := hm.checkpoint s hs hr roots
+    rw [M.bind_apply]
+    cases h : m s with
+    | ok a t =>
+      have graph := hm.accessible s hs hr
+      have preserved := hm.preserves s hs hr
+      rw [h] at kept graph preserved
+      exact (hf a graph.1).checkpoint t graph.2 (preserved.region ▸ hr) kept
+    | _ => rw [h] at kept; exact kept
 
 /-- Catching an exception retains both the state invariant and the safety of the caught value. -/
 theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R cells A P m) :
@@ -134,6 +150,10 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R c
     exact Res.Preserves.attempt (hm.preserves s hs hr)
   · intro s hs hr
     exact Res.Accessible.attempt (hm.accessible s hs hr)
+  · intro s hs hr roots
+    have kept := hm.checkpoint s hs hr roots
+    unfold CoreJS.attempt
+    cases h : m s <;> rw [h] at kept <;> exact kept
 
 /-- Frame one request/response round trip. A resumed conversation may inspect a successful result
 or the safe value of a caught throw; unknown, fuel, and violated outcomes still stop unchanged. -/
@@ -147,14 +167,15 @@ theorem ReachFrame.request {r R cells A P Q} {m : M W α} {resume : Except Val �
 
 theorem reachFrame_pure (r R cells A) {P : α → Prop} (a : α) (hp : P a) :
     ReachFrame G r R cells A P (pure a : M W α) :=
-  .of_frames (frames_pure r R a) (fun _ hs _ => ⟨hp, hs⟩)
+  .of_frames (frames_pure r R a) (fun _ _ _ roots => ⟨roots.queued, roots.errors⟩) (fun _ hs _ => ⟨hp, hs⟩)
 
 /-- Reading a display name allocates nothing and yields a string. -/
 theorem reachFrame_displayName {r R cells A} (key : DisplayKey) :
     ReachFrame G r R cells A (SafeVal A)
       (do
         return Val.str ((← getState).display.render key) : M W Val) := by
-  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨fun _ hn => (by cases hn), hs⟩⟩
+  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨fun _ hn => (by cases hn), hs⟩,
+    fun _ _ _ roots => roots⟩
 
 theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
     (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
@@ -180,7 +201,7 @@ theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs 
 
 theorem reachFrame_unknown (r R cells A) (P : α → Prop) (why : String) :
     ReachFrame G r R cells A P (unknown why : M W α) :=
-  .of_frames (frames_unknown r R why) (fun _ hs _ => hs)
+  .of_frames (frames_unknown r R why) (fun _ _ _ roots => ⟨roots.queued, roots.errors⟩) (fun _ hs _ => hs)
 
 theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort α)
     (safe : ∀ a, result = .ok a → P a) : ReachFrame G r R cells A P (lift result : M W α) := by
@@ -191,12 +212,16 @@ theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort �
     | unknown reason => exact reachFrame_unknown r R cells A P reason
     | error kind message =>
       exact
-        ReachFrame.of_frames (frames_throwVal r R (.error kind message))
+        ReachFrame.of_frames (frames_throwVal r R (.error kind message)) (fun _ _ _ roots => ⟨roots.queued, roots.errors⟩)
           (fun _ hs _ => ⟨(fun _ h => by cases h), hs⟩)
 
 theorem reachFrame_fromW (r R cells A) (v : WVal) :
     ReachFrame G r R cells A (SafeVal A) (fromW v : M W Val) := by
   apply ReachFrame.of_frames (frames_fromW r R v)
+  · intro s hs _ roots
+    rcases hs.decode v with ⟨_, ok, _⟩ | ⟨_, stopped⟩
+    · rw [ok]; exact roots
+    · rw [stopped]; exact roots
   intro s hs hr
   rcases hs.decode v with ⟨_, ok, safe⟩ | ⟨_, stopped⟩
   · rw [ok]; exact ⟨safe, hs⟩
@@ -205,6 +230,12 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
 theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (toW v : M W WVal) := by
   apply ReachFrame.of_frames (frames_toW r R v)
+  · intro s _ _ roots
+    cases v <;> try exact roots
+    case symbol id => cases id <;> exact roots
+    case obj a =>
+      simp only [toW]
+      split <;> exact ⟨roots.queued, roots.errors⟩
   intro s hs hr
   cases v <;>
     try
@@ -253,10 +284,16 @@ theorem reachFrame_opaqueCell (r R cells A) (i : Nat) :
       · intro s hs hr
         simp only [opaqueCell, hc]
         exact ⟨hs.supplied a (List.mem_of_getElem? hc), hs⟩
+      · intro s _ _ roots
+        simp only [opaqueCell, hc]
+        exact roots
 
 theorem reachFrame_readCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a)) :
     ReachFrame G r R cells A (SafeVal A) (readCell a : M W Val) := by
   apply ReachFrame.of_frames (frames_readCell r R a (away.region _ ha))
+  · intro s _ _ roots
+    simp only [readCell, M.bind_apply, getState]
+    rcases s.cellAt a with _ | ⟨_ | v, mutable⟩ <;> exact roots
   intro s hs hr
   simp only [readCell, M.bind_apply, getState]
   cases hb : s.cellAt a with
@@ -276,6 +313,7 @@ theorem reachFrame_setCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A 
     exact State.assign_preserves away ha s v
   · intro s hs hr
     exact ⟨trivial, hs.assign a v hv⟩
+  · exact fun _ _ _ roots => ⟨roots.queued, roots.errors⟩
 
 theorem reachFrame_writeCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a))
     (v : Val) (hv : SafeVal A v) :
@@ -322,6 +360,9 @@ theorem reachFrame_writeCell {r R cells A} (away : Away r R A) (a : Addr) (ha : 
         cases mutable
         · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
         · exact hset.accessible s hs hr
+  · intro s _ _ roots
+    simp only [writeCell, M.bind_apply, getState]
+    rcases s.cellAt a with _ | ⟨_ | old, _ | _⟩ <;> exact ⟨roots.queued, roots.errors⟩
 
 theorem ProxySlots.safe {s : State W} {a : Addr} {o : Obj} {p : ProxySlots}
     (hs : Access cells A s) (ha : A (.obj a)) (found : s.objAt a = some o) (slot : o.proxy = some p) :
@@ -351,6 +392,7 @@ theorem reachFrame_proxyOf {r R cells A} (away : Away r R A) (v : Val) (safe : S
       cases found : s.objAt a with
       | none => simp [found] at hp
       | some o => exact ProxySlots.safe hs ha found (by simpa [found] using hp)
+    · exact fun _ _ _ roots => roots
   all_goals exact reachFrame_pure r R cells A none (by simp)
 
 theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
@@ -376,6 +418,9 @@ theorem reachFrame_getNonProxyObj {r R cells A} (away : Away r R A) {a : Addr} (
       cases h : o.proxy
       · simpa [h, Res.Accessible] using And.intro (fun n hn => hs.closed _ _ ha (.obj ho hn)) hs
       · simpa [h, unknown, Res.Accessible] using hs
+  · intro s _ _ roots
+    simp only [getNonProxyObj]
+    split <;> first | exact roots | split <;> exact roots
 
 private theorem modifyObj_replace {r} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     (s : State W) (H : Array Obj) (C : Array Binding) :
@@ -473,13 +518,15 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
     (props : W.sealedBy a ≠ none → ∀ o, (f o).propertySnapshot = o.propertySnapshot)
     (root : a = objectProto → ∀ o, (f o).proto = o.proto ∧ (f o).integerView = o.integerView ∧ (f o).proxy = o.proxy ∧ (f o).props = o.props) :
     ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) :=
-  ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) fun _ hs _ =>
+  ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) (fun _ _ _ roots => ⟨roots.queued, roots.errors⟩) fun _ hs _ =>
     modifyObj_accessible hs a f edges
 
 /-- The pending FIFO precedes the entire batch, including duplicate jobs. -/
-theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job) :
+theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job)
+    (safe : ∀ job ∈ jobs, ∀ node ∈ job.nodes, A node) :
     ReachFrame G r R cells A (fun _ => True) (enqueueJobs jobs : M W Unit) := by
-  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => ?_, fun s hs _ => ⟨trivial, ?_⟩⟩
+  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => ?_, fun s hs _ => ⟨trivial, ?_⟩,
+    fun _ _ _ roots => roots.append jobs safe⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h, fun _ h => h,
       ⟨rfl, rfl⟩, ⟨jobs, by simp⟩, List.prefix_refl _⟩
   · exact hs.withCheckpoint _ _
@@ -488,6 +535,9 @@ theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (h
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
     ReachFrame G r R cells A (fun _ => True) (initializeObj a f : M W Unit) := by
   apply ReachFrame.of_frames (frames_initializeObj a (away.region _ ha) f)
+  · intro s _ _ roots
+    unfold initializeObj
+    split <;> exact ⟨roots.queued, roots.errors⟩
   intro s hs _
   by_cases same : a.region = s.region
   · simpa only [initializeObj, same, ↓reduceIte] using modifyObj_accessible hs a f edges
@@ -520,7 +570,12 @@ theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
     ReachFrame G r R cells A (fun _ => True) (writeObj a f : M W Unit) := by
-  refine ReachFrame.of_frames (frames_writeObj a (away.region _ ha) f) ?_
+  refine ReachFrame.of_frames (frames_writeObj a (away.region _ ha) f) ?_ ?_
+  · intro s _ _ roots
+    unfold writeObj
+    split
+    · trivial
+    · exact ⟨roots.queued, roots.errors⟩
   intro s hs _
   unfold writeObj
   split

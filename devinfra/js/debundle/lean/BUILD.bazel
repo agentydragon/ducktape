@@ -2343,7 +2343,10 @@ lean_library(
     name = "corejs_request_frame",
     srcs = ["EsmSplit/CoreJS/Request/Frame.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [
+        ":corejs_checkpoint_roots",
+        ":corejs_reachability",
+    ],
 )
 
 lean_proof_test(
