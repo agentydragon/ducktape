@@ -96,10 +96,6 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}{
 		{
 			path: "/upstream/app-config/v1/models",
-			want: `{"models":[{"model":"model-a","displayName":"Model A — Local","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
-		},
-		{
-			path: "/upstream/app-config/v1/models?include_route_groups=true",
 			want: `{"grouping":{"groups":[{"id":"local","displayName":"Local","models":["model-a"]}]},"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{

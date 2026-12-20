@@ -884,6 +884,11 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	rows, _ := recordstoretesting.Listening(t)
 	server, err := New(&environmentsconfig.EnvironmentService{
 		SharedListenerOnly: proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
+		RuntimeProxy: &environmentsconfig.RuntimeProxy{
+			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
+			Readers:           []string{peertls.AppURI},
+			ControllerCallers: []string{peertls.SandboxControllerURI},
+		},
 	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), sandboxclaims.Disabled(), nil, rows)
 	if err != nil {
 		t.Fatal(err)
@@ -893,7 +898,25 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Start(ctx) }()
 	eventually.Eventually(t, "shared management API readiness", func() bool { return server.Check(nil) == nil })
-	probe, dispatcherReady := server.API().SharedHealth()
+	api := server.API()
+	methods := auth.HealthMethods()
+	if err := api.AddMethods(methods); err != nil {
+		t.Fatal(err)
+	}
+	shared := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, api.Register, peertls.AppURI, peertls.SandboxControllerURI)
+	for _, caller := range []string{peertls.AppURI, peertls.SandboxControllerURI} {
+		conn := grpcmethods.AsCaller(shared, caller)
+		for _, method := range grpcmethods.Of(environmentruntimepb.EnvironmentRuntime_ServiceDesc) {
+			want := codes.PermissionDenied
+			if caller == runtimeProxyEnvironmentCaller(method.Name) {
+				want = codes.InvalidArgument
+			}
+			if got := status.Code(method.Call(t.Context(), conn)); got != want {
+				t.Errorf("%s as %s: %s, want %s", method.Name, caller, got, want)
+			}
+		}
+	}
+	probe, dispatcherReady := api.SharedHealth()
 	if probe == nil || dispatcherReady == nil {
 		t.Fatal("missing shared Control Plane health probe")
 	}

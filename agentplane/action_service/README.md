@@ -213,8 +213,7 @@ result-delivery surface. `after_sequence` is the last sequence number the caller
 polling with it is a cheap, idempotent no-op once no new events exist, so a caller can safely poll
 from submission to a terminal state without missing or duplicating a transition.
 
-The [Notification service](../notification_service/README.md) consumes this sequence directly,
-through the same `.../events` reads.
+Actions publishes this sequence to Dispatcher for [Action subscriptions](../notifications/docs/api.md).
 
 `ActionService.GetActionRequest` reads a receipt once; `WatchActionRequest` sends its current
 receipt and follows committed changes until the requested Decision or terminal state, or the client
@@ -544,8 +543,9 @@ Its effective action-policy view comes from the Action Service's generated `Watc
 response. The Python
 `policies/resources` parser remains in cdk8s policy authoring and Python test support; Python Pydantic
 models are used by test clients, not by the app runtime. Policy resolution and admission remain in the
-Go informer and provider. Staging's network policy admits `api.github.com:443` for the Go provider's
-public-repository lookup.
+Go informer and provider. Actions calls [GitHub Observer](../github_observer/README.md#reads-for-actions)
+over mTLS for anonymous repository visibility. If the peer is missing or cannot confirm public
+visibility, the public-repository rule cannot auto-approve the request.
 
 The end-to-end proof is `//agentplane/system_tests/suites/mcp:test_services`, which creates the set and binding
 for the Sandbox it launches through the Environments `EnvironmentService` (see [the system tests README](../system_tests/README.md))

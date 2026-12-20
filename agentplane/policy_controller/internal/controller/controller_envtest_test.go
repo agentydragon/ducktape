@@ -383,7 +383,7 @@ func testPolicyBinding(name, account string, set *policyapi.PolicySet) *policyap
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Namespace: subjectNamespace, Name: account},
-			PolicySetRefs: []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}},
+			PolicySetRefs: []policyapi.SetReference{{UID: string(set.UID)}},
 		},
 	}
 }

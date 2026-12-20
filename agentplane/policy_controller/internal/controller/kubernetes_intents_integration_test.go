@@ -110,7 +110,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		}
 	}
 	insert(identitystore.RoleSet, set)
-	grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
+	grant.Spec.RoleSetRefs = []policyapi.SetReference{{UID: string(set.UID)}}
 	insert(identitystore.Grant, grant)
 	now := time.Now()
 	sweep := func() error {
@@ -209,6 +209,13 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	mustSweep()
 	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
 		t.Fatalf("same-name replacement inherited access: %d bindings, %v", len(got), err)
+	}
+	edit(identitystore.Grant, grant, func() {
+		grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: "wrong", UID: string(set.UID)}}
+	})
+	mustSweep()
+	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
+		t.Fatalf("conflicting name granted access: %d bindings, %v", len(got), err)
 	}
 	edit(identitystore.Grant, grant, func() {
 		grant.Spec.RoleSetRefs = nil

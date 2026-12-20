@@ -57,7 +57,7 @@ flowchart LR
         threads -->|Identity and workload checks| policy
         threads -->|Optional notification provider gRPC| gw
         threads --> threaddb[(Threads PostgreSQL)]
-        notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
+        notif[GitHub Observer TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
         docsserver[Static docs server: HTTP 8080 and TLS 8443]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
@@ -127,15 +127,13 @@ flowchart LR
     app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
     app -->|App SVID mTLS via environments:8082: EnvironmentService, diagnostics and health| sandboxctl
     app -->|service SVID mTLS: History reads| hs
-    app -->|service SVID mTLS: operator watches and health| notif
     app -->|mTLS plus operator authority: Action and MCP Linkage RPCs| actions
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
     edge -->|static guide HTTP| docsserver
     edge -->|authenticated ActionService gRPC| actions
     edge -->|public MCP client metadata: gRPC| actions
-    notif -->|Action history: gRPC mTLS, Notifications SVID| actions
-    notif -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| gw
+    notif -->|GitHub watches and events: mTLS| gw
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
     actions -->|environments:8082; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
@@ -157,7 +155,6 @@ flowchart LR
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
-    notif -->|Workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods| k8s
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
@@ -224,13 +221,6 @@ flowchart LR
     egress -.->|opaque Sandbox SVID TLS via sessions:8080| gw
 
     egress -.->|opaque TLS; Rules verifies SVID :8081| egressRules
-    agent -.->|Notification HTTP| sidecar
-    guest_agent -.->|Notification HTTP| relay
-    sidecar -.->|Notification SVID TLS through CONNECT| egress
-    relay -.->|Notification SVID TLS through CONNECT| egress
-    egress -.->|opaque Notification TLS| notif
-    agent -.->|local Notification gRPC :3130| sidecar
-    guest_agent -.->|local Notification gRPC :3130| relay
     runner -.->|local model configuration gRPC :3130| sidecar
     guest -.->|local model configuration gRPC :3130| relay
     sidecar -.->|model configuration SVID TLS through CONNECT| egress
@@ -241,7 +231,7 @@ flowchart LR
     click app href "../app/internal/server/server.go" "Integration app API server"
     click gw href "../session_dispatcher/dispatcher/SPEC.md" "Session Dispatcher"
     click hs href "../history_service/api/history/history_service.proto" "History Service API"
-    click notif href "../notification_service/api/notifications/notifications.proto" "Notification Service API"
+    click notif href "../github_observer/README.md" "GitHub Observer"
     click actions href "../action_service/api/contracts/action_service.proto" "Action Service API"
     click edge href "../mcp_edge/api/connection/connection_service.proto" "Connection API"
     click policy href "../policy_controller/internal/controller/controller.go" "Policy Controller"
@@ -755,42 +745,19 @@ calls; its History reads use the app's same-origin facade.
 
 ```mermaid
 flowchart LR
-    agent([Agent])
-    app[Integration app]
-    github([GitHub])
-    notifications[Notification service]
-    actions[Action Service]
-    dispatcher[Sessions Dispatcher API]
-    threads[Threads · optional] -->|Watch assignments, decide and deliver over mTLS| dispatcher
-    history[History Service]
-
-    sidecar[Egress sidecar or launcher relay]
-    proxy[Central egress proxy]
-    agent -.->|HTTP subscriptions, inboxes, messages| sidecar
-    sidecar -.->|Sandbox SVID to destination inside CONNECT| proxy
-    proxy -.->|opaque TLS| notifications
-    app -->|gRPC diagnostics + health; exact App service SVID| notifications
-    github --> notifications
-    notifications --> github
-    notifications -->|Action history: gRPC mTLS, Notifications SVID| actions
-    notifications -->|Workload credential resolution: Notifications SVID mTLS| policy[PolicyService]
-    dispatcher -->|watch send grants: Sessions SVID mTLS| policy
-    notifications -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| dispatcher
-    notifications -->|command receipts: mTLS, Notifications SVID| history
+    agent[Agent CLI] -->|subscriptions and mailbox| dispatcher[Session Dispatcher]
+    app[App] -->|watch subscriptions and notices| dispatcher
+    github[GitHub] -->|signed webhook| observer[GitHub Observer]
+    observer -->|GitHub App REST| github
+    observer -->|watch assignments and publish GitHub events| dispatcher
+    actions[Actions] -->|watch assignments and publish request events| dispatcher
+    dispatcher -->|watch send grants| policy[PolicyService]
+    threads[Threads · optional] -->|Watch assignments and publish authored changes| dispatcher
 ```
 
-Sandboxes keep their existing HTTP service URL. Their sidecar or relay recognizes the exact origin,
-opens CONNECT through the central proxy, and presents the Runner SVID to Notification's shared TLS
-RPC listener. Notification resolves the credential's current Identity name and UID and preserves the
-existing Session and Sandbox ownership checks. The receiver rejects Kubernetes bearer credentials and
-performs no TokenReview. It accepts the exact App service SVID only for the five read-only Session
-diagnostic methods. That service grant never supplies an agent Identity or permits inbox mutation.
-
-The Notification service does not call the integration app, which watches subscription and notice
-state over the diagnostic methods of the `Notifications` gRPC service. GitHub sends it signed webhooks; it
-makes GitHub App REST calls, reads receipt evidence from History before retrying a delivery, and
-submits every runner notice through the Session Dispatcher. Dispatcher authorizes cross-Sandbox
-mailbox sends against PolicySets and PolicyBindings from PolicyService.
+Dispatcher owns [subscriptions](../notifications/docs/api.md), mailbox delivery and
+cross-Sandbox message authorization. [GitHub Observer](../github_observer/README.md)
+reconciles GitHub watches and reports their status to Dispatcher.
 
 ## Actions and egress
 
@@ -912,7 +879,7 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [Notification Service](../notification_service/api/notifications/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
+- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [Notification Service](../notifications/api/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 

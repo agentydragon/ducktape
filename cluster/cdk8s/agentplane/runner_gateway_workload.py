@@ -46,8 +46,8 @@ from cluster.cdk8s.agentplane import (
     database,
     egress,
     environment_service,
+    github_observer,
     history_service,
-    notifications,
     policy_controller,
     runner_gateway,
     runtime_gateway,
@@ -383,7 +383,9 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
     chart = Chart(app, "agentplane", disable_resource_name_hashes=True)
     callers = {
         ServiceAccountRef(namespace=env.namespace, name=app_component.NAME): app_component.service(env.namespace).pods,
-        ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods,
+        ServiceAccountRef(namespace=env.namespace, name=github_observer.NAME): github_observer.service(
+            env.namespace
+        ).pods,
     }
     orchestration = actions.orchestration_callers(env)
     dispatcher_delegation = actions.session_dispatcher_callers(env)

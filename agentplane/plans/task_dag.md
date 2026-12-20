@@ -475,9 +475,9 @@ subscription reads/cancellation and existing GitHub gap recovery need not wait f
 
 ### `GITHUB_MERGEABILITY_FRESHNESS` — obtain a current result after base-only changes
 
-**Ready.** The [live evidence](../notification_service/debug/github_mergeability_live_acceptance_20261028.md)
+**Ready.** The [live evidence](../github_observer/debug/github_mergeability_live_acceptance_20261028.md)
 records stale REST positives after base-only changes, while the service's
-[proof and retry policies](../notification_service/docs/api.md) keep the source `UNKNOWN`.
+[proof and retry policies](../notifications/docs/api.md) keep the source `UNKNOWN`.
 
 **TODO: test whether GraphQL obtains a fresh result sooner than REST.** Use controlled disposable
 fixtures, advance only the base, and keep the PR head unchanged throughout polling. Compare
@@ -498,7 +498,7 @@ a general CI/comment/review replay mechanism.
 ### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
 
 **Unscheduled, 2026-12-10.** Ordinary PR comments sent before a subscription starts are not
-replayed. The [GitHub subscription guide](../notification_service/docs/agents/github.md) tells
+replayed. The [GitHub subscription guide](../notifications/docs/agents/github.md) tells
 agents to subscribe first, then read existing conversation comments, inline review comments, and
 submitted reviews. Put that reminder in the CLI's human-readable PR subscription confirmation too,
 so an agent sees it even when it goes straight to the command.

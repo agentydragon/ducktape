@@ -170,7 +170,7 @@ Left out on purpose:
   acknowledge. `--after` is exclusive, starts at 0, and can be set to the last cursor you handled.
   Acknowledgement advances the handled prefix across every subscription in the inbox, so pass `--through` only
   after processing every entry up to that cursor. The inbox, send and message commands call the Session Dispatcher
-  (`AGENTPLANE_SESSIONS_URL`), not the Notification Service.
+  (`AGENTPLANE_SESSIONS_URL`), not the GitHub Observer.
 - **`actions groups --json` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line.
 - **Without `--json`** prints concise text, one line per item. Text is not a stable interface; a script
@@ -358,7 +358,7 @@ is omitted without it.
   It is the deadline on each unary RPC and the whole `WatchActionRequest` stream. `--timeout 0` sets no
   deadline; a waiting command then reads once. An agent's shell tool call has its own time limit, so
   longer waits belong to a notification subscription
-  ([subscription guide](../notification_service/docs/agents/subscriptions.md)); the CLI's job is the
+  ([subscription guide](../notifications/docs/agents/subscriptions.md)); the CLI's job is the
   short wait.
 - `wait` reads the receipt at once, then opens `WatchActionRequest`; the stream sends the current receipt
   immediately and subsequent committed changes until the condition holds. A deadline ends the stream

@@ -50,8 +50,9 @@ import (
 )
 
 // API binds the same authenticated handlers on the legacy and combined listeners.
-// Each listener owns its credentials and health service. Runtime proxy calls stay separate.
+// Each listener owns its credentials and health service. The proxy follows the management listener until it is retired.
 type API struct {
+	proxy           *runtimeProxy
 	sharedHealth    *health.Server
 	dispatcherReady chan struct{}
 	methods         auth.Methods
@@ -72,12 +73,16 @@ func (a API) SharedHealth() (*health.Server, func()) {
 }
 
 func (a API) AddMethods(dst auth.Methods) error {
-	for method := range a.methods {
+	return addMethods(dst, a.methods)
+}
+
+func addMethods(dst, src auth.Methods) error {
+	for method := range src {
 		if _, exists := dst[method]; exists {
 			return fmt.Errorf("duplicate RPC authorization rule: %s", method)
 		}
 	}
-	maps.Copy(dst, a.methods)
+	maps.Copy(dst, src)
 	return nil
 }
 
@@ -88,6 +93,9 @@ func (a API) WatchOption() grpc.ServerOption {
 func (a API) Register(server *grpc.Server) {
 	environmentpb.RegisterEnvironmentServiceServer(server, a.management)
 	environmentruntimepb.RegisterLifecycleAuthorityServer(server, a.authority)
+	if a.proxy != nil {
+		a.proxy.server.RegisterProxy(server)
+	}
 }
 
 type Server struct {
@@ -217,7 +225,20 @@ func New(
 		settings: settings, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
 		api: api, rows: records,
 	}
+	// Keep the proxy on its original listener during the compatibility window.
+	if proxy != nil {
+		proxyMethods, err := proxy.server.Methods()
+		if err != nil {
+			return nil, err
+		}
+		api.methods = maps.Clone(api.methods)
+		if err := addMethods(api.methods, proxyMethods); err != nil {
+			return nil, err
+		}
+		api.proxy = proxy
+	}
 	if settings.GetSharedListenerOnly() {
+		result.api = api
 		result.api.sharedHealth = rpcHealth
 		result.api.dispatcherReady = make(chan struct{})
 		return result, nil
@@ -230,21 +251,11 @@ func New(
 	if err := api.AddMethods(allMethods); err != nil {
 		return nil, err
 	}
-	if proxy != nil {
-		proxyMethods, err := proxy.server.Methods()
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(allMethods, proxyMethods)
-	}
 	options := append(allMethods.ServerOptions(0), api.WatchOption(),
 		grpc.Creds(credentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	server := grpc.NewServer(options...)
 	api.Register(server)
-	if proxy != nil {
-		proxy.server.RegisterProxy(server)
-	}
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	result.server = server
 	return result, nil
