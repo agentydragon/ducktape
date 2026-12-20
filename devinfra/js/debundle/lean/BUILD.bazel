@@ -4332,29 +4332,6 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_initializer_call_body",
-    srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_hidden_region",
-        ":corejs_initializer_closure",
-        ":corejs_linked_pivot_check",
-        ":corejs_scope",
-        ":corejs_syntax_match",
-    ],
-)
-
-lean_proof_test(
-    name = "initializer_call_body_axioms_test",
-    modules = ["EsmSplit.CoreJS.InitializerCallBody"],
-    required_theorems = [
-        "CoreJS.InitializerCallBody.checkPrivateUnitAt?",
-        "CoreJS.InitializerCallBody.evalAt",
-    ],
-    deps = [":corejs_initializer_call_body"],
-)
-
 executable_test(
     name = "initializer_call_body_test",
     src = "InitializerCallBodyTest.lean",
@@ -4369,14 +4346,17 @@ executable_test(
 
 lean_library(
     name = "corejs_linked_initializer",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/LinkedInitializer.lean"],
     module_system = True,
     deps = [
-        ":corejs_initializer_call_body",
-        ":corejs_kept_pivot",
+        ":corejs_initializer_closure",
         ":corejs_link_world",
-        ":corejs_split",
+        ":corejs_linked_pivot_structure",
+        ":corejs_machine",
+        ":corejs_region_frame",
         ":corejs_state_match",
+        ":corejs_suspending_fuel",
     ],
 )
 
@@ -4385,7 +4365,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.LinkedInitializer"],
     required_theorems = [
         "CoreJS.InitializerCallBody.checkLinkedInitializer?",
-        "CoreJS.InitializerCallBody.sameSiteSchedule",
+        "CoreJS.InitializerCallBody.sameResult",
+        "CoreJS.InitializerCallBody.CheckedInitializer.above",
     ],
     deps = [":corejs_linked_initializer"],
 )
@@ -4403,40 +4384,18 @@ executable_test(
 )
 
 lean_library(
-    name = "corejs_terminal_initializer",
-    srcs = ["EsmSplit/CoreJS/TerminalInitializer.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_linked_initializer",
-        ":corejs_throw_equivalent",
-    ],
-)
-
-lean_proof_test(
-    name = "terminal_initializer_axioms_test",
-    modules = ["EsmSplit.CoreJS.TerminalInitializer"],
-    required_theorems = [
-        "CoreJS.InitializerCallBody.CheckedInitializer.compose",
-        "CoreJS.InitializerCallBody.CheckedInitializer.stops",
-        "CoreJS.InitializerCallBody.CheckedInitializer.throws",
-    ],
-    deps = [":corejs_terminal_initializer"],
-)
-
-lean_library(
     name = "corejs_initializer_chain",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/InitializerChain.lean"],
     module_system = True,
-    deps = [":corejs_terminal_initializer"],
+    deps = [":corejs_linked_initializer"],
 )
 
 lean_proof_test(
     name = "initializer_chain_axioms_test",
     modules = ["EsmSplit.CoreJS.InitializerChain"],
     required_theorems = [
-        "CoreJS.InitializerCallBody.CheckedInitializer.endsWithoutRows",
-        "CoreJS.InitializerCallBody.InitializerChain.add",
-        "CoreJS.InitializerCallBody.InitializerChain.ofLayout",
+        "CoreJS.InitializerCallBody.CheckedInitializer.add",
         "CoreJS.InitializerCallBody.PreservesOriginalExports.trans",
     ],
     deps = [":corejs_initializer_chain"],

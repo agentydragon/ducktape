@@ -119,6 +119,18 @@ after installing only the private row in the source result. This includes
 the receiver, thrown object and arguments handed to an unsupported call.
 A different captured cell fails even if the cells hold the same value.
 
+[Linked initializer fixtures](../EsmSplit/CoreJS/LinkedInitializer.lean)
+compare the actual probe runs after clearing the generated row. Their
+[readback adapter](Operations/InitializerProbe.lean) is test-only. The
+retired evaluator's all-world execution theorem does not apply to saved
+machine frames. The replacement proves export address agreement in every
+linked world, and equality of projected machine results for the probe and
+empty display. Both runs must finish or stop at the given bound.
+`CheckedInitializer.above` extends that comparison to larger budgets;
+[the chain test](../InitializerChainTest.lean) projects two rows in reverse
+order and rejects two exhausted runs. Publication still requires
+[completed machine startup](Operations/InitializerOutput.lean).
+
 **Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`

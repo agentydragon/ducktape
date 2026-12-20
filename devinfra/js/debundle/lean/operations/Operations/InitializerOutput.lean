@@ -9,8 +9,7 @@ namespace EsmSplit.Approaches.Operations.InitializerOutput
 open CoreJS InitializerStartup
 
 /-- Read the emitted files and diagnose both installed programs in the given
-world. A stopped outcome supplies raw observations only. The all-world
-recursive check is available via Operations.InitializerEquivalence. -/
+world. A stopped outcome supplies raw observations only. -/
 def diagnose (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
     (callerRead providerRead : NativeJs.ResolvedProgram) (w : World) [DecidableEq w.σ] (d : Display) :
     Except String ((out : Readback prior) × Outcome prior.installed out.next.installed w d (out.helperId.toNat+1)) := do
