@@ -1312,6 +1312,23 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             )
         ),
     )
+    profiles = {
+        **_ASSIGNABLE_ROLE_SETS,
+        agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET: agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
+    }
+    account_sets = {
+        "shared-diagnostics": (agent_access_profiles.SHARED_DIAGNOSTICS_POLICY,),
+        **agent_access_profiles.PRESET_ROLE_SETS,
+        CLAUDE_AI.identity: (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET),
+    }
+    agent_access_profiles.bind_accounts(
+        chart,
+        kubernetes_accounts_namespace(env.namespace),
+        {
+            account: [grant for profile in selected for grant in profiles[profile]]
+            for account, selected in account_sets.items()
+        },
+    )
     _add_launch_accounts(chart, env, role_sets=role_sets)
     _add_standing_identity_access(chart, env, role_sets=role_sets)
     for group in staging_config.INBOX_GROUPS:
