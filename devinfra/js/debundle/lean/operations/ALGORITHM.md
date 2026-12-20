@@ -2337,6 +2337,16 @@ declarations can pass independent calls. Passing `report(last)` with
 `var last = 3` would change its argument from `undefined` to `3`; the
 second rotation fails.
 
+A reference in an earlier closure can prevent that isolation. Try
+postponing the closure until after the exchange in both orders. Check
+each postponement as a move in its own right, including completion of
+the closure declaration. Then check the original move with the closure
+in the common suffix. Look through at most two such detours. This
+allows `var first = () => last()` before `var last = () => 3` when
+the intervening code cannot reach `first`. Calling `first()` there
+prevents postponement, whether the declaration of `first` is in the
+common prefix or among the crossed statements.
+
 A batch that must preserve startup order checks its declared module requests
 before comparing startup units. An explicit empty target row is valid only
 when the target needs no provider. For example, moving a declaration that
