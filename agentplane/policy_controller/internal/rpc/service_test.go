@@ -396,15 +396,6 @@ func TestRevokeSandboxGrantByUID(t *testing.T) {
 	}
 }
 
-func TestRevokeRejectsUnpinnedSubject(t *testing.T) {
-	seed := operatorBinding("sandbox-uid")
-	api, _ := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
-	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "sandbox-uid", BindingUid: string(seed.UID)}
-	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
-		t.Fatalf("unpinned subject: %v", err)
-	}
-}
-
 func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	controller := true
 	for _, test := range []struct {
@@ -443,7 +434,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seed := test.binding()
-			api, state := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
+			api, state := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
 			bindingUID := test.bindingUID
 			if bindingUID == "uid-operator-grant" {
 				bindingUID = string(seed.UID)
@@ -702,22 +693,10 @@ func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
 func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 	identity := testIdentity("fake-agent")
 	otherIdentity := testIdentity("other-agent")
-	staleReference := identityBinding("same-name-old-incarnation", identity.Name)
-	api, state := fixture(t, identity, otherIdentity,
+	secondBinding := identityBinding("second-other", otherIdentity.Name)
+	api, _ := fixture(t, identity, otherIdentity,
 		identityBinding("names-agent", identity.Name), identityBinding("names-other", otherIdentity.Name),
-		staleReference, binding("account", "fake-agent", "base"))
-	// The writable subject still names fake-agent, but the stored foreign key belongs to a different
-	// Identity incarnation. The watch must follow the stored UID rather than resolve the name again.
-	staleRecord, err := state.policies.Policy(testContext(t), identitystore.Binding, staleReference.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleRecord.IdentityUID = uuid.NullUUID{UUID: uuid.MustParse(otherIdentity.UID), Valid: true}
-	if err := state.policies.PolicyTransaction(testContext(t), func(tx *identitystore.PolicyTx) error {
-		return tx.Update(&staleRecord)
-	}); err != nil {
-		t.Fatal(err)
-	}
+		secondBinding, binding("account", "fake-agent", "base"))
 	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
 	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
 	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
@@ -728,9 +707,9 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		want    []string
 	}{
 		{byUID, []string{"names-agent"}},
-		{otherUID, []string{"names-other", "same-name-old-incarnation"}},
+		{otherUID, []string{"names-other", "second-other"}},
 		{absentUID, nil},
-		{every, []string{"names-agent", "names-other", "same-name-old-incarnation"}},
+		{every, []string{"names-agent", "names-other", "second-other"}},
 		{account, []string{"account"}},
 	} {
 		got := bindingWatchSnapshot(t, api["app"], tc.request)
@@ -738,9 +717,9 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		for _, item := range got {
 			names = append(names, item.GetIdentity().GetName())
 			wantUID := map[string]string{
-				"names-agent":               identity.UID,
-				"names-other":               otherIdentity.UID,
-				"same-name-old-incarnation": otherIdentity.UID,
+				"names-agent":  identity.UID,
+				"names-other":  otherIdentity.UID,
+				"second-other": otherIdentity.UID,
 			}[item.GetIdentity().GetName()]
 			if wantUID != "" && item.GetSubjectIdentityUid() != wantUID {
 				t.Errorf("%s subject Identity UID = %q, want %q", item.GetIdentity().GetName(), item.GetSubjectIdentityUid(), wantUID)

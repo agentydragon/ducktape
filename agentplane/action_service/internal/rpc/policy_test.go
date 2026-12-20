@@ -430,7 +430,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 			// A refusal's reason is its parser's own text: only that the set is refused is compared.
 			{Name: "test-refused-set", Generation: refused.Generation, Refused: proto.String("")},
 		},
-		MissingPolicySets: []string{"test-missing-set"},
+		MissingPolicySets: []string{binding.Spec.PolicySetRefs[2].UID},
 		Generation:        &binding.Generation,
 	}
 	subject := accountView(callerAccount)
@@ -464,7 +464,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 				if ready == nil || ready.GetStatus() != action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE ||
 					ready.GetReason() != policyapi.PolicySetUnavailable ||
 					ready.GetObservedGeneration() != binding.Generation ||
-					!strings.Contains(ready.GetMessage(), "test-missing-set") ||
+					!strings.Contains(ready.GetMessage(), binding.Spec.PolicySetRefs[2].UID) ||
 					!strings.Contains(ready.GetMessage(), "test-refused-set") {
 					return false, err
 				}

@@ -48,7 +48,7 @@ the filesystem.
 
 GitHub deliveries occupied about 3.3 GiB of TOAST and arrived at roughly 0.3–0.5 GiB of
 compressed payload per full day in the observed sample. Rows spanned November 4–11, consistent
-with the documented [seven-day default retention](../notification_service/README.md#github-event-retention).
+with the documented [seven-day default retention](../github_observer/README.md#github-event-retention).
 This is evidence of volume over a retention window, not quadratic growth. TOAST allocation includes
 space beyond the summed live payload; the two figures are not interchangeable.
 

@@ -376,7 +376,7 @@ theorem writeRows {s call row} (h : DependentWrite ps s call row)
       exact .refl _
     | _ => rw [ran] at stop; exact (stop trivial).elim
 
-private structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
+structure Advances (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit) where
   ticks : Nat
   next : State World.probe
   run : ∀ w d n, ticks ≤ n+2 → step (n+2) row (linkState w d s) = .ok .normal (linkState w d next)
@@ -420,7 +420,7 @@ private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat
   exact frame
 
 open MachinePrivateReset in
-private def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
+def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
     {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps) :
@@ -669,7 +669,8 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
   let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first <|>
-    MachineDeclaration.function? ready first <|> MachineObject.check? ready first
+    MachineDeclaration.function? ready first <|> MachineObject.check? ready first <|>
+    MachineLiteralBudget.check? ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
@@ -914,13 +915,13 @@ private def spaced? (work : Prepared p q) (ps : List HostPromise) :
 
 /-- Evaluate a short declaration sequence above its threshold. A
 nested literal needs a replay budget but has no crossed peer here. -/
-private structure Completed (s : State World.probe) (us : List LinkedUnit) where
+structure Completed (s : State World.probe) (us : List LinkedUnit) where
   threshold : Nat
   next : State World.probe
   run : ∀ w d n, threshold ≤ n+2 →
     Machine.runUnits (n+2) us (linkState w d s) = .ok () (linkState w d next)
 
-private def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
+def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
   | [] => some ⟨0,s,fun _ _ _ _ => rfl⟩
   | u :: us => do
     if let some b := MachinePrefix.ordinary? false s u then

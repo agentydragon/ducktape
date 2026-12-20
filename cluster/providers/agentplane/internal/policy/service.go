@@ -146,10 +146,14 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 	if err := desired.ProjectReferences(); err != nil {
 		return nil, err
 	}
+	return verifiedSetReferences(ctx, desired.PolicySets, desired.PolicySetUIDs, previous != nil, previous.GetPolicySetRefs(), policies, hints, "policySets", policySetUID(service))
+}
+
+func verifiedSetReferences(ctx context.Context, names []string, explicit map[string]string, existing bool, previous []*resourcepb.SetReference, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string, field string, lookup getReferenceUID) ([]*resourcepb.SetReference, error) {
 	var named []*resourcepb.SetReference
 	anonymous := map[string]bool{}
 	verified := map[string]string{}
-	for _, ref := range previous.GetPolicySetRefs() {
+	for _, ref := range previous {
 		name, uid := ref.GetName(), ref.GetUid()
 		if name == "" {
 			name = hints[uid]
@@ -163,7 +167,6 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 			named = append(named, &resourcepb.SetReference{Name: name, Uid: uid})
 		}
 	}
-	lookup := policySetUID(service)
 	get := func(ctx context.Context, name string) (string, error) {
 		uid, err := lookup(ctx, name)
 		if err == nil && len(anonymous) > 0 && policies[name].Resolve != v1alpha1.ReferenceResolveAlways && !anonymous[uid] {
@@ -174,13 +177,13 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 		}
 		return uid, err
 	}
-	refs, err := resolveSetReferences(ctx, desired.PolicySets, desired.PolicySetUIDs, previous != nil && len(previous.PolicySetRefs) == 0, named, policies, "policySets", get)
+	refs, err := resolveSetReferences(ctx, names, explicit, existing && len(previous) == 0, named, policies, field, get)
 	if err != nil {
 		return nil, err
 	}
 	for _, ref := range refs {
 		if ref.Uid == "" || ref.Uid == unresolvedUID {
-			return nil, fmt.Errorf("missing PolicySet UID for %q", ref.Name)
+			return nil, fmt.Errorf("missing %s UID for %q", field, ref.Name)
 		}
 		if verified[ref.Name] != ref.Uid {
 			uid, err := lookup(ctx, ref.Name)
@@ -188,7 +191,7 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 				return nil, err
 			}
 			if uid != ref.Uid {
-				return nil, fmt.Errorf("PolicySet %q no longer matches its pin", ref.Name)
+				return nil, fmt.Errorf("%s reference %q no longer matches its pin", field, ref.Name)
 			}
 			verified[ref.Name] = uid
 		}
@@ -217,19 +220,9 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 	if err != nil {
 		return nil, err
 	}
-	pins := make(map[string]string)
-	// Observe and Update both compute desired state. Keep hints for the
-	// observed pins until PolicyService confirms their replacements.
-	for _, ref := range previous.GetPolicySetRefs() {
-		if name := cr.Status.PolicySetNames[ref.GetUid()]; name != "" {
-			pins[ref.GetUid()] = name
-		}
-	}
+	pins := setHints(previous.GetPolicySetRefs(), spec.PolicySetRefs, cr.Status.PolicySetNames)
 	for _, ref := range spec.PolicySetRefs {
-		if ref.Name != "" {
-			pins[ref.Uid] = ref.Name
-			ref.Name = ""
-		}
+		ref.Name = ""
 	}
 	identity := spec.GetSubject().GetIdentity()
 	if identity == nil {
@@ -359,4 +352,21 @@ func Setup(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
 		return err
 	}
 	return setupKubernetesIntents(mgr, service)
+}
+
+func setHints(previous, desired []*resourcepb.SetReference, hints map[string]string) map[string]string {
+	pins := make(map[string]string)
+	// Observe and Update both compute desired state. Keep hints for the
+	// observed pins until PolicyService confirms their replacements.
+	for _, ref := range previous {
+		if name := hints[ref.GetUid()]; name != "" {
+			pins[ref.GetUid()] = name
+		}
+	}
+	for _, ref := range desired {
+		if ref.Name != "" {
+			pins[ref.Uid] = ref.Name
+		}
+	}
+	return pins
 }

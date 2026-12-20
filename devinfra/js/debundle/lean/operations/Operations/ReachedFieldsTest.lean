@@ -181,12 +181,13 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
-private def batch (source : String) (ids : List Nat) (expected : Bool) : IO Unit := do
+private def batch (source : String) (ids : List Nat) (expected : Bool)
+    (imports : List String := []) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
-  let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared []⟩]
+  let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared imports⟩]
   let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
   let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
   let incoming := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
@@ -207,6 +208,30 @@ private def memberAcrossArray : IO Unit := do
 public def main : IO Unit := do
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
+  let prefixRows := "var first = 2; var second = 3; "
+  batch (prefixRows ++ "report(1); console.log(first,second);") [2] true
+  batch (prefixRows ++ "report(second); console.log(first,second); export { second };") [2] false ["entry.mjs"]
+  let inputs := "report(0); var first = 2; var second = 3; "
+  let values := "var rows = [first,second]; console.log(rows);"
+  batch (inputs ++ "report(1); " ++ values) [1,2,4] true
+  let source := "report(0); var seed = { value: 3 }; "
+  let read := "var rows = [seed.value]; console.log(rows);"
+  batch (source ++ "report(1); " ++ read) [1,3] true
+  batch (source ++ "seed.value = 5; " ++ read) [1,3] false
+  for init in ["/a/g", "{ modes: { a: !0, b: !1 } }"] do
+    let tail := "var item = " ++ init ++ "; console.log(item);"
+    batch ("report(1); " ++ tail) [1] true
+    batch ("report(item); " ++ tail) [1] false
+  let alias := "function read() { return saved; } report(0); var make = () => 1; "
+  let publish := "var saved = make; console.log(read() === make);"
+  batch (alias ++ "report(1); " ++ publish) [2,4] true
+  batch (alias ++ "report(read()); " ++ publish) [2,4] false
+  let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
+  batch ("report(0); " ++ nested) [1] true
+  batch ("report(tree); " ++ nested) [1] false
+  let record := "var dict = { next: () => 3, values: [] }; console.log(dict.next());"
+  batch ("report(0); " ++ record) [1] true
+  batch ("report(dict); " ++ record) [1] false
   let hoist := "function read() { return last; } function indirect() { return read(); } "
   let use := "var last = 3; console.log(indirect());"
   batch (hoist ++ "report(1); " ++ use) [3] true

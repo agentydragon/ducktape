@@ -31,7 +31,7 @@ go_library(
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
-        "//agentplane/notification_service/api/notifications:notifications_go_proto",
+        "//agentplane/notifications/api:notifications_go_proto",
         "//agentplane/observability",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",

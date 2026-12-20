@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -74,27 +73,11 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}, nil
 }
 
-func (h *AppConfigHandler) ListModels(_ context.Context, request *apppb.ListModelsRequest) (*apppb.ListModelsResponse, error) {
+func (h *AppConfigHandler) ListModels(context.Context, *apppb.ListModelsRequest) (*apppb.ListModelsResponse, error) {
 	catalog := h.config.Settings.GetModels()
 	response := &apppb.ListModelsResponse{Models: catalog.GetModels()}
 	if groups := catalog.GetRouteGroups(); len(groups) > 0 {
-		if request.GetIncludeRouteGroups() {
-			response.Grouping = &apppb.RouteGrouping{Groups: groups}
-		} else {
-			// Qualify duplicate names for older browsers without mutating the shared settings.
-			labels := make(map[string]string)
-			for _, group := range groups {
-				for _, id := range group.GetModels() {
-					labels[id] = group.GetDisplayName()
-				}
-			}
-			response = proto.CloneOf(response)
-			for _, model := range response.Models {
-				if label, ok := labels[model.GetModel()]; ok {
-					model.DisplayName = proto.String(model.GetDisplayName() + " — " + label)
-				}
-			}
-		}
+		response.Grouping = &apppb.RouteGrouping{Groups: groups}
 	}
 
 	harnessNames := make([]string, 0, len(h.config.Models.Harnesses))

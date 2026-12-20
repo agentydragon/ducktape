@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -136,11 +135,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 		return slices.Equal(got, want)
 	}, func() string { return fmt.Sprintf("ResolveBindings = %q, want %q", got, want) })
 
-	visibility, err := policies.NewVisibility("http://github.informer-test.invalid", time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
+	allowed, ok := policies.NewProvider(policies.ObserverVisibility{}).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
 	if !ok {
 		t.Fatal("the provider does not allow the Action a resolved binding auto-approves")
 	}

@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	notificationspb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
+	notificationspb "github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"

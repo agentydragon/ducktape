@@ -1,0 +1,12 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_library(
+    name = "linked",
+    srcs = ["reader.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/linked",
+    deps = [
+        "@com_github_modelcontextprotocol_go_sdk//mcp",
+    ],
+)
