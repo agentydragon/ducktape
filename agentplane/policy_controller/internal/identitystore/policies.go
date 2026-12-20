@@ -169,6 +169,11 @@ func (p *PolicyTx) Policy(kind PolicyKind, name string) (PolicyRecord, error) {
 	return scanPolicy(p.tx.QueryRowContext(p.ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND name = $2`, kind, name))
 }
 
+// PolicyByUID reads an exact reference under the policy writer lock.
+func (p *PolicyTx) PolicyByUID(kind PolicyKind, uid uuid.UUID) (PolicyRecord, error) {
+	return scanPolicy(p.tx.QueryRowContext(p.ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND uid = $2`, kind, uid))
+}
+
 // Identity resolves a live Identity name while the transaction prevents its deletion. An
 // expected UID pins a previously observed incarnation.
 func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) {

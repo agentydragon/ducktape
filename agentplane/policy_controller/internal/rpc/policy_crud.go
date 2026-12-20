@@ -378,7 +378,14 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 				return status.Error(codes.InvalidArgument, "invalid subject Identity UID")
 			}
 		}
-		uid, err := tx.Identity(subject.Name, expected)
+		var uid uuid.UUID
+		var err error
+		if subject.Name == "" {
+			uid = expected
+			err = tx.LockIdentityUID(expected)
+		} else {
+			uid, err = tx.Identity(subject.Name, expected)
+		}
 		if err != nil {
 			return err
 		}
@@ -396,7 +403,9 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 func priorPins(refs []policyapi.SetReference) map[string]string {
 	prior := make(map[string]string, len(refs))
 	for _, ref := range refs {
-		prior[ref.Name] = ref.UID
+		if ref.Name != "" {
+			prior[ref.Name] = ref.UID
+		}
 	}
 	return prior
 }
@@ -406,6 +415,17 @@ func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []p
 	requested := make(map[string]string, len(refs))
 	for i, ref := range refs {
 		name, want := ref.Name, ref.UID
+		if name == "" {
+			uid, err := parseRecordUID(want)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.PolicyByUID(kind, uid); err != nil {
+				return err
+			}
+			refs[i].UID = uid.String()
+			continue
+		}
 		if other, seen := requested[name]; seen && other != want {
 			return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
 		}
@@ -551,14 +571,14 @@ func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
 	if err := validateSubject(spec.Subject); err != nil {
 		return err
 	}
-	if len(spec.PolicySetRefs) == 0 || slices.ContainsFunc(spec.PolicySetRefs, func(ref policyapi.SetReference) bool { return ref.Name == "" }) {
-		return status.Error(codes.InvalidArgument, "at least one nonempty PolicySet name is required")
+	if len(spec.PolicySetRefs) == 0 || slices.ContainsFunc(spec.PolicySetRefs, func(ref policyapi.SetReference) bool { return ref.Name == "" && ref.UID == "" }) {
+		return status.Error(codes.InvalidArgument, "each PolicyBinding requires PolicySets identified by UID or name")
 	}
 	return nil
 }
 
 func validateSubject(subject policyapi.Subject) error {
-	if subject.Identity != nil && subject.Identity.Name != "" && subject.Namespace == "" && subject.Name == "" {
+	if subject.Identity != nil && (subject.Identity.Name != "" || subject.Identity.UID != "") && subject.Namespace == "" && subject.Name == "" {
 		return nil
 	}
 	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")

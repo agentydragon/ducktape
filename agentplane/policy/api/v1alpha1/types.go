@@ -348,11 +348,17 @@ type ServiceAccountRef struct {
 }
 
 // IdentityRef names an Identity in the binding's namespace.
+// +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
 type IdentityRef struct {
 	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name" proto:"1"`
+	Name string `json:"name,omitempty" proto:"1"`
 	// UID pins the referenced record. An omitted UID is a name lookup at admission.
 	UID string `json:"uid,omitempty" proto:"2"`
+}
+
+// Matches requires the exact live UID and honors an additional legacy name.
+func (r *IdentityRef) Matches(name, uid string) bool {
+	return r != nil && uid != "" && r.UID == uid && (r.Name == "" || r.Name == name)
 }
 
 // Subject is who a binding grants to: a ServiceAccount by namespace and name, or an Identity
@@ -367,8 +373,9 @@ type Subject struct {
 }
 
 // SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
+// +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
 type SetReference struct {
-	Name string `json:"name" proto:"1"`
+	Name string `json:"name,omitempty" proto:"1"`
 	UID  string `json:"uid,omitempty" proto:"2"`
 }
 

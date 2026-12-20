@@ -273,7 +273,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if _, managed := binding.Labels[policyapi.FluxKustomizationNameLabel]; managed {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	if binding.Labels[policyapi.IdentityUIDLabel] != uid || binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != identity.Name || len(binding.OwnerReferences) != 0 {
+	if binding.Labels[policyapi.IdentityUIDLabel] != uid || !revocableSubject(binding.Spec.Subject.Identity, identity) || len(binding.OwnerReferences) != 0 {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
 	if err := s.removeBinding(ctx, binding); err != nil {

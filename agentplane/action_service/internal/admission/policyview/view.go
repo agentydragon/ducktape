@@ -103,18 +103,20 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 	valid := map[policyapi.SetReference]reader.PolicySet[policies.Policy]{}
 	for _, set := range bound.Sets {
 		valid[policyapi.SetReference{Name: set.Name, UID: set.UID}] = set
+		valid[policyapi.SetReference{UID: set.UID}] = set
 	}
 	refused := map[policyapi.SetReference]reader.Refusal{}
 	for _, refusal := range bound.Refused {
 		refused[policyapi.SetReference{Name: refusal.Set, UID: refusal.UID}] = refusal
+		refused[policyapi.SetReference{UID: refusal.UID}] = refusal
 	}
 	// Valid and refused sets in the binding's order.
 	for _, ref := range bound.Binding.Spec.PolicySetRefs {
 		if set, ok := valid[ref]; ok {
-			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: ref.Name, Generation: set.Generation})
+			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: set.Name, Generation: set.Generation})
 		} else if refusal, ok := refused[ref]; ok {
 			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{
-				Name: ref.Name, Generation: refusal.Generation, Refused: &refusal.Reason,
+				Name: refusal.Set, Generation: refusal.Generation, Refused: &refusal.Reason,
 			})
 		}
 	}
