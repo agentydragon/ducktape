@@ -4,10 +4,10 @@ package controlplane
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -48,9 +48,9 @@ func (c Config) SharesDatabase(sessions string) bool {
 }
 
 // RunEmbedded requires a published schema when using the Sessions database.
-func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
+func (c Config) RunEmbedded(ctx context.Context, db *sql.DB, sessions string) error {
 	if c.SharesDatabase(sessions) {
-		raw, err := publishedDatabase(ctx, sessions)
+		raw, err := recordstore.PublishedURL(ctx, db, sessions)
 		if err != nil {
 			return err
 		}
@@ -60,15 +60,6 @@ func (c Config) RunEmbedded(ctx context.Context, sessions string) error {
 		c.databaseURL = raw
 	}
 	return c.run(ctx, "sessions")
-}
-
-func publishedDatabase(ctx context.Context, sessions string) (string, error) {
-	db, err := postgres.Open(ctx, sessions, 1, 0)
-	if err != nil {
-		return "", err
-	}
-	defer db.Close()
-	return recordstore.PublishedURL(ctx, db, sessions)
 }
 
 func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient, *identitycache.Cache, func(), error) {

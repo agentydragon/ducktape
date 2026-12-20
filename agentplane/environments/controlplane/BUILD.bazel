@@ -23,7 +23,6 @@ go_library(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/identityclaims",
         "//agentplane/policy/v1:policy_service_go_proto",
-        "//agentplane/postgres",
         "//agentplane/protosettings",
         "//agentplane/sandboxes/api",
         "@io_k8s_api//coordination/v1:coordination",

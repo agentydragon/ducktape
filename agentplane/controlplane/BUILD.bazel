@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane",
     visibility = ["//agentplane/controlplane/cmd:__pkg__"],
     deps = [
+        "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/servicecmd",
         "//agentplane/session_dispatcher/component",

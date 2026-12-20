@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,7 +29,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -101,13 +101,13 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}, nil
 }
 
-func (c Config) ListenAndServe(ctx context.Context, state *Policy) error {
+func (c Config) ListenAndServe(ctx context.Context, db *sql.DB, state *Policy) error {
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("gRPC listener: %w", err)
 	}
 	defer rpcListener.Close()
-	return serve(ctx, c, rpcListener, state)
+	return serve(ctx, c, rpcListener, db, state)
 }
 
 // sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
@@ -118,16 +118,12 @@ var sendRulesReady = reader.Condition{
 }
 
 // serve uses the supplied shared gRPC listener.
-func serve(ctx context.Context, c Config, rpcListener net.Listener, state *Policy) error {
+func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, state *Policy) error {
 	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
 	}
-	db, err := postgres.Open(ctx, c.databaseURL, 8, 4)
-	if err != nil {
-		return fmt.Errorf("Dispatcher PostgreSQL unavailable: %w", err)
-	}
-	defer db.Close()
+
 	s := c.settings
 	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))

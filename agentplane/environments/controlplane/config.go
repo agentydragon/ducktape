@@ -56,6 +56,12 @@ func (c *Config) ShareAPI() <-chan EnvironmentAPI {
 
 // LoadConfig reads the Environments settings and database secret.
 func LoadConfig() (Config, error) {
+	return LoadEmbeddedConfig("")
+}
+
+// LoadEmbeddedConfig defaults to the Sessions database. Explicit separate stores
+// still take precedence; RunEmbedded checks publication before using a shared store.
+func LoadEmbeddedConfig(sessions string) (Config, error) {
 	path := os.Getenv(configFileEnv)
 	if strings.TrimSpace(path) == "" {
 		return Config{}, fmt.Errorf("%s is required", configFileEnv)
@@ -70,7 +76,11 @@ func LoadConfig() (Config, error) {
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
 	}
-	c := Config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
+	raw, explicit := os.LookupEnv(databaseURLEnv)
+	if !explicit {
+		raw = sessions
+	}
+	c := Config{settings: settings, databaseURL: raw}
 	if err := validateConfig(c); err != nil {
 		return Config{}, err
 	}

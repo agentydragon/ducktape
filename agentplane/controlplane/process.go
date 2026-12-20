@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/component"
@@ -17,16 +19,21 @@ func run(ctx context.Context, c component.Config) error {
 		return err
 	}
 
+	db, err := postgres.Open(ctx, c.DatabaseURL(), 8, 4)
+	if err != nil {
+		return fmt.Errorf("Dispatcher PostgreSQL unavailable: %w", err)
+	}
+	defer db.Close()
 	state, stop, err := c.StartPolicy(ctx)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	sessions := func(ctx context.Context) error { return c.ListenAndServe(ctx, state) }
+	sessions := func(ctx context.Context) error { return c.ListenAndServe(ctx, db, state) }
 	if c.Environments() == nil {
 		return sessions(ctx)
 	}
-	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, c.DatabaseURL()) }
+	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, db, c.DatabaseURL()) }
 	return runTogether(ctx, sessions, serve)
 }
 
