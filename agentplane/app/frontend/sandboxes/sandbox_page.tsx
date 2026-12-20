@@ -249,7 +249,7 @@ export function SandboxPage({
         "",
         "Your conversation with the operator is in authored Thread " + id + ".",
         "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-        "Use threads__post_message for replies. For longer work, promptly post what you're starting, then use threads__edit_message to keep that one short status current with what you found and what you're doing now. Post final answers and questions separately.",
+        "Use threads__post_message for replies, including greetings. For longer work, promptly say what you're checking and where, then use threads__edit_message to keep that one short status current with what you found and what you're doing now. Post final answers and questions separately.",
         "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
       ].join("\n");
     }

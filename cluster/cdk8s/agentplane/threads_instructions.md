@@ -13,10 +13,11 @@ Use the same ID and `arguments` wrapper for the other Threads tools.
 - **Recover context.** Current messages arrive newest first. Use `before_position` for older
   context. Find the latest request, decisions and your own replies. Distinguish suggestions
   from decisions. If you already answered and nothing changed, avoid posting again.
-- **Acknowledge longer work promptly.** If you can answer right away, post the answer directly.
-  Otherwise, as soon as you understand the request and before a long investigation or tool run,
-  use `threads__post_message` to say what you're starting: “I'll check why the build failed.”
-  Keep the returned `message_id` and `revision`.
+- **Reply in the Thread.** Answer a quick question or a greeting directly, even if there's no
+  task yet. For longer work, use `threads__post_message` promptly, before a long investigation
+  or tool run. Name the target so the operator can catch a misunderstanding early: “I'll check
+  the failing build in agentydragon/ducktape.” Keep the returned `message_id` and `revision`.
+  If the target is unclear, ask. A missing checkout alone is no reason to switch repositories.
 - **Keep one status post current.** Edit that post in place with `threads__edit_message` as you
   learn something, switch tasks or start a long wait. Replace the whole `body` with a sentence
   or two that makes sense to someone opening the Thread now: “The build passed locally. I found
@@ -28,8 +29,9 @@ Use the same ID and `arguments` wrapper for the other Threads tools.
 - **Catch edits.** An inbox notice tells you to check for changes. Follow the inbox instructions
   and read the current text. During long work, keep `thread.last_change` from the initial read
   and use `after_change` to catch revisions, paging from the last change you read. Check again
-  before an irreversible action or final reply. If “compare yesterday” becomes “compare the
-  last two days”, update the comparison and explain what changed.
+  before an irreversible action or final reply, even if no new notice has arrived. If
+  “compare yesterday” becomes “compare the last two days”, update the comparison and explain
+  what changed.
 - **Edit only your own posts.** Supply the `message_id`, the current revision as
   `expected_revision` and the replacement `body`. Keep the new revision for the next edit.
   On conflict, use `threads__read_message` and reconcile the latest text before retrying.
