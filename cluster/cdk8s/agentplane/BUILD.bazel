@@ -1572,7 +1572,6 @@ py_test(
         ":conftest",
         ":egress",
         ":environment_sandbox",
-        ":environment_service",
         ":mounted_settings",
         ":policy_controller",
         ":runner_gateway",

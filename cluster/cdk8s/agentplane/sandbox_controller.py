@@ -285,15 +285,6 @@ class SandboxController(Construct):
                 metadata=k8s.ObjectMeta(name="environments-metrics", namespace=namespace, labels=environments.labels),
                 spec=k8s.ServiceSpec(selector=controller, ports=[metrics.k8s_service_port()]),
             )
-            k8s.KubeService(
-                environments_scope,
-                "management",
-                metadata=k8s.ObjectMeta(name=environments.name, namespace=namespace),
-                spec=k8s.ServiceSpec(
-                    selector=runner_gateway.sessions_service(namespace).pods.selector,
-                    ports=[environments.k8s_service_port()],
-                ),
-            )
 
     def add_platform_resources(self) -> None:
         """Add the scoped receiver network policy and metrics scrape."""
@@ -354,7 +345,6 @@ class SandboxController(Construct):
                 )
         if self.env.embed_environment_controller:
             shared = runner_gateway.sessions_service(namespace)
-            embedded = replace(environments, pods=shared.pods)
             callers = [
                 *environment_callers,
                 environment_sandbox.pods(namespace),
@@ -367,7 +357,7 @@ class SandboxController(Construct):
                     name,
                     metadata=ApiObjectMetadata(name=name, namespace=namespace),
                     endpoint_selector=caller.selector,
-                    egress=[embedded.egress(), shared.egress()],
+                    egress=[shared.egress()],
                 )
             if self.crossplane_provider_agentplane is not None:
                 callers.append(self.crossplane_provider_agentplane)
@@ -375,8 +365,8 @@ class SandboxController(Construct):
                 self,
                 "embedded-api",
                 metadata=ApiObjectMetadata(name="embedded-api", namespace=namespace),
-                endpoint_selector=embedded.pods.selector,
-                ingress=[caller.admit(port) for caller in callers for port in (embedded.pod_port, shared.pod_port)],
+                endpoint_selector=shared.pods.selector,
+                ingress=[caller.admit(shared.pod_port) for caller in callers],
             )
             runtime = environment_sandbox.pods(namespace)
             port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
@@ -384,7 +374,7 @@ class SandboxController(Construct):
                 self,
                 "embedded-controller",
                 metadata=ApiObjectMetadata(name="embedded-controller", namespace=namespace),
-                endpoint_selector=embedded.pods.selector,
+                endpoint_selector=shared.pods.selector,
                 ingress=[cilium.SCRAPERS.admit(_EMBEDDED_METRICS.number)],
                 egress=[EgressRule.to_endpoints(runtime.cilium, port)],
             )
@@ -393,7 +383,7 @@ class SandboxController(Construct):
                 "embedded-runtime",
                 metadata=ApiObjectMetadata(name="embedded-runtime", namespace=namespace),
                 endpoint_selector=runtime.selector,
-                ingress=[embedded.pods.admit(port)],
+                ingress=[shared.pods.admit(port)],
             )
         ServiceMonitor(
             self,
@@ -482,7 +472,8 @@ def mount_settings(
     if not embedded:
         workload_tls.mount_trust_bundle(scope, workload.container)
     serving = config_pb2.EnvironmentService(
-        rpc=client.spiffe_listener(environments.port.number),
+        rpc=None if embedded else client.spiffe_listener(environments.port.number),
+        shared_listener_only=embedded or None,
         policy_namespace=namespace,
         service_readers=sorted(authority.service_readers),
         service_managers=sorted(authority.service_managers),
@@ -516,7 +507,9 @@ def mount_settings(
             target=policy_controller.tls_service(namespace).authority,
             tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
         ),
-        runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+        runner_gateway_tls=client.client_tls(
+            environment_service.server_uri(embedded=embedded), client_uri=SANDBOX_CONTROLLER_URI
+        ),
         runner_security=client.mtls(),
         # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
         identity_claims=config_pb2.IdentityClaims(
@@ -527,7 +520,7 @@ def mount_settings(
         namespace=namespace,
         metrics_bind_address=f":{_EMBEDDED_METRICS.number}" if embedded else f":{_METRICS_PORT.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
-        runner_gateway_target=environments.authority,
+        runner_gateway_target=environment_service.peer(namespace, embedded=embedded).authority,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

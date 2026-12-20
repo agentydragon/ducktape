@@ -885,7 +885,11 @@ class Egress(Construct):
                 llm_ingress.service(namespace).egress(),
                 actions.service(namespace).egress(),
                 runner_gateway.sessions_service(namespace).egress(),
-                environment_service.environments_service(namespace).egress(),
+                *(
+                    []
+                    if self.env.embed_environment_controller
+                    else [environment_service.environments_service(namespace).egress()]
+                ),
                 policy_controller.tls_service(namespace).egress(),
                 ollama.AUTH_PROXY.egress(),
                 litellm.SERVICE.egress(),
