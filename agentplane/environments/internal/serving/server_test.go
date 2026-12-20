@@ -877,3 +877,51 @@ func TestSharedAPIRejectsOverlappingAdmissionRules(t *testing.T) {
 		t.Fatalf("overlap must fail before changing the listener: %v, %d rules", err, len(dst))
 	}
 }
+
+func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
+	kube := kubeapiserver.StartForTest(t)
+	policy := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
+	rows, _ := recordstoretesting.Listening(t)
+	server, err := New(&environmentsconfig.EnvironmentService{
+		SharedListenerOnly: proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
+	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), sandboxclaims.Disabled(), nil, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- server.Start(ctx) }()
+	eventually.Eventually(t, "shared management API readiness", func() bool { return server.Check(nil) == nil })
+	probe, dispatcherReady := server.API().SharedHealth()
+	if probe == nil || dispatcherReady == nil {
+		t.Fatal("missing shared Control Plane health probe")
+	}
+	wait := func(want grpc_health_v1.HealthCheckResponse_ServingStatus) {
+		t.Helper()
+		eventually.Eventually(t, "combined readiness "+want.String(), func() bool {
+			got, err := probe.Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
+			return err == nil && got.Status == want
+		})
+	}
+	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
+	dispatcherReady()
+	wait(grpc_health_v1.HealthCheckResponse_SERVING)
+	server.policyHealth.RecordFailure("policysets", errors.New("injected policy watch failure"))
+	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
+	server.policyHealth.RecordSuccess("policysets")
+	wait(grpc_health_v1.HealthCheckResponse_SERVING)
+	if address := server.Address(); address != "" {
+		t.Fatalf("unexpected compatibility listener: %s", address)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("shared API did not drain")
+	}
+	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
+}

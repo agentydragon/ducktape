@@ -18,5 +18,6 @@ Build `//agentplane/controlplane/cmd:control-plane`. The deployment still consum
    identity together. Keep caller identities and per-method grants intact.
 3. Check long-lived watches and lifecycle calls after reconnect. Keep the compatibility
    listener on 8082 available for client rollback until all callers have moved.
-4. Retire the old listener, its probe, Service port and server certificate together.
+4. Replace `environment_service.rpc` with `shared_listener_only: true` in the embedded
+   configuration. Retire its probe, Service port and server certificate together.
    To roll clients back after that point, restore the compatibility listener first.
