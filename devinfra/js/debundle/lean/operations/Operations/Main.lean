@@ -585,7 +585,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let chunks := authored.map (·.chunk)
-  let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules)
+  let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
+  let steps ← IO.ofExcept (Resolved.planSteps files layout)
   let index := Receipt.index steps
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -628,12 +629,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth originalParse
-      (fun tree actual => SelectorRealization.RequestsMatch chunks chunkModules tree ∧
+      (fun tree actual => SelectorRealization.RequestsMatch layout tree ∧
         SelectorRealization.Staged authored run plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index false guarantees.expected plan config actual)
       (fun tree actual read fullDecode report => do
-        let ⟨requests⟩ ← SelectorRealization.checkRequests chunks chunkModules tree
+        let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
           (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
         -- Only the full path proved the installation during physical readback.
