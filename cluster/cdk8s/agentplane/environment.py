@@ -228,6 +228,7 @@ class ActionsProps:
     environments: ServiceActionGroupProps | None = None
     sessions: ServiceActionGroupProps | None = None
     history: ServiceActionGroupProps | None = None
+    threads: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)

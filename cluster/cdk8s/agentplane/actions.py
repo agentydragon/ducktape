@@ -40,10 +40,18 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, github_observer, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import (
+    central_sampler,
+    database,
+    github_observer,
+    policy_controller,
+    threads,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -67,6 +75,7 @@ ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
 HISTORY_GROUP = "history"
+THREADS_GROUP = "threads"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -107,6 +116,7 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (ENVIRONMENTS_GROUP, env.actions.environments),
             (SESSIONS_GROUP, env.actions.sessions),
             (HISTORY_GROUP, env.actions.history),
+            (THREADS_GROUP, env.actions.threads),
         )
         if group_props is not None
     }
@@ -218,6 +228,7 @@ def _service_action_groups(
             "Sessions",
             "Create and control Sessions using each Action's selected authority. Submit input after creation.",
         ),
+        THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity."),
         HISTORY_GROUP: (
             "History",
             (
@@ -400,6 +411,11 @@ class Actions(Construct):
                     ),
                     session_dispatcher=dispatcher_peer,
                     history_service=history_peer,
+                    thread_service=(
+                        _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
+                        if props.threads is not None
+                        else None
+                    ),
                     session_delegation_dispatcher=delegated_dispatcher_peer,
                     session_service_dispatcher=(
                         _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)

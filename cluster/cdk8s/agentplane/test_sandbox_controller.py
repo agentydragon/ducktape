@@ -279,6 +279,7 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
         environments=None,
         sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
         history=None,
+        threads=None,
     )
     authority = sandbox_controller.environment_service_authority(
         replace(env, actions=configured),

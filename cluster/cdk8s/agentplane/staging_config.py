@@ -125,7 +125,9 @@ def config(
             SANDBOX_SELF_SET,
             *_launch_sets("public-coder", namespace=namespace),
         ],
+        thread_service_enabled=True,
         frontend_config=public_config_pb2.FrontendConfig(
+            authored_threads=True,
             trace_search=public_config_pb2.TraceSearch(
                 grafana_base_url=str(AnyHttpUrl(GRAFANA_BASE_URL)),
                 tempo_datasource_uid=TEMPO_DATASOURCE_UID,

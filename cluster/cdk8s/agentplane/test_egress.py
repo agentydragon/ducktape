@@ -137,9 +137,7 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_basic_policy_auto_approves_only_same_principal_session_actions(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
+def test_basic_policy_auto_approves_only_same_principal_actions(staging_manifests: list[dict[str, Any]]) -> None:
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
@@ -151,9 +149,8 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     service_profile = one(
         key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
     )
-    # Each delegation group names one owning service, so the standing caller grant spans the
-    # History reads next to the Environment and Dispatcher reads.
-    assert set(grant["actions"]) == {"environments", "sessions", "history"}
+    assert set(grant["actions"]) == {"environments", "sessions", "history", "threads"}
+    assert set(grant["actions"]["threads"]) == {"read_thread", "read_message", "post_message", "edit_message"}
     for group, names in grant["actions"].items():
         definitions = settings["action_groups"][group]["actions"]
         assert set(names) == {
@@ -161,7 +158,9 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
         }
         for name in names:
             action = definitions[name]
-            assert set(action["allowed_profiles"]) == {caller_profile, service_profile}
+            # Threads never acts as the service principal, even with operator approval.
+            expected = {caller_profile} if group == "threads" else {caller_profile, service_profile}
+            assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
     assert settings["action_groups"]["orchestration_v1"]["actions"]["launch_sandbox"]["allowed_profiles"] == [
         service_profile
