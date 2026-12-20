@@ -16,10 +16,15 @@ structure TreeModule where
   /-- Canonical identity used for ownership and path comparisons. -/
   canonicalPath : String
   contents : Module
+  yaml : String
+  parsed : parseModule yaml = .ok contents
+  normalized : canonicalModulePath path = .ok canonicalPath
   deriving Repr
 
 structure Tree where
   config : AuthoringConfig
+  yaml : String
+  parsed : parseAuthoringConfig yaml = .ok config
   modules : Array TreeModule
   deriving Repr
 
@@ -60,7 +65,7 @@ private structure ModuleFile where
   file : System.FilePath
 
 /-- A manifest is authoritative. Assign every input to its unique validated root
-before reading selectors, independently of which owners will later be excluded. -/
+before reading selectors. -/
 private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePath)
     (manifest : Option System.FilePath) : IO (Array ModuleFile) := do
   if let some path := manifest then
@@ -87,22 +92,31 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
       files := files.push { chunk, relative, file }
   return files
 
+/-- Retain the equation from the actual parse, without running the parser twice. -/
+private def parsedAt {α : Type} (file : System.FilePath) (result : Except String α) :
+    IO { value // result = .ok value } :=
+  match result with
+  | .error why => throw (IO.userError s!"{file}: {why}")
+  | .ok value => pure ⟨value, rfl⟩
+
 /-- Load the configured module tree, rejecting duplicate logical module paths
 within a chunk even if they came from different physical roots. -/
 def loadTree (configPath modulesRoot : System.FilePath) (manifest : Option System.FilePath := none) : IO Tree := do
-  let config ← IO.ofExcept (parseAuthoringConfig (← IO.FS.readFile configPath))
+  let yaml ← IO.FS.readFile configPath
+  let ⟨config, parsed⟩ ← parsedAt configPath (parseAuthoringConfig yaml)
   IO.ofExcept (validateRoots config.moduleRoots)
   let mut modules : Array TreeModule := #[]
   for ⟨chunk, relative, file⟩ in ← moduleFiles config modulesRoot manifest do
     let rawName := (relative.dropEnd 5).toString
-    let canonicalPath ← IO.ofExcept ((canonicalModulePath rawName).mapError fun why => s!"{file}: {why}")
+    let ⟨canonicalPath, normalized⟩ ← parsedAt file (canonicalModulePath rawName)
     if modules.any (fun old => old.chunk == chunk && old.canonicalPath == canonicalPath) then
       throw (IO.userError s!"duplicate logical module {chunk}::{canonicalPath}")
-    let contents ← IO.ofExcept ((parseModule (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-    modules := modules.push { chunk, path := rawName, canonicalPath, contents }
+    let source ← IO.FS.readFile file
+    let ⟨contents, read⟩ ← parsedAt file (parseModule source)
+    modules := modules.push { chunk, path := rawName, canonicalPath, contents, yaml := source, parsed := read, normalized }
   let sorted := modules.toList.mergeSort fun a b =>
     a.chunk < b.chunk || (a.chunk == b.chunk && a.path ≤ b.path)
-  return { config, modules := sorted.toArray }
+  return { config, yaml, parsed, modules := sorted.toArray }
 
 end EsmSplit.Approaches.Operations.AuthoredSpec
 
