@@ -181,12 +181,12 @@ WHERE (kind = 'PolicyBinding' AND (
 ### UID-only PolicyBindings
 
 After the Crossplane provider reconciles, check the stored bindings in the policy
-database. The query groups records by the provider's create key and counts each
-binding once per column, even when it references several sets.
+database. The query counts each binding once per column, even when it references
+several sets. A binding can have both live and missing targets.
 
 ```sql
 WITH bindings AS (
-    SELECT EXISTS (
+    SELECT p.identity_owned, EXISTS (
                SELECT 1 FROM policy_create_key k
                WHERE k.kind = p.kind AND k.record_uid = p.uid
                  AND k.key LIKE 'crossplane-provider-agentplane/%'
@@ -195,11 +195,21 @@ WITH bindings AS (
            p.object #> '{spec,policySetRefs}' AS refs
     FROM policy_object p WHERE p.kind = 'PolicyBinding'
 )
-SELECT crossplane, count(*) AS bindings,
+SELECT crossplane, identity_owned, count(*) AS bindings,
        count(*) FILTER (WHERE subject->>'name' <> '') AS named_subjects,
        count(*) FILTER (WHERE EXISTS (
-           SELECT 1 FROM json_array_elements(refs) r WHERE r->>'name' <> ''
-       )) AS named_sets,
+           SELECT 1 FROM json_array_elements(refs) r
+           JOIN policy_object s ON s.kind = 'PolicySet' AND s.uid::text = r->>'uid'
+           WHERE r->>'name' = s.name
+       )) AS named_live_sets,
+       count(*) FILTER (WHERE EXISTS (
+           SELECT 1 FROM json_array_elements(refs) r
+           WHERE NOT EXISTS (
+               SELECT 1 FROM policy_object s
+               WHERE s.kind = 'PolicySet' AND s.uid::text = r->>'uid'
+                 AND (coalesce(r->>'name', '') = '' OR r->>'name' = s.name)
+           )
+       )) AS missing_or_mismatched_sets,
        count(*) FILTER (WHERE
            coalesce(subject->>'uid', '') IN ('', '00000000-0000-0000-0000-000000000000')
            OR coalesce(json_array_length(refs), 0) = 0
@@ -208,16 +218,19 @@ SELECT crossplane, count(*) AS bindings,
                WHERE coalesce(r->>'uid', '') IN ('', '00000000-0000-0000-0000-000000000000')
            )
        ) AS missing_or_zero_pins
-FROM bindings GROUP BY crossplane ORDER BY crossplane;
+FROM bindings GROUP BY crossplane, identity_owned ORDER BY crossplane, identity_owned;
 ```
 
-For a catalog where all Crossplane declarations use `Always`, expect a nonempty
-`crossplane = true` group and zeros in the last three columns. Named
-`IfNotPresent` declarations may retain names. The other group includes older
-grants and may include ServiceAccount subjects without Identity pins. These
-counts check the stored shape only. Before removing any legacy name, verify
-that its UID still identifies the same live object; a mismatched pair currently
-grants nothing.
+For Identity-owned grants, track `named_subjects` and `named_live_sets`.
+Missing references can keep their original names and UIDs while live siblings
+still grant access. Verify both names and UIDs before removing any name:
+a mismatched pair currently grants nothing.
+
+`crossplane` identifies the original creator. Match the declaration's
+`status.atProvider.uid` to the binding record UID and check `Synced` before
+attributing a record to an active manager. Reconciled `Always` references
+should be UID-only. Named `IfNotPresent` references may retain names to
+preserve their original pins. ServiceAccount subjects lack Identity pins.
 
 ### Running the catalog without Kubernetes
 
