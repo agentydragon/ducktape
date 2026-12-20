@@ -1,5 +1,6 @@
 module
 
+import Operations.ExecutionBudget
 public import Operations.Deployment.Basic
 public import Operations.Graph.Trace
 public import Operations.Reference
@@ -194,9 +195,7 @@ def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) 
       s.installed s.layout.installed)) := none) :
     IO (DeploymentStartup s.promises d s.installed
       s.checked.program s.templates s.startupDisplay) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d reused preview)
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
-  match ← IO.waitAny [run, timer.map fun _ => none] with
+  match ← withinBudget budgetMs (fun _ => s.checkDeploymentStartup d reused preview) with
   | some finished => IO.ofExcept finished
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")
 

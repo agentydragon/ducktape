@@ -1,5 +1,6 @@
 module
 
+import Operations.ExecutionBudget
 import Operations.Machine.DenseSpread
 import Operations.Machine.Prefix
 public import Operations.Machine.Trace
@@ -224,9 +225,7 @@ explicitly). The verdict then depends on timing only for runs near the budget. -
 def ReferenceRun.boundedWithExecution {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
     (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
     IO (ReferenceRunResult link promises base display referenceFuel) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ofWithExecution link promises base display)
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
-  match ← IO.waitAny [run, timer.map fun _ => none] with
+  match ← withinBudget budgetMs (fun _ => ofWithExecution link promises base display) with
   | some finished => return finished
   | none =>
     let units := unitsOf link.linked

@@ -1,0 +1,107 @@
+module
+
+public import Operations.Application.PublishGraph
+public import Operations.Discover
+public import Operations.Ordered.Delivery
+public import Operations.Request.Parse
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.ModuleFiles
+
+public section
+
+open Lean (Json)
+open EsmSplit.ModuleFiles
+open CoreJS.LinkedBehavior (Strength)
+
+namespace EsmSplit.Approaches.Operations
+
+/-- The module name of a dependency-free input at path `name`: its first operation's module.
+An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
+private def logicalEntry (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
+    Except String String := do
+  let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
+  if module != name && (← LocationUses.scan [(name, nodes)]).dependent then
+    throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
+  return module
+
+def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (guarantees : ReportSink) (record : List LogRefusal → IO Unit := fun _ => pure ())
+    (expected : Option (List Nat) := none) :
+    IO { result : ReportedGraph guarantees.toCheckContext × List LogRefusal //
+      OrderedDelivery.Accepted promises entry input requests existing keepGoing result.1.val ∧
+      (keepGoing = true → OrderedDelivery.Ran promises entry input requests existing result.2 result.1.val ∧
+        ∀ ids, expected = some ids → OrderedDelivery.Pinned requests result.2 ids) } := do
+  IO.ofExcept (Operation.checkEntry entry requests)
+  let start ← IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
+    match GraphState.init promises entry input with
+    | .error why => .error why
+    | .ok init => .ok ⟨init, rfl⟩)
+  if partialLog : keepGoing then
+    match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | ((state, levels), refused) =>
+      -- Preserve the decisions even if pinning or startup subsequently fails.
+      record refused
+      let requireAccepted : IO Unit := do
+        if !refused.isEmpty && refused.length == requests.length then
+          throw (IO.userError "every operation was refused")
+      let ⟨pinned⟩ ← show IO (PLift (∀ ids, expected = some ids →
+          OrderedDelivery.Pinned requests refused ids)) from do
+        match chosen : expected with
+        | none => return ⟨by simp [chosen]⟩
+        | some ids =>
+          requireAccepted
+          let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
+          return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
+      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      if expected.isNone then requireAccepted
+      return ⟨(⟨state, report, source⟩, refused), fun h => by simp [partialLog] at h,
+        fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
+  else
+    match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | .error why => ofLog refusal (.error why)
+    | .ok (state, levels) =>
+      record []
+      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)
+      return ⟨(⟨state, report, source⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
+        fun h => False.elim (partialLog h)⟩
+
+/-- `record` receives the refused operations once all are checked, before
+anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
+def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
+    (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
+    (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
+    (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO (Completion guarantees.toCheckContext true) := do
+  let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let entry ← IO.ofExcept
+    (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  let root := path.parent.getD "."
+  let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
+  let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+  let profile := guarantees.deployment.profile
+  -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
+  let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
+  let entry := { entry with name }
+  IO.ofExcept (validateModulePaths [name])
+  let files ← discover entry deps root standIns (requests.flatMap (·.modules))
+    absentKeys emptyMap guarantees.frameMap.isSome profile
+  let ⟨(graph, refused), strict, partialRun⟩ ←
+    checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
+  if selected : expected.isSome then
+    if h : keepGoing then
+      let ids := expected.get selected
+      let ⟨ran, agreed⟩ := partialRun h
+      let pinned := agreed ids (Option.some_get selected).symm
+      return ← publishGraph guarantees graph files out work maxImportDepth
+        (delivery := RegistrationConfig.Checked.Replayed promises name files requests existing refused ids)
+        (delivered := fun {_} v {_} read => RegistrationConfig.Checked.replayed ran pinned v read)
+    else throw (IO.userError "accepted callback IDs require --keep-going")
+  publishGraph guarantees graph files out work maxImportDepth
+    (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
+    (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
+
+end EsmSplit.Approaches.Operations
+
+end
