@@ -133,6 +133,10 @@ module in a fresh Node process to witness each refused order. Only the
 ordered getter and callback have startup certificates in these cases;
 the other successful imports exercise placement previews.
 
+Check `corpus_bindings_test` and `corpus_aggregates_test` for an extra
+export versus a failed schedule proof. Run `certified_startup_test` and
+`reference_stop_test` for strict startup blockers and preview coverage.
+
 **Check the current [contract](PLAN.md#stage-c).** Run `ordered_alias_test`
 for the [ordered split](Operations/OrderedAliasTest.lean), empty versus
 inert schedules, one-tick cutoff and redirected entry export. The same

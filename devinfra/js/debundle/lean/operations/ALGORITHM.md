@@ -2358,6 +2358,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Refusal diagnostics](README.md#certified-startup) preserve evidence from
+both checks. A failed schedule proof can coexist with a public export
+mismatch. On this path [the graph checker](Operations/Graph.lean)
+compares resolved binding lists while collecting back edges. It only
+reports a mismatch when both resolutions succeed and the lists differ
+up to permutation. A strict startup refusal reports the first failed
+gate, with separate labels for machine fuel and both timers.
+
 [Indirect writes](corpus_captures_test.mjs) can occur in an accessor's
 `[[Get]]`, a callback's `Call` or `ToPropertyKey`. Running the result module
 first changes the snapshot from 0 to 1 in Node. Running the capture module

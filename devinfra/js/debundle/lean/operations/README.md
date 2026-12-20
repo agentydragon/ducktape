@@ -83,6 +83,19 @@ A stop during the job drain reports `reference.phase: "jobs"` and prevents publi
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
+For a strict refusal at the source or startup transfer gate, read
+`startupBlocker` before interpreting the proof diagnostics. A source stop
+takes priority over a weak layout. For example, converting an object key
+can stop the reference machine even when a move also lacks a proof.
+
+| `startupBlocker`                                        | Evidence                                                                           |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `missing-semantics`, `reference-world`                  | The machine lacks a rule or the selected world could not answer.                   |
+| `machine-fuel`, `reference-timeout`, `transfer-timeout` | A machine step limit or one of the two wall-clock limits was reached.              |
+| `source-throw`, `engine-error`, `promise-violated`      | The source threw, stopped on an engine error or violated a premise.                |
+| `world-admission`                                       | The source completed but the world did not meet the selected premises.             |
+| `schedule-proof`, `startup-transfer`                    | The source completed but the layout proof was too weak or startup transfer failed. |
+
 To find a unit in a minified bundle, read `unit.source.module` and take
 `text.slice(...unit.source.range)` in JavaScript. The optional range gives
 half-open UTF-16 offsets in that original file. For `const x = 1, y = 2;`,
@@ -1661,6 +1674,13 @@ Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
 for a spec gap, `owned-dependency` for a selected provider, and `direct`
 when no dependency row explains the refusal. The schedule evidence is reported
 separately when a linked-schedule check also refused.
+
+An operation refused at the public export check has
+`refusal.blocker: "export-mismatch"`: the public names or linked cells
+differ, even if current values coincide. A failed schedule check gives
+`refusal.blocker: "schedule-proof"`. This is a missing proof; it does
+not establish that JavaScript would behave differently. Other refusals
+can omit the field.
 
 When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and

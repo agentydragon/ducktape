@@ -82,6 +82,7 @@ private structure Report where
   strength : Strength
   proved : List Proved
   reference : Json
+  startupBlocker : Option String := none
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
@@ -183,6 +184,25 @@ private structure StartupReport (sink : ReportSink) {ps before after}
     MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
   preview : Thunk (Option (PreviewProof (CoreJS.HostPromise.Worlds ps) before after proof.strength))
 
+/-- Classify only a failed strict-source check. Source completion and
+world admission take precedence over the layout proof, as in strictSource. -/
+private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel) : String :=
+  match run.ending with
+  | .normal => if run.certificate.isOk then "schedule-proof" else "world-admission"
+  | .budget => "reference-timeout"
+  | .threw .. => "source-throw"
+  | .stopped stop .. | .drain stop =>
+    match stop with
+    | .unknown (.model _) => "missing-semantics"
+    | .unknown (.world _) | .unknown (.unansweredHostRef _) => "reference-world"
+    | .fuel => "machine-fuel"
+    | .violated _ => "promise-violated"
+    | .engineError _ => "engine-error"
+
+private def ReportSink.failStartup (sink : ReportSink) (blocker reason : String) : IO α := do
+  sink.report.modify fun current => current.map fun r => { r with startupBlocker := some blocker }
+  throw (IO.userError reason)
+
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
     (original : CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe [])
@@ -204,22 +224,26 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
       (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
   -- A stopped execution is a startup failure at every proof strength.
   -- Report the unsupported operation even when the layout is also too weak.
-  let ⟨completed, exactProof⟩ ← IO.ofExcept (run.strictSource strength)
+  let ⟨completed, exactProof⟩ ← match run.strictSource strength with
+    | .error why => sink.failStartup (sourceBlocker run) why
+    | .ok result => pure result
   -- A conditional exchange can run its prefix; bound that work too.
   let installed ← IO.ofExcept candidate
   let layout : CheckedSchedule ps before after := ⟨⟨original, installed⟩, proof⟩
   let transfer := Task.spawn (prio := .dedicated) fun _ =>
     let decision := layout.prepareStartup completed exactProof
     match hit : decision.atReference with
-    | .error reason => Except.error reason
+    | .error reason => Except.error ("startup-transfer", reason)
     | .ok ⟨matched⟩ =>
       Except.ok (show StartupReport sink proof (StartupAt ps before after display w referenceFuel) from
         ⟨fun _ => matched, Thunk.mk fun _ => do
           let ⟨family⟩ ← decision.publicationFamily (by rw [hit]; rfl)
           return ⟨fun _ => family⟩, Thunk.mk fun _ => none⟩)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
-  IO.ofExcept (← IO.waitAny [transfer,
-    timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
+  match ← IO.waitAny [transfer,
+    timer.map fun _ => .error ("transfer-timeout", "startup transfer exceeded its wall-clock budget")] with
+  | .ok result => return result
+  | .error (blocker, why) => sink.failStartup blocker why
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
@@ -1052,7 +1076,8 @@ def main (args : List String) : IO UInt32 := do
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, allOutcomesFailure } =>
+      | some { strength, proved, reference, startupBlocker, allOutcomesFailure } =>
+        let fields := fields ++ startupBlocker.toList.map fun b => ("startupBlocker", Json.str b)
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)

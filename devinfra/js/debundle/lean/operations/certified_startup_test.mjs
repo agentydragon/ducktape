@@ -69,6 +69,7 @@ test("inherited Array.prototype.values boxes a primitive receiver", () => {
   );
   const refused = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 1 });
   assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.startupBlocker, "missing-semantics");
   assert.equal(refused.reference.reason, "Array.prototype.values requires a modeled receiver");
 });
 
@@ -611,6 +612,7 @@ test("trim strips ECMAScript whitespace at the edges and preserves UTF-16 inside
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
   const rejected = run(exact + 'if ("a b".trim() !== "ab") throw 1;', { flags, status: 1 });
   assert.equal(rejected.reference.end, "threw");
+  assert.equal(rejected.startupBlocker, "source-throw");
   assert.equal(rejected.certificateStartup, undefined);
 });
 
@@ -1271,6 +1273,7 @@ test("a weaker layout refuses even when the source finishes", () => {
   assert.equal(verdict.previewMachineGuarantee, undefined);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.startupBlocker, "schedule-proof");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
   assert.deepEqual(located(source, verdict.allOutcomesFailure.namedUnits), [
     {
