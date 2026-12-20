@@ -814,11 +814,11 @@ def environment() -> Environment:
         native_session_handoff=True,
         embed_environment_api=True,
         route_environment_api=True,
+        embed_environment_controller=True,
         hostname_spread_services=frozenset(
             {
                 "actions",
                 "app",
-                "environments",
                 "frontend",
                 "history-service",
                 "llm-ingress",

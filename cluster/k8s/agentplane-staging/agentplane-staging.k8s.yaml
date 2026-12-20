@@ -11355,7 +11355,7 @@ metadata:
 spec:
   minReadySeconds: 5
   progressDeadlineSeconds: 600
-  replicas: 2
+  replicas: 0
   revisionHistoryLimit: 10
   selector:
     matchLabels:
@@ -11480,17 +11480,6 @@ spec:
       setHostnameAsFQDN: false
       shareProcessNamespace: false
       terminationGracePeriodSeconds: 60
-      topologySpreadConstraints:
-        - labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: environments
-          matchLabelKeys:
-            - pod-template-hash
-          maxSkew: 1
-          minDomains: 2
-          nodeTaintsPolicy: Honor
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: DoNotSchedule
       volumes:
         - name: environments-client-workload-tls
           secret:
@@ -11505,17 +11494,6 @@ spec:
             name: environments-settings
           name: configmap-environments-settings
 ---
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: environments
-  namespace: agentplane-staging
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: environments
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -11526,11 +11504,11 @@ metadata:
 spec:
   ports:
     - name: metrics
-      port: 8080
+      port: 8084
       protocol: TCP
-      targetPort: 8080
+      targetPort: 8084
   selector:
-    cdk8s.io/metadata.addr: agentplane-sandbox-controller-environments-deployment-c8d1d5ae
+    app.kubernetes.io/name: sessions
 ---
 apiVersion: v1
 kind: Service
@@ -12335,6 +12313,52 @@ spec:
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: embedded-controller
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sessions
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8084"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: embedded-runtime
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentplane-environment-runtime
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "9090"
               protocol: TCP
 ---
 apiVersion: monitoring.coreos.com/v1

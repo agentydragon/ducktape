@@ -234,24 +234,27 @@ class RunnerGateway(Construct):
         )
         if env.embed_environment_api:
             api = Construct(sessions, "environment-api")
-            meta = ApiObjectMetadata(name="sessions-environment-api", namespace=namespace)
-            role = Role(
-                api,
-                "role",
-                metadata=meta,
-                rules=[
-                    RolePolicyRule(
-                        resources=[custom_resource("", "pods"), custom_resource("", "serviceaccounts")],
-                        verbs=["get", "list", "watch"],
-                    ),
-                    # Independent volume management, separate from workload reconciliation.
-                    RolePolicyRule(
-                        resources=[custom_resource("", "persistentvolumeclaims")], verbs=["get", "create", "delete"]
-                    ),
-                    RolePolicyRule(resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get"]),
-                ],
-            )
-            RoleBinding(api, "binding", metadata=meta, role=role).add_subjects(account)
+            if env.embed_environment_controller:
+                sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
+            else:
+                meta = ApiObjectMetadata(name="sessions-environment-api", namespace=namespace)
+                role = Role(
+                    api,
+                    "role",
+                    metadata=meta,
+                    rules=[
+                        RolePolicyRule(
+                            resources=[custom_resource("", "pods"), custom_resource("", "serviceaccounts")],
+                            verbs=["get", "list", "watch"],
+                        ),
+                        # Independent volume management, separate from workload reconciliation.
+                        RolePolicyRule(
+                            resources=[custom_resource("", "persistentvolumeclaims")], verbs=["get", "create", "delete"]
+                        ),
+                        RolePolicyRule(resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get"]),
+                    ],
+                )
+                RoleBinding(api, "binding", metadata=meta, role=role).add_subjects(account)
             sessions_workload.container.env.add_variable(
                 sandbox_controller.DATABASE_URL_ENV, Database.ENVIRONMENTS.url(api, namespace=namespace)
             )
@@ -300,7 +303,8 @@ class RunnerGateway(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
-            embed_environment_api_only=env.embed_environment_api or None,
+            embed_environment_api_only=(env.embed_environment_api and not env.embed_environment_controller) or None,
+            embed_environments=env.embed_environment_controller or None,
             # Inventory must sync before Dispatcher readiness. After cutover the Service
             # has no endpoints on cold start, so use the local authenticated listener.
             environment_service_target=(
