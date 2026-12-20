@@ -19,7 +19,7 @@ The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no dire
 
 The standalone [Runtime Gateway](runtimegateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 
-Reconciles each Sandbox, a row of the Environments database, into retained state and optional workspace
+Reconciles each Sandbox, a PostgreSQL record, into retained state and optional workspace
 PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
@@ -117,8 +117,11 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
-With the required `record_store` block, every replica migrates the Environments PostgreSQL database (URL
-in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are the
+In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the controller.
+`AGENTPLANE_ENVIRONMENTS_DATABASE_URL` points at the Sessions database. Embedded startup
+checks publication and opens `environment_records`. Standalone fixtures can use a separate
+database. Each replica applies Environment migrations before the manager starts.
+The `sandbox_record` rows are the
 Sandbox records, one row per name holding the whole object and, in its own column, its resource version;
 no Sandbox custom resource is read or written. EnvironmentService and resume create, change and request
 deletion of rows, each write refused, as the API server would, when the row changed since it was read or

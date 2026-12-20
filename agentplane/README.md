@@ -25,7 +25,7 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Egress proxy](egress/README.md): authenticates sandbox workloads and substitutes credentials.
 - [Policy Controller](policy_controller/README.md): expires `PolicyBinding`s and keeps the
   RoleBindings they grant.
-- The [Sandbox Controller](environments/README.md) reconciles `Sandbox` Identity credentials,
+- The [Sandbox Controller](environments/README.md) runs inside Sessions on staging and reconciles `Sandbox` Identity credentials,
   retained state PVCs, and Pods or KubeVirt VMs. It serves EnvironmentService for inventory,
   creation, management, and explicit resume on every replica. See
   [deployment and runtime settings](environments/README.md#running).

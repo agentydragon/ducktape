@@ -271,7 +271,7 @@ Held until one is chosen:
   account and grant intent, `EgressCredential`, standing workload registrations and
   `EnvironmentTemplate` through the Agentplane provider in `agentplane.m.allegedly.works`. The
   provider writes records through PolicyService or EnvironmentService.
-- **Sandbox.** A row in the Environments database. EnvironmentService owns management operations,
+- **Sandbox.** A row in the Environment schema of the Sessions database. EnvironmentService owns management operations,
   the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
   wake/resume. Policy bindings are PolicyService records.
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,

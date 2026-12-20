@@ -1,10 +1,14 @@
 # Control plane rollout with active Sessions
 
-Execution order for the [deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway).
-**December 18 baseline.** [Three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session)
-now run against two databases. The target is two deployments and one PostgreSQL database
-for this scope. Keep the Sessions database in place so the queue, command receipts,
-mailboxes, leases and handoffs never change databases. Move persistent data last.
+**Staging handoff complete.** [Sessions now serves both APIs](service_and_storage_boundaries.md#which-deployment-routes-a-session)
+and elects the reconciler. Runtime Gateway deploys independently. The record move
+(#26798 through #26803, #26806) preserved existing workload and claim identities
+and resumed an existing Session. Both legacy database roles lost login access.
+Keep the frozen source pending the [retention decision](task_dag.md#control-plane-migration).
+
+The numbered steps below describe the historical transition from three deployments
+and two databases. Use the [published schema notes](environment_database.md) for
+current ownership. The continuity checks still apply to subsequent changes.
 
 ## Continuity gate for every switch
 

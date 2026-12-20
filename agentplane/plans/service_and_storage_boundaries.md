@@ -30,15 +30,15 @@ in this document. The following parts still need a data or process decision.
 
 ### Agreed work still pending
 
-| Area                      | Already in place                                                                                                                                                                                                                                                                   | Next work                                                                                                                                                                                                                                                                  |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                                                                                                                                                   | Key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                                                                     |
-| Durable Environments      | Sessions address an Environment by UID. EnvironmentService owns the durable record as one row per Sandbox in the Environments database (`internal/recordstore`), and the controller provisions workloads from the rows. Templates are declared as provider `EnvironmentTemplate`s. | Reconsider the record's granularity and key attachments by Environment UID rather than a Kubernetes owner: `ENVIRONMENT_RECORD_GRANULARITY` and `ENVIRONMENT_ATTACHMENT_AUTH` in the [task DAG](task_dag.md). [Environment model](#what-is-an-environment-across-backends) |
-| Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                                                                                                                                            | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                                                        |
-| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes.                                                                                                                       | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)                                        |
-| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                                                                                                                                                    | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                                                          |
-| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue use UIDs. Environment records and policy references hold UID pins; policy migration 23 removed the name projections.                                                                                | Migrate the remaining name references, such as mail attribution. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                                                                                         |
-| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                                                                                                                                                | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                                                          |
+| Area                      | Already in place                                                                                                                                                                                                                                                                | Next work                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                                                                                                                                                | Key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                                                                     |
+| Durable Environments      | Sessions address an Environment by UID. EnvironmentService owns the durable record as one row per Sandbox in the Environment schema (`internal/recordstore`), and the controller provisions workloads from the rows. Templates are declared as provider `EnvironmentTemplate`s. | Reconsider the record's granularity and key attachments by Environment UID rather than a Kubernetes owner: `ENVIRONMENT_RECORD_GRANULARITY` and `ENVIRONMENT_ATTACHMENT_AUTH` in the [task DAG](task_dag.md). [Environment model](#what-is-an-environment-across-backends) |
+| Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                                                                                                                                         | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                                                        |
+| Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes.                                                                                                                    | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)                                        |
+| Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                                                                                                                                                 | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                                                          |
+| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue use UIDs. Environment records and policy references hold UID pins; policy migration 23 removed the name projections.                                                                             | Migrate the remaining name references, such as mail attribution. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                                                                                         |
+| Database migrations       | Services run versioned Goose migrations at startup.                                                                                                                                                                                                                             | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                                                          |
 
 Deleting an Identity is still refused while workload registrations reference it; the guard reads the PolicyService database, as do the registrations themselves.
 
@@ -790,19 +790,16 @@ cluster credentials.
 
 ### Which deployment routes a Session?
 
-**Staging, December 19.** The [control plane rollout](control_plane_rollout.md)
-keeps three serving deployments during the management handoff:
+**Staging after the [handoff](control_plane_rollout.md).** Two deployments serve this path:
 
-- [Sessions](../session_dispatcher/README.md) (`sessions:8080`) runs Dispatcher.
-  It persists the Session, placement, inbox and queued commands in `session_dispatcher`.
-  A delivery worker resolves the placement under a lease. Dispatcher owns automatic
-  wake budgeting and asks EnvironmentService to wake the target.
-- [Environments](../environments/README.md) (`environments:8082`) serves the API on
-  every replica. Its `environments` database holds desired compute, templates and Volumes.
-  The elected controller reconciles Kubernetes workloads and binds their incarnations.
-  Environments publishes assignments and retains diagnostics. Sessions also serves
-  the management API without joining the election. The `environments` Service still
-  selects the standalone deployment.
+- [Sessions](../session_dispatcher/README.md) serves Dispatcher (`sessions:8080`) and
+  [EnvironmentService](../environments/README.md) (`environments:8082`) on the same replicas.
+  Dispatcher persists Sessions, placement, inboxes and queued commands in `session_dispatcher`.
+  A delivery worker resolves placement under a lease and requests automatic wakes through
+  EnvironmentService. The same database holds templates, desired compute and volume
+  reservations in `environment_records`. The elected controller reconciles Kubernetes
+  workloads and binds their incarnations. EnvironmentService publishes assignments.
+
 - [Runtime Gateway](../environments/runtimegateway/SPEC.md) (`runtime-gateway:8082`)
   watches assignments and verifies each Runtime connection locally. It forwards native
   HarnessHost calls from Sessions and Executor calls from Central Sampler. It relays
@@ -817,9 +814,8 @@ authorize replay of an uncertain command.
 
 ### Control plane, Kubernetes backend and Runtime gateway
 
-**Planning direction.** The [three deployments above](#which-deployment-routes-a-session) use two databases.
-Target two independently deployable components for this part of Agentplane. Keep the existing
-gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). See the [component diagram and proposed interfaces](control_plane_components.md).
+The [deployment split](#which-deployment-routes-a-session) is live. The
+[component diagram](control_plane_components.md) also shows proposed internal interfaces.
 
 - **Control plane.** Combine Dispatcher and Environment management in one binary. Keep distinct
   Session and Environment APIs. Only this component accesses the shared PostgreSQL database for
@@ -846,7 +842,7 @@ from the control plane. Neither requires defining a universal provisioning proto
 
 #### Where the transaction ends
 
-For a queued command, the control plane can reserve wake budget and request running compute
+**Proposed.** For a queued command, the control plane could reserve wake budget and request running compute
 in one transaction conditional on the Environment still accepting wakes. Likewise, establishing
 a native Session's [store reference](session_environment_model.md#derive-store-assignment-from-the-volume-reservation)
 can check the reservation against concurrent teardown. Keep Session identity and provenance
@@ -884,7 +880,7 @@ targeting the same UID after the runtime disconnects or restarts.
 The runtime reports readiness when it attaches. A request to start or stop compute is optional.
 A locally started process should be able to attach without a Kubernetes object.
 
-**Records.** Sandbox records and templates are rows in the Environments database
+**Records.** Sandbox records and templates are rows in the Environment schema
 ([Environments](../environments/README.md)); Kubernetes owns the concrete Pods or VMs and reports
 their state. Git-authored `EnvironmentTemplate` declarations write through EnvironmentService; an
 Environment kind is [`ENVIRONMENT_DECLARATIONS`](task_dag.md#environment_declarations--declare-environments-through-crossplane).

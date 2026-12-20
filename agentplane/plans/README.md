@@ -7,6 +7,9 @@ the [task DAG](task_dag.md) is authoritative for status and dependencies.
 [Maintenance conventions](../docs/task_dag_maintenance.md) distinguish dispatchable phases,
 operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
 
+For the control plane, see [current routing](service_and_storage_boundaries.md#which-deployment-routes-a-session),
+[remaining work](task_dag.md#control-plane-migration) and the [handoff history](control_plane_rollout.md).
+
 Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
 The operator listed the directions without ranking them.
 
