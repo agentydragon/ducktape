@@ -5454,7 +5454,6 @@ lean_library(
         ":operations_machine_mixed_reads",
         ":operations_machine_object",
         ":operations_machine_schedule",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )
 
@@ -5545,7 +5544,6 @@ lean_library(
         ":operations_machine_literal_peer",
         ":operations_machine_prefix",
         ":operations_machine_schedule",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )
 

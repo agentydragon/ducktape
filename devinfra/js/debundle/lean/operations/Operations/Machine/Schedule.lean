@@ -37,6 +37,32 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
   ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
     Machine.runUnits (n+8) vs (linkState w d ready)
 
+/-- One leftward insertion on the submitted rows. The source split and
+target captures are shared by the literal and linked-read proofs. -/
+structure Insertion (us vs : List LinkedUnit) where
+  pre : List LinkedUnit
+  rows : List LinkedUnit
+  pivot : LinkedUnit
+  tail : List LinkedUnit
+  split : us = pre ++ (rows ++ pivot :: tail)
+  ordered : MachineExchange.Ordered (pre ++ pivot :: (rows ++ tail)) vs
+
+def insertion? (us vs : List LinkedUnit) (script : Option (List Nat)) :
+    Option (Insertion us vs) := do
+  let some (i :: steps) := script | none
+  let start ← steps.foldlM (fun prev next => do
+    guard (prev == next+1)
+    return next) i
+  let ⟨before, last, pivot, tail, cut⟩ ← ExchangeScript.position? us i
+  let pre := before.take start
+  let rows := before.drop start ++ [last]
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: (rows ++ tail)) vs).toOption
+  return ⟨pre, rows, pivot, tail, by
+    rw [cut]
+    change before ++ last :: pivot :: tail = before.take start ++ ((before.drop start ++ [last]) ++ pivot :: tail)
+    rw [List.append_assoc, ← List.append_assoc, List.take_append_drop]
+    rfl, ordered⟩
+
 /-- Extra units do not move the cut, but still rule out identical order. -/
 structure Alignment where
   count : Nat
