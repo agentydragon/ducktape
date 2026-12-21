@@ -663,6 +663,7 @@ data:
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
       shared_listener_only: true
+      sandbox_ownership_duration: 120s
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

@@ -186,6 +186,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
 ) -> None:
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
+    assert receiver.sandbox_ownership_duration.seconds > 90
+    assert controller_settings.lifecycle_gateway_target
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}

@@ -37,7 +37,7 @@ with the guarded generation write on the shared database. Environments applies
 Action-attributed rows request as the Actions service while keeping the effective Identity in
 attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
 read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
-Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; its leader election and Runtime observation
+Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; per-Sandbox ownership and Runtime observation
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
@@ -99,13 +99,13 @@ Ready. Each Sessions process initializes its schema before serving. The binary a
 share one image; schema changes remain compatible with old replicas during rolling updates.
 
 Staging routes both the `sessions` and `environments` Services to these replicas.
-Each serves both APIs; one elected controller reconciles workloads. Runtime Gateway
+Each serves both APIs; each controller reconciles the Sandboxes it owns. Runtime Gateway
 deploys separately and watches assignments through EnvironmentService.
 
 The Sessions database holds Dispatcher tables in `public` and Environment tables in
 `environment_records`. Each schema has its own [migration lock and ledger](../plans/environment_database.md).
 Embedded startup requires the published Environment schema. Check both API endpoints
-and controller leadership when verifying a rollout.
+and unexpired Sandbox owners when verifying a rollout.
 
 ### Schema changes
 
