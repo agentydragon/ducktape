@@ -105,12 +105,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 11 AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 12 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 1 {
-		t.Fatalf("expected Goose version 11 applied once, got %d rows", applied)
+		t.Fatalf("expected Goose version 12 applied once, got %d rows", applied)
 	}
 }
 
@@ -135,5 +135,22 @@ func assertNotCreated(t *testing.T, db *sql.DB, table string) {
 	}
 	if exists {
 		t.Fatalf("unexpected table %s exists", table)
+	}
+}
+
+func TestSessionPayloadAcceptsLegacyWritesAndEscapedNUL(t *testing.T) {
+	db := openDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `INSERT INTO operator_browser_session (id, expires_at, absolute_expires_at, payload)
+		VALUES ('pending', now(), now(), '{}'::jsonb)`)
+	const payload = `{"attempt":{"state":"a\u0000b\ud800"}}`
+	var got string
+	if err := db.QueryRowContext(t.Context(), `UPDATE operator_browser_session SET payload=$1::json WHERE id='pending' RETURNING payload::text`, payload).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != payload {
+		t.Fatalf("payload = %q, want %q", got, payload)
 	}
 }
