@@ -2677,6 +2677,10 @@ ticks in addition to the operand. Its read cells, heap premise and host
 requirements carry through to the declaration. This rule needs an
 actual Boolean value; it does not assume truthiness of host objects.
 
+Bounded call exchange uses the saved call's execution threshold.
+The destination must still differ from the callee cell. A literal return
+can therefore cross a marker at 13 ticks, just as in prefix composition.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
