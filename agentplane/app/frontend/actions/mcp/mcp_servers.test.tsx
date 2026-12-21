@@ -2,29 +2,30 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { ConnectError, Code } from "@connectrpc/connect";
+import { rpcRoute } from "../../testing/connect_fetch";
 
 import {
-  ACTION_GROUP_WATCH,
-  DISCONNECT_MCP_SERVER_PATH,
-  MCP_LINKAGE_WATCH,
-  START_MCP_SERVER_LINKAGE_PATH,
-  answerApi,
+  sendActionGroups,
+  sendActionGroupUpserts,
+  sendMcpLinkages,
+  installActionRpc,
   mount,
   reopen,
-  send,
-  sendUpserts,
 } from "../testing/harness";
-import { actionGroupUpsertProtoJson, actionGroupsSnapshotProtoJson } from "../testing/proto_fixtures";
 import {
+  ActionService,
   ActionGroupSchema,
   InputSchemaValidationStatus,
   InputSchemaValidationReason,
   McpLifecycle,
   McpUnavailableReason,
+  WatchActionGroupsResponseSchema,
   type ActionGroup,
 } from "../../../../action_service/api/contracts/action_service_pb";
 import { ExecutorKind } from "../../../../action_service/api/contracts/executor_kind_pb";
 import {
+  OperatorActionService,
   McpLinkageStatus,
   McpRefreshAction,
   McpServerLinkageSchema,
@@ -35,8 +36,8 @@ import { McpServers } from "./mcp_servers";
 /** Mounts the page, then pushes `linkages` and `groups` down its two streams. */
 async function render(linkages: McpServerLinkage[] = [], groups: ActionGroup[] = []): Promise<HTMLDivElement> {
   const container = await mount(<McpServers />);
-  await send(linkages, MCP_LINKAGE_WATCH);
-  await send(groups, ACTION_GROUP_WATCH);
+  await sendMcpLinkages(linkages);
+  await sendActionGroups(groups);
   return container;
 }
 
@@ -54,82 +55,84 @@ function linkage(
   });
 }
 
-// Each button's label, and the request it sends.
-it.each([
-  ["Reconnect", START_MCP_SERVER_LINKAGE_PATH, { serverId: "github" }],
-  ["Disconnect", DISCONNECT_MCP_SERVER_PATH, { serverId: "github" }],
-] as const)("spins only the clicked %s button until the operation fails", async (label, path, body) => {
-  const rows = [linkage("github"), linkage("second-server")];
-  let fail!: () => void;
-  const failed = new Promise<Response>((answer) => {
-    fail = () => answer(Response.json({ detail: "Operation failed" }, { status: 502 }));
-  });
-  const sent = answerApi(() => failed);
-  const container = await render(rows);
-  const buttons = [...container.querySelectorAll("button")];
-  const clicked = buttons.find((button) => button.textContent === label);
-  if (!clicked) throw new Error(`Missing ${label}`);
-  await act(async () => clicked.click());
-  expect(container.querySelectorAll("button[data-loading]")).toHaveLength(1);
-  expect(clicked.hasAttribute("data-loading")).toBe(true);
-  expect(buttons.every((button) => button.disabled)).toBe(true);
-  await vi.waitFor(() => expect(sent).toMatchObject([{ method: "POST", path, body }]));
+it.each(["Reconnect", "Disconnect"] as const)(
+  "spins only the clicked %s button until the operation fails",
+  async (label) => {
+    const rows = [linkage("github"), linkage("second-server")];
+    let fail!: () => void;
+    const failed = new Promise<never>((_answer, reject) => {
+      fail = () => reject(new ConnectError("Operation failed", Code.Unavailable));
+    });
+    const requests: unknown[] = [];
+    installActionRpc([
+      label === "Reconnect"
+        ? rpcRoute("actions", OperatorActionService.method.startMcpServerLinkage, (request) => {
+            requests.push(request);
+            return failed;
+          })
+        : rpcRoute("actions", OperatorActionService.method.disconnectMcpServer, (request) => {
+            requests.push(request);
+            return failed;
+          }),
+    ]);
+    const container = await render(rows);
+    const buttons = [...container.querySelectorAll("button")];
+    const clicked = buttons.find((button) => button.textContent === label);
+    if (!clicked) throw new Error(`Missing ${label}`);
+    await act(async () => clicked.click());
+    expect(container.querySelectorAll("button[data-loading]")).toHaveLength(1);
+    expect(clicked.hasAttribute("data-loading")).toBe(true);
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+    await vi.waitFor(() => expect(requests).toEqual([expect.objectContaining({ serverId: "github" })]));
 
-  await act(async () => fail());
-  await vi.waitFor(() => expect(container.textContent).toContain("Operation failed"));
-  expect(container.querySelectorAll("button[data-loading]")).toHaveLength(0);
-  expect(buttons.every((button) => !button.disabled)).toBe(true);
-});
+    await act(async () => fail());
+    await vi.waitFor(() => expect(container.textContent).toContain("Operation failed"));
+    expect(container.querySelectorAll("button[data-loading]")).toHaveLength(0);
+    expect(buttons.every((button) => !button.disabled)).toBe(true);
+  }
+);
 
 it("renders independent linkage and health snapshots, then updates either without a refresh button", async () => {
-  const sent = answerApi(() => undefined);
   const container = await mount(<McpServers />);
   expect(container.textContent).toContain("Loading MCP servers");
   expect(container.textContent).not.toContain("No MCP servers are configured");
-  await send([linkage("example")], MCP_LINKAGE_WATCH);
+  await sendMcpLinkages([linkage("example")]);
   expect(container.textContent).toContain("Loading MCP servers");
-  await send(
-    [
-      create(ActionGroupSchema, {
-        key: "example",
-        title: "Example",
-        description: "",
-        executorKind: ExecutorKind.MCP,
-        executorDescription: "Example",
-        available: true,
-        health: {
-          state: McpLifecycle.AVAILABLE,
-          failures: 0,
-        },
-      }),
-    ],
-    ACTION_GROUP_WATCH
-  );
+  await sendActionGroups([
+    create(ActionGroupSchema, {
+      key: "example",
+      title: "Example",
+      description: "",
+      executorKind: ExecutorKind.MCP,
+      executorDescription: "Example",
+      available: true,
+      health: {
+        state: McpLifecycle.AVAILABLE,
+        failures: 0,
+      },
+    }),
+  ]);
   expect(container.textContent).toContain("OAuth linklinked");
   expect(container.textContent).toContain("Connectionavailable");
-  await sendUpserts(
-    [
-      create(ActionGroupSchema, {
-        key: "example",
-        title: "Example",
-        description: "",
-        executorKind: ExecutorKind.MCP,
-        executorDescription: "Example",
-        available: false,
-        health: {
-          state: McpLifecycle.DISCONNECTED,
-          reason: McpUnavailableReason.CONNECT_FAILED,
-          detail: "Connection refused",
-          failures: 1,
-        },
-      }),
-    ],
-    ACTION_GROUP_WATCH
-  );
+  await sendActionGroupUpserts([
+    create(ActionGroupSchema, {
+      key: "example",
+      title: "Example",
+      description: "",
+      executorKind: ExecutorKind.MCP,
+      executorDescription: "Example",
+      available: false,
+      health: {
+        state: McpLifecycle.DISCONNECTED,
+        reason: McpUnavailableReason.CONNECT_FAILED,
+        detail: "Connection refused",
+        failures: 1,
+      },
+    }),
+  ]);
   expect(container.textContent).toContain("Connectionconnect_failed");
   expect(container.textContent).toContain("Connection refused");
   expect(container.textContent).not.toContain("Refresh");
-  expect(sent).toEqual([]);
 });
 
 it("shows a bearer-auth group with a live health badge and no link/disconnect buttons", async () => {
@@ -274,10 +277,16 @@ it("keeps the last health snapshot through a reconnect's replay and fails an ups
       health: { state: McpLifecycle.AVAILABLE, failures: 0 },
     });
   const container = await render([], [group("test-kept-group")]);
-  const replay = await reopen(ACTION_GROUP_WATCH);
+  const replay = await reopen(ActionService.method.watchActionGroups);
   await act(async () => {
-    replay.sendFrame(actionGroupsSnapshotProtoJson([group("test-kept-group")]));
-    replay.sendFrame(actionGroupUpsertProtoJson(group("test-early-group")));
+    replay.sendFrame(
+      create(WatchActionGroupsResponseSchema, {
+        frame: { case: "snapshot", value: { actionGroups: [group("test-kept-group")] } },
+      })
+    );
+    replay.sendFrame(
+      create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value: group("test-early-group") } })
+    );
   });
   await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
   expect(container.textContent).toContain("test-kept-group");

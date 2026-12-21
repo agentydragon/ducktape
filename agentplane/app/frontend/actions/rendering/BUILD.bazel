@@ -439,8 +439,10 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 
@@ -533,10 +535,12 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions:notifications",
         "//agentplane/app/frontend/actions:presentation",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 
@@ -573,7 +577,9 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//ssh_mcp_server:exec_payload_fixture_js",
     ],
 )
@@ -720,9 +726,12 @@ agentplane_vitest_test(
         ":google_calendar",
         ":index",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 

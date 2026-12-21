@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
 
-import { create } from "@bufbuild/protobuf";
+import {
+  OperatorActionService,
+  GoogleCalendarEventScope,
+  type GetGoogleCalendarEventPreviewResponseSchema,
+} from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../../testing/connect_fetch";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../action_service/api/contracts/action_service_pb";
-import { GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH, answerApi, mount, toolResult } from "../testing/harness";
+import { installActionRpc, mount, toolResult } from "../testing/harness";
 import { eventTime, formatEventRange, formatEventTime } from "./google_calendar_time";
 import { appActionRendering } from "./index";
 
@@ -20,6 +27,19 @@ function success(value: unknown) {
   return toolResult({ structuredContent: value, content: [{ type: "text", text: JSON.stringify(value) }] });
 }
 
+function preview(
+  answer: (requestId: string) => MessageInitShape<typeof GetGoogleCalendarEventPreviewResponseSchema> | undefined
+) {
+  const sent: string[] = [];
+  installActionRpc([
+    rpcRoute("actions", OperatorActionService.method.getGoogleCalendarEventPreview, ({ requestId }) => {
+      sent.push(requestId);
+      return answer(requestId);
+    }),
+  ]);
+  return sent;
+}
+
 describe("Calendar Action review", () => {
   it("offers compact list decisions with the source and broadening options visible and the dates in the opened view", async () => {
     const action = identity("list_events");
@@ -30,8 +50,8 @@ describe("Calendar Action review", () => {
       expand_recurring: true,
       max_results: 120,
     };
-    answerApi(({ path, body }) =>
-      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
+    preview((requestId) =>
+      requestId === "request-1"
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );
@@ -101,8 +121,8 @@ describe("Calendar Action review", () => {
 
   it("separates the existing event schedule from changes to its time, location, and attendees", async () => {
     const scheduled = { dateTime: "2026-11-23T17:00:00Z", timeZone: "America/Los_Angeles" };
-    answerApi(({ path, body }) =>
-      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
+    preview((requestId) =>
+      requestId === "request-1"
         ? {
             event: {
               eventId: target.event_id,
@@ -110,7 +130,7 @@ describe("Calendar Action review", () => {
               htmlLink: link,
               start: scheduled,
               end: { ...scheduled, dateTime: "2026-11-23T17:30:00Z" },
-              scope: "GOOGLE_CALENDAR_EVENT_SCOPE_OCCURRENCE",
+              scope: GoogleCalendarEventScope.OCCURRENCE,
             },
           }
         : undefined
@@ -196,14 +216,14 @@ describe("Calendar Action review", () => {
   });
 
   it("shows a bounded pending lookup, identifies occurrence scope, and keeps history grounded in the request", async () => {
-    const sent = answerApi(({ path, body }) =>
-      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
+    const sent = preview((requestId) =>
+      requestId === "request-1"
         ? {
             event: {
               eventId: target.event_id,
               summary: "Facilities coordination",
               htmlLink: link,
-              scope: "GOOGLE_CALENDAR_EVENT_SCOPE_OCCURRENCE",
+              scope: GoogleCalendarEventScope.OCCURRENCE,
             },
             calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" },
           }
@@ -218,7 +238,7 @@ describe("Calendar Action review", () => {
     expect(review.textContent).not.toContain(target.event_id);
     expect(review.textContent).not.toContain(target.calendar_id);
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.body).toEqual({ requestId: "request-1" });
+    expect(sent[0]).toBe("request-1");
 
     const receipt = await mount(appActionRendering.renderDetailsArguments(action, target, "request-1"));
     expect(receipt.textContent).toContain(target.event_id);
@@ -232,8 +252,8 @@ describe("Calendar Action review", () => {
     ["list_events", { query: "Office closure" }],
   ] as const)("resolves the explicit pending calendar without an event ID for %s", async (name, fields) => {
     const args = { ...fields, calendar_id: target.calendar_id };
-    const sent = answerApi(({ path, body }) =>
-      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
+    const sent = preview((requestId) =>
+      requestId === "request-1"
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );
@@ -249,7 +269,7 @@ describe("Calendar Action review", () => {
   });
 
   it("keeps the primary alias and does not use a summary for another calendar", async () => {
-    const sent = answerApi(() => ({
+    const sent = preview(() => ({
       event: { eventId: target.event_id, summary: "Office closure", htmlLink: link },
       calendar: { calendarId: "other@example.test", summary: "Unrelated calendar" },
     }));
@@ -270,7 +290,9 @@ describe("Calendar Action review", () => {
   });
 
   it("retains the IDs and unresolved scope when lookup fails", async () => {
-    const sent = answerApi(() => Response.json({}, { status: 404 }));
+    const sent = preview(() => {
+      throw new ConnectError("missing", Code.NotFound);
+    });
     const view = await mount(
       appActionRendering.renderDetailsArguments(identity("delete_event"), target, "missing", true)
     );
@@ -328,7 +350,7 @@ describe("Calendar Action results", () => {
   it("links a recorded calendar title using the exact non-primary ID in the saved list arguments", async () => {
     const action = identity("list_events");
     const result = success({ summary: "Recorded Facilities calendar", events: [] });
-    const sent = answerApi(() => {
+    const sent = preview(() => {
       throw new Error("Calendar receipt should not look up data");
     });
     const receipt = await mount(

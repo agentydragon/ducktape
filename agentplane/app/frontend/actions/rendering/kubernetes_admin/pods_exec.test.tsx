@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
+import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../../../testing/connect_fetch";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../../action_service/api/contracts/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../../call_tool_result";
-import { answerApi, mount, shownCommand, TEST_SHELL_PREVIEW_PATH, toolResult } from "../../testing/harness";
+import { installActionRpc, mount, shownCommand, toolResult } from "../../testing/harness";
 import { appActionRendering } from "../index";
 
 const PODS_EXEC = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
@@ -72,17 +74,15 @@ describe("Pod exec command layout", () => {
   };
 
   it("shows the service layout of the wrapped script with the interpreter that receives it", async () => {
-    answerApi(({ path }) =>
-      path === TEST_SHELL_PREVIEW_PATH
-        ? {
-            preview: {
-              program: "sh -c",
-              shellText: "set -e\nprintf example\necho three\n",
-              changed: true,
-            },
-          }
-        : undefined
-    );
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+        preview: {
+          program: "sh -c",
+          shellText: "set -e\nprintf example\necho three\n",
+          changed: true,
+        },
+      })),
+    ]);
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
     expect(view.textContent).toContain("Formatted preview · sh -c");
@@ -90,11 +90,11 @@ describe("Pod exec command layout", () => {
 
   it("keeps the script lines and interpreter visible on a collapsed card for an aliased action", async () => {
     const args = { ...wrapped, command: ["sh", "-c", "set -e; printf example; echo three; echo four"] };
-    answerApi(({ path }) =>
-      path === TEST_SHELL_PREVIEW_PATH
-        ? { preview: { program: "sh -c", shellText: "set -e\nprintf example\necho three\necho four\n", changed: true } }
-        : undefined
-    );
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+        preview: { program: "sh -c", shellText: "set -e\nprintf example\necho three\necho four\n", changed: true },
+      })),
+    ]);
     const alias = {
       ...PODS_EXEC,
       group: "pods-alias",
@@ -112,9 +112,10 @@ describe("Pod exec command layout", () => {
   });
 
   it("shows the saved argv on one line when the service has no layout for the command", async () => {
-    const sent = answerApi(({ path }) => (path === TEST_SHELL_PREVIEW_PATH ? {} : undefined));
+    const preview = vi.fn(() => ({}));
+    installActionRpc([rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, preview)]);
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
-    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ path: TEST_SHELL_PREVIEW_PATH })));
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledOnce());
     expect(shownCommand(view)).toEqual([SAVED_ARGV]);
     expect(view.textContent).not.toContain("Formatted preview");
   });

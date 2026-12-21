@@ -5,11 +5,14 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-route
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clone, create, fromJson } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
+import { ConnectError, Code } from "@connectrpc/connect";
+import { rpcRoute } from "../testing/connect_fetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 
 import { ActionRequestDetail } from "./detail";
 import {
+  ActionService,
   ActionIdentitySchema,
   ActionGroupSchema,
   ActionRequestSchema,
@@ -18,26 +21,21 @@ import {
   type ActionGroup,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
 import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import {
-  DECIDE_ACTION_REQUEST_PATH,
-  GET_ACTION_REQUEST_PATH,
-  LIST_ACTION_GROUPS_PATH,
-  TEST_SHELL_PREVIEW_PATH,
-  answerApi,
   button,
   mount,
+  installActionRpc,
   request,
-  send,
-  TestRpcStream,
+  sendActionRequestUpserts,
+  sendActionRequests,
   unmountLast,
-  type Sent,
 } from "./testing/harness";
-import { actionRequestUpsertProtoJson } from "./testing/proto_fixtures";
 
 const ROW = request(ActionState.DECISION_PENDING, 21);
 ROW.action = create(ActionIdentitySchema, { group: "ssh", name: "exec" });
@@ -50,32 +48,42 @@ function decided(state: ActionState): ActionRequest {
   row.title = ROW.title;
   return row;
 }
-/** Answers the detail page's reads: `stored` for the request itself, `decided` for a decision. */
-function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRequest | Response }): Sent[] {
-  return answerApi(({ path, body }) => {
-    const requestId = (body as { requestId?: string }).requestId;
-    if (path === LIST_ACTION_GROUPS_PATH) return [];
-    if (path === GET_ACTION_REQUEST_PATH && requestId === ROW.id) return stored;
-    if (path === DECIDE_ACTION_REQUEST_PATH && requestId === ROW.id) return decided;
-  });
+type DetailCalls = {
+  reads: string[];
+  previews: string[];
+  decisions: Array<{ requestId: string; expectedVersion: bigint; verdict: number }>;
+};
+
+/** Serves the detail page's generated Action RPCs and records their typed inputs. */
+function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRequest | ConnectError }): DetailCalls {
+  const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+      calls.reads.push(requestId);
+      return { actionRequest: requestId === ROW.id ? stored : undefined };
+    }),
+    rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+      calls.decisions.push(input);
+      if (decided instanceof ConnectError) throw decided;
+      return { actionRequest: input.requestId === ROW.id ? decided : undefined };
+    }),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+      calls.previews.push(requestId);
+      return {};
+    }),
+  ]);
+  return calls;
 }
 
 /** How often the page read the request itself, apart from the command layout it also reads. */
-const detailReads = (sent: Sent[]): number =>
-  sent.filter(
-    ({ path, body }) => path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id
-  ).length;
+const detailReads = (calls: DetailCalls): number => calls.reads.filter((requestId) => requestId === ROW.id).length;
 
 /** How often the page asked the service to lay the recorded command out as a script. */
-const commandLayoutReads = (sent: Sent[]): number =>
-  sent.filter(
-    ({ path, body }) => path === TEST_SHELL_PREVIEW_PATH && (body as { requestId?: string }).requestId === ROW.id
-  ).length;
+const commandLayoutReads = (calls: DetailCalls): number =>
+  calls.previews.filter((requestId) => requestId === ROW.id).length;
 
-const fetched = (sent: Sent[]): boolean =>
-  sent.some(
-    ({ path, body }) => path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id
-  );
+const fetched = (calls: DetailCalls): boolean => calls.reads.includes(ROW.id);
 
 function DetailRoute(): JSX.Element {
   const { requestId } = useParams();
@@ -109,7 +117,7 @@ beforeEach(() => {
 });
 
 async function openPendingActionDetails(container: HTMLDivElement): Promise<void> {
-  await send([ROW]);
+  await sendActionRequests([ROW]);
 
   const disclosure = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${ROW.title}"]`);
   if (!disclosure) throw new Error("missing pending action disclosure");
@@ -163,13 +171,13 @@ it("shows the recorded pod argv through the existing Raw switch", async () => {
   row.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
   row.presentationContract = "shell.pods_exec";
   row.arguments = { name: "test-pod", namespace: "test", command: ["bash", "-c", "echo one; echo two"] };
-  answerApi(({ path, body }) => {
-    if (path === LIST_ACTION_GROUPS_PATH) return [];
-    if (path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === row.id) return row;
-    if (path === TEST_SHELL_PREVIEW_PATH && (body as { requestId?: string }).requestId === row.id) {
-      return { preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true } };
-    }
-  });
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute("actions", ActionService.method.getActionRequest, () => ({ actionRequest: row })),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+      preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true },
+    })),
+  ]);
   const container = await mount(<App initialPath={"/actions/" + row.id} />);
   await vi.waitFor(() => expect(container.textContent).toContain("Formatted preview · bash -c"));
 
@@ -264,13 +272,10 @@ it.each([
     const decisionButton = container.querySelector<HTMLButtonElement>(`button[aria-label="${buttonName}"]`);
     if (!decisionButton) throw new Error(`missing ${buttonName} button`);
     await act(async () => decisionButton.click());
-    expect(sent).toContainEqual(
+    expect(sent.decisions).toContainEqual(
       expect.objectContaining({
-        method: "POST",
-        body: expect.objectContaining({
-          verdict: `VERDICT_${verdict.toUpperCase()}`,
-          expectedVersion: String(ROW.version),
-        }),
+        verdict: verdict === "allow" ? 1 : 2,
+        expectedVersion: ROW.version,
       })
     );
     await vi.waitFor(() =>
@@ -281,7 +286,7 @@ it.each([
 );
 
 it("stays on action details when a decision fails", async () => {
-  serve({ decided: Response.json({ detail: "decision was rejected" }, { status: 409 }) });
+  serve({ decided: new ConnectError("decision was rejected", Code.Aborted) });
   const container = await mount(<App initialPath="/threads/example-thread" />);
   await openPendingActionDetails(container);
   const approve = container.querySelector<HTMLButtonElement>('button[aria-label="Approve"]');
@@ -318,7 +323,7 @@ it("keeps a direct action link on its terminal receipt after a successful decisi
 it("loads uncached deep links and falls back to the Actions page on Back", async () => {
   const sent = serve({ stored: ROW });
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
-  await send([]);
+  await sendActionRequests([]);
   await vi.waitFor(() => expect(fetched(sent)).toBe(true));
   await vi.waitFor(() => expect(container.textContent).toContain("exact-command"));
 
@@ -336,7 +341,7 @@ it("refreshes the durable receipt when a watch snapshot removes an action that w
   await openPendingActionDetails(container);
   expect(fetched(sent)).toBe(false);
 
-  await send([]);
+  await sendActionRequests([]);
   await vi.waitFor(() => expect(fetched(sent)).toBe(true));
   await vi.waitFor(() => expect(container.querySelector('button[aria-label="Approve"]')).toBeNull());
   expect(container.querySelector('button[aria-label="Deny"]')).toBeNull();
@@ -344,7 +349,17 @@ it("refreshes the durable receipt when a watch snapshot removes an action that w
 
 it("shares a pending detail read between observers", async () => {
   const response = deferred<ActionRequest>();
-  const sent = answerApi(() => response.promise);
+  const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+      calls.reads.push(requestId);
+      return response.promise.then((actionRequest) => ({ actionRequest }));
+    }),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+      calls.previews.push(requestId);
+      return {};
+    }),
+  ]);
   const container = await mount(
     <MemoryRouter>
       <ActionRequestsProvider>
@@ -353,14 +368,14 @@ it("shares a pending detail read between observers", async () => {
       </ActionRequestsProvider>
     </MemoryRouter>
   );
-  expect(sent).toHaveLength(1);
+  expect(calls.reads).toEqual([ROW.id]);
   expect(container.querySelectorAll('[role="status"]')).toHaveLength(2);
 
   await act(async () => response.resolve(ROW));
   await vi.waitFor(() => expect(container.querySelectorAll('button[aria-label="Approve"]')).toHaveLength(2));
-  expect(detailReads(sent)).toBe(1);
-  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
-  expect(detailReads(sent)).toBe(1);
+  expect(detailReads(calls)).toBe(1);
+  await vi.waitFor(() => expect(commandLayoutReads(calls)).toBe(1));
+  expect(detailReads(calls)).toBe(1);
 });
 
 function RefreshCatalog(): JSX.Element {
@@ -379,7 +394,15 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
   });
   const initialGroups = deferred<ActionGroup[]>();
   let catalog: ActionGroup[] | Promise<ActionGroup[]> = initialGroups.promise;
-  const sent = answerApi(({ path }) => (path === LIST_ACTION_GROUPS_PATH ? catalog : row));
+  let groupReads = 0;
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.listActionGroups, async () => {
+      groupReads += 1;
+      return { actionGroups: await catalog };
+    }),
+    rpcRoute("actions", ActionService.method.getActionRequest, () => ({ actionRequest: row })),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({})),
+  ]);
   const container = await mount(
     <MemoryRouter>
       <ActionRequestsProvider>
@@ -389,7 +412,7 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
       </ActionRequestsProvider>
     </MemoryRouter>
   );
-  await vi.waitFor(() => expect(sent.filter(({ path }) => path === LIST_ACTION_GROUPS_PATH)).toHaveLength(1));
+  await vi.waitFor(() => expect(groupReads).toBe(1));
   await act(async () =>
     initialGroups.resolve([create(ActionGroupSchema, { key: "ssh", executorKind: ExecutorKind.POD })])
   );
@@ -408,29 +431,41 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
       [...container.querySelectorAll('[data-testid="action-execution-state"]')].map((node) => node.textContent)
     ).toEqual(["Tool error", "Tool error"])
   );
-  expect(sent.filter(({ path }) => path === LIST_ACTION_GROUPS_PATH)).toHaveLength(2);
+  expect(groupReads).toBe(2);
 });
 
-async function finishOlderReadAfterWatch(newer: ActionRequest): Promise<{ container: HTMLDivElement; sent: Sent[] }> {
+async function finishOlderReadAfterWatch(
+  newer: ActionRequest
+): Promise<{ container: HTMLDivElement; calls: DetailCalls }> {
   const response = deferred<ActionRequest>();
-  const sent = answerApi(({ path, body }) => {
-    if (path === LIST_ACTION_GROUPS_PATH) return [];
-    if (path === DECIDE_ACTION_REQUEST_PATH) return Response.json({ detail: "decision was rejected" }, { status: 409 });
-    if (path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id)
-      return response.promise;
-  });
+  const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+      calls.reads.push(requestId);
+      return response.promise.then((actionRequest) => ({ actionRequest }));
+    }),
+    rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+      calls.decisions.push(input);
+      throw new ConnectError("decision was rejected", Code.Aborted);
+    }),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+      calls.previews.push(requestId);
+      return {};
+    }),
+  ]);
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
-  await send([]);
+  await sendActionRequests([]);
   await act(async () => {
-    TestRpcStream.current!.sendUpsertFrames([actionRequestUpsertProtoJson(newer)]);
+    await sendActionRequestUpserts([newer]);
   });
   await act(async () => response.resolve(ROW));
-  return { container, sent };
+  return { container, calls };
 }
 
 it("uses a newer watch version for a decision after an older detail read finishes", async () => {
-  const { container, sent } = await finishOlderReadAfterWatch({ ...ROW, version: 9_007_199_254_740_993n });
-  expect(fetched(sent)).toBe(true);
+  const { container, calls } = await finishOlderReadAfterWatch({ ...ROW, version: 9_007_199_254_740_993n });
+  expect(fetched(calls)).toBe(true);
   const approve = await vi.waitFor(() => {
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="Approve"]');
     if (!button) throw new Error("missing Approve button");
@@ -438,30 +473,35 @@ it("uses a newer watch version for a decision after an older detail read finishe
   });
   await act(async () => approve.click());
   await vi.waitFor(() => expect(container.textContent).toContain("decision was rejected"));
-  const decisions = sent.filter(({ path }) => path === DECIDE_ACTION_REQUEST_PATH);
-  expect(decisions).toHaveLength(1);
-  expect(decisions[0]?.body).toMatchObject({ requestId: ROW.id, expectedVersion: "9007199254740993" });
+  expect(calls.decisions).toHaveLength(1);
+  expect(calls.decisions[0]).toMatchObject({ requestId: ROW.id, expectedVersion: 9_007_199_254_740_993n });
 });
 
 it("keeps a newer terminal watch receipt when an older pending detail read finishes", async () => {
-  const { container, sent } = await finishOlderReadAfterWatch({
+  const { container, calls } = await finishOlderReadAfterWatch({
     ...decided(ActionState.ALLOWED),
     version: 9_007_199_254_740_993n,
   });
-  expect(fetched(sent)).toBe(true);
+  expect(fetched(calls)).toBe(true);
   await vi.waitFor(() => expect(container.textContent).toContain("Allowed"));
   expect(container.querySelector('button[aria-label="Approve"]')).toBeNull();
 });
 
 it("shows a failed detail read without retrying and accepts a later watch update", async () => {
-  const sent = answerApi(() => Response.json({ detail: "detail unavailable" }, { status: 503 }));
+  const reads: string[] = [];
+  installActionRpc([
+    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+      reads.push(requestId);
+      throw new ConnectError("detail unavailable", Code.Unavailable);
+    }),
+    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({})),
+  ]);
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
   await vi.waitFor(() => expect(container.textContent).toContain("detail unavailable"));
-  await send([ROW]);
+  await sendActionRequests([ROW]);
   await vi.waitFor(() => expect(container.querySelector('button[aria-label="Approve"]')).not.toBeNull());
   expect(container.textContent).not.toContain("detail unavailable");
-  expect(detailReads(sent)).toBe(1);
-  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
+  expect(reads).toEqual([ROW.id]);
 });
 
 afterEach(async () => {

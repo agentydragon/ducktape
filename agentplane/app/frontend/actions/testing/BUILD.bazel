@@ -18,7 +18,6 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
     ],
 )
 
@@ -27,7 +26,6 @@ ts_library(
     srcs = ["harness.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":proto_fixtures",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",

@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../../../testing/connect_fetch";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import producerFixture from "../../../../../../ssh_mcp_server/exec_payload_fixture.json";
-import { answerApi, mount, shownCommand, TEST_SHELL_PREVIEW_PATH } from "../../testing/harness";
+import { installActionRpc, mount, shownCommand } from "../../testing/harness";
 import { renderPreview } from "../entry";
 import { renderResultPreview } from "../result_entry";
 import { execArgumentsPreview, execCollapsedPreview, execResultPreview } from "./exec";
@@ -155,11 +157,11 @@ describe("ssh exec command layout", () => {
   const oneLine = { ...ARGUMENTS, command: "set +e; uptime; dmesg | tail -3" };
 
   it("labels the laid-out one-liner as a formatted preview", async () => {
-    answerApi(({ path }) =>
-      path === TEST_SHELL_PREVIEW_PATH
-        ? { preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true } }
-        : undefined
-    );
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+        preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true },
+      })),
+    ]);
     const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
     await vi.waitFor(() => expect(shownCommand(container)).toEqual(["set +e", "uptime", "dmesg | tail -3", ""]));
     expect(container.textContent).toContain("Formatted preview");
@@ -167,9 +169,10 @@ describe("ssh exec command layout", () => {
   });
 
   it("shows the command exactly as saved when the service has no layout for it", async () => {
-    const sent = answerApi(({ path }) => (path === TEST_SHELL_PREVIEW_PATH ? {} : undefined));
+    const preview = vi.fn(() => ({}));
+    installActionRpc([rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, preview)]);
     const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
-    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ path: TEST_SHELL_PREVIEW_PATH })));
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledOnce());
     expect(shownCommand(container)).toEqual(["set +e; uptime; dmesg | tail -3"]);
     expect(container.textContent).not.toContain("Formatted preview");
   });
