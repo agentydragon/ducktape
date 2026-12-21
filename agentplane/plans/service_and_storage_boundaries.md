@@ -1624,12 +1624,18 @@ journal and cannot verify that it ends at 500. History checks event order, gaps 
 replays. The control plane still has to verify that A can no longer write the store
 before granting B access.
 
-One option is for A to leave the final cursor and a digest of the journal in a
-durable seal on the HarnessStore. The control plane could record an opaque fingerprint
-of that seal against the Session and generation. B could then present the seal and
-missing events to History. History would check the fingerprint, verify the journal
-against the seal and attribute the events to A. Whether the control plane needs to
-retain even this fingerprint remains open.
+**Decision for diagnostic logs, 2026-12-21.** Skip the seal fingerprint in the
+control plane. If B relays events 481–500, History must authenticate B and check
+that B may upload for this Session and HarnessStore. Trust B's Runtime to check
+the local seal and relay the retained events faithfully, preserving A as their
+source. This authorizes the sender without independently proving what A sealed.
+
+For example, if the store rolls back to a consistent snapshot ending at 490 and
+B starts at 491, History could see a continuous stream and miss the loss of A's
+last ten events. Revisit independent evidence of the seal if we need to detect
+that rollback or protect against a successor rewriting unexported events.
+
+Options for authorizing uploads:
 
 1. **Keep the handshake for recorded Sessions.** Wait for 500 and change the host
    in History before B resumes. This preserves a single ordered stream and simplifies
@@ -1642,11 +1648,10 @@ retain even this fingerprint remains open.
    up. Current placement alone cannot authorize late A events. Record who may replay
    A's sealed prefix if B uploads it, preserving A as the source.
 3. **Send proof with the events.** The control plane could issue a verifiable grant
-   for a Session, generation and authenticated uploader, plus a final receipt binding
-   the retired host to its seal. History could check these offline. A grant
-   issued before A stopped cannot by itself tell History where A's authority ended.
-   Specify how to reject superseded grants and verify the contents of a replayed
-   prefix. This adds issuance and revocation work to the control plane.
+   for a Session, generation and authenticated uploader. History could check it
+   offline. A grant issued before A stopped cannot by itself tell History when
+   A's authority ended. Specify how to reject superseded grants. This adds
+   issuance and revocation work to the control plane.
 4. **Export from a durable queue.** An authorized collector takes custody of the sealed
    prefix and its provenance. History authenticates the collector and checks ordering
    and duplicates. A move can proceed once custody is durable. This shifts the wait
