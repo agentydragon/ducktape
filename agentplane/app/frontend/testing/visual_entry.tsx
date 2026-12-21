@@ -1464,6 +1464,14 @@ const MCP_UNKNOWN_GROUPS: ActionGroup[] = [
 ];
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
+const publications = {
+  connectionRenamed: [ConnectionService.method.watchConnections],
+  mcpLinkageChanged: [OperatorActionService.method.watchMcpServers],
+  mcpHealthChanged: [ActionService.method.watchActionGroups],
+  pushBrowserAdded: [WebPushService.method.watchPushSubscriptions],
+  notificationExtraEntry: [SessionDispatcher.method.watchMailboxStatus, SessionDispatcher.method.watchMailbox],
+};
+
 type Flag =
   | "authoredThreads"
   | "routeGroups"
@@ -1749,27 +1757,24 @@ routes.push(
     newSandboxDefaults: { wakeOnSend: false },
   })),
   rpcRoute("actions", ActionService.method.watchActionRequests, (_input, signal) => {
-    const path = "WatchActionRequests";
     return liveRpcWatch(
-      path,
+      ActionService.method.watchActionRequests,
       [{ frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions()] } } }, snapshotComplete],
       () => pendingActions().map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
   }),
   rpcRoute("actions", ActionService.method.watchActionGroups, (_input, signal) => {
-    const path = "WatchActionGroups";
     return liveRpcWatch(
-      path,
+      ActionService.method.watchActionGroups,
       [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups()] } } }, snapshotComplete],
       () => actionGroups().map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
   }),
   rpcRoute("actions", OperatorActionService.method.watchMcpServers, (_input, signal) => {
-    const path = "WatchMcpServers";
     return liveRpcWatch(
-      path,
+      OperatorActionService.method.watchMcpServers,
       [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages()] } } }, snapshotComplete],
       () =>
         mcpLinkages()
@@ -1833,7 +1838,7 @@ routes.push(
   rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [] })),
   rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_input, signal) =>
     liveRpcWatch(
-      "WatchPushSubscriptions",
+      WebPushService.method.watchPushSubscriptions,
       [snapshotComplete],
       () =>
         flags.has("pushBrowserAdded")
@@ -1862,7 +1867,7 @@ routes.push(
   })),
   rpcRoute("connections", ConnectionService.method.watchConnections, (_input, signal) =>
     liveRpcWatch(
-      CONNECTIONS_WATCH,
+      ConnectionService.method.watchConnections,
       [
         {
           frame: {
@@ -2063,8 +2068,6 @@ function historyObservationPage(input: { afterCursor?: bigint; beforeCursor?: bi
   });
   return { lastCursor, observations, settled };
 }
-
-const CONNECTIONS_WATCH = "WatchConnections";
 
 function retiredConnectionRows(): Connection[] {
   const sample = sampleConnection();
@@ -2489,11 +2492,16 @@ const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sa
 
 routes.unshift(
   rpcRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
-    liveRpcWatch("WatchHistoricalThreads", historicalInventoryFrames(), historicalInventoryFrames, signal)
+    liveRpcWatch(
+      SessionDispatcher.method.watchHistoricalThreads,
+      historicalInventoryFrames(),
+      historicalInventoryFrames,
+      signal
+    )
   ),
   rpcRoute("dispatcher", SessionDispatcher.method.watchSessions, (_input, signal) =>
     liveRpcWatch(
-      "WatchSessions",
+      SessionDispatcher.method.watchSessions,
       sessionInventoryFrames(),
       sessionInventoryFrames,
       signal,
@@ -2518,15 +2526,15 @@ routes.unshift(
     if (input.actingIdentityUid && !identity) return fail(Code.FailedPrecondition, "Expected the exact test Identity");
     if (identity?.name === "git-origin-identity") {
       sandbox.observedState.stopStage = "";
-      publishStreams(`WatchEnvironment/${sandbox.uid}`);
+      publishStreams(EnvironmentService.method.watchEnvironment, sandbox.uid);
       return fail(Code.FailedPrecondition, "spec.identity changes only while nothing runs");
     }
     if (identity?.name === "credential-referenced-identity")
       return fail(Code.FailedPrecondition, "environment identity is still named by Sessions: session-001");
     sandbox.identityName = identity?.name || undefined;
     sandbox.identityUid = identity?.uid;
-    publishStreams("WatchEnvironments");
-    publishStreams(`WatchEnvironment/${sandbox.uid}`);
+    publishStreams(EnvironmentService.method.watchEnvironments);
+    publishStreams(EnvironmentService.method.watchEnvironment, sandbox.uid);
     return {};
   })
 );
@@ -2545,7 +2553,7 @@ routes.unshift(
     else if (droppedNotificationStreams.has(key)) return UNANSWERED;
     else droppedNotificationStreams.add(key);
     return liveRpcWatch(
-      "Mailbox",
+      SessionDispatcher.method.watchMailboxStatus,
       unavailable ? [] : mailboxStatusFrames(session),
       () => mailboxStatusFrames(session),
       signal,
@@ -2558,7 +2566,7 @@ routes.unshift(
     const unavailable = flags.has("notificationStatusUnavailable");
     const after = Number(input.afterCursor);
     return liveRpcWatch(
-      "Mailbox",
+      SessionDispatcher.method.watchMailbox,
       unavailable ? [] : mailboxEntryFrames(session, after),
       () => mailboxEntryFrames(session, after),
       signal,
@@ -2627,7 +2635,14 @@ routes.unshift(
       const environment = SANDBOXES.find((item) => item.uid === input.environmentUid);
       return environment ? [{ environment }] : [];
     };
-    return liveRpcWatch(`WatchEnvironment/${input.environmentUid}`, frames(), frames, signal, flags.has("watchStale"));
+    return liveRpcWatch(
+      EnvironmentService.method.watchEnvironment,
+      frames(),
+      frames,
+      signal,
+      flags.has("watchStale"),
+      input.environmentUid
+    );
   })
 );
 
@@ -2647,7 +2662,7 @@ routes.unshift(
       return [...removals, ...SANDBOXES.map((sandbox) => ({ frame: { case: "upsert" as const, value: sandbox } }))];
     };
     return liveRpcWatch(
-      "WatchEnvironments",
+      EnvironmentService.method.watchEnvironments,
       snapshot,
       updates,
       signal,
@@ -2794,7 +2809,7 @@ routes.unshift(
       }),
     ];
     return liveRpcWatch(
-      "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
+      AppService.method.watchThreadMetadata,
       update(),
       update,
       signal,
@@ -2821,7 +2836,13 @@ routes.unshift(
             }),
           ]
         : [create(WatchSessionSummariesResponseSchema, { observation: { case: "changed", value: {} } })];
-    return liveRpcWatch("WatchSessionSummaries", frames(), frames, signal, flags.has("threadStreamDropped"));
+    return liveRpcWatch(
+      HistoryService.method.watchSessionSummaries,
+      frames(),
+      frames,
+      signal,
+      flags.has("threadStreamDropped")
+    );
   })
 );
 
@@ -2889,10 +2910,10 @@ function projectQueuedSession(): void {
   );
   THREADS.push(projected);
   THREADS_WITH_SANDBOXES.push(projected);
-  publishStreams("/upstream/app/agentplane.app.AppService/WatchThreadMetadata");
+  publishStreams(AppService.method.watchThreadMetadata);
   unrecordedSessions.delete(sessionId);
-  publishStreams("WatchSessions");
-  publishStreams("WatchSessionSummaries");
+  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(HistoryService.method.watchSessionSummaries);
 }
 
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
@@ -2904,7 +2925,7 @@ const visualHarness = {
   addSession(value: JsonValue): void {
     const session = fromJson(SessionSchema, value);
     unrecordedSessions.set(session.sessionId, session);
-    publishStreams("WatchSessions");
+    publishStreams(SessionDispatcher.method.watchSessions);
   },
   mountApp(route: string): void {
     window.location.hash = route;
@@ -2986,22 +3007,22 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.archived = archived;
-    publishStreams("WatchSessions");
+    publishStreams(SessionDispatcher.method.watchSessions);
   },
   setHistoricalThread(threadId: string, archived: boolean): void {
     if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
       throw new Error(`Missing thread fixture ${threadId}`);
     historicalSessionIds.add(threadId);
     historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
-    publishStreams("WatchHistoricalThreads");
-    publishStreams("WatchSessions");
+    publishStreams(SessionDispatcher.method.watchHistoricalThreads);
+    publishStreams(SessionDispatcher.method.watchSessions);
   },
   setRequiredEnvironment(threadId: string, deleted: boolean): void {
     requiredEnvironmentOverrides.set(
       threadId,
       deleted ? SessionStatus_RequiredEnvironment.DELETED : SessionStatus_RequiredEnvironment.AVAILABLE
     );
-    publishStreams("WatchSessions");
+    publishStreams(SessionDispatcher.method.watchSessions);
   },
   setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
     // The archived Thread has two entries after acknowledgement. Only the first is covered by the notice.
@@ -3030,7 +3051,7 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.name = name;
-    publishStreams("/upstream/app/agentplane.app.AppService/WatchThreadMetadata");
+    publishStreams(AppService.method.watchThreadMetadata);
   },
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
@@ -3154,12 +3175,11 @@ const visualHarness = {
   },
   setDispatcherActivity(sessionId: string, activity: JsonValue): void {
     sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
-    publishStreams("WatchSessions");
+    publishStreams(SessionDispatcher.method.watchSessions);
   },
-  /** Sets `flag` and serves the open streams whose path ends in `pathSuffix` again. */
-  publish(flag: Flag, pathSuffix: string): void {
+  publish(flag: keyof typeof publications): void {
     flags.add(flag);
-    publishStreams(pathSuffix);
+    for (const method of publications[flag]) publishStreams(method);
   },
   ageOutage(milliseconds: number): void {
     streamRegistry.now = () => Date.now() + milliseconds;

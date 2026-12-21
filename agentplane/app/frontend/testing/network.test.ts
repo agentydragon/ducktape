@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { WireType } from "@bufbuild/protobuf/wire";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
+import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
 import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
 import { rpcRoute } from "./connect_fetch";
 import { expect, it } from "vitest";
@@ -11,23 +12,24 @@ import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
 it("publishes deltas only to matching live watches and removes canceled readers", async () => {
   const updates: string[] = [];
   const response = liveRpcWatch(
-    "WatchActionRequests",
-    [{ snapshotComplete: {} }],
+    AppService.method.watchThreadMetadata,
+    [{ updatesConnected: true }],
     () => {
       updates.push("published");
-      return [{ upsert: { id: "changed" } }];
+      return [{ changed: {} }];
     },
     undefined
   );
   const reader = response.frames.getReader();
-  expect((await reader.read()).value).toEqual({ snapshotComplete: {} });
-  publishStreams("WatchOther");
+  expect((await reader.read()).value).toEqual({ updatesConnected: true });
+  publishStreams(AppService.method.watchThreadMetadata, "other");
+  publishStreams(EnvironmentService.method.watchEnvironments);
   expect(updates).toEqual([]);
-  publishStreams("WatchActionRequests");
-  expect((await reader.read()).value).toEqual({ upsert: { id: "changed" } });
+  publishStreams(AppService.method.watchThreadMetadata);
+  expect((await reader.read()).value).toEqual({ changed: {} });
   expect(updates).toEqual(["published"]);
   await reader.cancel();
-  publishStreams("WatchActionRequests");
+  publishStreams(AppService.method.watchThreadMetadata);
   expect(updates).toEqual(["published"]);
 });
 
@@ -37,7 +39,7 @@ it("removes an aborted watch and honors a signal already aborted at construction
     let published = false;
     if (alreadyAborted) stopped.abort();
     const response = liveRpcWatch(
-      "/WatchAbort",
+      AppService.method.watchThreadMetadata,
       [],
       () => {
         published = true;
@@ -48,7 +50,7 @@ it("removes an aborted watch and honors a signal already aborted at construction
     const reader = response.frames.getReader();
     if (!alreadyAborted) stopped.abort();
     await expect(reader.read()).rejects.toThrow("aborted");
-    publishStreams("WatchAbort");
+    publishStreams(AppService.method.watchThreadMetadata);
     expect(published).toBe(false);
   }
 });
@@ -76,7 +78,7 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
 
 it("serves the selected method’s typed watch frames", async () => {
   const route = rpcRoute("app", AppService.method.watchThreadMetadata, (_, signal) =>
-    liveRpcWatch("watch", [{ updatesConnected: true, changed: {} }], () => [], signal)
+    liveRpcWatch(AppService.method.watchThreadMetadata, [{ updatesConnected: true, changed: {} }], () => [], signal)
   );
   const client = createClient(
     AppService,
@@ -93,6 +95,8 @@ it("serves the selected method’s typed watch frames", async () => {
     await watch.return?.();
   }
 
+  // @ts-expect-error A watch method determines its update type.
+  liveRpcWatch(AppService.method.watchThreadMetadata, [], () => [{ nextPageToken: "wrong" }], undefined);
   // The following callbacks must fail type checking.
   // @ts-expect-error A page token must be a string.
   rpcRoute("app", AppService.method.listThreadMetadata, () => ({ nextPageToken: 42 }));

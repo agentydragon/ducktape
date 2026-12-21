@@ -297,11 +297,9 @@ class AgentplaneFixture:
     async def set_flag(self, flag: Flag, on: bool = True) -> None:
         await self.page.evaluate("([flag, on]) => window.agentplaneVisual.set(flag, on)", [flag, on])
 
-    async def publish(self, flag: Flag, path_suffix: str) -> None:
-        """Sets `flag` and serves the open streams whose path ends in `path_suffix` again."""
-        await self.page.evaluate(
-            "([flag, suffix]) => window.agentplaneVisual.publish(flag, suffix)", [flag, path_suffix]
-        )
+    async def publish(self, flag: Flag) -> None:
+        """Enable a fixture change and notify the watches that expose it."""
+        await self.page.evaluate("flag => window.agentplaneVisual.publish(flag)", flag)
 
     async def queue_create_response(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.queueCreateResponse()")
