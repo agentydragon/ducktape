@@ -7,6 +7,7 @@ public import Operations.ForwardedClosure
 public import Operations.RecordRotation
 public import Operations.Machine.RegExp
 public import Operations.Machine.StringAppendPlacement
+public import Operations.Machine.Exchange
 public import Operations.Machine.Prefix
 
 public section
@@ -73,16 +74,39 @@ def prefix? (ps : List HostPromise) (s : State World.probe) : (us : List LinkedU
       ⟨head.threshold,head.next,fun fuel w hw => head.run fuel w (fun h => hw (by simp [h]))⟩
     return ⟨a || b, .prepend first (restrictPrefix tail (fun h => by simp [h]))⟩
 
+/-- Only reuse a prefix after checking linked scopes and the first tick.
+Otherwise compare the complete orders from the original state. -/
+private def sharedCut (us vs : List LinkedUnit) :
+    {k : Nat // ∀ w n, (Machine.runUnits n (us.take k) : M w Unit) = Machine.runUnits n (vs.take k)} := Id.run do
+  let k := MachineExchange.commonPrefixLength us vs
+  let left := us.take k
+  let right := vs.take k
+  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered left right then
+    if ok : left.isEmpty = right.isEmpty ∧ OrderedMachine.sameStart left right = true then
+      return ⟨k, fun w n => funext fun t =>
+        OrderedMachine.runUnits_from_two ok.1 (fun m => congrFun (ordered.runs w m) t) n (fun _ => ok.2)⟩
+  return ⟨0, fun _ _ => rfl⟩
+
 /-- Compare both submitted orders in the intersection of the domains
 required by their steps. No prefix replay is needed to infer this domain. -/
 def compareOrders? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
-  let ⟨a,l⟩ ← prefix? ps s us
-  let ⟨b,r⟩ ← prefix? ps s vs
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? (worlds := Domain ps (a || b))
-    (restrictPrefix l (fun h => by simp [h])) (restrictPrefix r (fun h => by simp [h]))
-  return ⟨a || b, ⟨runs⟩⟩
+  let ⟨k, same⟩ := sharedCut us vs
+  let ⟨base, start⟩ ← prefix? ps s (us.take k)
+  let ⟨a, l⟩ ← prefix? ps start.next (us.drop k)
+  let ⟨b, r⟩ ← prefix? ps start.next (vs.drop k)
+  let used := base || a || b
+  let pre := restrictPrefix (b := used) start (fun h => by simp [used, h])
+  let left := pre.extend (restrictPrefix (b := used) l (fun h => by simp [used, h]))
+  let right := pre.extend (restrictPrefix (b := used) r (fun h => by simp [used, h]))
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
+  return ⟨used, ⟨by
+    intro w hw d fuel
+    have eq := runs w hw d fuel
+    rw [List.take_append_drop, MachineExchange.append, same w fuel,
+      ← MachineExchange.append, List.take_append_drop] at eq
+    exact eq⟩⟩
 
 /-- Standalone callers supply raw rows, so check captures and multiplicities
 here. The layout checker has already prepared both checks. -/

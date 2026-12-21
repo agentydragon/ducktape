@@ -9,16 +9,11 @@ The [held counter proof](#after-startup-a-stateful-caller) exposes
 the reader's identity and observations after both throws. Keep their
 [regressions](VERIFICATION_ROADMAP.md#what-to-investigate-first) as gates.
 See the [dispatch queue](../../TODO.md#remaining-dispatch-order) for project
-priorities. Three proof tasks remain on the path to a caller guarantee:
-
-1. **[Share staged verification](#stage-a).** Check the same staged files
-   in the CLI and fixtures. This can proceed independently of the exchange work.
-2. **[Consolidate the checker](#checker-structure).** Give each fact about
-   the submitted rows one owner. Keep proof selection and reporting out
-   of the individual JavaScript rules.
-3. **Connect a finite caller to publication.** Use the shared verification
-   path to check a specific client on the installed output. A startup
-   certificate alone does not justify advertising its later observations.
+priorities. Keep the [checker structure](#checker-structure) and
+[shared staged verification](#stage-a) as extension constraints. The
+[finite caller](#after-startup-a-stateful-caller) checks the specific
+held reader on the reinstalled program before promotion. Startup alone
+does not justify advertising later observations.
 
 Freeze whole statements, owners, names, exports and every importer's
 ordered requests, including `[]`. The author resolves conflicts. Preserve
@@ -40,55 +35,30 @@ member read across an independent allocation in both directions. Change
 the read to depend on that allocation and require refusal
 ([control](Operations/Reached/Test/FieldsTest.lean)).
 
-Work from the inputs toward the consumers. Each step should switch a
-production caller and delete the displaced code in the same PR.
+Keep one owner for each decision. Switch a production caller and delete
+the displaced code in the same PR.
 
-1. **Prepare one pair of schedules.** [Preparation](Operations/Schedule/Prepare.lean)
-   already delays the initial state comparison, changed rows and compact
-   script. [Composition](Operations/Machine/Compose.lean) independently
-   checks units and captures, then constructs a plan that it discards. Pass
-   the prepared checks through [`JointDecision.exact?`](Operations/JointDecision.lean).
-   Remove the second `planFor` and `unmatchedUnitIds` calls from this path.
-   Tie the checks to the two active slices. Only reuse the full script on
-   the slices when the unchanged suffix justifies it. Keep supplied positions
-   distinct from generated ones. Exercise repeated IDs, a changed capture
-   and a truncated script. Ordered moves should build no script.
-
-2. **Give each row law one implementation.** Start with the scalar,
-   object and computed initializers shared by `Compose.row?` and
-   [`MachinePrefix.ordinary?`](Operations/Machine/Prefix.lean). Move their
-   common decisions below both callers, then delete the duplicate alternatives.
-   Keep the common module independent of scheduling and publication.
-   Keep explicit inputs for host premises, permitted array iteration and
-   certified lexical writers. A successful rule must say which assumptions
-   it used. Check both orders from the same reached prefix, resolving reads
-   again after different writes. Compare complete stores and the maximum
-   row threshold. Test a missing writer, a revoked host read and fuel just
-   below the threshold.
-
-3. **Separate the move from its proof.** Let [script replay](Operations/Machine/Exchange.lean)
-   own the evolving rows, position and first refusal. Keep the whole-prefix
-   proof as a fast path: a successful comparison need not enumerate swaps.
-   For a rotation, first validate the common prefix, crossed blocks and
-   suffix against both actual links. Start with [`pathLiteral?`](Operations/RotationObservation.lean):
-   replace its private prefix scan, two order checks and final lift with
-   the shared cut, `onRows?` and `finish?`. Migrate `group?` and `captured?`
-   one cut at a time. Remove their separate searches in `observedExchange?`
-   as each law starts consuming the validated blocks. Keep their distinct
-   frame and alias proofs. Reject a redirected capture even when IDs
-   match. Never carry a reached state across a swap that changed its prefix.
-
-4. **Make one decision per checked move.** [Schedule](Operations/Schedule.lean)
-   owns the priority of proofs. A rule can decline, prove its stated
-   claim, or report a failed prerequisite that rules out dependent proofs.
-   Preserve the first exact failure and lazy untested positions even when
-   a weaker proof succeeds. Carry the proved family or observation, its
-   world assumptions and the displayed strength together through graph
-   replay. Replace proof selection in [preview](Operations/PreviewReceipt.lean)
-   with projection of that evidence. Keep a bounded script separate: it
-   supplies neither a preview proof nor a startup witness. Check the
-   WeakMap preview with strict refusal. Separately, check that a weaker
-   displayed verdict can still carry an all-budget family.
+1. **Schedule preparation.** [Preparation](Operations/Schedule/Prepare.lean)
+   owns the lazy initial state comparison, changed rows and compact
+   script. [Joint composition](Operations/JointDecision.lean) uses those
+   checks on the active slices only with a checked suffix. Keep supplied
+   positions distinct from generated ones. Ordered moves need no script.
+2. **Row laws.** [`sharedRow?`](Operations/Machine/Prefix.lean) supplies
+   unconditional budgets to prefixes and [composition](Operations/Machine/Compose.lean).
+   Keep host assumptions, array permissions and certified lexical writers
+   explicit. Resolve reads again after different writes. Share the prefix
+   only with the [linked and first-tick checks](ALGORITHM.md#composition-of-exact-rows).
+3. **Move proofs.** [Script replay](Operations/Machine/Exchange.lean)
+   owns the evolving rows, positions and first refusal. A whole-prefix
+   comparison can avoid replay. [Rotations](Operations/RotationObservation.lean)
+   check both linked orders before applying a law to the displaced blocks.
+   Keep distinct frame and alias proofs. Matching IDs alone cannot
+   establish capture agreement.
+4. **Reporting.** [Schedule](Operations/Schedule.lean) saves the selected
+   proof and the original exact refusal with lazy untested positions.
+   [Preview](Operations/PreviewReceipt.lean) projects the saved observation
+   or machine family at the reported strength. A script alone supplies
+   neither preview evidence nor a startup witness.
 
 **How to judge a migration.** Compare the same authored inputs before and
 after each change. Record verdict, host assumptions, first refused pair,
@@ -239,14 +209,12 @@ across these consumers:
 
 **A · Shared artifacts.** [ScalarTree](Operations/Scalar/Tree.lean) and
 the [CLI](Operations/Application/RunAuthored.lean) share [graph output](Operations/Graph/Output.lean)
-and `certifyOutput`. Move their common verification into one callback.
-Use the [verified decode](Operations/Graph/Realization.lean), including
-writer accounting, for physical site checks, deployment and reinstallation.
-Pass that same evidence through [selector checks](Operations/Selector/Realization.lean)
-when selectors apply. Delete the fixture's separate `GraphRealization.check`
-call. Corrupt a writer, spelling and request order separately; require
-refusal before promotion. Connect the [finite caller](#after-startup-a-stateful-caller)
-to this installed output.
+and `OutputLayout.stage`. The [verified decode](Operations/Graph/Realization.lean)
+includes writer accounting. Use that same evidence for physical sites,
+[selector checks](Operations/Selector/Realization.lean) and reinstallation.
+The [held reader](Operations/Test/Fixtures/LiveThrowFixture.lean) passes the
+verified program to `Realized.outputFrom`. Corrupt a writer, spelling and
+request order separately; require refusal before promotion.
 
 <a id="stage-m"></a>
 
@@ -257,9 +225,8 @@ publication on any missing evidence.
 <a id="stage-d"></a>
 
 **D · Guard the migration.** Keep the [runtime guard](Operations/Test/RuntimeGuardTest.lean)
-and proof audits. The remaining simplification concerns how the
-[schedule checker](Operations/Schedule.lean) selects evidence for fixed rows.
-It must preserve the original refusal and all promised observations.
+and proof audits. Changes to [schedule selection](Operations/Schedule.lean)
+must preserve the original refusal and all promised observations.
 Require [positive and negative controls](VERIFICATION_ROADMAP.md#what-to-investigate-first)
 on the same revision. A helper unused by production does not close a gap.
 

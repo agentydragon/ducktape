@@ -2763,6 +2763,23 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
+For a common prefix, `Compose.sharedCut` checks both linked orders
+and the first machine transition. A failed check selects an empty
+prefix, so each full order must stand on its own. Otherwise both tails
+start at the same reached state. [`PrefixBudgetFor.extend`](Operations/Machine/Prefix.lean)
+takes the maximum of the prefix and tail thresholds for each order.
+The domain includes the host premises used by the prefix and either tail.
+
+The [record fixture](Operations/Test/RecordPrefixTest.lean) moves an
+allocation across three declarations after 101 shared rows. Changing
+the middle declaration to read the allocation must fail. Temporary
+counters on the independent case measured
+[210 row steps](https://app.buildbuddy.io/invocation/10bd88b9-bb33-425a-8e9f-12154dc26595)
+before sharing and [109](https://app.buildbuddy.io/invocation/9ca8c727-b771-46d5-a01a-7fafe11cf6c7)
+afterward: 101 plus two tails of four. Separate replay visited the three
+supplied positions once each. Recheck `record_prefix_test` and
+`joint_decision_axioms_test`.
+
 The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
 composition both call `sharedRow?` for scalar writes, functions, objects,
 computed reads and constant calls. Each receives the reached store.
