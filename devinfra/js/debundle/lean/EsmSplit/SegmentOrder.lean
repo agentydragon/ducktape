@@ -1,46 +1,12 @@
 module
 
 public import EsmSplit.LocationOrder
-public import Std.Data.HashMap.Lemmas
 
 @[expose] public section
 
 namespace EsmSplit.SegmentOrder
 
-variable {α κ : Type} [BEq κ] [Hashable κ] [LawfulBEq κ] [LawfulHashable κ]
-variable (key : α → κ) (rank : α → Nat)
-
-/-- Keep the next allowable target position for each resolved write location. -/
-def inOrder (bounds : Std.HashMap κ Nat) : List α → Bool
-  | [] => true
-  | a :: tail => decide (bounds[key a]?.getD 0 ≤ rank a) &&
-      inOrder (bounds.insert (key a) (rank a + 1)) tail
-
-theorem inOrder_sound {xs : List α} {bounds : Std.HashMap κ Nat}
-    (ok : inOrder key rank bounds xs = true) :
-    (∀ a ∈ xs, bounds[key a]?.getD 0 ≤ rank a) ∧
-    xs.Pairwise (fun a b => key a = key b → rank a < rank b) := by
-  induction xs generalizing bounds with
-  | nil => simp
-  | cons a xs ih =>
-    simp only [inOrder, Bool.and_eq_true, decide_eq_true_eq] at ok
-    obtain ⟨head, rest⟩ := ok
-    obtain ⟨tail, pairs⟩ := ih rest
-    have atTail (b) (hb : b ∈ xs) := tail b hb
-    simp only [Std.HashMap.getElem?_insert] at atTail
-    refine ⟨List.forall_mem_cons.mpr ⟨head, ?_⟩, List.pairwise_cons.mpr ⟨?_, pairs⟩⟩
-    · intro b hb
-      by_cases eq : key a = key b
-      · have h := atTail b hb
-        rw [eq] at h head
-        simp at h
-        omega
-      · simpa [eq, beq_false_of_ne eq] using atTail b hb
-    · intro b hb eq
-      have h := atTail b hb
-      simp [eq] at h
-      omega
-
+variable {α : Type} (rank : α → Nat)
 variable {β : Type} (run : List α → β)
 variable (consEq : ∀ x {a b}, run a = run b → run (x :: a) = run (x :: b))
 variable (blocked : α → α → Prop)

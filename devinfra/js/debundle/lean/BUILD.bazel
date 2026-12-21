@@ -344,7 +344,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.LocationOrder.Frontier.record_coalesce",
         "EsmSplit.LocationOrder.scan_iff_pairwise",
-        "EsmSplit.SegmentOrder.inOrder_sound",
         "EsmSplit.SegmentOrder.reorder",
     ],
     deps = [":segment_order"],

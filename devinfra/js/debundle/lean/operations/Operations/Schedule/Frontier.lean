@@ -63,7 +63,7 @@ def advance (f : Frontier) (r : Nat) : Effect → Frontier
       writers := raiseAll r f.writers a.writes
       touches := raiseAll r (raiseAll r f.touches a.reads) a.writes }
 
-def scan (effect : Nat → Effect) (rank : Nat → Nat) (f : Frontier) : List Nat → Bool
+def scan {α : Type} (effect : α → Effect) (rank : α → Nat) (f : Frontier) : List α → Bool
   | [] => true
   | i :: ids =>
     allowed f (rank i) (effect i) && scan effect rank (advance f (rank i) (effect i)) ids
@@ -369,7 +369,7 @@ theorem scanHit_origin (fx : Nat → Effect) (rank : Nat → Nat) (n : Nat)
     (∀ c ∈ b.writes, c ∉ a.reads ∧ c ∉ a.writes)
 
 theorem Covered.inversion {f : Frontier} {r s : Nat} {e d : Effect}
-    (h : Covered f r e) (ok : allowed f s d = true) (inv : s < r) : Independent e d := by
+    (h : Covered f r e) (ok : allowed f s d = true) (inv : s ≤ r) : Independent e d := by
   obtain ⟨all, prior⟩ := h
   cases d with
   | none =>
@@ -385,15 +385,15 @@ theorem Covered.inversion {f : Frontier} {r s : Nat} {e d : Effect}
     | some a =>
       refine ⟨a, b, rfl, rfl, ?_, ?_⟩
       · intro c hc hw
-        exact (Nat.not_le_of_gt (Nat.lt_trans (ok.1.2 c hc) inv)) (prior.1 c hw)
+        exact (Nat.not_le_of_gt (Nat.lt_of_lt_of_le (ok.1.2 c hc) inv)) (prior.1 c hw)
       · intro c hc
-        have separated := Nat.not_le_of_gt (Nat.lt_trans (ok.2 c hc) inv)
+        have separated := Nat.not_le_of_gt (Nat.lt_of_lt_of_le (ok.2 c hc) inv)
         exact ⟨fun hr => separated (prior.2 c (.inl hr)), fun hw => separated (prior.2 c (.inr hw))⟩
 
-theorem Covered.later {effect : Nat → Effect} {rank : Nat → Nat} {f : Frontier}
-    {e : Effect} {r : Nat} {ids : List Nat} (h : Covered f r e)
+theorem Covered.later {α : Type} {effect : α → Effect} {rank : α → Nat} {f : Frontier}
+    {e : Effect} {r : Nat} {ids : List α} (h : Covered f r e)
     (ok : scan effect rank f ids = true) :
-    ∀ j ∈ ids, rank j < r → Independent e (effect j) := by
+    ∀ j ∈ ids, rank j ≤ r → Independent e (effect j) := by
   induction ids generalizing f with
   | nil => simp
   | cons i ids ih =>
@@ -404,14 +404,19 @@ theorem Covered.later {effect : Nat → Effect} {rank : Nat → Nat} {f : Fronti
       exact h.inversion ok.1 inv
     · exact ih (h.keep (rank i) (effect i)) ok.2 j mem inv
 
-theorem scan_sound {effect : Nat → Effect} {rank : Nat → Nat} {f : Frontier}
-    {source : List Nat} (ok : scan effect rank f source = true) :
-    source.Pairwise (fun i j => rank j < rank i → Independent (effect i) (effect j)) := by
+theorem scan_order {α : Type} {effect : α → Effect} {rank : α → Nat} {f : Frontier}
+    {source : List α} (ok : scan effect rank f source = true) :
+    source.Pairwise (fun i j => rank j ≤ rank i → Independent (effect i) (effect j)) := by
   induction source generalizing f with
   | nil => exact .nil
   | cons i ids ih =>
     simp only [scan, Bool.and_eq_true] at ok
     exact .cons ((covered_here f (rank i) (effect i)).later ok.2) (ih ok.2)
+
+theorem scan_sound {effect : Nat → Effect} {rank : Nat → Nat} {f : Frontier}
+    {source : List Nat} (ok : scan effect rank f source = true) :
+    source.Pairwise (fun i j => rank j < rank i → Independent (effect i) (effect j)) :=
+  (scan_order ok).imp fun h inv => h (Nat.le_of_lt inv)
 
 /-- Rank certificates are checked against actual target order. The list
 permutation check here is a reference wrapper, separate from the scan. -/
