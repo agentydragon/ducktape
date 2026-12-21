@@ -9,7 +9,7 @@ import {
   GetSessionResponseSchema,
   ListSessionsRequestSchema,
   ListSessionsResponseSchema,
-  SessionSchema,
+  type SessionSchema,
   SessionStatus_Materialization,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { connectProtoResponse } from "../testing/connect_proto";

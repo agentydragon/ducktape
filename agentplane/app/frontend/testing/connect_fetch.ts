@@ -165,10 +165,13 @@ function fixtureError(value: unknown, status: number): ConnectError {
   );
 }
 
-function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array<ArrayBuffer>>): Response {
+const streamHeaders = { "Content-Type": "application/connect+proto" };
+function finish(error?: ConnectError): Uint8Array {
   const end = createEndStreamSerialization({});
-  const finish = (error?: ConnectError) =>
-    encodeEnvelope(endStreamFlag, end.serialize({ metadata: new Headers(), error }));
+  return encodeEnvelope(endStreamFlag, end.serialize({ metadata: new Headers(), error }));
+}
+
+function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array<ArrayBuffer>>): Response {
   let partial = "";
   const stream = body.pipeThrough(new TextDecoderStream()).pipeThrough(
     new TransformStream<string, Uint8Array>({
@@ -196,7 +199,7 @@ function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array<Array
       },
     })
   );
-  return new Response(stream, { headers: { "Content-Type": "application/connect+proto" } });
+  return new Response(stream, { headers: streamHeaders });
 }
 
 export function connectFetch(fetcher: typeof fetch): typeof fetch {
@@ -219,7 +222,10 @@ export function connectFetch(fetcher: typeof fetch): typeof fetch {
       } catch {
         /* plain HTTP failure */
       }
-      return Response.json(errorToJson(fixtureError(value, response.status), {}), { status: response.status });
+      const error = fixtureError(value, response.status);
+      // A Connect stream reports even an immediate RPC refusal in the end-stream envelope.
+      if (streaming) return new Response(new Uint8Array(finish(error)), { headers: streamHeaders });
+      return Response.json(errorToJson(error, {}), { status: response.status });
     }
     if (streaming) return watchResponse(method, response.body!);
     const text = await response.text();

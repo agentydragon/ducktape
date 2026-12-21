@@ -8,13 +8,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/genproto/googleapis/api/annotations"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
@@ -32,7 +25,13 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 )
 
 // configureFacades binds each browser route to its generated RPCs and its App credential.
@@ -134,47 +133,53 @@ func (f *browserFacade) ConnectProcedures() []string { return f.procedures }
 // The gateway and Connect handlers share the App SVID, deadlines and backend connection.
 func newFacade(ctx context.Context, target string, timeout time.Duration, options facade.HandlerOptions, services ...gateway) (*browserFacade, error) {
 	f := &browserFacade{}
-	var registrations []facade.Registration
-	for _, service := range services {
-		registrations = append(registrations, func(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
-			conn, err := grpc.NewClient(target, opts...)
-			if err != nil {
+	register := func(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
+		conn, err := grpc.NewClient(target, opts...)
+		if err != nil {
+			return err
+		}
+		context.AfterFunc(ctx, func() { _ = conn.Close() })
+		for _, service := range services {
+			if err := f.registerService(ctx, mux, conn, service); err != nil {
 				return err
 			}
-			context.AfterFunc(ctx, func() { _ = conn.Close() })
-			if err := service.register(ctx, mux, conn); err != nil {
-				return err
-			}
-			desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.service.ServiceName))
-			if err != nil {
-				return err
-			}
-			methods := desc.(protoreflect.ServiceDescriptor).Methods()
-			for i := 0; i < methods.Len(); i++ {
-				method := methods.Get(i)
-				// Native-only RPCs (including host control streams) must never be browser routes.
-				if !proto.HasExtension(method.Options(), annotations.E_Http) {
-					continue
-				}
-				if method.IsStreamingClient() {
-					return fmt.Errorf("unsupported client stream %s", method.FullName())
-				}
-				procedure := "/" + service.service.ServiceName + "/" + string(method.Name())
-				handler := connectProxy(conn, procedure, method)
-				if err := mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) { handler.ServeHTTP(w, r) }); err != nil {
-					return err
-				}
-				f.procedures = append(f.procedures, procedure)
-			}
-			return nil
-		})
+		}
+		return nil
 	}
-	handler, err := facade.NewHandlerWithOptions(ctx, target, timeout, options, registrations...)
+	handler, err := facade.NewHandlerWithOptions(ctx, target, timeout, options, register)
 	if err != nil {
 		return nil, err
 	}
 	f.HandlerUpstream = upstreamproxy.NewHandlerUpstream(handler)
 	return f, nil
+}
+
+func (f *browserFacade) registerService(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn, service gateway) error {
+	if err := service.register(ctx, mux, conn); err != nil {
+		return err
+	}
+	desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.service.ServiceName))
+	if err != nil {
+		return err
+	}
+	methods := desc.(protoreflect.ServiceDescriptor).Methods()
+	for i := 0; i < methods.Len(); i++ {
+		method := methods.Get(i)
+		// Native-only RPCs (including host control streams) must never be browser routes.
+		if !proto.HasExtension(method.Options(), annotations.E_Http) {
+			continue
+		}
+		if method.IsStreamingClient() {
+			return fmt.Errorf("unsupported client stream %s", method.FullName())
+		}
+		procedure := "/" + service.service.ServiceName + "/" + string(method.Name())
+		handler := connectProxy(conn, procedure, method)
+		if err := mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) { handler.ServeHTTP(w, r) }); err != nil {
+			return err
+		}
+		f.procedures = append(f.procedures, procedure)
+	}
+	return nil
 }
 
 // HandlerUpstream strips browser credentials and sets only the exchanged operator bearer.
@@ -186,10 +191,14 @@ func backendContext(ctx context.Context, headers http.Header) context.Context {
 }
 
 func connectProxy(conn grpc.ClientConnInterface, procedure string, method protoreflect.MethodDescriptor) http.Handler {
-	options := []connect.HandlerOption{connect.WithSchema(method), connect.WithRequireConnectProtocolHeader(), connect.WithRequestInitializer(func(_ connect.Spec, msg any) error {
-		*msg.(*dynamicpb.Message) = *dynamicpb.NewMessage(method.Input())
-		return nil
-	})}
+	options := []connect.HandlerOption{
+		connect.WithSchema(method),
+		connect.WithRequireConnectProtocolHeader(),
+		connect.WithRequestInitializer(func(_ connect.Spec, msg any) error {
+			*msg.(*dynamicpb.Message) = *dynamicpb.NewMessage(method.Input())
+			return nil
+		}),
+	}
 	if !method.IsStreamingServer() {
 		return connect.NewUnaryHandler(procedure, func(ctx context.Context, req *connect.Request[dynamicpb.Message]) (*connect.Response[dynamicpb.Message], error) {
 			out := dynamicpb.NewMessage(method.Output())

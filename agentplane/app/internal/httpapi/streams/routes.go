@@ -66,53 +66,47 @@ type Dependencies struct {
 // the caller boundary.
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
-	environments := generatedFacade("Environment Service", dependencies.EnvironmentHTTP, routes.environmentFacade)
-	threads := generatedFacade("Thread facade", dependencies.ThreadsHTTP, routes.appSVIDFacade)
-	history := generatedFacade("History facade", dependencies.HistoryHTTP, routes.historyFacade)
-	policy := generatedFacade("Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade)
-	egress := generatedFacade("Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade)
-	actions := generatedFacade("Action facade", dependencies.ActionHTTP, routes.operatorFacade)
-	connections := generatedFacade("Connection facade", dependencies.ConnectionHTTP, routes.operatorFacade)
-
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/environments/{path...}", environments, false)
-		server.RegisterRawRoute(method+" /upstream/actions/{path...}", actions, true)
-		server.RegisterRawRoute(method+" /upstream/connections/{path...}", connections, true)
-	}
-	// Install exact, operator-only POST routes from the same descriptors as the proxy.
-	// Dispatcher already has an operator-only POST wildcard.
+	// The generated JSON and Connect handlers share the same credential and lifetime
+	// policy. Restrict new Connect routes to browser sessions, including on upstreams
+	// whose older HTTP routes also admit workload tokens.
+	readWrite := []string{http.MethodGet, http.MethodPost}
+	management := []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete}
 	for _, route := range []struct {
-		prefix   string
-		upstream Upstream
-		serve    func(http.ResponseWriter, *http.Request, Upstream)
+		prefix, label string
+		upstream      Upstream
+		serve         func(http.ResponseWriter, *http.Request, Upstream)
+		methods       []string
+		operatorOnly  bool
 	}{
-		{"environments", dependencies.EnvironmentHTTP, routes.appSVIDFacade},
-		{"actions", dependencies.ActionHTTP, routes.operatorFacade},
-		{"connections", dependencies.ConnectionHTTP, routes.operatorFacade},
-		{"policy", dependencies.PolicyHTTP, routes.appSVIDFacade},
-		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade},
-		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade},
-		{"history", dependencies.HistoryHTTP, routes.historyFacade},
+		{"environments", "Environment Service", dependencies.EnvironmentHTTP, routes.environmentFacade, management, false},
+		{"actions", "Action facade", dependencies.ActionHTTP, routes.operatorFacade, management, true},
+		{"connections", "Connection facade", dependencies.ConnectionHTTP, routes.operatorFacade, management, true},
+		{"policy", "Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade, []string{http.MethodGet, http.MethodPost, http.MethodDelete}, true},
+		{"egress", "Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade, []string{http.MethodGet}, true},
+		{"threads", "Thread facade", dependencies.ThreadsHTTP, routes.appSVIDFacade, readWrite, true},
+		{"history", "History facade", dependencies.HistoryHTTP, routes.historyFacade, readWrite, false},
 	} {
-		if facade, ok := route.upstream.(interface{ ConnectProcedures() []string }); ok {
-			for _, procedure := range facade.ConnectProcedures() {
-				server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-					request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
-					route.serve(w, request, route.upstream)
-				}), true)
-			}
+		base := "/upstream/" + route.prefix
+		gateway := generatedFacade(route.label, route.upstream, route.serve)
+		for _, method := range route.methods {
+			server.RegisterRawRoute(method+" "+base+"/{path...}", gateway, route.operatorOnly)
+		}
+		facade, ok := route.upstream.(interface{ ConnectProcedures() []string })
+		if !ok {
+			continue
+		}
+		for _, procedure := range facade.ConnectProcedures() {
+			server.RegisterRawRoute("POST "+base+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
+				route.serve(w, request, route.upstream)
+			}), true)
 		}
 	}
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
-	}
-	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
-	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
+	// Dispatcher already has an operator-only POST wildcard.
+	for _, method := range readWrite {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
-		server.RegisterRawRoute(method+" /upstream/threads/{path...}", threads, true)
-		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
 	}
+	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
 	if dependencies.Electric != nil {
 		server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(routes.electric), false)
 	}
