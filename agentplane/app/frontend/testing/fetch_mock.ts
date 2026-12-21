@@ -1,3 +1,4 @@
+import { connectFetch } from "./connect_fetch";
 /** Browser fetch stub and request ledger shared by the visual harnesses. */
 
 /** An answer is a JSON body, `undefined` for 404, a ready `Response` for any other status, or
@@ -36,7 +37,7 @@ function bodyBytes(body: BodyInit | null | undefined): Uint8Array | undefined {
   return undefined;
 }
 
-window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+window.fetch = connectFetch(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(
     typeof input === "string" ? input : input instanceof Request ? input.url : input.href,
     "http://harness"
@@ -72,4 +73,4 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   } finally {
     ledger.pending.splice(ledger.pending.indexOf(key), 1);
   }
-};
+});

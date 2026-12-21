@@ -1,0 +1,211 @@
+/** Serve the same recorded HTTP fixtures to the binary browser client and the older JSON client.
+ * Test-only. Derive the fixture paths and body fields from the service's google.api.http annotations. */
+import {
+  fromBinary,
+  fromJson,
+  getOption,
+  toBinary,
+  toJson,
+  type DescMethod,
+  type DescService,
+  type JsonObject,
+  type JsonValue,
+} from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
+import { createEnvelopeReadableStream, encodeEnvelope } from "@connectrpc/connect/protocol";
+import {
+  codeFromHttpStatus,
+  createEndStreamSerialization,
+  endStreamFlag,
+  errorToJson,
+} from "@connectrpc/connect/protocol-connect";
+import { http } from "../../../../google/api/annotations_pb";
+import { AppService } from "../../app_service_pb";
+import { ActionService } from "../../../action_service/api/contracts/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
+import { EgressAdmin } from "../../../egress/api/admin/egress_admin_pb";
+import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
+import { HistoryService } from "../../../history_service/api/history/history_service_pb";
+import { ConnectionService } from "../../../mcp_edge/api/connection/connection_service_pb";
+import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { SessionDispatcher } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
+
+const services: DescService[] = [
+  AppService,
+  ActionService,
+  OperatorActionService,
+  WebPushService,
+  EgressAdmin,
+  EnvironmentService,
+  HistoryService,
+  ConnectionService,
+  PolicyService,
+  SessionDispatcher,
+  ThreadService,
+];
+const methods = new Map<string, DescMethod>();
+for (const service of services) {
+  for (const method of service.methods) methods.set(service.typeName + "/" + method.name, method);
+}
+// These fixtures already speak Connect directly.
+for (const method of [
+  AppService.method.listThreadMetadata,
+  AppService.method.watchThreadMetadata,
+  SessionDispatcher.method.listSessionDispatches,
+  EnvironmentService.method.listVolumes,
+  EnvironmentService.method.createVolume,
+  EnvironmentService.method.deleteVolume,
+]) {
+  methods.delete(method.parent.typeName + "/" + method.name);
+}
+
+function queryFields(query: URLSearchParams, value: JsonValue, name: string): void {
+  if (Array.isArray(value)) {
+    for (const item of value) queryFields(query, item, name);
+  } else if (value !== null && typeof value === "object") {
+    for (const [field, item] of Object.entries(value)) queryFields(query, item, name + "." + field);
+  } else query.append(name, String(value));
+}
+
+function fixtureRequest(
+  method: DescMethod,
+  prefix: string,
+  data: Uint8Array,
+  signal: AbortSignal | null | undefined
+): [string, RequestInit] {
+  const message = fromBinary(method.input, data);
+  const json = toJson(method.input, message) as JsonObject;
+  const binding = getOption(method, http);
+  const rule =
+    binding.additionalBindings.find(
+      (b) =>
+        typeof b.pattern.value === "string" &&
+        b.pattern.value.includes("identity-uids") &&
+        (json.uid || json.identityUid)
+    ) ?? binding;
+  const verb = rule.pattern.case;
+  if (!verb || typeof rule.pattern.value !== "string") throw new Error("Missing HTTP binding for " + method.name);
+  const path = rule.pattern.value.replace(/\{(\w+)\}/g, (_, field: string) => {
+    const key = method.input.fields.find((f) => f.name === field)!.jsonName;
+    const id = String(json[key] ?? "");
+    delete json[key];
+    return encodeURIComponent(id);
+  });
+  if (method === AppService.method.createSession) prefix = "";
+  if (
+    method === AppService.method.listModels ||
+    method === AppService.method.listSandboxPresets ||
+    method === AppService.method.getFrontendConfig ||
+    method === AppService.method.getSandboxForm
+  )
+    prefix = "/upstream/app-config";
+  const init: RequestInit = {
+    method: verb.toUpperCase(),
+    signal,
+    headers: { Accept: method.methodKind === "server_streaming" ? "application/x-ndjson" : "application/json" },
+  };
+  if (rule.body === "*") {
+    init.body = JSON.stringify(json);
+    init.headers = { "Content-Type": "application/json" };
+    return [prefix + path, init];
+  }
+  const query = new URLSearchParams();
+  const snake =
+    method.parent === HistoryService ||
+    method.name === "WatchSubscriptions" ||
+    method.name === "WatchMailbox" ||
+    method.name === "WatchSessions" ||
+    method.name === "WatchHistoricalThreads" ||
+    method.name === "ListRuntimeAssignments" ||
+    method.parent === ThreadService;
+  const values = snake ? (toJson(method.input, message, { useProtoFieldName: true }) as JsonObject) : json;
+  for (const field of method.input.fields) {
+    const key = snake ? field.name : field.jsonName;
+    if (field.jsonName in json) queryFields(query, values[key], key);
+  }
+  if (method.name === "WatchSubscriptions" && !query.has("after_version")) query.set("after_version", "0");
+  if (method.name === "WatchMailbox" && !query.has("after_cursor")) query.set("after_cursor", "0");
+  if (method.name === "ListActionRequestHistory" && !query.has("includeAutoAllowed"))
+    query.set("includeAutoAllowed", "false");
+  return [prefix + path + (query.size ? "?" + query.toString() : ""), init];
+}
+
+function fixtureError(value: unknown, status: number): ConnectError {
+  const body = value as {
+    code?: number;
+    message?: string;
+    detail?: string;
+    error?: { code?: number; message?: string };
+  };
+  const error = body?.error ?? body;
+  return new ConnectError(error?.message ?? body?.detail ?? String(value), error?.code ?? codeFromHttpStatus(status));
+}
+
+function watchResponse(method: DescMethod, body: ReadableStream<Uint8Array>): Response {
+  const end = createEndStreamSerialization({});
+  const finish = (error?: ConnectError) =>
+    encodeEnvelope(endStreamFlag, end.serialize({ metadata: new Headers(), error }));
+  let partial = "";
+  const stream = body.pipeThrough(new TextDecoderStream()).pipeThrough(
+    new TransformStream<string, Uint8Array>({
+      transform(chunk, controller) {
+        const lines = (partial + chunk).split("\n");
+        partial = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line) continue;
+          const frame = JSON.parse(line) as { result: JsonValue; error?: unknown };
+          if (frame.error) {
+            controller.enqueue(finish(fixtureError(frame.error, 500)));
+            controller.terminate();
+            return;
+          }
+          controller.enqueue(
+            encodeEnvelope(
+              0,
+              toBinary(method.output, fromJson(method.output, frame.result, { ignoreUnknownFields: true }))
+            )
+          );
+        }
+      },
+      flush(controller) {
+        controller.enqueue(finish());
+      },
+    })
+  );
+  return new Response(stream, { headers: { "Content-Type": "application/connect+proto" } });
+}
+
+export function connectFetch(fetcher: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
+    const match = /^(\/upstream\/[^/]+)\/(.+)$/.exec(url.pathname);
+    const method = match && methods.get(match[2]);
+    if (!method || !match) return fetcher(input, init);
+    const request = new Request(url, init);
+    const streaming = method.methodKind === "server_streaming";
+    const bytes = streaming
+      ? (await createEnvelopeReadableStream(request.body!).getReader().read()).value!.data
+      : new Uint8Array(await request.arrayBuffer());
+    const response = await fetcher(...fixtureRequest(method, match[1], bytes, init?.signal));
+    if (!response.ok) {
+      const text = await response.text();
+      let value: unknown = text;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        /* plain HTTP failure */
+      }
+      return Response.json(errorToJson(fixtureError(value, response.status), {}), { status: response.status });
+    }
+    if (streaming) return watchResponse(method, response.body!);
+    const text = await response.text();
+    const value: JsonValue = text ? JSON.parse(text) : {};
+    const key = getOption(method, http).responseBody;
+    const message = fromJson(method.output, key ? { [key]: value } : value, { ignoreUnknownFields: true });
+    const headers = new Headers(response.headers);
+    headers.set("content-type", "application/proto");
+    return new Response(new Uint8Array(toBinary(method.output, message)), { headers });
+  };
+}

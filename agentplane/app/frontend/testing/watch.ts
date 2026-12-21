@@ -1,3 +1,4 @@
+import { connectFetch } from "./connect_fetch";
 import { type Mock, vi } from "vitest";
 import { connectProtoFrame } from "./connect_proto";
 
@@ -91,7 +92,10 @@ export function stubWatchFetch(): {
     served.push(watch);
     return Promise.resolve(watch.response);
   });
-  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input, init) => fetch(String(input), init ?? {}))
+  );
   return { served, fetch };
 }
 
@@ -109,23 +113,26 @@ export function serveEventStreams(
   ndjsonPaths: ReadonlySet<string> | ((pathname: string) => boolean) = new Set()
 ): ServedWatch[] {
   const served: ServedWatch[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    if (
-      typeof input !== "string" ||
-      (!accepts(init, "text/event-stream") &&
-        !(
-          accepts(init, "application/x-ndjson") &&
-          (typeof ndjsonPaths === "function"
-            ? ndjsonPaths(new URL(input, "http://test").pathname)
-            : ndjsonPaths.has(new URL(input, "http://test").pathname))
-        ))
-    )
-      return other(input, init);
-    const stream = new ServedWatch(input, init?.signal ?? undefined);
-    served.push(stream);
-    open(stream);
-    return Promise.resolve(stream.response);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        typeof input !== "string" ||
+        (!accepts(init, "text/event-stream") &&
+          !(
+            accepts(init, "application/x-ndjson") &&
+            (typeof ndjsonPaths === "function"
+              ? ndjsonPaths(new URL(input, "http://test").pathname)
+              : ndjsonPaths.has(new URL(input, "http://test").pathname))
+          ))
+      )
+        return other(input, init);
+      const stream = new ServedWatch(input, init?.signal ?? undefined);
+      served.push(stream);
+      open(stream);
+      return Promise.resolve(stream.response);
+    })
+  );
   return served;
 }
 
