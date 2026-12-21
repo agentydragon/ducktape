@@ -74,6 +74,8 @@ import {
   DispatchWorksetSchema,
   ListSessionDispatchesResponse_Coverage,
   SessionActivitySchema,
+  SessionActivity_EnvironmentDown_Cause,
+  SessionActivity_Unknown_Reason,
   ListSessionsResponseSchema,
   SessionSchema,
   SessionStatus_Admission,
@@ -146,7 +148,6 @@ import {
 import {
   type Timestamp,
   DurationSchema,
-  TimestampSchema,
   ValueSchema,
   timestampFromDate,
   timestampFromMs,
@@ -187,22 +188,15 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import {
-  enumFromJson,
-  clone,
-  create,
-  fromJson,
-  toJson,
-  type JsonObject,
-  type JsonValue,
-  type MessageInitShape,
-} from "@bufbuild/protobuf";
+import { enumFromJson, clone, create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
+import { reflect, isReflectMessage, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
-import { type ThreadView, dispatchFromJson } from "../sessions/client";
+import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
+import type { ThreadView } from "../sessions/client";
 import {
   AppService,
   JournalStore,
@@ -231,6 +225,7 @@ import {
   ReadThreadEntitiesResponseSchema,
   ThreadCommandOutcome,
   ThreadEntityKind,
+  ThreadCommandSchema,
   ThreadEntitySchema,
   FeedStatus,
   SessionSummarySchema,
@@ -272,7 +267,7 @@ const COMMAND_TARGET = { environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" 
 localStorage.clear();
 
 function timestampAgo(ms: number): Timestamp {
-  return timestampFromDate(new Date(NOW - ms));
+  return timestampFromMs(NOW - ms);
 }
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
@@ -619,7 +614,7 @@ function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentResource
   if (pod?.status?.phase !== "Running") {
     return create(GetEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
-  const sampledAt = timestampFromDate(new Date(ago(21_000)));
+  const sampledAt = timestampAgo(21_000);
   const mib = 1024n * 1024n;
   const gib = 1024n * mib;
   const vm = pod.ownerReferences.some(({ kind }) => kind === "VirtualMachineInstance");
@@ -712,7 +707,7 @@ function autosuspendCountdown(): void {
   const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
   if (!sandbox) throw new Error("Missing ready Sandbox fixture");
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
-  sandbox.observedState!.idleSuspendAt = timestampFromDate(new Date(ago(-12 * 60_000)));
+  sandbox.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
   threadEntityRows = interleavedRows;
   mapThread = (thread) =>
     thread.metadata.threadId === IDLE_THREAD
@@ -721,8 +716,8 @@ function autosuspendCountdown(): void {
           metadata: { ...thread.metadata, name: "Idle thread awaiting autosuspend" },
           summary: {
             ...thread.summary,
-            lastModelActivityAt: timestampFromDate(new Date(ago(13 * 60_000 + 25_000))),
-            idleSince: timestampFromDate(new Date(ago(13 * 60_000 + 5_000))),
+            lastModelActivityAt: timestampAgo(13 * 60_000 + 25_000),
+            idleSince: timestampAgo(13 * 60_000 + 5_000),
             attached: { ...thread.summary.attached!, activeTurnId: "" },
           },
         }
@@ -819,8 +814,8 @@ const ACTIONS: ActionRequest[] = [
     callerIdentity: { name: "visual-test-identity", uid: "visual-test-identity-uid" },
     state: ActionState.DECISION_PENDING,
     version: 1n,
-    createdAt: timestampFromMs(NOW - 3 * 60_000),
-    updatedAt: timestampFromMs(NOW - 3 * 60_000),
+    createdAt: timestampAgo(3 * 60_000),
+    updatedAt: timestampAgo(3 * 60_000),
   }),
   SSH_PENDING_ACTION,
   SSH_COMPLETED_ACTION,
@@ -834,8 +829,8 @@ const ACTIONS: ActionRequest[] = [
     caller: { namespace: "test-agentplane", name: "test-workload" },
     state: ActionState.SUCCEEDED,
     version: 4n,
-    createdAt: timestampFromMs(NOW - 40 * 60_000),
-    updatedAt: timestampFromMs(NOW - 39 * 60_000),
+    createdAt: timestampAgo(40 * 60_000),
+    updatedAt: timestampAgo(39 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000002",
       verdict: Verdict.ALLOW,
@@ -846,7 +841,7 @@ const ACTIONS: ActionRequest[] = [
         },
       },
       idempotencyKey: "visual-allow",
-      decidedAt: timestampFromMs(NOW - 39 * 60_000),
+      decidedAt: timestampAgo(39 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000002",
@@ -865,9 +860,9 @@ const ACTIONS: ActionRequest[] = [
         structuredContent: { path: "docs/test-diagram.mmd", width: 32, height: 32 },
         isError: false,
       }),
-      createdAt: timestampFromMs(NOW - 39 * 60_000),
-      startedAt: timestampFromMs(NOW - (39 * 60_000 - 500)),
-      completedAt: timestampFromMs(NOW - (39 * 60_000 - 900)),
+      createdAt: timestampAgo(39 * 60_000),
+      startedAt: timestampAgo(39 * 60_000 - 500),
+      completedAt: timestampAgo(39 * 60_000 - 900),
     },
   }),
   create(ActionRequestSchema, {
@@ -880,8 +875,8 @@ const ACTIONS: ActionRequest[] = [
     caller: { namespace: "agentplane-visual", name: "test-coder" },
     state: ActionState.DENIED,
     version: 2n,
-    createdAt: timestampFromMs(NOW - 80 * 60_000),
-    updatedAt: timestampFromMs(NOW - 79 * 60_000),
+    createdAt: timestampAgo(80 * 60_000),
+    updatedAt: timestampAgo(79 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000003",
       verdict: Verdict.DENY,
@@ -893,7 +888,7 @@ const ACTIONS: ActionRequest[] = [
         },
       },
       idempotencyKey: "visual-deny",
-      decidedAt: timestampFromMs(NOW - 79 * 60_000),
+      decidedAt: timestampAgo(79 * 60_000),
     },
   }),
   create(ActionRequestSchema, {
@@ -906,8 +901,8 @@ const ACTIONS: ActionRequest[] = [
     caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
     state: ActionState.SUCCEEDED,
     version: 3n,
-    createdAt: timestampFromMs(NOW - 15 * 60_000),
-    updatedAt: timestampFromMs(NOW - 14 * 60_000),
+    createdAt: timestampAgo(15 * 60_000),
+    updatedAt: timestampAgo(14 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000004",
       verdict: Verdict.ALLOW,
@@ -931,15 +926,15 @@ const ACTIONS: ActionRequest[] = [
         },
       },
       idempotencyKey: "visual-policy-allow",
-      decidedAt: timestampFromMs(NOW - 14 * 60_000),
+      decidedAt: timestampAgo(14 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000004",
       state: ExecutionState.SUCCEEDED,
       result: fromJson(ValueSchema, { matches: 3 }),
-      createdAt: timestampFromMs(NOW - 14 * 60_000),
-      startedAt: timestampFromMs(NOW - (14 * 60_000 - 500)),
-      completedAt: timestampFromMs(NOW - (14 * 60_000 - 900)),
+      createdAt: timestampAgo(14 * 60_000),
+      startedAt: timestampAgo(14 * 60_000 - 500),
+      completedAt: timestampAgo(14 * 60_000 - 900),
     },
   }),
   create(ActionRequestSchema, {
@@ -952,8 +947,8 @@ const ACTIONS: ActionRequest[] = [
     caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
     state: ActionState.SUCCEEDED,
     version: 4n,
-    createdAt: timestampFromMs(NOW - 10 * 60_000),
-    updatedAt: timestampFromMs(NOW - 9 * 60_000),
+    createdAt: timestampAgo(10 * 60_000),
+    updatedAt: timestampAgo(9 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000005",
       verdict: Verdict.ALLOW,
@@ -964,7 +959,7 @@ const ACTIONS: ActionRequest[] = [
         },
       },
       idempotencyKey: "visual-allow-tool-error",
-      decidedAt: timestampFromMs(NOW - 9 * 60_000),
+      decidedAt: timestampAgo(9 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000005",
@@ -973,9 +968,9 @@ const ACTIONS: ActionRequest[] = [
         content: [{ type: "text", text: "No note has the id test-missing-note." }],
         isError: true,
       }),
-      createdAt: timestampFromMs(NOW - 9 * 60_000),
-      startedAt: timestampFromMs(NOW - (9 * 60_000 - 500)),
-      completedAt: timestampFromMs(NOW - (9 * 60_000 - 900)),
+      createdAt: timestampAgo(9 * 60_000),
+      startedAt: timestampAgo(9 * 60_000 - 500),
+      completedAt: timestampAgo(9 * 60_000 - 900),
     },
   }),
 ];
@@ -1010,8 +1005,8 @@ const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
   caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
   state: ActionState.SUCCEEDED,
   version: 4n,
-  createdAt: timestampFromMs(NOW - 7 * 60_000),
-  updatedAt: timestampFromMs(NOW - 6 * 60_000),
+  createdAt: timestampAgo(7 * 60_000),
+  updatedAt: timestampAgo(6 * 60_000),
   decision: {
     id: "71000000-0000-4000-8000-000000000010",
     verdict: Verdict.ALLOW,
@@ -1022,7 +1017,7 @@ const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
       },
     },
     idempotencyKey: "visual-allow-gmail-draft",
-    decidedAt: timestampFromMs(NOW - 6 * 60_000),
+    decidedAt: timestampAgo(6 * 60_000),
   },
   execution: {
     id: "72000000-0000-4000-8000-000000000010",
@@ -1035,9 +1030,9 @@ const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
       },
       isError: false,
     }),
-    createdAt: timestampFromMs(NOW - 6 * 60_000),
-    startedAt: timestampFromMs(NOW - (6 * 60_000 - 500)),
-    completedAt: timestampFromMs(NOW - (6 * 60_000 - 1_500)),
+    createdAt: timestampAgo(6 * 60_000),
+    startedAt: timestampAgo(6 * 60_000 - 500),
+    completedAt: timestampAgo(6 * 60_000 - 1_500),
   },
 });
 
@@ -1146,29 +1141,28 @@ function rememberDispatched(
   threadId: string,
   commandId: string,
   text: string,
-  { state, reason }: { state: string; reason: string }
+  { state, reason }: { state: DeliveryState; reason: string }
 ): void {
   const command = create(CommandSchema, { commandId, operation: { case: "submitInput", value: { text } } });
   const local = new LocalCommands(threadId);
   local.remember(command);
   local.acknowledgeDispatch(
     command,
-    dispatchFromJson({
+    create(DispatchSchema, {
       commandId,
       sessionId: threadId,
       ...COMMAND_TARGET,
-      operation: "OPERATION_SUBMIT_INPUT",
+      operation: Operation.SUBMIT_INPUT,
       state,
       reason,
-      updatedAt: ago(1_000),
-      admission: null,
+      updatedAt: timestampAgo(1_000),
     })
   );
 }
 
 function rememberDispatch(threadId = RUNNING_THREAD): void {
   rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
-    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
   });
 }
@@ -1177,8 +1171,8 @@ function rememberDispatch(threadId = RUNNING_THREAD): void {
 // its own.
 const queuedReasons = new Map<string, string>();
 const LEGACY_DISPATCH_WITH_LONG_REASON = "5034baaf-0000-4000-8000-000000000001";
-const dispatchWorksets = new Map<string, Record<string, unknown>>();
-const dispatchDetails = new Map<string, Record<string, unknown>>();
+const dispatchWorksets = new Map<string, MessageInitShape<typeof DispatchWorksetSchema>>();
+const dispatchDetails = new Map<string, MessageInitShape<typeof DispatchSchema>>();
 
 const noticeAcknowledgements = new Map<string, Array<{ notice: CommandNoticeRevision; acknowledgedAt: Timestamp }>>();
 
@@ -1187,25 +1181,25 @@ function dispatchWorkset(withNoticeVersions = false): void {
     "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Sandbox became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
   const issue = {
     commandId: LEGACY_DISPATCH_WITH_LONG_REASON,
-    operation: "OPERATION_CHANGE_MODEL",
-    state: "DELIVERY_STATE_UNKNOWN",
-    updatedAt: ago(1_000),
-    ...(withNoticeVersions ? { receiptVersion: "9007199254740993" } : {}),
+    operation: Operation.CHANGE_MODEL,
+    state: DeliveryState.UNKNOWN,
+    updatedAt: timestampAgo(1_000),
+    ...(withNoticeVersions ? { receiptVersion: 9007199254740993n } : {}),
   };
   const failed = {
     commandId: "ef4ce91a-0000-4000-8000-000000000004",
-    operation: "OPERATION_CHANGE_REASONING_EFFORT",
-    state: "DELIVERY_STATE_FAILED",
+    operation: Operation.CHANGE_REASONING_EFFORT,
+    state: DeliveryState.FAILED,
     reason: "Runner refused the reasoning effort change.",
-    updatedAt: ago(2_000),
-    receiptVersion: "9007199254740992",
+    updatedAt: timestampAgo(2_000),
+    receiptVersion: 9007199254740992n,
   };
   dispatchWorksets.set(RUNNING_THREAD, {
     active: [
       {
         commandId: "7988d401-0000-4000-8000-000000000002",
-        operation: "OPERATION_SUBMIT_INPUT",
-        state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+        operation: Operation.SUBMIT_INPUT,
+        state: DeliveryState.QUEUED_IN_DISPATCHER,
         reason: "sandbox_resuming",
       },
     ],
@@ -1216,8 +1210,8 @@ function dispatchWorkset(withNoticeVersions = false): void {
     recentAdmittedOrCancelled: [
       {
         commandId: "2e08b63a-0000-4000-8000-000000000003",
-        operation: "OPERATION_INTERRUPT_TURN",
-        state: "DELIVERY_STATE_CANCELLED_IN_DISPATCHER",
+        operation: Operation.INTERRUPT_TURN,
+        state: DeliveryState.CANCELLED_IN_DISPATCHER,
       },
     ],
     moreRecentIssuesAvailable: true,
@@ -1225,11 +1219,11 @@ function dispatchWorkset(withNoticeVersions = false): void {
   dispatchDetails.set("7988d401-0000-4000-8000-000000000002", {
     sessionId: RUNNING_THREAD,
     commandId: "7988d401-0000-4000-8000-000000000002",
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
     command: {
       commandId: "7988d401-0000-4000-8000-000000000002",
-      submitInput: { text: "Continue when the Sandbox is ready." },
+      operation: { case: "submitInput", value: { text: "Continue when the Sandbox is ready." } },
     },
   });
   dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
@@ -1262,17 +1256,21 @@ function outstandingCommandConversation(): void {
     const commandId = `4d396206-d814-4443-8978-${String(index + 1).padStart(12, "0")}`;
     const row = {
       commandId,
-      operation: text === undefined ? "OPERATION_CHANGE_MODEL" : "OPERATION_SUBMIT_INPUT",
-      state: "DELIVERY_STATE_UNKNOWN",
+      operation: text === undefined ? Operation.CHANGE_MODEL : Operation.SUBMIT_INPUT,
+      state: DeliveryState.UNKNOWN,
       reason,
-      updatedAt: ago((10 - index) * 1000),
-      receiptVersion: String(index + 1),
+      updatedAt: timestampAgo((10 - index) * 1000),
+      receiptVersion: BigInt(index + 1),
       journalAdmitted: index === 0,
     };
     dispatchDetails.set(commandId, {
       ...row,
       sessionId: RUNNING_THREAD,
-      command: { commandId, ...(text === undefined ? { changeModel: { model } } : { submitInput: { text } }) },
+      command: {
+        commandId,
+        operation:
+          text === undefined ? { case: "changeModel", value: { model } } : { case: "submitInput", value: { text } },
+      },
     });
     return row;
   });
@@ -1280,37 +1278,40 @@ function outstandingCommandConversation(): void {
   const projectedId = "4d396206-d814-4443-8978-000000000012";
   const queued = {
     commandId: queuedId,
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
-    updatedAt: ago(500),
+    updatedAt: timestampAgo(500),
   };
   const archiveTestInput =
     "Review the deployment once the Sandbox is ready. Include build status and the last deployment result in the report.";
   dispatchDetails.set(queuedId, {
     ...queued,
     sessionId: RUNNING_THREAD,
-    command: { commandId: queuedId, submitInput: { text: archiveTestInput } },
+    command: { commandId: queuedId, operation: { case: "submitInput", value: { text: archiveTestInput } } },
   });
   const pendingHistoryIssue = {
     commandId: projectedId,
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_UNKNOWN",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
     reason: "Dispatcher did not receive an outcome before the runner disconnected.",
-    updatedAt: ago(12_000),
-    receiptVersion: "25",
+    updatedAt: timestampAgo(12_000),
+    receiptVersion: 25n,
     journalAdmitted: true,
   };
   dispatchDetails.set(projectedId, {
     ...pendingHistoryIssue,
     sessionId: RUNNING_THREAD,
-    command: { commandId: projectedId, submitInput: { text: "Save a deployment summary." } },
+    command: {
+      commandId: projectedId,
+      operation: { case: "submitInput", value: { text: "Save a deployment summary." } },
+    },
   });
   const admissions = Array.from({ length: 7 }, (_, index) => ({
     commandId: `ad710000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    operation: "OPERATION_SUBMIT_INPUT",
-    state: "DELIVERY_STATE_RUNNER_ADMITTED",
-    updatedAt: ago(15_000 + index * 1000),
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.RUNNER_ADMITTED,
+    updatedAt: timestampAgo(15_000 + index * 1000),
   }));
   dispatchWorksets.set(RUNNING_THREAD, {
     active: [queued],
@@ -1348,34 +1349,34 @@ function rememberShortRefusedWake(): void {
   const commandId = "short-wake-refused";
   const reason = "sandbox_wake_failed";
   queuedReasons.set(commandId, reason);
-  rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER", reason });
+  rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
 }
 
 function rememberFailedAndUnknownDispatches(): void {
   rememberDispatched(RUNNING_THREAD, "wake-deadline-dispatch", "Please start the Sandbox when capacity is available.", {
-    state: "DELIVERY_STATE_FAILED",
+    state: DeliveryState.FAILED,
     reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
   });
   rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
-    state: "DELIVERY_STATE_UNKNOWN",
+    state: DeliveryState.UNKNOWN,
     reason: "Connection to the runner closed before it returned a receipt",
   });
 }
 
 function savedDeliveryIssueOutsideWorkset(): void {
   const commandId = "73343335-0000-4000-8000-000000000001";
-  const state = "DELIVERY_STATE_FAILED";
+  const state = DeliveryState.FAILED;
   const reason = "Dispatcher could not deliver the saved input.";
   rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
   dispatchWorksets.set(RUNNING_THREAD, { moreRecentIssuesAvailable: true });
   dispatchDetails.set(commandId, {
     commandId,
     sessionId: RUNNING_THREAD,
-    operation: "OPERATION_SUBMIT_INPUT",
+    operation: Operation.SUBMIT_INPUT,
     state,
     reason,
-    updatedAt: ago(1_000),
-    receiptVersion: "9007199254740993",
+    updatedAt: timestampAgo(1_000),
+    receiptVersion: 9007199254740993n,
   });
 }
 
@@ -1458,7 +1459,7 @@ function mcpGroup(key: string, executorDescription: string, failure?: McpFailure
         })
       : create(McpHealthSchema, {
           state: McpLifecycle.AVAILABLE,
-          lastDiscoveryAt: timestampFromMs(NOW - 60_000),
+          lastDiscoveryAt: timestampAgo(60_000),
         }),
     actions: [],
     directTools: [],
@@ -1474,13 +1475,13 @@ const MCP_GROUPS: ActionGroup[] = [
     detail: `the access token expired at ${ago(2 * HOUR)
       .replace("T", " ")
       .slice(0, 19)} UTC and has not been refreshed`,
-    lastDiscoveryAt: timestampFromMs(NOW - 3 * HOUR),
+    lastDiscoveryAt: timestampAgo(3 * HOUR),
     failures: 12,
   }),
   mcpGroup("example_calendar", LINKED, {
     reason: McpUnavailableReason.LINKAGE_UNAVAILABLE,
     detail: "refreshing the token failed in a way retrying cannot fix; link the account again",
-    lastDiscoveryAt: timestampFromMs(NOW - HOUR),
+    lastDiscoveryAt: timestampAgo(HOUR),
     failures: 9,
   }),
   mcpGroup("example_pantry", LINKED, {
@@ -1737,7 +1738,7 @@ routes.push(
   ),
   rpcRoute("app", AppService.method.getJournalStats, () => ({
     sampler: {
-      measuredAt: timestampFromMs(NOW - 60000),
+      measuredAt: timestampAgo(60000),
       sessions: 10n,
       blocks: 25n,
       classifiedBlocks: 25n,
@@ -1753,14 +1754,14 @@ routes.push(
         name: "Sampler",
         journalStore: JournalStore.SAMPLER,
         state: SystemComponentState.OK,
-        checkedAt: timestampFromMs(NOW - 4000),
+        checkedAt: timestampAgo(4000),
       },
       {
         name: "History Service",
         journalStore: JournalStore.HISTORY,
         state: SystemComponentState.DOWN,
         detail: "UNAVAILABLE: connection refused",
-        checkedAt: timestampFromMs(NOW - 4000),
+        checkedAt: timestampAgo(4000),
       },
     ],
   })),
@@ -1917,7 +1918,7 @@ routes.push(
                   value: {
                     endpoint: "https://push.example/browser",
                     userAgent: "Second browser",
-                    createdAt: timestampFromMs(NOW - 0),
+                    createdAt: timestampAgo(0),
                   },
                 },
               },
@@ -1930,7 +1931,7 @@ routes.push(
     clientId: "test-client-registration-5d46c4f2",
     clientName: "Test external client",
     redirectUri: "https://test-client.example/oauth/callback",
-    expiresAt: timestampFromDate(new Date(NOW + 10 * 60_000)),
+    expiresAt: timestampFromMs(NOW + 10 * 60_000),
     version: 1n,
   })),
   rpcRoute("connections", ConnectionService.method.watchConnections, (_input, signal) =>
@@ -2166,11 +2167,9 @@ routes.push(
       const detail = dispatchDetails.get(commandId);
       if (!detail || detail.sessionId !== input.sessionId)
         return { commandId, result: { case: "notFound" as const, value: {} } };
-      const receipt = { ...detail, receiptVersion: String(detail.receiptVersion ?? "1") };
+      const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? 1n };
       const legacy = commandId === LEGACY_DISPATCH_WITH_LONG_REASON;
-      const value = fromJson(DispatchSchema, (legacy ? receipt : { ...COMMAND_TARGET, ...receipt }) as JsonObject, {
-        ignoreUnknownFields: true,
-      });
+      const value = create(DispatchSchema, legacy ? receipt : { ...COMMAND_TARGET, ...receipt });
       return {
         commandId,
         result: legacy ? { case: "legacyDeletionReceipt" as const, value } : { case: "dispatch" as const, value },
@@ -2184,14 +2183,12 @@ routes.push(
       .reverse()
       .map((row) => {
         const { command: _original, ...summary } = row;
-        return fromJson(DispatchSchema, { ...COMMAND_TARGET, ...summary } as JsonObject, { ignoreUnknownFields: true });
+        return create(DispatchSchema, { ...COMMAND_TARGET, ...summary });
       });
     return { coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS, dispatches };
   }),
   rpcRoute("dispatcher", SessionDispatcher.method.getDispatch, (input) => ({
-    dispatch: fromJson(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) } as JsonObject, {
-      ignoreUnknownFields: true,
-    }),
+    dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
   })),
   rpcRoute("app", AppService.method.listCommandNoticeAcknowledgements, (input) => ({
     acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
@@ -2213,7 +2210,7 @@ routes.push(
     if (!input.notice) throw new Error("Acknowledgement requires a notice");
 
     noticeAcknowledgements.set(input.threadId, [
-      { notice: input.notice, acknowledgedAt: timestampFromDate(new Date(NOW)) },
+      { notice: input.notice, acknowledgedAt: timestampAgo(0) },
       ...(noticeAcknowledgements.get(input.threadId) ?? []),
     ]);
     return {};
@@ -2226,10 +2223,10 @@ routes.push(
           {
             frame: {
               case: "workset" as const,
-              value: fromJson(DispatchWorksetSchema, {
+              value: create(DispatchWorksetSchema, {
                 sessionId: worksetId,
                 ...dispatchWorksets.get(worksetId),
-              } as JsonObject),
+              }),
             },
             resumeToken: "visual-workset",
           },
@@ -2245,17 +2242,16 @@ routes.push(
         ...(input.filter?.commandIds ?? []).map((commandId) => ({
           frame: {
             case: "dispatch" as const,
-            value: fromJson(
+            value: create(
               DispatchSchema,
-              (dispatchDetails.get(commandId) ?? {
+              dispatchDetails.get(commandId) ?? {
                 commandId,
                 sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
                 ...COMMAND_TARGET,
-                state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+                state: DeliveryState.QUEUED_IN_DISPATCHER,
                 reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
-                updatedAt: ago(1_000),
-              }) as JsonObject,
-              { ignoreUnknownFields: true }
+                updatedAt: timestampAgo(1_000),
+              }
             ),
           },
           resumeToken: `visual-dispatch-${commandId}`,
@@ -2276,18 +2272,14 @@ routes.push(
       const entities = threadEntityRows(input.sessionId)
         .filter((row) => row.entity_kind === "command" && ids.has(String(row.entity_id)))
         .map((row) =>
-          fromJson(
-            ThreadEntitySchema,
-            {
-              sessionId: input.sessionId,
-              projectionEpoch: CONVERSATION_EPOCH,
-              entityId: row.entity_id,
-              cursor: row.cursor,
-              revisionCursor: row.revision_cursor,
-              command: row.state,
-            } as JsonObject,
-            { ignoreUnknownFields: true }
-          )
+          create(ThreadEntitySchema, {
+            sessionId: input.sessionId,
+            projectionEpoch: CONVERSATION_EPOCH,
+            entityId: String(row.entity_id),
+            cursor: BigInt(String(row.cursor)),
+            revisionCursor: BigInt(String(row.revision_cursor)),
+            entity: { case: "command", value: fromJson(ThreadCommandSchema, row.state as JsonValue) },
+          })
         );
       return { ...threadScope(input.sessionId), entities };
     }
@@ -2432,17 +2424,27 @@ const sessionActivityOverrides = new Map<string, SessionActivity>();
 
 function observedActivity(
   sessionId: string,
-  options: { attached: boolean; activeTurnId?: string; setup?: string; harnessState?: string }
+  options: { attached: boolean; activeTurnId?: string; setup?: SetupState; harnessState?: HarnessAttachment_State }
 ): SessionActivity {
-  return fromJson(SessionActivitySchema, {
-    recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-    observed: {
-      sessionId,
-      activeTurnId: options.activeTurnId ?? "",
-      pendingCommands: 0,
-      environmentHosted: {
-        setup: options.setup ?? "SETUP_STATE_SUCCEEDED",
-        harness: { state: options.harnessState ?? (options.attached ? "STATE_ATTACHED" : "STATE_DETACHED") },
+  return create(SessionActivitySchema, {
+    recordedAt: timestampAgo(1_000),
+    kind: {
+      case: "observed",
+      value: {
+        sessionId,
+        activeTurnId: options.activeTurnId ?? "",
+        pendingCommands: 0,
+        host: {
+          case: "environmentHosted",
+          value: {
+            setup: options.setup ?? SetupState.SUCCEEDED,
+            harness: {
+              state:
+                options.harnessState ??
+                (options.attached ? HarnessAttachment_State.ATTACHED : HarnessAttachment_State.DETACHED),
+            },
+          },
+        },
       },
     },
   });
@@ -2452,15 +2454,15 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
   const override = sessionActivityOverrides.get(sessionId);
   if (override) return override;
   if (sessionId === SUSPENDED_THREAD) {
-    return fromJson(SessionActivitySchema, {
-      recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      environmentDown: { cause: "CAUSE_SUSPENDED" },
+    return create(SessionActivitySchema, {
+      recordedAt: timestampAgo(1_000),
+      kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.SUSPENDED } },
     });
   }
   if (sessionId === DELETED_SANDBOX_THREAD) {
-    return fromJson(SessionActivitySchema, {
-      recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      environmentDown: { cause: "CAUSE_DELETED" },
+    return create(SessionActivitySchema, {
+      recordedAt: timestampAgo(1_000),
+      kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.DELETED } },
     });
   }
   if (sessionId === RUNNING_THREAD) return observedActivity(sessionId, { attached: true, activeTurnId: "t2" });
@@ -2468,28 +2470,25 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
     return observedActivity(sessionId, { attached: true, activeTurnId: "dispatcher-turn" });
   if (sessionId === CODEX_ACTIVITY_HISTORY_RUNNING_THREAD) return observedActivity(sessionId, { attached: false });
   if (sessionId === CODEX_ACTIVITY_RESTARTING_THREAD) {
-    return fromJson(SessionActivitySchema, {
-      recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      unknown: { reason: "REASON_STREAM_LOST" },
+    return create(SessionActivitySchema, {
+      recordedAt: timestampAgo(1_000),
+      kind: { case: "unknown", value: { reason: SessionActivity_Unknown_Reason.STREAM_LOST } },
     });
   }
   if (sessionId === IDLE_THREAD || sessionId === THREE_UNPROCESSED_THREAD || sessionId === ONE_UNPROCESSED_THREAD)
     return observedActivity(sessionId, { attached: true });
   if (sessionId === UNNAMED_STOPPED_THREAD || sessionId === DELIVERY_FAILED_THREAD || sessionId === ARCHIVED_THREAD)
     return observedActivity(sessionId, { attached: false });
-  return fromJson(SessionActivitySchema, {
-    recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-    unknown: { reason: "REASON_NOT_YET_OBSERVED" },
+  return create(SessionActivitySchema, {
+    recordedAt: timestampAgo(1_000),
+    kind: { case: "unknown", value: { reason: SessionActivity_Unknown_Reason.NOT_YET_OBSERVED } },
   });
 }
 
 // Dispatcher creation and App/History recording have separate timestamps. Preserve the
 // established fixture order with independent Session creation times.
 const fixtureSessionCreatedAt = new Map(
-  THREADS_WITH_SANDBOXES.map((thread, index) => [
-    thread.metadata.threadId,
-    timestampFromDate(new Date(ago((index + 1) * HOUR))),
-  ])
+  THREADS_WITH_SANDBOXES.map((thread, index) => [thread.metadata.threadId, timestampAgo((index + 1) * HOUR)])
 );
 function sessionInventoryFrames() {
   const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
@@ -2890,16 +2889,19 @@ routes.unshift(
     const frames = () =>
       wanted.size
         ? [
-            fromJson(WatchSessionSummariesResponseSchema, {
-              snapshot: {
-                summaries: THREADS_WITH_SANDBOXES.map(mapThread)
-                  .filter((thread) => wanted.has(thread.metadata.threadId))
-                  .map((thread) =>
-                    reduceToFields(
-                      toJson(SessionSummarySchema, create(SessionSummarySchema, thread.summary)) as JsonObject,
-                      fields
-                    )
-                  ),
+            create(WatchSessionSummariesResponseSchema, {
+              observation: {
+                case: "snapshot",
+                value: {
+                  summaries: THREADS_WITH_SANDBOXES.map(mapThread)
+                    .filter((thread) => wanted.has(thread.metadata.threadId))
+                    .map((thread) => {
+                      const summary = clone(SessionSummarySchema, create(SessionSummarySchema, thread.summary));
+                      if (fields.length)
+                        retainFields(reflect(SessionSummarySchema, summary), ["session_id", ...fields]);
+                      return summary;
+                    }),
+                },
               },
             }),
           ]
@@ -2914,31 +2916,16 @@ routes.unshift(
   })
 );
 
-const camelCase = (name: string): string => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
-
-/** What History sends for a field set: the requested fields of the summary, plus its `sessionId`. An empty set sends it whole. */
-function reduceToFields(summary: JsonObject, paths: readonly string[]): JsonObject {
-  if (paths.length === 0) return summary;
-  const reduced: JsonObject = { sessionId: summary.sessionId ?? null };
-  for (const path of paths) {
-    const keys = path.split(".").map(camelCase);
-    let from: JsonValue | undefined = summary;
-    let into = reduced;
-    for (const [index, key] of keys.entries()) {
-      if (typeof from !== "object" || from === null || Array.isArray(from) || !(key in from)) break;
-      const value: JsonValue | undefined = from[key];
-      if (value === undefined) break;
-      if (index === keys.length - 1) {
-        into[key] = value;
-        break;
-      }
-      const existing = into[key];
-      into =
-        typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : (into[key] = {});
-      from = value;
-    }
+/** Apply History's mask to a private copy. Paths use proto field names, including nested Attached fields. */
+function retainFields(message: ReflectMessage, paths: readonly string[]): void {
+  for (const field of message.fields) {
+    if (!message.isSet(field) || paths.includes(field.name)) continue;
+    const prefix = field.name + ".";
+    const children = paths.filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length));
+    const value = message.get(field);
+    if (children.length && isReflectMessage(value)) retainFields(value, children);
+    else message.clear(field);
   }
-  return reduced;
 }
 
 // Mutable mock service state; Python fixture methods change it before mounting React.
@@ -2959,13 +2946,13 @@ function projectQueuedSession(): void {
       ...source.metadata,
       threadId: sessionId,
       name: "Waiting Session thread",
-      createdAt: timestampFromDate(new Date(ago(0))),
+      createdAt: timestampAgo(0),
     },
     {
       ...source.summary,
       sessionId,
       foldedThrough: 0n,
-      lastEventAt: timestampFromDate(new Date(ago(0))),
+      lastEventAt: timestampAgo(0),
       feedStatus: FeedStatus.ACTIVE,
       attached: {
         ...create(AttachedSchema, sourceAttached),
@@ -3145,13 +3132,16 @@ const visualHarness = {
     spec.model = "harness-codex-model";
     sessionActivityOverrides.set(
       threadId,
-      fromJson(SessionActivitySchema, {
-        recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-        observed: {
-          sessionId: threadId,
-          activeTurnId: "turn-visual",
-          pendingCommands: 0,
-          centralSamplerV1: { setup: "SETUP_STATE_NOT_REQUIRED" },
+      create(SessionActivitySchema, {
+        recordedAt: timestampAgo(1_000),
+        kind: {
+          case: "observed",
+          value: {
+            sessionId: threadId,
+            activeTurnId: "turn-visual",
+            pendingCommands: 0,
+            host: { case: "centralSamplerV1", value: { setup: SetupState.NOT_REQUIRED } },
+          },
         },
       })
     );
@@ -3343,7 +3333,11 @@ const visualHarness = {
   threadSetupRunning(): void {
     sessionActivityOverrides.set(
       IDLE_THREAD,
-      observedActivity(IDLE_THREAD, { attached: false, setup: "SETUP_STATE_RUNNING", harnessState: "STATE_STARTING" })
+      observedActivity(IDLE_THREAD, {
+        attached: false,
+        setup: SetupState.RUNNING,
+        harnessState: HarnessAttachment_State.STARTING,
+      })
     );
     threadEntityRows = (id) => setupRows(id, true);
   },
