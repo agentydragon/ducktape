@@ -33,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -156,6 +157,14 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		return err
 	}
 	defer records.Close()
+	// A reconcile uses the record pool while holding its lock. Separate the
+	// admission connections so all workers can always make nested row calls.
+	workers := max(1, int(s.GetRecordStore().GetDatabaseMaxConnections())/2)
+	locks, err := postgres.Open(ctx, c.databaseURL, workers+1, 0)
+	if err != nil {
+		return err
+	}
+	defer locks.Close()
 	if err := records.Listen(ctx); err != nil {
 		return err
 	}
@@ -194,7 +203,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
-		WithWriter:  (&writerGate{reader: mgr.GetAPIReader(), writer: mgr.GetClient(), namespace: s.GetNamespace(), identity: lock.Identity(), leader: checkLeader}).run,
+		WithWriter: (&writerGate{reader: mgr.GetAPIReader(), writer: mgr.GetClient(), namespace: s.GetNamespace(), locks: locks, leader: checkLeader}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         suspender,
