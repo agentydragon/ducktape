@@ -106,6 +106,17 @@ path and its fixtures when changing schedule selection or staged verification:
   traces against the same machine. The CLI guard tolerates absent runners;
   verify their absence across dependencies and IR as well.
 
+**Binding frontier.** Run `record_prefix_test` on both directions of
+an alias exchange after a conditional, with and without an unrelated
+declaration between writer and reader. Require the unconditional machine
+family, then move the read ahead of its supplier and check refusal and
+the actual ReferenceError. `operations_static_segment_test` checks 256
+shared reads in reverse directly through the scan and refuses a reversed
+read/write dependency. Audit `operations_static_segment_axioms_test`,
+`operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`
+and `joint_decision_axioms_test`. Keep the explicit-script controls in
+`machine_exchange_test` and `machine_literal_script_test`.
+
 **[Strict ordered files](PLAN.md#stage-o).** Check
 `operations_startup_transfer_axioms_test` for the separate reference
 and publication conditions and `startup_display_axioms_test` for readback.

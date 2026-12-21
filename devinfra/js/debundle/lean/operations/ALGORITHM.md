@@ -2563,16 +2563,31 @@ the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
 
-The [static segment check](Operations/StaticSegment.lean) resolves
-the destination of each unconditional write once. Feed its cell key
-and one-based target rank to [the common frontier](Operations/Schedule/Frontier.lean).
-An unknown effect is a barrier in this proof. A reversal of 256 independent
-writes needs no explicit list of 32,640 swaps. Redirecting a write to the
-same cell blocks the inversion. Keep the permutation, unique rank and
-linked scope checks separate. The scan is linear in the accesses with
-expected constant-time maps; ordering the linked rows for comparison
-still takes a sort. Recheck `operations_static_segment_test` and
-`operations_schedule_frontier_axioms_test`.
+[Schedule preparation](Operations/Schedule/Prepare.lean) checks a dense
+slot bijection in both directions before considering reordered code. The
+[frontier](Operations/StaticSegment.lean) consumes that inventory, or a
+separate view for an outstanding suffix. Map the actual source rows
+through the inverse table and compare them with the actual linked target,
+including scopes. No sort or insertion plan is needed for a successful
+binding scan.
+
+[Binding analysis](Operations/Machine/LiveBindings.lean) tracks which
+cells are initialized on every successful path. A lexical write after an
+unknown branch establishes a new fact. Another independent write keeps
+it. A barrier discards the lexical facts. A writable linked cell stays
+writable but its value can change. Derive a frame in the actual store,
+including any read needed to guard a mutable destination. The
+[transfer theorem](Operations/Machine/Frontier.lean) transports both
+readiness of the remaining rows and the exact result, including exhaustion,
+through each inversion in the proof. A reversal of 256 reads from the
+same mutable cell uses no runtime list of 32,640 exchanges. Moving the
+supplier past a read fails the scan. Check `operations_static_segment_test`,
+`record_prefix_test` and `operations_static_segment_axioms_test`.
+In a temporary instrumented run of `checkLinkedMove` after a conditional,
+the 256-copy case took [1.855 ms](https://app.buildbuddy.io/invocation/ecb41fae-e8f2-4371-b53b-216870538cdc)
+versus [3,909 ms](https://app.buildbuddy.io/invocation/66ce30f6-3d8b-4919-a602-c9867ab5d2ba)
+with pair replay. Both obtained all-outcomes. These single samples exclude
+linking; the regression checks the certificate, not the wall clock.
 
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every

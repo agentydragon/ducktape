@@ -13,6 +13,21 @@ public def main : IO Unit := do
   let rows := unitsOf scope
   unless rows.length == 256 && (MachineExchange.segment? rows rows.reverse).isSome do
     throw (IO.userError "independent reversal refused")
+  -- Every copy reads the same live binding. Require the scan itself to
+  -- justify all inversions, even with a conditional in the shared prefix.
+  let aliases := Program.single ([.decl .const "flag" (.bool true),
+    .ite (.var "flag") (.expr (.num 1)) (.expr (.num 2)), .decl .var "seed" (.num 7)] ++
+    (List.range 256).map fun i => .decl .const s!"v{i}" (.var "seed"))
+  let .ok linked ready := link aliases (initialState World.probe aliases.regions [])
+    | throw (IO.userError "large read reversal link")
+  let flag :: branch :: seed :: copies := unitsOf linked | throw (IO.userError "copy prefix")
+  let facts := MachineLiveBindings.Facts.linked ready
+  let before := flag :: branch :: seed :: copies
+  let after := flag :: branch :: seed :: copies.reverse
+  unless (MachineExchange.segment? before after facts).isSome do
+    throw (IO.userError "independent reads missing from dependency scan")
+  if (MachineExchange.segment? before ([flag,branch] ++ copies ++ [seed]) facts).isSome then
+    throw (IO.userError "read crossed its mutable supplier")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")

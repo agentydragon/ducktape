@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.LiteralBudget
-public import Operations.Machine.Exchange
+public import Operations.Machine.Frontier
 public import Operations.Machine.RegionExchange
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
 import EsmSplit.CoreJS.SuspendingFuel
@@ -11,16 +11,6 @@ public section
 namespace EsmSplit.Approaches.Operations.MachineLiveBindings
 
 open CoreJS CoreJS.LinkedBehavior MachineExchange
-
-/-- A successful assignment certifies the mutable cell it wrote. An unknown
-row forgets the facts: even a compiled call may write before it suspends. -/
-abbrev Live (cs : List Addr) (s : State w) :=
-  ∀ c ∈ cs, ∃ v, s.cellAt c = some ⟨some v, true⟩
-
-private structure Transfer (u : LinkedUnit) (before : List Addr) where
-  after : List Addr
-  holds : ∀ {w} (fuel : Nat) (s t : State w), Live before s →
-    Machine.runUnits fuel [u] s = .ok () t → Live after t
 
 private theorem assigned {s t : State w} {env : Env} {name : Name} {c : Addr} {e : Expr} {v : Val}
     (bound : env.vars.lookup name = some c) (lit : e.literalValue? = some v) (id fuel : Nat)
@@ -42,75 +32,66 @@ private theorem assigned {s t : State w} {env : Env} {name : Name} {c : Addr} {e
     cases value <;> cases mutable <;> rw [h] at ran <;> try contradiction
     exact ⟨_, rfl, (Res.ok.inj ran).2.symm⟩
 
-private def forget (known : List Addr) (u : LinkedUnit) : Transfer u known := ⟨[], by simp [Live]⟩
+/-- Linked cells persist across every successful prefix. Only established
+initialization is remembered, never a value from before an opaque operation. -/
+structure Facts where
+  present : Addr → Bool
+  mutableAt : Addr → Bool
+  initialized : Std.HashSet Addr := {}
 
-private def transfer (known : List Addr) : (u : LinkedUnit) → Transfer u known
-  | (id,.decl .var x e,env) => Id.run do
-    let some ⟨c,bound⟩ := (env.vars.lookup x).attach | return forget known _
-    let some ⟨v,lit⟩ := e.literalValue?.attach | return forget known _
-    return ⟨c :: known, by
-      intro w fuel s t prev done a mem
-      obtain ⟨old,live,rfl⟩ := assigned bound lit id fuel done
-      by_cases same : a = c
-      · subst a
-        exact ⟨v, (s.cellAt_assign_self c v).trans (by rw [live]; rfl)⟩
-      · obtain ⟨z, hz⟩ := prev a ((List.mem_cons.mp mem).resolve_left same)
-        exact ⟨z, (s.cellAt_assign_other c v a same).trans hz⟩⟩
-  | u => forget known u
+def Facts.Holds (f : Facts) (s : State w) : Prop :=
+  (∀ c, f.present c → (s.cellAt c).isSome) ∧
+  (∀ c, f.mutableAt c → Writable s c) ∧
+  (∀ c ∈ f.initialized, ∃ v m, s.cellAt c = some ⟨some v, m⟩)
 
-private structure Prefix (us : List LinkedUnit) (before : List Addr) where
-  after : List Addr
-  holds : ∀ {w} (fuel : Nat) (s t : State w), Live before s →
-    Machine.runUnits fuel us s = .ok () t → Live after t
+def Facts.empty : Facts := ⟨fun _ => false,fun _ => false,{}⟩
 
-private def scan (before : List Addr) : (us : List LinkedUnit) → Prefix us before
-  | [] => ⟨before, by intro w f s t h ok; cases ok; exact h⟩
-  | u :: us =>
-    let step := transfer before u
-    let tail := scan step.after us
-    ⟨tail.after, by
-      intro w f s t h ok
-      change Machine.runUnits f ([u] ++ us) s = _ at ok
-      rw [MachineExchange.append, M.bind_apply] at ok
-      cases eq : Machine.runUnits f [u] s with
-      | ok result mid => cases result; rw [eq] at ok; exact tail.holds f mid t (step.holds f s mid h eq) ok
-      | _ => rw [eq] at ok; contradiction⟩
+theorem Facts.begin (s : State w) : Facts.empty.Holds s := by simp [Facts.empty, Facts.Holds]
 
-private structure Row (known : List Addr) (initial : Addr → Bool) (source : Option Addr) (u : LinkedUnit) where
+def Facts.linked (ready : State World.probe) : Facts :=
+  ⟨fun c => (ready.cellAt c).isSome, writableAt ready, {}⟩
+
+theorem Facts.afterPrefix {ready : State World.probe} {s t : State w} {pre : List LinkedUnit} {fuel : Nat}
+    (start : ∃ d, s = linkState w d ready) (ran : Machine.runUnits fuel pre s = .ok () t) :
+    (Facts.linked ready).Holds t := by
+  obtain ⟨d,rfl⟩ := start
+  exact ⟨(MachineRegionExchange.prefixStore ran).2,
+    fun c ok => Machine.runUnits_preservesWritable ran (writable_of_writableAt (s := linkState w d ready) ok),
+    by simp [Facts.linked]⟩
+
+structure Row (f : Facts) (u : LinkedUnit) where
   cell : Addr
   reads : List Addr
-  frame : ∀ {w} (s : State w), Live known s → (∀ c, initial c = true → Writable s c) →
-    MachineRegionExchange.Initialized source s → ∃ x : Framed u s, x.cell = cell ∧ x.reads = reads
+  frame : ∀ {w} (s : State w), f.Holds s → ∃ x : Framed u s, x.cell = cell ∧ x.reads = reads
 
-private def row? (known : Thunk (List Addr)) (initial : Addr → Bool) (source : Thunk (Option Addr)) :
-    (u : LinkedUnit) → Option (Row known.get initial source.get u)
-  | (id,.decl kind x e,env) => do
-    let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
-    if writable : kind ≠ .var ∨ initial dst = true ∨ dst ∈ known.get then
+def rowWith? (f : Facts) : (u : LinkedUnit) → (lookup : Name → Option Addr) →
+    (∀ x, lookup x = u.env.vars.lookup x) → Option (Row f u)
+  | (id,.decl kind x e,env), lookup, eq => do
+    let ⟨dst,hit⟩ ← (lookup x).attach
+    have bound := (eq x).symm.trans hit
+    if writable : kind ≠ .var ∨ f.mutableAt dst = true then
       let destReads := if kind == .var then [dst] else []
-      have live {w} (s : State w) (h : Live known.get s)
-          (kept : ∀ c, initial c = true → Writable s c) (var : kind = .var) : Writable s dst :=
-        (writable.resolve_left (fun ne => ne var)).elim (kept dst) (h dst)
+      have live {w} (s : State w) (h : f.Holds s) (var : kind = .var) : Writable s dst :=
+        h.2.1 dst (writable.resolve_left (fun ne => ne var))
       match shape : e with
       | .var y =>
-        let ⟨src,linked⟩ ← (env.vars.lookup y).attach
-        if mem : initial src = true ∨ src ∈ known.get ∨ source.get = some src then
+        let ⟨src,found⟩ ← (lookup y).attach
+        have linked := (eq y).symm.trans found
+        if mem : f.mutableAt src = true ∨ src ∈ f.initialized then
           return ⟨dst, destReads ++ [src], by
-            intro w s h kept last
+            intro w s h
             subst e
             have readable : ∃ v m, s.cellAt src = some ⟨some v, m⟩ := by
-              rcases mem with linked | earlier | recent
-              · obtain ⟨v,hv⟩ := kept src linked
+              rcases mem with initial | recent
+              · obtain ⟨v,hv⟩ := h.2.1 src initial
                 exact ⟨v,true,hv⟩
-              · obtain ⟨v,hv⟩ := h src earlier
-                exact ⟨v,true,hv⟩
-              · exact last src recent
+              · exact h.2.2 src recent
             obtain ⟨v,_,hv⟩ := readable
             let p : MachineProjection.Projection s env (.var y) :=
               ⟨[src], v, 1, fun t same _ => MachineProjection.Reads.named (by
                 simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans hv]
                 rfl)⟩
-            refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
+            refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
             · intro a ha; exact ⟨src, by simp [p], by change v = .obj a at ha; simp [hv, ha]⟩
             · cases kind <;> rfl⟩
         else none
@@ -118,75 +99,141 @@ private def row? (known : Thunk (List Addr)) (initial : Addr → Bool) (source :
         if rhs matches .unary .. | .binary .. then
           let u ← MachineLiteralBudget.numeric? env rhs
           return ⟨dst, destReads, by
-            intro w s h kept _
+            intro w s h
             subst rhs
             let p : MachineProjection.Projection s env e :=
               ⟨[], .num u.value, u.cost, fun t _ _ => u.read t⟩
-            refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
+            refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
             · intro a ha; cases ha
             · cases kind <;> rfl⟩
         let ⟨v,lit⟩ ← rhs.literalValue?.attach
         return ⟨dst, destReads, by
-          intro w s h kept _
+          intro w s h
           subst rhs
           let p : MachineProjection.Projection s env e :=
             ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
-          refine ⟨Framed.declaration (id := id) p bound (live s h kept) ?_, rfl, ?_⟩
+          refine ⟨Framed.declaration (id := id) p bound (live s h) ?_, rfl, ?_⟩
           · intro a ha; exact (literalPrimitive lit a ha).elim
           · cases kind <;> rfl⟩
     else none
-  | _ => none
+  | _, _, _ => none
 
-/-- Literal initializers need no prefix scan. Both rows share the same
-deferred facts if either reads a cell or assigns to a mutable destination. -/
-private def stepWith? {starts : (w : World) → State w → Prop} (initially : Addr → Bool)
-    (pre : List LinkedUnit)
-    (preserves : ∀ w (initial mid : State w) fuel, starts w initial →
-      Machine.runUnits fuel pre initial = .ok () mid → ∀ c, initially c = true → Writable mid c)
-    (a b : LinkedUnit)
-    (recent : Thunk {src : Option Addr // ∀ w (s mid : State w) fuel, starts w s →
-      Machine.runUnits fuel pre s = .ok () mid → MachineRegionExchange.Initialized src mid} :=
-        Thunk.mk fun _ => ⟨none, by simp [MachineRegionExchange.Initialized]⟩) :
+private structure Step (f : Facts) (u : LinkedUnit) where
+  effect : ScheduleFrontier.Effect
+  next : Facts
+  enabled : ∀ {w} (s : State w), f.Holds s → Action.Enabled ⟨u,effect⟩ s
+  advance : ∀ {w} {s t : State w} {n}, f.Holds s → Machine.runUnits n [u] s = .ok () t → next.Holds t
+
+private def written {u : LinkedUnit} {f : Facts} (r : Row f u) : Step f u :=
+  ⟨some (access r.reads r.cell),
+    {f with initialized := if f.present r.cell then f.initialized.insert r.cell else f.initialized},
+    by
+      intro w s h fx eq
+      obtain ⟨x,cell,reads⟩ := r.frame s h
+      exact ⟨x, by rw [cell,reads]; exact (Option.some.inj eq).symm⟩,
+    by
+      intro w s t n h ran
+      refine ⟨fun c hc => (MachineRegionExchange.prefixStore ran).2 c (h.1 c hc),
+        fun c hc => Machine.runUnits_preservesWritable ran (h.2.1 c hc), ?_⟩
+      obtain ⟨x,cell,_⟩ := r.frame s h
+      rw [MachinePrefix.runCons u [] (x.step n s (.refl _ _) rfl)] at ran
+      split at ran
+      · contradiction
+      cases ran
+      intro c mem
+      rw [cell]
+      change c ∈ (if f.present r.cell then f.initialized.insert r.cell else f.initialized) at mem
+      by_cases same : c = r.cell
+      · subst c
+        have here : (s.cellAt r.cell).isSome := by
+          split at mem
+          · exact h.1 _ ‹_›
+          · obtain ⟨v,m,atCell⟩ := h.2.2 _ mem
+            simp [atCell]
+        change ∃ v m, (s.assign r.cell x.value).cellAt _ = _
+        rw [s.cellAt_assign_self]
+        cases hit : s.cellAt r.cell with
+        | none => simp [hit] at here
+        | some b => exact ⟨x.value,b.mutable, rfl⟩
+      · have prev : c ∈ f.initialized := by split at mem <;> simpa [Ne.symm same] using mem
+        obtain ⟨v,m,hit⟩ := h.2.2 c prev
+        exact ⟨v,m,(s.cellAt_assign_other _ _ c same).trans hit⟩⟩
+
+private def barrier (f : Facts) (u : LinkedUnit) : Step f u :=
+  ⟨none, {f with initialized := {}}, by simp [Action.Enabled], by
+    intro w s t n h ran
+    exact ⟨fun c hc => (MachineRegionExchange.prefixStore ran).2 c (h.1 c hc),
+      fun c hc => Machine.runUnits_preservesWritable ran (h.2.1 c hc), by simp⟩⟩
+
+/-- With no link premise a successful var assignment can itself prove
+writability. This also covers standalone checks at arbitrary starts. -/
+private def opaqueStep (f : Facts) : (u : LinkedUnit) → Step f u
+  | (id,.decl .var x e,env) => Id.run do
+    let u : LinkedUnit := (id,.decl .var x e,env)
+    let some ⟨c,bound⟩ := (env.vars.lookup x).attach | return barrier f u
+    let some ⟨v,lit⟩ := e.literalValue?.attach | return barrier f u
+    return ⟨none, {f with initialized := {}, mutableAt := fun a => a == c || f.mutableAt a},
+      by simp [Action.Enabled], by
+        intro w s t n h ran
+        refine ⟨fun a ha => (MachineRegionExchange.prefixStore ran).2 a (h.1 a ha), ?_, by simp⟩
+        intro a ha
+        apply Machine.runUnits_preservesWritable ran
+        simp only [Bool.or_eq_true, beq_iff_eq] at ha
+        rcases ha with rfl | here
+        · obtain ⟨old,ok,_⟩ := assigned bound lit id n ran
+          exact ⟨old, ok⟩
+        · exact h.2.1 a here⟩
+  | u => barrier f u
+
+
+
+structure Analysis (f : Facts) (us : List LinkedUnit) where
+  actions : List Action
+  units : execute actions = us
+  ready : ∀ {w} (s : State w), f.Holds s → Ready actions s
+  final : Facts
+  holds : ∀ {w} {s t : State w} {n}, f.Holds s → Machine.runUnits n us s = .ok () t → final.Holds t
+
+/-- The index is shared by adjacent statements from the same linked scope.
+Each read is resolved before the corresponding write is recorded. -/
+def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → Analysis f us
+  | [] => ⟨[],rfl,fun _ _ => trivial,f,by intro w s t n h ran; cases ran; exact h⟩
+  | u :: us =>
+    let ⟨idx, vars⟩ := ScopeIndex.of u.env.vars prev
+    let a := match rowWith? f u (fun x => idx.map[x]?) (fun x => (idx.exact x).trans (by rw [vars])) with
+      | some r => written r
+      | none => opaqueStep f u
+    let tail := analyze a.next (some idx) us
+    ⟨⟨u,a.effect⟩ :: tail.actions, congrArg (u :: ·) tail.units,
+      fun s h => ⟨a.enabled s h, fun _ t ran => tail.ready t (a.advance h ran)⟩, tail.final, by
+        intro w s t n h ran
+        change Machine.runUnits n ([u] ++ us) s = _ at ran
+        rw [MachineExchange.append] at ran
+        obtain ⟨_,_,first,last⟩ := bind_ok ran
+        exact tail.holds (a.advance h first) last⟩
+
+
+private def stepWith? {starts : (w : World) → State w → Prop} (f : Facts)
+    (initial : ∀ w s, starts w s → f.Holds s) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (PairAt starts pre a b)) := do
-  let facts := Thunk.mk fun _ => scan [] pre
-  let known := Thunk.mk fun _ => facts.get.after
-  let source := Thunk.mk fun _ => recent.get.val
-  let x ← row? known initially source a
-  let y ← row? known initially source b
+  let path := analyze f none pre
+  let x ← rowWith? path.final a (fun k => a.env.vars.lookup k) (fun _ => rfl)
+  let y ← rowWith? path.final b (fun k => b.env.vars.lookup k) (fun _ => rfl)
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
     return ⟨by
-      intro w n initial admitted mid ran
-      have h := facts.get.holds _ initial mid (by simp [Live]) ran
-      obtain ⟨l,lcell,lreads⟩ := x.frame mid h (preserves w initial mid _ admitted ran) (recent.get.property w initial mid _ admitted ran)
-      obtain ⟨r,rcell,rreads⟩ := y.frame mid h (preserves w initial mid _ admitted ran) (recent.get.property w initial mid _ admitted ran)
+      intro w n s start mid ran
+      have h := path.holds (initial w s start) ran
+      obtain ⟨l,lcell,lreads⟩ := x.frame mid h
+      obtain ⟨r,rcell,rreads⟩ := y.frame mid h
       exact l.commute r (by simpa only [Framed.Independent,lcell,rcell,lreads,rreads] using safe) (n+2)⟩
   else none
 
 def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  stepWith? (starts := starts) (fun _ => false) pre (by simp) a b
+  stepWith? (starts := starts) Facts.empty (fun _ s _ => Facts.begin s) pre a b
 
-/-- A linked writable cell stays initialized, even across a suspension.
-For an alias read, use the value at this cut, which may have changed. -/
 def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  stepWith? (starts := fun w s => ∃ d, s = linkState w d ready) (writableAt ready) pre (by
-    intro w initial mid fuel start ran c ok
-    obtain ⟨d,rfl⟩ := start
-    exact Machine.runUnits_preservesWritable ran (writable_of_writableAt (s := linkState w d ready) ok)) a b (Thunk.mk fun _ => Id.run do
-      let noneFound := (⟨none, by simp [MachineRegionExchange.Initialized]⟩ :
-        {src : Option Addr // ∀ w (s mid : State w) fuel, (∃ d, s = linkState w d ready) →
-          Machine.runUnits fuel pre s = .ok () mid → MachineRegionExchange.Initialized src mid})
-      match shape : pre.reverse with
-      | [] => return noneFound
-      | seed :: rest =>
-        let some write := write? seed | return noneFound
-        if h : (ready.cellAt write.cell).isSome then
-          return ⟨some write.cell, by
-            intro w s mid fuel start ran
-            obtain ⟨d,rfl⟩ := start
-            have eq : pre = rest.reverse ++ [seed] := by simpa using congrArg List.reverse shape
-            rw [eq] at ran
-            exact MachineRegionExchange.afterWrite write h ran⟩
-        return noneFound)
+  stepWith? (starts := fun w s => ∃ d, s = linkState w d ready) (Facts.linked ready)
+    (fun _ _ h => Facts.afterPrefix (pre := []) (fuel := 0) h rfl) pre a b
 
 end EsmSplit.Approaches.Operations.MachineLiveBindings
 end
