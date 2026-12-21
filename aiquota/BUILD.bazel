@@ -294,6 +294,7 @@ py_test(
     srcs = ["test_api.py"],
     deps = [
         ":api",
+        ":cache",
         ":config",
         ":models",
         ":server_main",
@@ -304,6 +305,7 @@ py_test(
         "//aiquota/render:view_model_lib",
         "//testing:asgi",
         "@pypi//httpx",
+        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",

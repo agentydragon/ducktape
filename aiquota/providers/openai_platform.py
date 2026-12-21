@@ -8,7 +8,14 @@ import httpx
 from pydantic import BaseModel
 
 from aiquota.config import OpenAIPlatformSettings
-from aiquota.models import FetchError, FetchSuccess, OpenAIPlatformCreditGrant, OpenAIPlatformCredits, ProviderFetch
+from aiquota.models import (
+    FetchError,
+    FetchSuccess,
+    OpenAIPlatformCreditGrant,
+    OpenAIPlatformCredits,
+    ProviderFetch,
+    account_capture_key,
+)
 from aiquota.providers.base import Provider
 from aiquota.providers.client import ProviderClientFactory
 
@@ -70,7 +77,7 @@ class OpenAIPlatformProvider(Provider):
                 raise ValueError("OpenAI Platform proxy token is not configured")
             url = self.settings.url.rstrip("/") + "/v1/dashboard/billing/credit_grants"
             headers = {"Authorization": f"Bearer {token}"}
-            async with self.client_factory(self.name, {url}, 20.0) as client:
+            async with self.client_factory(account_capture_key(self.name, self.account_id), {url}, 20.0) as client:
                 response = await client.get(url, headers=headers)
             response.raise_for_status()
             credits = _CreditGrantsResponse.model_validate_json(response.content).to_credits()
