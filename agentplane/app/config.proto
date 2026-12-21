@@ -94,7 +94,7 @@ message Settings {
   NewSandboxDefaults new_sandbox_defaults = 4;
   // The egress proxy's admin endpoint; its host and port serve gRPC.
   string egress_admin_url = 5 [(buf.validate.field).required = true];
-  // The Connection Service's generated HTTP/JSON facade; its host and port also serve gRPC health.
+  // The app uses this URL's host and port for ConnectionService gRPC calls and health checks.
   string connection_service_url = 6 [(buf.validate.field).required = true];
   // Optional verified TLS for MCP edge ConnectionService gRPC calls.
   agentplane.net.peertls.ClientTLS connection_service_tls = 7;

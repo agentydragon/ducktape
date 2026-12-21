@@ -25,12 +25,12 @@ export function testModelCatalog(claude: ModelOptionInit[], codex: ModelOptionIn
   });
 }
 
-/** Serialize the UI test catalog as the app-config gateway's ProtoJSON response. */
+/** Serialize the UI test catalog as ProtoJSON for fetch-based test fixtures. */
 export function testModelCatalogProtoJSON(catalog: ListModelsResponse): JsonValue {
   return toJson(ListModelsResponseSchema, catalog);
 }
 
-/** Serialize UI preset fixtures as the app-config gateway's ProtoJSON response. */
+/** Serialize UI preset fixtures as ProtoJSON for fetch-based test fixtures. */
 export function testSandboxPresetsProtoJSON(
   presets: SandboxPreset[],
   threadPresets: Record<string, ThreadPreset>

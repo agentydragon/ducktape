@@ -17,7 +17,7 @@ function answer(response: Response): ReturnType<typeof vi.fn> {
 it.each([
   ["deletes", deleteIdentity, { case: "deleted" }, false],
   ["dry-runs", checkIdentityDelete, { case: "allowed" }, true],
-] as const)("%s the exact incarnation through the generated facade route", async (_, call, outcome, validateOnly) => {
+] as const)("%s the exact incarnation through Connect", async (_, call, outcome, validateOnly) => {
   const fetch = answer(Response.json({}));
   expect(await call(identity)).toEqual(outcome);
   expect(fetch).toHaveBeenCalledWith("/upstream/policy/agentplane.policy.v1.PolicyService/DeleteIdentity", {

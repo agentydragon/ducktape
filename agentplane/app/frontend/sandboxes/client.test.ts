@@ -194,7 +194,7 @@ it("deletes the Identity after a definite Environment create refusal", async () 
   expect(fetchMock.mock.calls[3]![1].method).toBe("POST");
 });
 
-it("sends the generated exact target through the EnvironmentService facade", async () => {
+it("sends the generated exact target to EnvironmentService over Connect", async () => {
   const target = { name: "box", uid: "opaque-uid" };
   const fetchMock = vi
     .fn()

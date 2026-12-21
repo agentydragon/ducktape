@@ -13,7 +13,7 @@ import {
 import { Code } from "../../../proto/google/rpc/code_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { RpcStream } from "../testing/connect_fetch";
-import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
+import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { Connections } from "./management";
 import { sampleConnection } from "./testing/fixture";
 
@@ -51,7 +51,7 @@ function serve(
   rows: Connection[] | Response | (() => Connection[] | Response) = [sampleConnection()],
   { unbound, renamed }: { unbound?: () => Connection | Response; renamed?: () => Connection | Response } = {}
 ): Sent[] {
-  const sent = answerConnectionFacade(({ path, body }) => {
+  const sent = answerConnectionRPCs(({ path, body }) => {
     const requestBody = body as { connectionId?: string };
     if (path === CONNECTIONS) {
       const current = typeof rows === "function" ? rows() : rows;
