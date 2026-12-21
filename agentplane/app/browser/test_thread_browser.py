@@ -2240,11 +2240,13 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     try:
         ids = []
         originals = ("Admission in flight during deletion", "Still queued during deletion")
+        composer = message_composer(page)
+        send = page.get_by_role("button", name="Send", exact=True)
         for text in originals:
-            composer = message_composer(page)
             await composer.fill(text)
             async with page.expect_response(DISPATCHER + "SubmitInput") as sent:
-                await composer.press("Enter")
+                await send.click()
+            await expect(composer).to_have_value("")
             receipt = await sent.value
             assert receipt.ok
             ids.append(dispatched_command_id(await receipt.body()))
