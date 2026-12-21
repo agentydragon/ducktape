@@ -24,19 +24,15 @@ import {
   UNNAMED_STOPPED_THREAD,
 } from "./thread_ids";
 import { CONVERSATION_EPOCH, threadFixture, threadView } from "./thread_fixture";
+import { historyArchive } from "./history_archive";
 import { electricRoutes } from "./electric_fixtures";
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
-  CONVERSATION_SOURCE,
   collapsibleCommandRows,
   commandProgressRows,
   confirmedInput,
   failedRows,
-  failedTurnEvent,
-  fixtureStderr,
-  interleavedInput,
   interleavedRows,
-  interruptedTurnEvent,
   item,
   lifecycleGroupRows,
   pendingInputEchoRows,
@@ -124,7 +120,7 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import { clone, create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { clone, create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -141,8 +137,7 @@ import {
   WatchThreadMetadataResponseSchema,
 } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
-import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
-import { EventEntrySchema } from "../../../proto/event_log_pb";
+import { ItemKind, TurnStatus } from "../../../proto/event_pb";
 import {
   AttachedSchema,
   Harness,
@@ -831,41 +826,7 @@ registerRoutes(
   })
 );
 
-// The drawer lists identities first and fetches the raw payload only on expansion.
-// Derive both responses from the same sparse archive, in ascending cursor order.
-function archivedEntry(cursor: bigint, event: MessageInitShape<typeof EventSchema>) {
-  return create(EventEntrySchema, { cursor, origin: { sourceId: CONVERSATION_SOURCE, sequence: cursor }, event });
-}
-
-function assistantStart(cursor: bigint, itemId: string) {
-  return archivedEntry(cursor, {
-    observation: { case: "itemStarted", value: { itemId, kind: ItemKind.ASSISTANT_TEXT } },
-  });
-}
-
-const stderrEntry = archivedEntry(31n, fixtureStderr);
-let archive = [stderrEntry, assistantStart(34n, "m-2")];
-
-function historyObservationPage(input: { afterCursor?: bigint; beforeCursor?: bigint; limit: number }) {
-  const after = input.afterCursor ?? 0n;
-  const lastCursor = archive.at(-1)!.cursor;
-  const before = input.beforeCursor ?? lastCursor + 1n;
-  const limit = input.limit || 30;
-  const observations = archive
-    .filter(({ cursor }) => cursor > after && cursor < before)
-    .slice(-limit)
-    .map(({ cursor, event }) => ({
-      cursor,
-      // EventKind is the wire field number of Event.observation.
-      kind: EventSchema.field[event!.observation.case!].number,
-    }));
-  const settled = archive.flatMap(({ cursor }, i) => {
-    const first = i === 0 ? 1n : archive[i - 1].cursor + 1n;
-    const last = cursor - 1n;
-    return first <= last && first < before && last > after ? [{ first, last }] : [];
-  });
-  return { lastCursor, observations, settled };
-}
+const archive = historyArchive();
 
 function retiredConnectionRows(): Connection[] {
   const sample = sampleConnection();
@@ -1047,28 +1008,7 @@ registerRoutes(
     if (thread === undefined) return fail(Code.NotFound, "session not found");
     return create(SessionSummarySchema, threadState.mapThread(thread).summary);
   }),
-  rpcRoute(HistoryService.method.readSessionObservations, (input) => historyObservationPage(input)),
-  rpcRoute(HistoryService.method.readSessionEvents, (input) => {
-    const after = input.afterCursor ?? 0n;
-    const limit = input.limit || 128;
-    const entries = archive.filter(({ cursor }) => cursor > after).slice(0, limit);
-    return { lastCursor: archive.at(-1)!.cursor, entries, settlements: [], removed: [] };
-  }),
-  rpcRoute(HistoryService.method.readEntityEvidence, (input) => {
-    const request = input;
-    return {
-      observations: BigInt(request.afterCursor ?? "0") < 31n ? [{ observationCursor: 31n, hasNative: true }] : [],
-    };
-  }),
-  rpcRoute(HistoryService.method.readNativeFrames, (input) => {
-    const request = input;
-    return {
-      frames:
-        request.observationCursor === 31n && BigInt(request.afterSequence ?? "0") < 31n
-          ? [{ sourceSequence: 31n, entry: stderrEntry }]
-          : [],
-    };
-  }),
+  ...archive.routes,
   // No runner here admits a command, so one the page delivers on load stays unadmitted.
   ...[
     SessionDispatcher.method.submitInput,
@@ -1797,10 +1737,7 @@ const visualHarness = {
   failedTurn(afterContent: boolean): void {
     threadState.mapThread = withFailedTurn;
     threadState.threadEntityRows = (id) => failedRows(id, afterContent);
-    archive = [
-      ...(afterContent ? [assistantStart(6n, "partial")] : []),
-      archivedEntry(afterContent ? 8n : 6n, failedTurnEvent),
-    ];
+    archive.failedTurn(afterContent);
   },
   dormantSession(): void {
     threadState.mapThread = withDormantSession;
@@ -1809,22 +1746,7 @@ const visualHarness = {
   },
   interleavedEvents(): void {
     threadState.threadEntityRows = interleavedRows;
-    archive = [
-      assistantStart(8n, "before-input"),
-      archivedEntry(10n, {
-        observation: {
-          case: "harnessUserMessageConfirmed",
-          value: {
-            harnessMessageId: "coalesced-message",
-            originCommandIds: ["input-B", "input-C"],
-            text: interleavedInput,
-            turnId: "interleaved-turn",
-          },
-        },
-      }),
-      assistantStart(15n, "after-input"),
-      archivedEntry(18n, interruptedTurnEvent),
-    ];
+    archive.interleavedEvents();
   },
   shortThreadSwitchHistory(): void {
     threadState.mapThread = (thread) =>
@@ -1894,31 +1816,7 @@ const visualHarness = {
   },
   pendingCommands(): void {
     threadState.threadEntityRows = (id) => statesRows(id);
-    archive = [
-      archivedEntry(26n, {
-        observation: {
-          case: "commandAdmitted",
-          value: {
-            command: {
-              commandId: "queued-submit",
-              operation: { case: "submitInput", value: { text: "Continue past the failing test once it lands." } },
-            },
-          },
-        },
-      }),
-      archivedEntry(27n, {
-        observation: {
-          case: "commandFailed",
-          value: { commandId: "failed-submit", reason: "Runner could not start this turn." },
-        },
-      }),
-      archivedEntry(28n, {
-        observation: {
-          case: "commandNoop",
-          value: { commandId: "noop-submit", reason: "The harness was already stopping." },
-        },
-      }),
-    ];
+    archive.pendingCommands();
   },
   pendingInputEcho(): void {
     threadState.threadEntityRows = pendingInputEchoRows;
