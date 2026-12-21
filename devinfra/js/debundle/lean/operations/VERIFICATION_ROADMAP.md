@@ -486,6 +486,9 @@ Use `operations_selector_candidates_test` for indexed versus exhaustive matching
 `authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`
 for the remaining intrinsic capture proofs.
 
+`corpus_bindings_test` checks helper closure. Pair it with `selector_resolution_test`
+and `selector_readback_axioms_test` for the receipt from the prepared chunk.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,

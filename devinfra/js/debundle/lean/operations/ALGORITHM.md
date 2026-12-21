@@ -768,6 +768,11 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+**Prepared chunks.** Project source subjects and match structural templates once.
+Private helper expansion extends the pins, reclassifies references and replays
+guards against the saved source. Require the original targets, ordinals and
+bindings after expansion.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
