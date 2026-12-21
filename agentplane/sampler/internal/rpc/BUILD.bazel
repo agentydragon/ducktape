@@ -49,11 +49,9 @@ go_test(
     deps = [
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
-        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:session_go_proto",
-        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
@@ -65,7 +63,6 @@ go_test(
         "@org_golang_google_grpc//peer",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
-        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
 
@@ -82,7 +79,6 @@ go_test(
     deps = [
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:session_go_proto",
@@ -108,6 +104,5 @@ go_test(
         "@org_golang_google_grpc//peer",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
-        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
