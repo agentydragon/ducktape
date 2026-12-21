@@ -20,17 +20,19 @@ abbrev Agreement (ps : List HostPromise) (work : MachineFamily.Prepared p q) :=
 /-- Close exactly the remaining occurrences at their shared input.
 A segment certifies all its crossings at once. Otherwise each crossing
 must hold after the intermediate prefix, including its opaque actions. -/
-private def frame (changed : Option LinkedUnit) (s : State World.probe) (pre xs ys : List LinkedUnit) :
+private def frame (inventory : Schedule.Inventory) (changed : Option LinkedUnit) (s : State World.probe) (pre xs ys : List LinkedUnit) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w d n,
       Machine.runUnits (n+2) (pre ++ xs) (linkState w d s) = Machine.runUnits (n+2) (pre ++ ys) (linkState w d s))) := do
   if h : xs = [] ∧ ys = [] then
     return ⟨by rw [h.1,h.2]; exact fun _ _ _ => rfl⟩
   if let some row := changed then
     throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
-  if let some ⟨cert⟩ := MachineExchange.segment? xs ys then
+  let positions := if pre.isEmpty then some inventory else Schedule.inventory? xs ys
+  if let some ⟨cert⟩ := MachineExchange.segment? xs ys (MachineLiveBindings.Facts.linked s) positions then
     return ⟨by
       intro w d n
-      rw [MachineExchange.append _ pre, MachineExchange.append _ pre, cert.machine w n]⟩
+      apply MachineExchange.afterPrefix
+      exact fun mid ran => cert.run mid (MachineLiveBindings.Facts.afterPrefix ⟨d,rfl⟩ ran) n⟩
   -- Positions come only from the residual. Keep the completed prefix
   -- in the premises: it can exclude low fuel or establish a live cell.
   let plan := (ExchangeScript.scriptFor xs ys).map (List.map (pre.length + ·))
@@ -46,9 +48,9 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
   if let some row := prepared.changed.get then
     unless (prepared.plan.get.bind (DenseDecision.aligned? ps work)).isSome do
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
-  unless prepared.compact.get.isSome do throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
+  let some inventory := prepared.inventory.get | throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
-  Compose.compareAt scanned 2 (frame prepared.changed.get work.pair.before.ready)
+  Compose.compareAt scanned 2 (frame inventory prepared.changed.get work.pair.before.ready)
 
 /-- One lift checks both full schedules, including exports, the first
 machine transition and the entire suffix. The evidence, rather than

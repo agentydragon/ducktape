@@ -288,7 +288,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
     -- Even an unreachable suffix belongs to the submitted permutation.
     -- A terminal observation cannot waive scope or inventory checks.
-    if initial.get.isSome && compact.get.isSome && changed.get.isNone then
+    if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
         if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
           return .exchanged allowed ⟨.upToStop, saved.down.exported, .observation same⟩

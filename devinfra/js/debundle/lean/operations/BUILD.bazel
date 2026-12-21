@@ -411,6 +411,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_schedule_index",
+    testonly = False,
     srcs = ["Operations/Schedule/Index.lean"],
     module_system = True,
     deps = [":operations_schedule_frontier"],
@@ -2915,6 +2916,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_schedule",
+        ":operations_schedule_index",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
@@ -2955,6 +2957,7 @@ lean_library(
         ":operations_machine_scope_check",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
+        ":operations_schedule_prepare",
     ],
 )
 
@@ -5706,7 +5709,7 @@ lean_library(
     srcs = ["Operations/Machine/LiveBindings.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
+        ":operations_machine_frontier",
         ":operations_machine_literal_budget",
         ":operations_machine_region_exchange",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
@@ -6352,22 +6355,37 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_frontier",
+    testonly = False,
+    srcs = ["Operations/Machine/Frontier.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_prefix",
+        ":operations_scalar_key",
+        ":operations_schedule_index",
+    ],
+)
+
+lean_library(
     name = "operations_static_segment",
     testonly = False,
     srcs = ["Operations/StaticSegment.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
-        ":operations_scalar_key",
-        ":operations_schedule_frontier",
-        "//devinfra/js/debundle/lean:segment_order",
+        ":operations_machine_live_bindings",
+        ":operations_schedule_prepare",
     ],
 )
 
 lean_proof_test(
     name = "operations_static_segment_axioms_test",
     modules = ["Operations.StaticSegment"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineExchange.checkSegments?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
+        "EsmSplit.Approaches.Operations.MachineExchange.transfer",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
+    ],
     deps = [":operations_static_segment"],
 )
 

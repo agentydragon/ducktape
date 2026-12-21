@@ -2,6 +2,7 @@ module
 
 public import Operations.Arithmetic.Placement
 public import Operations.Machine.CallRow
+import Operations.Schedule.Prepare
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.RecordRotation
@@ -276,7 +277,7 @@ def inferRuns? (ps : List HostPromise) (s : State World.probe) (us vs : List Lin
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
   guard (unmatchedUnitIds us vs).isEmpty
-  let _ ← ExchangeScript.planFor us vs
+  let _ ← Schedule.inventory? us vs
   compareOrders? ps s us vs
 
 def compareFor? {worlds : World → Prop} (ps : List HostPromise)
