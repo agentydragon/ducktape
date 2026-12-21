@@ -1316,8 +1316,15 @@ now use [graphOutputParts](Operations/Graph/Output.lean). It prepares the checke
 program with the source paths and ordinals, preserves the parser metadata,
 and validates comment positions when the CLI supplies authored comments.
 Both paths use the final owner's renames to restore the reread names.
-Preparing these parts proves no fact about the files on disk. Each caller
-still checks the staged tree before promotion.
+Preparing these parts proves no fact about the files on disk.
+[`OutputLayout.stage`](Operations/Graph/Output.lean) runs the same
+decode and writer check before the CLI, scalar fixture or
+[held reader](Operations/Test/Fixtures/LiveThrowFixture.lean) can promote
+the tree. Full fixtures require site checks without stand-ins.
+`Realized.outputFrom` reinstalls the verified program, with equality to
+the decode of that very tree. Recheck `scalar_tree_test` for a redirected
+read, `corpus_exports_test` for both throws, and
+`live_throw_fixture_axioms_test` for the caller proof.
 
 **One decode for full selector publication.** Selector realization used to
 decode the staged files and account for import writes a second time.

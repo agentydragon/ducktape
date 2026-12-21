@@ -82,10 +82,8 @@ def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
 join other evidence on this exact tree and refuse promotion. -/
 def stage (p : Plan input log shape) (out work : System.FilePath)
     (verify : (tree : Readback) → GraphRealization.Checked input p.initial p.final tree → Except String α) :
-    IO (Except String α) := do
-  certifyOutput (← IO.ofExcept p.parts) out work fun tree => pure do
-    let ⟨physical⟩ ← GraphRealization.check input p.initial p.final tree
-    verify tree physical
+    IO (Except String α) :=
+  stageFull input p.initial p.final out work fun tree _ _ => verify tree
 
 theorem realized (p : Plan input log shape) {tree}
     (physical : GraphRealization.Checked input p.initial p.final tree) :
