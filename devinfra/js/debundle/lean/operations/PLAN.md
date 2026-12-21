@@ -35,6 +35,13 @@ member read across an independent allocation in both directions. Change
 the read to depend on that allocation and require refusal
 ([control](Operations/Reached/Test/FieldsTest.lean)).
 
+The [negated field test](Operations/Test/RecordPrefixTest.lean) follows
+this pattern. Extend [the expression proof](Operations/Machine/Projection.lean)
+for the new operator. [Declaration](Operations/Machine/Declaration.lean)
+supplies the result, threshold, reads and replay law. Check the bounded
+effect and the prefix against the same reached state in
+[EffectBridgeTest](Operations/Test/EffectBridgeTest.lean).
+
 Keep one owner for each decision. Switch a production caller and delete
 the displaced code in the same PR.
 
@@ -45,17 +52,22 @@ the displaced code in the same PR.
    positions in their submitted order. A single untrusted cursor covers
    them and the indexed insertion runs. Ordered moves need no script.
 2. **Row laws.** [`sharedRow?`](Operations/Machine/Prefix.lean) supplies
-   unconditional budgets to prefixes and [composition](Operations/Machine/Compose.lean).
+   unconditional budgets. [Statement](Operations/Machine/Statement.lean)
+   selects exact rows for [composition](Operations/Machine/Compose.lean),
+   completion and observation.
    Keep host assumptions, array permissions and certified lexical writers
    explicit. Resolve reads again after different writes. Share the prefix
    only with the [linked and first-tick checks](ALGORITHM.md#composition-of-exact-rows).
 3. **Move proofs.** [JointDecision.close](Operations/JointDecision.lean)
-   owns the closed intervals and the binding frontier. Exact, preview
+   owns the closed intervals. [StaticSegment](Operations/StaticSegment.lean)
+   checks both binding and region footprints with one dependency scan
+   per attempted proof. Exact, preview
    and fixed-budget consumers provide composition laws and a local pair
    proof. Keep that interface when extending the effect vocabulary.
    [Script replay](Operations/Machine/Exchange.lean) checks supplied
    positions and unresolved crossings, including the first refusal. [Rotations](Operations/RotationObservation.lean)
-   check both linked orders before applying a law to the displaced blocks.
+   lift the [local exchange](Operations/Host/LocalExchange.lean) and
+   [completion](Operations/Host/Completion.lean) proofs to observations.
    Keep distinct frame and alias proofs. Matching IDs alone cannot
    establish capture agreement.
 4. **Reporting.** [Schedule](Operations/Schedule.lean) saves the selected

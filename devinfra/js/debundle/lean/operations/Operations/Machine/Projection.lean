@@ -282,6 +282,7 @@ the operand's footprint. Clients transporting that footprint do not need
 to classify individual operators. -/
 inductive Unary : UnOp → Val → Val → Prop where
   | neg (n : Float) : Unary .neg (.num n) (.num (-n))
+  | not (b : Bool) : Unary .not (.bool b) (.bool (!b))
 
 /-- Retain the original operands and all-world operator equations for the
 audit; machine costs do not describe the evaluator's fuel. -/
@@ -399,6 +400,8 @@ def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List Stab
     unary := fun op p => do
       match which : op, hit : p.value with
       | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.neg n)⟩
+      | .not, .bool b =>
+        return ⟨.bool (!b), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.not b)⟩
       | _, _ => none
     binary := reachedBinary
     select := fun test _yes _no => do

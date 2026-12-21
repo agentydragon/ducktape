@@ -158,6 +158,13 @@ The later inversion stays untested.
 [closure guard](Operations/Reached/CallGuard.lean) audits. Neither
 transport proof should need a case for the new operator.
 
+**Extension gate.** [EffectBridgeTest](Operations/Test/EffectBridgeTest.lean)
+checks the value of `!copy.flag`, the alias cell it reads and bounded
+exchange in both directions. [RecordPrefixTest](Operations/Test/RecordPrefixTest.lean)
+requires the all-budget family across a fresh allocation alone and with
+another declaration. Moving the read before `copy` must fail and the
+machine must throw a ReferenceError.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
