@@ -2664,6 +2664,12 @@ alone cannot establish an overlap. Both a refused move and the saved
 exact failure of a preview carry the same evidence; reporting never
 runs the checker again.
 
+A unary projection preserves the operand’s read cells and increments
+its cost by two. [Expression evidence](Operations/Machine/Projection.lean)
+checks the value equation. The arithmetic and closure proofs transport
+that evidence to a state with the same cells without inspecting which
+unary operator was used.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

@@ -153,6 +153,11 @@ moves a read before a var initializer. Check the writer and reader on
 the refusal and again on an exact failure saved with a common throw.
 The later inversion stays untested.
 
+**Unary operands.** When extending unary results, recheck the
+[arithmetic frame](Operations/Arithmetic/Frame.lean) and
+[closure guard](Operations/Reached/CallGuard.lean) audits. Neither
+transport proof should need a case for the new operator.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
