@@ -119,6 +119,12 @@ family for a reversal followed by two independent allocations, then makes
 one array depend on the other. Check both orientations, the exchange
 report in `certified_startup_test` and `joint_decision_axioms_test`.
 
+**Exchange order.** `record_prefix_test` compares the indexed insertion
+runs with the reference word on all 24 orders of four mixed declarations,
+in both directions, with and without a prefix offset. Check the first
+refusal and the untested suffix in `certified_startup_test`. A plan is
+untrusted input to `JointDecision.replay`; final captures must still agree.
+
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
 on both sides. `machine_family_test` and `machine_literal_script_test`

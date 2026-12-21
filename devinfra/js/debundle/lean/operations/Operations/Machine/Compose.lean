@@ -280,12 +280,12 @@ def compareAt {ps : List HostPromise} {s : State World.probe} {us vs : List Link
   let some ⟨_,runs⟩ := MachinePrefix.compareBudgets? left right
     | do
       let why := "different machine thresholds or states after completed statements"
-      if let some [index] := (ExchangeScript.planFor l.done r.done).map (·.take 2) then
+      if let some index := (Schedule.inventory? l.done r.done).bind Schedule.Inventory.single? then
         if let some ⟨_, a, b, _, _⟩ := ExchangeScript.position? l.done index then
           throw { reason := s!"cannot exchange units {a.id} and {b.id}: {why}", units := [a.id,b.id],
                   exchange := some ⟨(a.id,b.id), Thunk.mk fun _ => do
-                    let steps ← ExchangeScript.scriptFor l.rest r.rest
-                    ExchangeScript.requestedPairs (l.rest.map (·.id)) steps⟩ }
+                    let steps ← Schedule.plan? l.rest r.rest
+                    ExchangeScript.requestedPairs (l.rest.map (·.id)) steps.toList⟩ }
       throw (why : ExactProjectedSwap.ExchangeRefusal)
   let ⟨rest⟩ ← frame l.done l.rest r.rest
   return ⟨used, ⟨by

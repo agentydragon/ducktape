@@ -86,7 +86,7 @@ def residualAt? (s : State World.probe) (d : Display) (n : Nat) (contract : Mach
   let laws := atBound s d n contract
   if let some supplied := positions then
     let rest := supplied.filterMap fun i => if i < completed then none else some (i-completed)
-    return ← (JointDecision.replay laws us vs rest).toOption
+    return ← (JointDecision.replay laws us vs (.ofList rest)).toOption
   let slots ← Schedule.inventory? us vs
   (JointDecision.close laws [] us vs slots).toOption
 

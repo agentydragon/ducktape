@@ -3,6 +3,7 @@ module
 import Operations.Machine.Compose
 import Operations.Startup.Transfer
 import Operations.Schedule
+import Operations.Schedule.Prepare
 import EsmSplit.CoreJS.ExchangeScript
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -206,6 +207,13 @@ public def main : IO Unit := do
         for (p,q) in [(program choices,program order),(program order,program choices)] do
           let pair ← IO.ofExcept (checkProbePair p q)
           let rows := OrderedMachine.scheduleRows pair
+          let left := rows.before.units
+          let right := rows.after.units
+          let some slots := Schedule.inventory? left right | throw (IO.userError "missing inventory")
+          let some expected := ExchangeScript.scriptFor left right | throw (IO.userError "missing reference word")
+          for base in [0,17] do
+            unless (slots.plan base).toList == expected.map (base + ·) do
+              throw (IO.userError s!"different crossing order at {ids}, offset {base}")
           let hit := Compose.inferRuns? [.ecmascript] pair.before.ready rows.before.units rows.after.units
           if hit.any (·.fst) then throw (IO.userError "unrelated promises restricted pure arithmetic")
           unless hit.isSome == safe do throw (IO.userError s!"wrong mixed permutation {ids}")

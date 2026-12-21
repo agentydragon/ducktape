@@ -11183,6 +11183,7 @@ executable_test(
     deps = [
         ":operations_machine_compose",
         ":operations_schedule",
+        ":operations_schedule_prepare",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
