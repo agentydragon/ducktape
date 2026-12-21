@@ -106,12 +106,35 @@ export function rpcRoute<M extends DescMethod>(
   };
 }
 
+/** Normalize fetch inputs without consuming the body before a route matches. */
+export function fixtureRequest(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): {
+  url: URL;
+  method: string;
+  dispatch: (route: RpcRoute, onUnanswered?: () => void) => Promise<Response> | undefined;
+} {
+  const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
+  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  return {
+    url,
+    method,
+    dispatch(route, onUnanswered) {
+      if (method !== "POST" || route.path !== url.pathname) return undefined;
+      return route.handle(new Request(input instanceof Request ? input : url, init), onUnanswered);
+    },
+  };
+}
+
 /** Serve only the methods named by this test. Raw transport and non-RPC requests can use a fallback. */
 export function rpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): typeof fetch {
   return async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
-    const route = routes.find(({ path }) => path === url.pathname);
-    if (route) return route.handle(new Request(input instanceof Request ? input : url, init));
+    const { url, dispatch } = fixtureRequest(input, init);
+    for (const route of routes) {
+      const response = dispatch(route);
+      if (response) return response;
+    }
     if (fallback) return fallback(input, init);
     throw new Error(`Unexpected request to ${url.pathname}`);
   };

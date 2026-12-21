@@ -1,4 +1,4 @@
-import type { RpcRoute } from "./connect_fetch";
+import { fixtureRequest, type RpcRoute } from "./connect_fetch";
 
 export { rpcRoute, UNANSWERED } from "./connect_fetch";
 
@@ -27,11 +27,7 @@ export const ledger: Ledger = { pending: [], violations: [] };
 (window as unknown as { __visualNetworkLedger__: Ledger }).__visualNetworkLedger__ = ledger;
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const url = new URL(
-    typeof input === "string" ? input : input instanceof Request ? input.url : input.href,
-    "http://harness"
-  );
-  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const { url, method, dispatch } = fixtureRequest(input, init);
   const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
   const key = `${method} ${url.pathname}${url.search}`;
   ledger.pending.push(key);
@@ -44,8 +40,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   try {
     for (const route of routes) {
       if (!Array.isArray(route)) {
-        if (method !== "POST" || route.path !== url.pathname) continue;
-        return await route.handle(new Request(input instanceof Request ? input : url, init), settle);
+        const response = dispatch(route, settle);
+        if (response) return await response;
+        continue;
       }
       const [routeMethod, pattern, answer] = route;
       const match = url.pathname.match(pattern);

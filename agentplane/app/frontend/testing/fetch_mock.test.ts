@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 import { AppService } from "../../app_service_pb";
+import { rpcFetch } from "./connect_fetch";
 import { ledger, routes, rpcRoute, UNANSWERED } from "./fetch_mock";
 
 afterEach(() => {
@@ -48,4 +49,18 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
   expect(ledger.pending).toEqual(["POST /other"]);
   other.resolve(new Response());
   await sibling;
+});
+
+it("matches only exact POST paths and leaves unmatched request bodies for fallback", async () => {
+  const route = { path: "/rpc", handle: async (request: Request) => new Response(await request.text()) };
+  const fetch = rpcFetch(
+    [route],
+    async (input, init) => new Response("fallback " + (await new Request(input, init).text()))
+  );
+  const request = new Request("http://test/rpc?query=1", { method: "POST", body: "matched" });
+  expect(await (await fetch(request)).text()).toBe("matched");
+  expect(await (await fetch("http://test/rpc", { method: "PUT", body: "put" })).text()).toBe("fallback put");
+  expect(await (await fetch(new Request("http://test/rpc/other", { method: "POST", body: "other" }))).text()).toBe(
+    "fallback other"
+  );
 });
