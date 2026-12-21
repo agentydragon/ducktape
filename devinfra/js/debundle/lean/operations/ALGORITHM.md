@@ -2407,7 +2407,14 @@ preserves the earlier state through construction.
 [Schedule](Operations/Schedule.lean) shares the checked empty-schedule and
 entry-export boundary across exact exchange, dense placement and preview.
 An exact refusal retains its diagnostic. A failed boundary rules out the
-rotation and insertion proofs that depend on it. For a rotation,
+rotation and insertion proofs that depend on it. `checkUnder` tries an
+insertion once on the prepared rows. Its fallback reuses the same
+[`checkedLift`](Operations/Machine/Schedule.lean): a changed initial state
+already prevents that proof, and a successful insertion with a lift
+already returned. The [literal script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
+checks the saved refusal and the weaker script-only route.
+
+For a rotation,
 [onRows?](Operations/RotationObservation.lean) validates both proposed row
 lists, including captured scopes. A call or a block can then cross successive
 declarations with the same `rotate?` induction. Each step must supply the
