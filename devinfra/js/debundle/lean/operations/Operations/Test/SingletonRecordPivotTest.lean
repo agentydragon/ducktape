@@ -27,9 +27,9 @@ public def main : IO Unit := do
   let p := program [init, read, obj]
   let q := program [init, obj, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict none plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
-  unless verdict.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
+  unless plan.strength == .allOutcomes && (plan.checkedFor? pair).isSome do
     throw (IO.userError "changed the allocation placement guarantee")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "box" 12
@@ -50,7 +50,7 @@ public def main : IO Unit := do
   -- Two fields use the same composition as one.
   let longer := (2,Stmt.decl .const "box" (.obj [.init (.str "tag") (.num 1), .init (.str "extra") (.num 2)]))
   let other ← IO.ofExcept (checkProbePair (program [init,read,longer]) (program [init,longer,read]))
-  let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] other true)
+  let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] other true)
     | throw (IO.userError "missing proof for two fields")
   checkBox p World.probe []
   checkBox q World.probe []

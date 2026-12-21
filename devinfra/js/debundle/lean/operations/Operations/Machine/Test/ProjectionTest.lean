@@ -33,13 +33,13 @@ private def promised : IO Unit := do
   for (source, candidate) in [(p, q), (q, p)] do
     let links ← IO.ofExcept (checkProbePair source candidate)
     let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] links true)
-    let .behavioral .allOutcomes holds (.conditional _ work steps) := checked.proof
+    let .behavioral (.conditional _ work steps) := checked.proof
       | throw (IO.userError "missing admitted-world schedule")
     let layout : CheckedSchedule [.ecmascript] source candidate := ⟨links, checked.proof⟩
     let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost the admitted schedule")
-    let bounded : CheckedSchedule [.ecmascript] source candidate :=
-      ⟨links, .behavioral .allOutcomes holds (.script work steps)⟩
-    if bounded.checkedFor?.isSome then throw (IO.userError "treated a script as an all-fuel proof")
+    let bounded : MachineRoute source candidate := .script work steps
+    if (bounded.checkedFor? [.ecmascript] links).isSome then
+      throw (IO.userError "treated a script as an all-fuel proof")
     let .script .. := layout.machineRoute | throw (IO.userError "unconditional route used a promise")
     let l := links.before.forWorld w []
     let r := links.after.forWorld w []
@@ -245,7 +245,7 @@ private def unchanged : IO Unit := do
       [("result", localName)]⟩]⟩
     let link ← IO.ofExcept (checkLink p)
     let layout : CheckedSchedule [] p p :=
-      ⟨⟨link, link⟩, .behavioral .allOutcomes (.initial rfl) (.initial rfl)⟩
+      ⟨⟨link, link⟩, .initial rfl⟩
     unless layout.checkedFor?.isSome == (localName == "marker") do
       throw (IO.userError "unchanged schedule skipped export resolution")
     unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
@@ -259,7 +259,7 @@ private def closure (kind : DeclKind) : IO Unit := do
   for (source, candidate) in [(p, q), (q, p)] do
     let pair ← IO.ofExcept (checkProbePair source candidate)
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+    let .behavioral (.machine _) := checked.proof
       | throw (IO.userError "missing unconditional closure exchange")
     let layout : CheckedSchedule [] source candidate := ⟨pair, checked.proof⟩
     unless layout.checkedFor?.isSome do throw (IO.userError "missing closure family")

@@ -36,11 +36,8 @@ theorem PreviewProof.agreement {worlds p q level} (proof : PreviewProof worlds p
 def CheckedSchedule.preview? {ps p q} (layout : CheckedSchedule ps p q) :
     Option (PreviewProof (HostPromise.Worlds ps) p q layout.proof.strength) := do
   match found : layout.proof with
-  | .behavioral _ (.observation same) _ =>
+  | .behavioral (.observation _ same ..) =>
     return .observation (by rw [found]; exact same)
-  -- A script only supplies positions for bounded replay. An observation
-  -- must have been checked and saved when the layout was accepted.
-  | .behavioral _ _ (.script ..) => none
   | _ =>
     let ⟨saved⟩ ← layout.checkedFor?
     return .family saved

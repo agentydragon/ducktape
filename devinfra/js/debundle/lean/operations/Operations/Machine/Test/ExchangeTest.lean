@@ -516,7 +516,7 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
-    let .behavioral .allOutcomes _ (.machine proof) := next.layout.proof
+    let .behavioral (.machine proof) := next.layout.proof
       | throw (IO.userError "lost the all-budget literal exchange after suspension")
     for fuel in [0, 1, 2, 3] do
       have _same := proof.before world [] fuel

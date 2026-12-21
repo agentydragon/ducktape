@@ -217,7 +217,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, link := original, proof := .behavioral .allOutcomes (.initial rfl) (.initial rfl)
+           layout := { installed, link := original, proof := .initial rfl
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
@@ -1486,7 +1486,7 @@ theorem GraphState.orderedLinks (state : GraphState)
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
   cases h : state.layout.proof with
   | ordered saved => exact saved.links
-  | certified | behavioral => simp [h] at ordered
+  | certified | initial | behavioral => simp [h] at ordered
 
 /-- The ordered tag on a successful graph operation certifies the original
 installed graph and the actual resulting layout, including template setup.

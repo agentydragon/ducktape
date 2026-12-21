@@ -18,7 +18,7 @@ private def check (mixed : Bool) : IO Unit := do
   let p := program (seed :: reads ++ [pivot])
   let q := program (seed :: pivot :: reads)
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ result none plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing actual exchange")
   unless mixed do
     let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
@@ -28,7 +28,7 @@ private def check (mixed : Bool) : IO Unit := do
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  unless result.strength == .allOutcomes && (plan.checkedFor? pair).isSome &&
+  unless plan.strength == .allOutcomes && (plan.checkedFor? pair).isSome &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then

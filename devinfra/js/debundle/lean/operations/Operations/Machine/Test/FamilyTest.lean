@@ -148,7 +148,7 @@ private def checkPlacement : IO Unit := do
     | throw (IO.userError "accepted a cut before the displaced units")
   if (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted a spread without native iteration")
-  let .exchanged _ _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
+  let .exchanged _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
     | throw (IO.userError "missing exact spread proof")
   let transfer := fun steps => MachineRoute.before? [.nativeArrayIteration] dense.before dense.after 0
     (some (.script work (.supplied steps)))
@@ -292,7 +292,7 @@ private def checkPlanBoundary : IO Unit := do
   unless refused.scheduleFailure.bind (·.bindingConflict) == some ⟨0,1,.writeRead⟩ do
     throw (IO.userError s!"missing binding conflict: {refused.reason}")
   let both ← IO.ofExcept (checkProbePair (prog [a,b,t,c,d]) (prog [b,a,t,d,c]))
-  let .exchanged _ _ (some refusal) _ ← IO.ofExcept (checkLinkedMove [] both true)
+  let .exchanged _ (some refusal) _ ← IO.ofExcept (checkLinkedMove [] both true)
     | throw (IO.userError "expected an observable throw with an exact refusal")
   unless refusal.get.bindingConflict == some ⟨0,1,.writeRead⟩ do
     throw (IO.userError s!"lost binding conflict on preview: {refusal.get.reason}")

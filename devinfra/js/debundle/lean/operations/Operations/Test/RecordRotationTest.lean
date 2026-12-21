@@ -110,7 +110,7 @@ public def main : IO Unit := do
     let stripped := (scheduleBefore? [.ecmascript] l r 4 (some layout) .empty).isSome
     let bounded := (checkBeforeJobs admitted l r 4 (some layout)).isOk
     let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
-    let .behavioral .allOutcomes _ (.conditional family _ steps) := layout.proof
+    let .behavioral (.conditional family _ steps) := layout.proof
       | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
     have _all (n : Nat) := family.before w admitted [] n
     let steps := steps.materialize
@@ -142,7 +142,9 @@ public def main : IO Unit := do
   for (p,q) in [(a,b),(b,a)] do
     let linked ← IO.ofExcept (checkProbePair p q)
     let move ← IO.ofExcept (checkLinkedMove [.ecmascript] linked true)
-    let .behavioral .allOutcomes (.machine proof) _ := move.proof
+    let .behavioral plan := move.proof
+      | throw (IO.userError "missing exchange")
+    let .machine proof := plan.evidence
       | throw (IO.userError "mixed field permutation missed the machine proof")
     have _ := proof.before w admitted [] 0
   refused original (split "spacing") "accepted a redirected import with the same read syntax"

@@ -17,7 +17,7 @@ public def main : IO Unit := do
   let ctor := Func.mk name .classCtor false [] []
   let cls := (2, Stmt.decl .let_ "Box" (.cls name false ctor [.field true (.str "tag") (.num 1)]))
   let pair ← IO.ofExcept (checkProbePair (program [seed,read,cls]) (program [seed,cls,read]))
-  let .exchanged _ result none plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "Box" 10
@@ -30,14 +30,14 @@ public def main : IO Unit := do
   let longer := (2,Stmt.decl .let_ "Box" (.cls name false ctor
     [.field true (.str "tag") (.num 1), .field true (.str "extra") (.num 2)]))
   let outside ← IO.ofExcept (checkProbePair (program [seed,read,longer]) (program [seed,longer,read]))
-  let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] outside true)
+  let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] outside true)
     | throw (IO.userError "missing two-field class proof")
   unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do
     throw (IO.userError "bare class pair lost its proof")
   for route in [some (.script work (.supplied none)), some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")
-  unless result.strength == .allOutcomes && steps == some [1] && (plan.checkedFor? pair).isSome do
+  unless plan.strength == .allOutcomes && steps == some [1] && (plan.checkedFor? pair).isSome do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do

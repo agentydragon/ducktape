@@ -19,7 +19,7 @@ private def fourReads : IO Unit := do
   let source := fun u => prog [seed,first,pad,third,u,token]
   let candidate := fun u => prog [seed,token,first,pad,third,u]
   let pair ← IO.ofExcept (checkProbePair (source last) (candidate last))
-  let .exchanged _ _ none (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "four reads did not retain the seed proof and the first refusal")
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
@@ -48,7 +48,7 @@ private def mixed : IO Unit := do
     let after := fun x => prog [seed,token,read x,marker]
     for (p,q) in [(before "seed",after "seed"),(after "seed",before "seed")] do
       let pair ← IO.ofExcept (checkProbePair p q)
-      let .exchanged _ verdict none (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
+      let .exchanged _ none verdict@(.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
         | throw (IO.userError "missing mixed composition")
       checkPivotExport machine "token" (4+3*count)
       unless verdict.strength == .allOutcomes do throw (IO.userError "mixed move requires full proof")
@@ -70,13 +70,13 @@ public def main : IO Unit := do
   let p := prog [a,b,c,d,r]
   let q := prog [a,r,b,c,d]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict none plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing exact comparison")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  unless steps == some [3,2,1] && verdict.strength == .allOutcomes &&
+  unless steps == some [3,2,1] && plan.strength == .allOutcomes &&
       (plan.checkedFor? pair).isSome do throw (IO.userError "missing complete proof")
   let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (before (some (.script work steps))).isSome && (before none).isSome &&

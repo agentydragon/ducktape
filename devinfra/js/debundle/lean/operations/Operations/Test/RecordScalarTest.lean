@@ -39,7 +39,7 @@ public def main : IO Unit := do
     unless steps == some [0] do
       throw (IO.userError "unexpected record exchange position")
     let published ← IO.ofExcept (checkLinkedMove [] pair true)
-    let .behavioral .allOutcomes _ (.machine _) := published.proof
+    let .behavioral (.machine _) := published.proof
       | throw (IO.userError "changed the unconditional record route")
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
