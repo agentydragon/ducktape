@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -406,6 +408,47 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	if response.Code != http.StatusOK || len(service.authorization) != 1 || service.authorization[0] != "Bearer connection-token" ||
 		len(service.clientIdentity) != 1 || service.clientIdentity[0] != peertls.AppURI {
 		t.Fatalf("Connection facade status=%d authorization=%v peer=%v body=%s", response.Code, service.authorization, service.clientIdentity, response.Body.String())
+	}
+	client := connectTestServer(t, upstream, "connection-token")
+	list := connect.NewClient[connectionpb.ListConnectionsRequest, connectionpb.ListConnectionsResponse](client.Client(), client.URL+connectionpb.ConnectionService_ListConnections_FullMethodName)
+	req := connect.NewRequest(&connectionpb.ListConnectionsRequest{})
+	req.Header().Set("Authorization", "Bearer browser-token")
+	req.Header().Set("Cookie", "session=browser-cookie")
+	if _, err := list.CallUnary(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func connectTestServer(t *testing.T, upstream streamhttp.Upstream, bearer string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := upstream.ForwardHTTP(w, r, r.Context(), strings.TrimPrefix(r.URL.Path, "/"), bearer); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestDispatcherConnectStream(t *testing.T) {
+	backend := grpc.NewServer()
+	dispatcherpb.RegisterSessionDispatcherServer(backend, &generatedMetadataDispatcherService{})
+	upstream := appFacadesForTest(t, grpcserver.Serve(t, backend), &appconfig.Settings{}).DispatcherHTTP
+	server := connectTestServer(t, upstream, "")
+	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if !stream.Receive() || stream.Msg().GetDispatch().GetCommandId() != "streamed-command" {
+		t.Fatalf("missing dispatch: %v", stream.Err())
+	}
+	if stream.Receive() || stream.Err() != nil {
+		t.Fatalf("unexpected stream end: %v", stream.Err())
+	}
+	if stream.ResponseHeader().Get("X-Backend-Header") != "" || stream.ResponseTrailer().Get("X-Backend-Trailer") != "" {
+		t.Fatal("forwarded private metadata")
 	}
 }
 

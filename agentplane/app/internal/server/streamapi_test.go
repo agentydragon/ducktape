@@ -311,10 +311,10 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
-	upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, _ context.Context, path, _ string) error {
-		t.Fatalf("unexpected forwarding to %s", path)
-		return nil
-	}}
+	upstream, err := newFacade(t.Context(), "127.0.0.1:1", time.Second, facade.HandlerOptions{}, gateway{&environmentpb.EnvironmentService_ServiceDesc, environmentpb.RegisterEnvironmentServiceHandler})
+	if err != nil {
+		t.Fatal(err)
+	}
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstream})
 	handler := server.Handler(authentication.Auth)
 	for _, test := range []struct {
@@ -325,7 +325,7 @@ func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 		{http.MethodGet, "/upstream/history/internal", http.StatusNotFound},
 		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
 		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
-		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_GetVolume_FullMethodName, http.StatusNotFound},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_WakeEnvironment_FullMethodName, http.StatusNotFound},
 		{http.MethodGet, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusNotFound},
 		// A valid bearer token can watch Environments, but volume management requires a browser session.
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusForbidden},

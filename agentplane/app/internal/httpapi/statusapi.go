@@ -32,6 +32,8 @@ func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) error {
 	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), mux, h); err != nil {
 		return err
 	}
+	RegisterUnary(server, apppb.AppService_GetSystemStatus_FullMethodName, h.GetSystemStatus, false)
+	RegisterUnary(server, apppb.AppService_GetJournalStats_FullMethodName, h.GetJournalStats, false)
 	server.RegisterRawRoute("GET /upstream/app/v1/system/status", http.StripPrefix("/upstream/app", mux), false)
 	server.RegisterRawRoute("GET /upstream/app/v1/system/journal-stats", http.StripPrefix("/upstream/app", mux), false)
 	return nil

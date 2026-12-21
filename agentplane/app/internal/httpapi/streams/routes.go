@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -78,20 +79,29 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		server.RegisterRawRoute(method+" /upstream/actions/{path...}", actions, true)
 		server.RegisterRawRoute(method+" /upstream/connections/{path...}", connections, true)
 	}
-	// Keep the shared v1 route filter intact. Only these Connect procedures accept browser POSTs.
-	for _, procedure := range []string{
-		environmentpb.EnvironmentService_ListVolumes_FullMethodName,
-		environmentpb.EnvironmentService_CreateVolume_FullMethodName,
-		environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
+	// Install exact, operator-only POST routes from the same descriptors as the proxy.
+	// Dispatcher already has an operator-only POST wildcard.
+	for _, route := range []struct {
+		prefix   string
+		upstream Upstream
+		serve    func(http.ResponseWriter, *http.Request, Upstream)
+	}{
+		{"environments", dependencies.EnvironmentHTTP, routes.appSVIDFacade},
+		{"actions", dependencies.ActionHTTP, routes.operatorFacade},
+		{"connections", dependencies.ConnectionHTTP, routes.operatorFacade},
+		{"policy", dependencies.PolicyHTTP, routes.appSVIDFacade},
+		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade},
+		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade},
+		{"history", dependencies.HistoryHTTP, routes.historyFacade},
 	} {
-		server.RegisterRawRoute("POST /upstream/environments"+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-			if dependencies.EnvironmentHTTP == nil {
-				httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment Service is not configured")
-				return
+		if facade, ok := route.upstream.(interface{ ConnectProcedures() []string }); ok {
+			for _, procedure := range facade.ConnectProcedures() {
+				server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+					request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
+					route.serve(w, request, route.upstream)
+				}), true)
 			}
-			request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
-			routes.appSVIDFacade(w, request, dependencies.EnvironmentHTTP)
-		}), true)
+		}
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
@@ -236,7 +246,7 @@ func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Req
 
 func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
-	if request.Method == http.MethodPost && strings.HasSuffix(path, "/entities") {
+	if request.Method == http.MethodPost && (strings.HasSuffix(path, "/entities") || "/"+path == historypb.HistoryService_ReadThreadEntities_FullMethodName) {
 		if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
 			// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
 			// identifiers safe in an HTTP header.

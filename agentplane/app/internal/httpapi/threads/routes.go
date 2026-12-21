@@ -25,6 +25,15 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 		return fmt.Errorf("register generated Thread Metadata gateway: %w", err)
 	}
 	gateway := http.StripPrefix("/upstream/app", mux)
+	httpapi.RegisterUnary(server, apppb.AppService_GetThreadMetadata_FullMethodName, h.GetThreadMetadata, false)
+	httpapi.RegisterUnary(server, apppb.AppService_RenameThread_FullMethodName, h.RenameThread, false)
+	httpapi.RegisterUnary(server, apppb.AppService_ListThreadMetadata_FullMethodName, h.ListThreadMetadata, false)
+	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
+	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
+	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads", gateway, false)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}", gateway, false)
 	server.RegisterRawRoute("PATCH /upstream/app/v1/threads/{thread_id}", gateway, false)
@@ -42,9 +51,7 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	// grpc-gateway's in-process registration supports unary calls only. Forward the same typed
 	// watch through its standard stream encoder, without a local gRPC listener or transport.
 	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.watchHandler(mux), false)
-	const list = apppb.AppService_ListThreadMetadata_FullMethodName
 	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
-	server.RegisterRawRoute("POST /upstream/app"+list, httpapi.ConnectUnary(list, h.ListThreadMetadata), false)
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 	return nil
 }

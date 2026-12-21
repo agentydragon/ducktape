@@ -3,8 +3,17 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -37,53 +46,53 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		serviceURL    string
 		timeout       time.Duration
 		options       facade.HandlerOptions
-		registrations []facade.Registration
+		registrations []gateway
 	}{
 		{
 			name: "Action Service", upstream: &streams.ActionHTTP, serviceURL: s.GetActionFederation().GetServiceUrl(),
 			timeout: 10 * time.Second,
 			options: facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetActionsTls())},
-			registrations: []facade.Registration{
-				actionpb.RegisterActionServiceHandlerFromEndpoint,
-				operator_action_servicepb.RegisterOperatorActionServiceHandlerFromEndpoint,
-				web_push_servicepb.RegisterWebPushServiceHandlerFromEndpoint,
+			registrations: []gateway{
+				{&actionpb.ActionService_ServiceDesc, actionpb.RegisterActionServiceHandler},
+				{&operator_action_servicepb.OperatorActionService_ServiceDesc, operator_action_servicepb.RegisterOperatorActionServiceHandler},
+				{&web_push_servicepb.WebPushService_ServiceDesc, web_push_servicepb.RegisterWebPushServiceHandler},
 			},
 		},
 		{
 			name: "Connection Service", upstream: &streams.ConnectionHTTP, serviceURL: s.GetConnectionServiceUrl(),
 			timeout:       10 * time.Second,
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetConnectionServiceTls())},
-			registrations: []facade.Registration{connection_servicepb.RegisterConnectionServiceHandlerFromEndpoint},
+			registrations: []gateway{{&connection_servicepb.ConnectionService_ServiceDesc, connection_servicepb.RegisterConnectionServiceHandler}},
 		},
 		{
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
 			timeout:       c.SessionDispatcherRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls())},
-			registrations: []facade.Registration{withConnect(registerDispatcher)},
+			registrations: []gateway{{&dispatcherpb.SessionDispatcher_ServiceDesc, dispatcherpb.RegisterSessionDispatcherHandler}},
 		},
 		{
 			name: "Environment Service", upstream: &streams.EnvironmentHTTP, target: env.GetTarget(),
 			timeout:       c.EnvironmentServiceRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(env.GetTls())},
-			registrations: []facade.Registration{withConnect(registerEnvironments)},
+			registrations: []gateway{{&environmentpb.EnvironmentService_ServiceDesc, environmentpb.RegisterEnvironmentServiceHandler}},
 		},
 		{
 			name: "Policy Service", upstream: &streams.PolicyHTTP, target: s.GetPolicyServiceTarget(),
 			timeout:       10 * time.Second,
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetPolicyServiceTls())},
-			registrations: []facade.Registration{policypb.RegisterPolicyServiceHandlerFromEndpoint},
+			registrations: []gateway{{&policypb.PolicyService_ServiceDesc, policypb.RegisterPolicyServiceHandler}},
 		},
 		{
 			name: "History Service", upstream: &streams.HistoryHTTP, target: s.GetHistoryServiceTarget(),
 			timeout:       c.HistoryServiceRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetHistoryServiceTls())},
-			registrations: []facade.Registration{historypb.RegisterHistoryServiceHandlerFromEndpoint},
+			registrations: []gateway{{&historypb.HistoryService_ServiceDesc, historypb.RegisterHistoryServiceHandler}},
 		},
 		{
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),
 			timeout:       c.EgressAdminRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetEgressAdminTls())},
-			registrations: []facade.Registration{egress_adminpb.RegisterEgressAdminHandlerFromEndpoint},
+			registrations: []gateway{{&egress_adminpb.EgressAdmin_ServiceDesc, egress_adminpb.RegisterEgressAdminHandler}},
 		},
 	} {
 		target := service.target
@@ -94,61 +103,125 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 				return fmt.Errorf("configure %s gRPC client: %w", service.name, err)
 			}
 		}
-		handler, err := facade.NewHandlerWithOptions(ctx, target, service.timeout, service.options, service.registrations...)
+		handler, err := newFacade(ctx, target, service.timeout, service.options, service.registrations...)
 		if err != nil {
 			return fmt.Errorf("configure generated %s HTTP facade: %w", service.name, err)
 		}
-		*service.upstream = upstreamproxy.NewHandlerUpstream(handler)
+		*service.upstream = handler
 	}
 	if peer := s.GetThreadService(); peer != nil {
-		handler, err := facade.NewHandlerWithOptions(ctx, peer.GetTarget(), 20*time.Second, facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(peer.GetTls())}, threadspb.RegisterThreadServiceHandlerFromEndpoint)
+		handler, err := newFacade(ctx, peer.GetTarget(), 20*time.Second, facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(peer.GetTls())}, gateway{&threadspb.ThreadService_ServiceDesc, threadspb.RegisterThreadServiceHandler})
 		if err != nil {
 			return fmt.Errorf("configure Threads facade: %w", err)
 		}
-		streams.ThreadsHTTP = upstreamproxy.NewHandlerUpstream(handler)
+		streams.ThreadsHTTP = handler
 	}
 	return nil
 }
 
-// Share the gateway's App SVID, unary deadline and connection between both browser transports.
-func withConnect(register func(context.Context, *runtime.ServeMux, grpc.ClientConnInterface) error) facade.Registration {
-	return func(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
-		conn, err := grpc.NewClient(target, opts...)
+type gateway struct {
+	service  *grpc.ServiceDesc
+	register func(context.Context, *runtime.ServeMux, *grpc.ClientConn) error
+}
+
+type browserFacade struct {
+	*upstreamproxy.HandlerUpstream
+	procedures []string
+}
+
+func (f *browserFacade) ConnectProcedures() []string { return f.procedures }
+
+// The gateway and Connect handlers share the App SVID, deadlines and backend connection.
+func newFacade(ctx context.Context, target string, timeout time.Duration, options facade.HandlerOptions, services ...gateway) (*browserFacade, error) {
+	f := &browserFacade{}
+	var registrations []facade.Registration
+	for _, service := range services {
+		registrations = append(registrations, func(ctx context.Context, mux *runtime.ServeMux, target string, opts []grpc.DialOption) error {
+			conn, err := grpc.NewClient(target, opts...)
+			if err != nil {
+				return err
+			}
+			context.AfterFunc(ctx, func() { _ = conn.Close() })
+			if err := service.register(ctx, mux, conn); err != nil {
+				return err
+			}
+			desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.service.ServiceName))
+			if err != nil {
+				return err
+			}
+			methods := desc.(protoreflect.ServiceDescriptor).Methods()
+			for i := 0; i < methods.Len(); i++ {
+				method := methods.Get(i)
+				// Native-only RPCs (including host control streams) must never be browser routes.
+				if !proto.HasExtension(method.Options(), annotations.E_Http) {
+					continue
+				}
+				if method.IsStreamingClient() {
+					return fmt.Errorf("unsupported client stream %s", method.FullName())
+				}
+				procedure := "/" + service.service.ServiceName + "/" + string(method.Name())
+				handler := connectProxy(conn, procedure, method)
+				if err := mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) { handler.ServeHTTP(w, r) }); err != nil {
+					return err
+				}
+				f.procedures = append(f.procedures, procedure)
+			}
+			return nil
+		})
+	}
+	handler, err := facade.NewHandlerWithOptions(ctx, target, timeout, options, registrations...)
+	if err != nil {
+		return nil, err
+	}
+	f.HandlerUpstream = upstreamproxy.NewHandlerUpstream(handler)
+	return f, nil
+}
+
+// HandlerUpstream strips browser credentials and sets only the exchanged operator bearer.
+func backendContext(ctx context.Context, headers http.Header) context.Context {
+	if auth := headers.Get("Authorization"); auth != "" {
+		return metadata.AppendToOutgoingContext(ctx, "authorization", auth)
+	}
+	return ctx
+}
+
+func connectProxy(conn grpc.ClientConnInterface, procedure string, method protoreflect.MethodDescriptor) http.Handler {
+	options := []connect.HandlerOption{connect.WithSchema(method), connect.WithRequireConnectProtocolHeader(), connect.WithRequestInitializer(func(_ connect.Spec, msg any) error {
+		*msg.(*dynamicpb.Message) = *dynamicpb.NewMessage(method.Input())
+		return nil
+	})}
+	if !method.IsStreamingServer() {
+		return connect.NewUnaryHandler(procedure, func(ctx context.Context, req *connect.Request[dynamicpb.Message]) (*connect.Response[dynamicpb.Message], error) {
+			out := dynamicpb.NewMessage(method.Output())
+			if err := conn.Invoke(backendContext(ctx, req.Header()), procedure, req.Msg, out); err != nil {
+				return nil, httpapi.ConnectError(err)
+			}
+			return connect.NewResponse(out), nil
+		}, options...)
+	}
+	return connect.NewServerStreamHandler(procedure, func(ctx context.Context, req *connect.Request[dynamicpb.Message], stream *connect.ServerStream[dynamicpb.Message]) error {
+		ctx, cancel := context.WithCancel(backendContext(ctx, req.Header()))
+		defer cancel()
+		upstream, err := conn.NewStream(ctx, &grpc.StreamDesc{StreamName: string(method.Name()), ServerStreams: true}, procedure)
 		if err != nil {
-			return err
+			return httpapi.ConnectError(err)
 		}
-		context.AfterFunc(ctx, func() { _ = conn.Close() })
-		return register(ctx, mux, conn)
-	}
-}
-
-func registerDispatcher(ctx context.Context, mux *runtime.ServeMux, conn grpc.ClientConnInterface) error {
-	client := dispatcherpb.NewSessionDispatcherClient(conn)
-	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(ctx, mux, client); err != nil {
-		return err
-	}
-	return registerUnary(mux, dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName, client.ListSessionDispatches)
-}
-
-func registerEnvironments(ctx context.Context, mux *runtime.ServeMux, conn grpc.ClientConnInterface) error {
-	client := environmentpb.NewEnvironmentServiceClient(conn)
-	if err := environmentpb.RegisterEnvironmentServiceHandlerClient(ctx, mux, client); err != nil {
-		return err
-	}
-	if err := registerUnary(mux, environmentpb.EnvironmentService_ListVolumes_FullMethodName, client.ListVolumes); err != nil {
-		return err
-	}
-	if err := registerUnary(mux, environmentpb.EnvironmentService_CreateVolume_FullMethodName, client.CreateVolume); err != nil {
-		return err
-	}
-	return registerUnary(mux, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, client.DeleteVolume)
-}
-
-func registerUnary[Req, Res any](mux *runtime.ServeMux, procedure string, call func(context.Context, *Req, ...grpc.CallOption) (*Res, error)) error {
-	handler := httpapi.ConnectUnary(procedure, func(ctx context.Context, req *Req) (*Res, error) {
-		return call(ctx, req)
-	})
-	return mux.HandlePath(http.MethodPost, procedure, func(w http.ResponseWriter, r *http.Request, _ map[string]string) {
-		handler.ServeHTTP(w, r)
-	})
+		if err := upstream.SendMsg(req.Msg); err != nil && err != io.EOF {
+			return httpapi.ConnectError(err)
+		}
+		if err := upstream.CloseSend(); err != nil {
+			return httpapi.ConnectError(err)
+		}
+		for {
+			out := dynamicpb.NewMessage(method.Output())
+			if err := upstream.RecvMsg(out); err == io.EOF {
+				return nil
+			} else if err != nil {
+				return httpapi.ConnectError(err)
+			}
+			if err := stream.Send(out); err != nil {
+				return err
+			}
+		}
+	}, options...)
 }

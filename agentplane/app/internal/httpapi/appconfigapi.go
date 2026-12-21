@@ -48,6 +48,10 @@ func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) error {
 		return err
 	}
 	const prefix = "/upstream/app-config"
+	RegisterUnary(server, apppb.AppService_ListModels_FullMethodName, h.ListModels, false)
+	RegisterUnary(server, apppb.AppService_ListSandboxPresets_FullMethodName, h.ListSandboxPresets, false)
+	RegisterUnary(server, apppb.AppService_GetFrontendConfig_FullMethodName, h.GetFrontendConfig, false)
+	RegisterUnary(server, apppb.AppService_GetSandboxForm_FullMethodName, h.GetSandboxForm, false)
 	server.RegisterRawRoute("GET "+prefix+"/v1/models", http.StripPrefix(prefix, gateway), false)
 	server.RegisterRawRoute("GET "+prefix+"/v1/presets", http.StripPrefix(prefix, gateway), false)
 	server.RegisterRawRoute("GET "+prefix+"/v1/frontend-config", http.StripPrefix(prefix, gateway), false)

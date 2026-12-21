@@ -31,13 +31,17 @@ func ConnectError(err error) error {
 	return connect.NewError(connect.Code(st.Code()), errors.New(st.Message()))
 }
 
-// ConnectUnary adapts a typed RPC to the browser's Connect protocol.
-func ConnectUnary[Req, Res any](procedure string, call func(context.Context, *Req) (*Res, error)) http.Handler {
-	return connect.NewUnaryHandler(procedure, func(ctx context.Context, request *connect.Request[Req]) (*connect.Response[Res], error) {
+// RegisterUnary adapts a typed RPC to the browser's Connect protocol.
+func RegisterUnary[Req, Res any](server RouteRegistrar, procedure string, call func(context.Context, *Req) (*Res, error), operatorOnly bool) {
+	handler := connect.NewUnaryHandler(procedure, func(ctx context.Context, request *connect.Request[Req]) (*connect.Response[Res], error) {
 		response, err := call(ctx, request.Msg)
 		if err != nil {
 			return nil, ConnectError(err)
 		}
 		return connect.NewResponse(response), nil
 	}, connect.WithRequireConnectProtocolHeader())
+	server.RegisterRawRoute("POST /upstream/app"+procedure, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		handler.ServeHTTP(w, r)
+	}), operatorOnly)
 }
