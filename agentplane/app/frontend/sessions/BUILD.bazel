@@ -116,11 +116,12 @@ ts_library(
     srcs = ["dispatch_watch.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":client",
         ":local_commands",
-        "//agentplane/app/frontend/transport:client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -128,6 +129,7 @@ agentplane_vitest_test(
     name = "dispatch_watch_test",
     srcs = ["dispatch_watch.test.ts"],
     deps = [
+        ":client",
         ":dispatch_watch",
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
@@ -143,10 +145,8 @@ ts_library(
     srcs = ["command_notice_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":facade_body",
-        "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:app_service_client",
     ],
 )
 
@@ -228,9 +228,10 @@ ts_library(
     deps = [
         ":client",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -366,11 +367,9 @@ ts_library(
     srcs = ["draft_presence.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:listeners",
     ],
 )
@@ -385,10 +384,10 @@ ts_library(
         ":draft_presence",
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:listeners",
         "//agentplane/proto:command_pb",
     ],
@@ -399,7 +398,9 @@ agentplane_vitest_test(
     srcs = ["composer_draft_retirement.test.ts"],
     deps = [
         ":composer_drafts",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 
@@ -557,6 +558,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
         "//agentplane/app/frontend/sessions/testing:state",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:thread_metadata",
         "//agentplane/app/frontend/testing:topbar",
@@ -691,9 +693,10 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sessions/testing:state",
+        "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:thread_metadata",
-        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//util/frontend:react_test_utils",
     ],
@@ -777,6 +780,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/sessions/testing:entity",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/proto:event_pb",
         "//util/frontend:deferred_test_utils",
@@ -848,10 +852,13 @@ agentplane_vitest_test(
     deps = [
         ":client",
         ":thread_title",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sessions/testing:state",
+        "//agentplane/app/frontend/testing:connect_proto",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -1080,6 +1087,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/shell:sidebar",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:thread_metadata",
         "//agentplane/app/frontend/testing:watch",
@@ -1113,18 +1121,16 @@ ts_library(
     deps = [
         ":client",
         ":summary_fields",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:thread_metadata",
-        "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -1134,14 +1140,14 @@ ts_library(
     srcs = ["client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":facade_body",
         ":summary_fields",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app:app_service_pb",
-        "//agentplane/app/frontend/app_config:client",
+        "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:thread_metadata",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
@@ -1155,8 +1161,10 @@ agentplane_vitest_test(
     deps = [
         ":client",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:session_pb",
@@ -1165,22 +1173,14 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "facade_body",
-    srcs = ["facade_body.ts"],
-    tsconfig = TSCONFIG,
-    deps = ["//:node_modules/@bufbuild/protobuf"],
-)
-
-ts_library(
     name = "session_client",
     srcs = ["session_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":facade_body",
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app:app_service_pb",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/sandboxes:client",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
@@ -1193,9 +1193,10 @@ agentplane_vitest_test(
     deps = [
         ":session_client",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/transport:client",
-        "//agentplane/proto:identity_pb",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/testing:connect_proto",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
@@ -1209,8 +1210,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":session_client",
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",

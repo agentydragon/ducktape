@@ -223,14 +223,26 @@ ts_library(
 )
 
 ts_library(
+    name = "history_service_client",
+    srcs = ["history_service_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/history_service/api/history:history_service_pb",
+    ],
+)
+
+ts_library(
     name = "session_dispatcher_client",
     srcs = ["session_dispatcher_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        ":client",
         ":connect",
-        ":watch_stream",
-        "//:node_modules/@bufbuild/protobuf",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )

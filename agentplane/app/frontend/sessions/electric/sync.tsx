@@ -16,16 +16,15 @@
  * after any read a reader is waiting on.
  */
 import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { fromJson } from "@bufbuild/protobuf";
-import { displayableError, HttpError } from "../../transport/client";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { displayableError } from "../../transport/client";
 import { ThreadCache } from "../thread_cache";
 import { threadScope } from "../client";
 import { backoff } from "../../transport/stream_reader";
-import { followWatch } from "../../transport/watch_stream";
+import { followSessionSummaries } from "../../transport/history_service_client";
 import { Listeners } from "../../transport/listeners";
 import {
   ThreadCommandOutcome,
-  WatchSessionSummariesResponseSchema,
   type ThreadPayloadReference,
   type ThreadEntity,
 } from "../../../../history_service/api/history/history_service_pb";
@@ -97,31 +96,32 @@ class ThreadEpochs extends Listeners {
 
   #watchScope(): void {
     if (this.#stopScopeWatch !== null || this.#closed || this.#suspended) return;
-    this.#stopScopeWatch = followWatch("/upstream/history/v1/session-summaries:watch", {
-      onOpen: () => {},
-      onFrame: (value) => {
-        const frame = fromJson(WatchSessionSummariesResponseSchema, value);
-        switch (frame.observation.case) {
-          case "changed":
-          case "reconnectRequired":
-            this.#scopeChanged();
-            break;
-          case "sessionRecorded":
-            throw new Error("History emitted a SessionRecorded frame without a recorded_after request.");
-          case "snapshot":
-          case "summary":
-          case "removedSessionId":
-            throw new Error("History emitted a selected summary frame without a selected request.");
-          case undefined:
-            throw new Error("History returned an empty Session summary watch frame.");
-        }
-      },
-      onConnection: (connection) => {
-        if (connection.phase === "reconnecting" && connection.lastError) {
-          this.#set({ ...this.#state, error: connection.lastError });
-        }
-      },
-    });
+    this.#stopScopeWatch = followSessionSummaries(
+      {},
+      {
+        onFrame: (frame) => {
+          switch (frame.observation.case) {
+            case "changed":
+            case "reconnectRequired":
+              this.#scopeChanged();
+              break;
+            case "sessionRecorded":
+              throw new Error("History emitted a SessionRecorded frame without a recorded_after request.");
+            case "snapshot":
+            case "summary":
+            case "removedSessionId":
+              throw new Error("History emitted a selected summary frame without a selected request.");
+            case undefined:
+              throw new Error("History returned an empty Session summary watch frame.");
+          }
+        },
+        onConnection: (connection) => {
+          if (connection.phase === "reconnecting" && connection.lastError) {
+            this.#set({ ...this.#state, error: connection.lastError });
+          }
+        },
+      }
+    );
   }
 
   #scopeChanged(): void {
@@ -196,7 +196,7 @@ class ThreadEpochs extends Listeners {
       this.#set({ ...this.#state, error: null });
     } catch (error) {
       if (resolving.signal.aborted || this.#closed) return;
-      if (error instanceof HttpError && [401, 403].includes(error.status)) {
+      if (error instanceof ConnectError && [Code.PermissionDenied, Code.Unauthenticated].includes(error.code)) {
         this.#state.window?.close();
         this.#set({ window: null, error: displayableError(error) });
       } else this.#set({ ...this.#state, error: displayableError(error) });

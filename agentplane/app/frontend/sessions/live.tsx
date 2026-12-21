@@ -1,4 +1,3 @@
-import { fromJson } from "@bufbuild/protobuf";
 import {
   createContext,
   type Dispatch,
@@ -13,7 +12,7 @@ import {
 } from "react";
 import { useMatch } from "react-router";
 
-import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import { followHistoricalThreads, followSessions } from "../transport/session_dispatcher_client";
 import type {
   HistoricalThread,
   Session,
@@ -23,9 +22,8 @@ import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";
 import { backoff, type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
-import { followWatch } from "../transport/watch_stream";
+import { followSessionSummaries } from "../transport/history_service_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
-import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
 import {
@@ -265,65 +263,65 @@ export function useThreadsLive(
         for (const { ids: group, fields } of groups) {
           const index = summaryConnections.length;
           summaryConnections.push({ phase: "connecting", since: Date.now() });
-          const query = new URLSearchParams();
-          group.forEach((id) => query.append("selected.session_ids", id));
-          query.set("selected.field_mask", fields.join(","));
-          query.set("selected.field_updates", "true");
           stopSummaries.push(
-            followWatch(`/upstream/history/v1/session-summaries:watch?${query}`, {
-              onOpen: () => {
-                if (current === generation) {
-                  pending.add(index);
-                  snapshotPending = true;
-                }
+            followSessionSummaries(
+              {
+                selected: { sessionIds: group, fieldMask: { paths: [...fields] }, fieldUpdates: true },
               },
-              onFrame: (value) => {
-                if (closed || current !== generation) return;
-                const frame = fromJson(WatchSessionSummariesResponseSchema, value);
-                switch (frame.observation.case) {
-                  case "snapshot":
-                    group.forEach((id) => staged.delete(id));
-                    frame.observation.value.summaries.forEach((row) => staged.set(row.sessionId, row));
-                    pending.delete(index);
-                    break;
-                  case "summary":
-                    staged.set(frame.observation.value.sessionId, frame.observation.value);
-                    break;
-                  case "summaryUpdate": {
-                    const update = frame.observation.value;
-                    const id = update.summary?.sessionId;
-                    const previous = id ? staged.get(id) : undefined;
-                    if (!id || !previous) throw new Error("History updated a missing summary.");
-                    staged.set(id, applySummaryUpdate(previous, update));
-                    break;
+              {
+                onOpen: () => {
+                  if (current === generation) {
+                    pending.add(index);
+                    snapshotPending = true;
                   }
-                  case "removedSessionId":
-                    staged.delete(frame.observation.value);
-                    break;
-                  case "reconnectRequired":
-                    return;
-                  default:
-                    throw new Error("History returned an empty selected summaries watch frame.");
-                }
-                if (pending.size === 0) {
-                  summaries.clear();
-                  staged.forEach((row, id) => summaries.set(id, row));
-                  snapshotPending = false;
-                  publish();
-                }
-              },
-              onConnection: (next) => {
-                if (current === generation) {
-                  summaryConnections[index] = next;
-                  const disconnected = summaryConnections.find((connection) => connection.phase !== "live");
-                  historyConnection = disconnected ?? {
-                    phase: "live",
-                    since: Math.max(...summaryConnections.map((connection) => connection.since)),
-                  };
-                  reportConnections();
-                }
-              },
-            })
+                },
+                onFrame: (frame) => {
+                  if (closed || current !== generation) return;
+                  switch (frame.observation.case) {
+                    case "snapshot":
+                      group.forEach((id) => staged.delete(id));
+                      frame.observation.value.summaries.forEach((row) => staged.set(row.sessionId, row));
+                      pending.delete(index);
+                      break;
+                    case "summary":
+                      staged.set(frame.observation.value.sessionId, frame.observation.value);
+                      break;
+                    case "summaryUpdate": {
+                      const update = frame.observation.value;
+                      const id = update.summary?.sessionId;
+                      const previous = id ? staged.get(id) : undefined;
+                      if (!id || !previous) throw new Error("History updated a missing summary.");
+                      staged.set(id, applySummaryUpdate(previous, update));
+                      break;
+                    }
+                    case "removedSessionId":
+                      staged.delete(frame.observation.value);
+                      break;
+                    case "reconnectRequired":
+                      return;
+                    default:
+                      throw new Error("History returned an empty selected summaries watch frame.");
+                  }
+                  if (pending.size === 0) {
+                    summaries.clear();
+                    staged.forEach((row, id) => summaries.set(id, row));
+                    snapshotPending = false;
+                    publish();
+                  }
+                },
+                onConnection: (next) => {
+                  if (current === generation) {
+                    summaryConnections[index] = next;
+                    const disconnected = summaryConnections.find((connection) => connection.phase !== "live");
+                    historyConnection = disconnected ?? {
+                      phase: "live",
+                      since: Math.max(...summaryConnections.map((connection) => connection.since)),
+                    };
+                    reportConnections();
+                  }
+                },
+              }
+            )
           );
         }
       }
@@ -358,7 +356,7 @@ export function useThreadsLive(
       })();
     }
     refreshRef.current = refresh;
-    const stopInventory = sessionDispatcherClient.watchSessions({
+    const stopInventory = followSessions({
       onOpen: (snapshot) => {
         if (snapshot) sessions.clear();
         inventoryReady = false;
@@ -400,7 +398,7 @@ export function useThreadsLive(
         reportConnections();
       },
     });
-    const stopHistorical = sessionDispatcherClient.watchHistoricalThreads({
+    const stopHistorical = followHistoricalThreads({
       onOpen: (snapshot) => {
         if (snapshot) {
           historicalSnapshotPending = true;
