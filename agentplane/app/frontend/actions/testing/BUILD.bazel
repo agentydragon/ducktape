@@ -115,6 +115,12 @@ agentplane_visual_bundle(
 visual_group_bundles()
 
 py_library(
+    name = "home_assistant",
+    srcs = ["home_assistant.py"],
+    deps = [":action_presentation_cases"],
+)
+
+py_library(
     name = "action_presentation_cases",
     srcs = ["action_presentation_cases.py"],
     deps = [

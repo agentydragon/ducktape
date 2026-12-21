@@ -493,3 +493,17 @@ agentplane_visual_test(
     index = "//agentplane/app/frontend/actions/testing:card_index",
     title = "Agentplane: Action approvals and receipts",
 )
+
+# The compositor bug is intermittent. Run the pixel comparison explicitly when testing a fix.
+agentplane_visual_test(
+    name = "visual_sticky_receipt",
+    src = "test_visual_sticky_receipt.py",
+    bundle = "//agentplane/app/frontend/actions/testing:home_assistant_bundle",
+    index = "//agentplane/app/frontend/actions/testing:home_assistant_index",
+    tags = ["manual"],
+    test_deps = [
+        "//agentplane/app/frontend/actions/testing:home_assistant",
+        "@pypi//pillow",
+    ],
+    title = "Agentplane: sticky receipt after a scroll round trip",
+)
