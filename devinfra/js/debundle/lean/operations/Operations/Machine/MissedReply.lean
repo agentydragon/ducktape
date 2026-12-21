@@ -54,7 +54,7 @@ private theorem conditional {s : State w} {env : Env} {test binding target : Nam
   let branch := Frame.condTest env (.var binding) (.bool false)
   change (((Next.over (branch :: k) <$> guarded (do give (.val (← readVar env test)))) >>=
     Machine.run (n+5) >>= Ret.flow?) s) = _
-  simp only [M.bind_apply, MachineSites.read_ok answer]
+  simp only [M.bind_apply, SharedPrefix.value_ok answer]
   rw [selectBranch truth]
   cases chosen with
   | false =>
@@ -64,7 +64,7 @@ private theorem conditional {s : State w} {env : Env} {test binding target : Nam
   | true =>
     change (((Next.over k <$> guarded (do give (.val (← readVar env binding)))) >>=
       Machine.run (n+3) >>= Ret.flow?) s) = _
-    simp only [M.bind_apply, MachineSites.read_ok read]
+    simp only [M.bind_apply, SharedPrefix.value_ok read]
     exact (congrFun (MachineSites.finish (w := w) env target v n) s).trans (by
       simp only [initVar, address]
       rfl)

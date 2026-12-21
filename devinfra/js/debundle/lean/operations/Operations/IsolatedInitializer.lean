@@ -18,7 +18,7 @@ private theorem initializer {s : State w} {env : Env} {f : Name} {callee : Val}
   let stack := [Frame.declStmt env .const x]
   change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
     Machine.run (n+6) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, MachineSites.read_ok read]
+  simp only [M.bind_apply, SharedPrefix.value_ok read]
   change ((Next.over stack <$> guarded (do give (.val (← Machine.call (n+3) callee .undef [])))) >>=
     Machine.run (n+3) >>= Ret.flow?) s = _
   exact congrFun (MachineSites.applyCall env x _ n) s

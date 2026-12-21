@@ -35,13 +35,13 @@ theorem enterFuel {f v : Val} (callee : readVar env fn s = .ok f s)
   | m+2 =>
     change ((Next.over (.callCallee env (.var x :: tail) :: k) <$>
       guarded (do give (.val (← readVar env fn)))) >>= Machine.run m) s = _
-    rw [M.bind_apply, MachineSites.read_ok callee]
+    rw [M.bind_apply, SharedPrefix.value_ok callee]
     match m with
     | 0 | 1 | 2 => rfl
     | 3 =>
       change ((Next.over (.argHead env false tail :: .callArgs f .undef :: k) <$>
         guarded (do give (.val (← readVar env x)))) >>= Machine.run 0) s = _
-      rw [M.bind_apply, MachineSites.read_ok first] <;> rfl
+      rw [M.bind_apply, SharedPrefix.value_ok first] <;> rfl
     | n+4 =>
       change Machine.run (n+3) (.args env (.var x :: tail), .callArgs f .undef :: k) s = _
       rw [Machine.captureArgument first, arguments args agree] <;> rfl

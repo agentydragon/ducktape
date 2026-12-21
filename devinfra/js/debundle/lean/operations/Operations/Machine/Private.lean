@@ -61,7 +61,7 @@ theorem Suffix.run {units : List LinkedUnit} {action : Action}
         .throw v { s with region := id+1 } := by
       change ((Next.over k <$> guarded (do give (.val (← readVar env x)))) >>=
         Machine.run (n+13) >>= Ret.flow?) { s with region := id+1 } = _
-      simp only [M.bind_apply, MachineSites.read_ok (live read bound id)]
+      simp only [M.bind_apply, SharedPrefix.value_ok (live read bound id)]
       rfl
     rw [step]
     rfl

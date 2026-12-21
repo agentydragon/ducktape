@@ -61,7 +61,7 @@ private theorem Site.branch (a : Site c chosen) :
     .callArgs (.host a.op) .undef, .declStmt a.env .const a.dest]
   change ((Machine.Next.over k <$> guarded (do give (.val (← readVar a.env a.test)))) >>=
     Machine.run (n+9) >>= Ret.flow?) a.start = _
-  simp only [M.bind_apply, MachineSites.read_ok a.testValue]
+  simp only [M.bind_apply, SharedPrefix.value_ok a.testValue]
   cases chosen <;> rfl
 
 private theorem Site.before (a : Site c chosen) :

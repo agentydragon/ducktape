@@ -60,7 +60,7 @@ theorem declaration {s t last : State w} {a b : Addr} {env : Env} {name : Name}
       ((Next.over (.newCallee env [.arr []] :: frames) <$>
         guarded (do give (.val (← readObservedRef (.binding "WeakMap"))))) >>=
         Machine.run 19 >>= Ret.flow?) s := by rfl
-  rw [enter, M.bind_apply, M.bind_apply, MachineSites.read_ok get]
+  rw [enter, M.bind_apply, M.bind_apply, SharedPrefix.value_ok get]
   have arrayOK : (Next.over (.argHead env false [] :: .newArgs (.host "%WeakMap%") :: frames) <$>
       guarded (do give (.val (.obj (← alloc (arrayObject [])))))) s =
       .ok (.ret (.val (.obj a)), .argHead env false [] :: .newArgs (.host "%WeakMap%") :: frames) t := by
@@ -74,7 +74,7 @@ theorem declaration {s t last : State w} {a b : Addr} {env : Env} {name : Name}
     simp only [constructEmptyWeakMap, M.bind_apply, guardedInput, map_eq_pure_bind, built]; rfl
   change (Machine.run (11+3) (.ret (.val (.obj a)), .argHead env false [] ::
     .newArgs (.host "%WeakMap%") :: frames) >>= Ret.flow?) t = _
-  rw [run_lastArg, run_newArgs, M.bind_apply, M.bind_apply, MachineSites.read_ok constructOK]
+  rw [run_lastArg, run_newArgs, M.bind_apply, M.bind_apply, SharedPrefix.value_ok constructOK]
   exact congrFun (MachineSites.finish env name (.obj b) 7) last
 
 abbrev At (s : State World.probe) (u : LinkedUnit) (t : State World.probe) :=

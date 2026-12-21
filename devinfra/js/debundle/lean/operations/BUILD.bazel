@@ -4715,6 +4715,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
+        ":operations_machine_initializer",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_machine_argument_read",
@@ -4725,7 +4726,6 @@ lean_proof_test(
     name = "machine_sites_axioms_test",
     modules = ["Operations.Machine.Sites"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineSites.read_ok",
         "EsmSplit.Approaches.Operations.MachineSites.finish",
         "EsmSplit.Approaches.Operations.MachineSites.applyCall",
         "EsmSplit.Approaches.Operations.MachineSites.initializer",
@@ -5952,6 +5952,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.writeLive",
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
+        "EsmSplit.Approaches.Operations.SharedPrefix.value_ok",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignReadBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.Arguments.single",
