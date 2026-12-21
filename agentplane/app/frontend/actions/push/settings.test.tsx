@@ -9,7 +9,8 @@ import {
   WebPushService,
   type PushSubscriptionSchema,
 } from "../../../../action_service/api/web_push/web_push_service_pb";
-import { rpcFetch, rpcRoute, RpcStream, type RpcRoute } from "../../testing/connect_fetch";
+import { rpcFetch, rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { rpcWatchRoute } from "../../testing/rpc_watch";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { PushSettings } from "./settings";
 
@@ -38,49 +39,39 @@ function stubRpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): voi
   vi.stubGlobal("fetch", rpcFetch(routes, fallback));
 }
 
-type WatchReply = MessageInitShape<typeof WebPushService.method.watchPushSubscriptions.output>;
-function watch(signal: AbortSignal, subscriptions?: MessageInitShape<typeof PushSubscriptionSchema>[]) {
-  let controller!: ReadableStreamDefaultController<WatchReply>;
-  const response = new RpcStream(
-    new ReadableStream<WatchReply>({
-      start(c) {
-        controller = c;
-        signal.addEventListener("abort", () => c.error(signal.reason), { once: true });
-      },
-    })
-  );
-  const send = (frame: WatchReply["frame"]) => controller.enqueue({ frame });
-  if (subscriptions) {
-    send({ case: "snapshot", value: { pushSubscriptions: subscriptions } });
-    send({ case: "snapshotComplete", value: {} });
-  }
-  return { signal, response, send, end: () => controller.close() };
+function subscriptions(initial: MessageInitShape<typeof PushSubscriptionSchema>[] = []) {
+  const watches = rpcWatchRoute("actions", WebPushService.method.watchPushSubscriptions, (watch) => {
+    // A reconnect test controls the replacement snapshot itself.
+    if (watches.served.length > 1) return;
+    watch.send({ frame: { case: "snapshot", value: { pushSubscriptions: initial } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
+  return watches;
 }
 
 it("updates registered browsers from the stream without a refresh button", async () => {
-  let stream: ReturnType<typeof watch> | undefined;
+  const { route, served: streams } = subscriptions();
   stubRpcFetch([
-    rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_request, signal) => {
-      stream = watch(signal, []);
-      return stream.response;
-    }),
+    route,
     rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
     rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({})),
   ]);
   const container = await mountPushSettings();
   expect(container.textContent).not.toContain("Refresh notification settings");
   await act(async () =>
-    stream?.send({
-      case: "upsert",
-      value: {
-        endpoint: "https://push.example/other",
-        userAgent: "Another browser",
-        createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+    streams[0].send({
+      frame: {
+        case: "upsert",
+        value: {
+          endpoint: "https://push.example/other",
+          userAgent: "Another browser",
+          createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+        },
       },
     })
   );
   expect(container.textContent).toContain("Another browser");
-  await act(async () => stream?.send({ case: "removedEndpoint", value: "https://push.example/other" }));
+  await act(async () => streams[0].send({ frame: { case: "removedEndpoint", value: "https://push.example/other" } }));
   expect(container.textContent).not.toContain("Another browser");
 });
 
@@ -105,11 +96,7 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   let registered = true;
   const deleted: string[] = [];
   stubRpcFetch([
-    rpcRoute(
-      "actions",
-      WebPushService.method.watchPushSubscriptions,
-      (_request, signal) => watch(signal, [browser]).response
-    ),
+    subscriptions([browser]).route,
     rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
     rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({
       pushSubscriptions: registered ? [browser] : [],
@@ -139,14 +126,7 @@ it.each(["Forbidden", ""])("shows which configuration read failed (status text: 
   const body = { detail: { code: "operator_federation_exchange_failed" } };
   const proxy = vi.fn(async () => Response.json(body, { status: 403, statusText }));
   stubRpcFetch(
-    [
-      rpcRoute(
-        "actions",
-        WebPushService.method.watchPushSubscriptions,
-        (_request, signal) => watch(signal, []).response
-      ),
-      rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({})),
-    ],
+    [subscriptions().route, rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({}))],
     proxy
   );
   const container = await mountPushSettings();
@@ -161,7 +141,7 @@ it("explains pending settings and a failed load without claiming the server is u
     failResponse = () => reject(new ConnectError("Server unavailable", Code.Unavailable));
   });
   stubRpcFetch([
-    rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_request, signal) => watch(signal, []).response),
+    subscriptions().route,
     rpcRoute("actions", WebPushService.method.getPushConfig, () => response),
     rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({})),
   ]);
@@ -189,19 +169,15 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
     userAgent: "Test early browser",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
   };
-  const streams: ReturnType<typeof watch>[] = [];
+  const { route, served: streams } = subscriptions([kept]);
   stubRpcFetch([
-    rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_request, signal) => {
-      const stream = streams.length === 0 ? watch(signal, [kept]) : watch(signal);
-      streams.push(stream);
-      return stream.response;
-    }),
+    route,
     rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
     rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [kept] })),
   ]);
   const container = await mountPushSettings();
   await act(async () => {
-    streams[0].send({ case: "reconnectRequired", value: {} });
+    streams[0].send({ frame: { case: "reconnectRequired", value: {} } });
     streams[0].end();
     await vi.waitFor(() => expect(streams[0].signal?.aborted).toBe(true));
     // Skip the reconnect backoff.
@@ -209,8 +185,8 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
     await vi.waitFor(() => expect(streams).toHaveLength(2));
   });
   await act(async () => {
-    streams[1].send({ case: "snapshot", value: { pushSubscriptions: [kept] } });
-    streams[1].send({ case: "upsert", value: early });
+    streams[1].send({ frame: { case: "snapshot", value: { pushSubscriptions: [kept] } } });
+    streams[1].send({ frame: { case: "upsert", value: early } });
   });
   await vi.waitFor(() => expect(streams[1].signal?.aborted).toBe(true));
   expect(container.textContent).toContain("Test kept browser");
