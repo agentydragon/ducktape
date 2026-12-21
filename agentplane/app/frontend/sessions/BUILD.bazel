@@ -1172,6 +1172,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
         "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:command_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
