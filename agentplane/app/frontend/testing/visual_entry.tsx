@@ -3,23 +3,13 @@ import { rpcRoute, routes, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
-import { HOUR, NOW, ago } from "./clock";
-import {
-  SANDBOXES,
-  POD_RUNTIME,
-  POD_EXECUTOR,
-  EGRESS_SIDECAR,
-  runningContainerStatus,
-  addProvisioningSandbox,
-  addSuspendedSandboxes,
-  visualNativeSpec,
-} from "./sandbox_inventory";
+import { HOUR, NOW, ago, timestampAgo } from "./clock";
+import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
 import {
-  ACTION_REQUEST_ID,
   ARCHIVED_THREAD,
   CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
   CODEX_ACTIVITY_HISTORY_RUNNING_THREAD,
@@ -65,11 +55,6 @@ import {
 import {
   SessionDispatcher,
   DeliveryState,
-  MailboxNoticeWait,
-  DeliveryStateSchema,
-  type MailboxStatusSchema,
-  type MailboxSubscriptionSchema,
-  MailboxEntrySchema,
   DispatchSchema,
   DispatchWorksetSchema,
   ListSessionDispatchesResponse_Coverage,
@@ -88,7 +73,6 @@ import {
   type SessionActivity,
   type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { AutosuspendBlockerSchema } from "../../../proto/environment_lifecycle_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, Electric Shape, event stream and watch routes.
@@ -104,35 +88,13 @@ import {
 } from "./network";
 import {
   ActionService,
-  ActionGroupSchema,
-  ActionSchema,
-  ActionIdentitySchema,
   ActionRequestSchema,
-  ExecutionProfileSchema,
   ListActionRequestHistoryResponseSchema,
   ActionState,
-  PolicyDecision_ReasonCode,
-  PolicyKind,
-  PolicySource,
-  ExecutionState,
-  InputSchemaValidationStatus,
-  InputSchemaValidationReason,
-  McpLifecycle,
-  McpHealthSchema,
-  McpUnavailableReason,
   Verdict,
-  type ActionGroup,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
-import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
-import {
-  OperatorActionService,
-  McpLinkageStatus,
-  McpRefreshAction,
-  McpServerLinkageSchema,
-  type McpServerLinkage,
-} from "../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
 import {
   PolicyService,
   PolicyBindingSchema,
@@ -145,19 +107,9 @@ import {
   WatchCredentialsResponseSchema,
   WatchDecisionsResponseSchema,
 } from "../../../egress/api/admin/egress_admin_pb";
-import {
-  type Timestamp,
-  DurationSchema,
-  ValueSchema,
-  timestampFromDate,
-  timestampFromMs,
-} from "@bufbuild/protobuf/wkt";
+import { type Timestamp, timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
-import {
-  IdentitySchema as PrincipalIdentitySchema,
-  ServiceAccountIdentitySchema,
-  ServiceAccountSchema,
-} from "../../../proto/identity_pb";
+import { IdentitySchema as PrincipalIdentitySchema, ServiceAccountSchema } from "../../../proto/identity_pb";
 import {
   ConnectionService,
   ConnectionSchema,
@@ -166,20 +118,14 @@ import {
   ListConnectionIdentitiesResponseSchema,
   type Connection,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
-import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
   EnvironmentService,
   RuntimeAdmission,
   ListVolumesResponseSchema,
   VolumeSchema,
-  EnvironmentPhase,
-  EnvironmentDescriptorSchema,
-  GetEnvironmentResourcesResponseSchema,
-  EnvironmentResourceWarning_Reason,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
   type EnvironmentDescriptor,
-  type GetEnvironmentResourcesResponse,
 } from "../../../environments/v1/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
@@ -188,7 +134,7 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import { enumFromJson, clone, create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { clone, create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { reflect, isReflectMessage, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 import App from "../shell/app";
@@ -201,7 +147,6 @@ import {
   AppService,
   JournalStore,
   SystemComponentState,
-  type CommandNoticeRevision,
   ListModelsResponseSchema,
   ListThreadMetadataResponseSchema,
   WatchThreadMetadataResponseSchema,
@@ -212,11 +157,9 @@ import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
 import {
   AttachedSchema,
-  CentralSamplerV1PlacementSchema,
   Harness,
   HarnessState,
   ProcessState,
-  SessionPlacementSchema,
   SessionSpecSchema,
   SetupState,
 } from "../../../proto/session_pb";
@@ -231,15 +174,7 @@ import {
   SessionSummarySchema,
   WatchSessionSummariesResponseSchema,
 } from "../../../history_service/api/history/history_service_pb";
-import {
-  actionIntegrationSummaryRoutes,
-  actionPreview,
-  COMPACT_POD_ACTION,
-  SSH_COMPLETED_ACTION,
-  SSH_EXEC_RESULT,
-  SSH_PENDING_ACTION,
-} from "../actions/testing/visual_fixtures";
-import { SourceFailureKind, type SubscriptionSchema } from "../../../notifications/api/notifications_pb";
+import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
@@ -255,91 +190,63 @@ import {
 } from "./disclosure_visual";
 import { setEnvironmentIdentity } from "../sandboxes/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
-import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
 import rollout from "./realistic_rollout.json";
 import reportedRollout from "./reported_rollout.json";
-
-const COMMAND_TARGET = { environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
+import {
+  ACTIONS,
+  actionGroups,
+  GMAIL_DRAFT_ACTION,
+  hiddenCodepoints,
+  longPendingAction,
+  MCP_GROUPS,
+  mcpLinkages,
+  pendingActions,
+} from "./action_fixtures";
+import {
+  dispatcherSubscriptionFrames,
+  mailboxEntryFrames,
+  mailboxStatusFixture,
+  mailboxStatusFrames,
+  setRetainedMailbox,
+} from "./mailbox_fixtures";
+import {
+  COMMAND_TARGET,
+  LEGACY_DISPATCH_WITH_LONG_REASON,
+  dispatchDetails,
+  dispatchWorkset,
+  dispatchWorksets,
+  noticeAcknowledgements,
+  outstandingCommandConversation,
+  queuedReasons,
+  rememberDispatch,
+  rememberFailedAndUnknownDispatches,
+  rememberInput,
+  rememberSettledCommands,
+  rememberShortRefusedWake,
+  savedDeliveryIssueOutsideWorkset,
+} from "./dispatch_fixtures";
+import {
+  asVmSandbox,
+  autosuspendBusy,
+  autosuspendCountdown,
+  autosuspendStarting,
+  bindSandboxIdentity,
+  centralSamplerOnSandbox,
+  enableSuspendedSandboxWakeOnMessage,
+  RETAINED_IDENTITY_RECORDS,
+  type SandboxThreadFixtureState,
+  setRunningSandboxConditions,
+  setSandboxPreset,
+  visualResources,
+} from "./sandbox_fixtures";
 
 // Each test owns its local-command fixtures.
 localStorage.clear();
 
-function timestampAgo(ms: number): Timestamp {
-  return timestampFromMs(NOW - ms);
-}
-
-type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
-const retainedMailboxes = new Map<string, { status: MailboxStatusInit; entries: ReturnType<typeof mailboxEvent>[] }>();
-const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
-const historicalThreads = new Map<string, HistoricalThread>();
-const historicalSessionIds = new Set<string>();
-
-// The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
-// notice states the Notification Service fixtures below describe.
-function mailboxStatusFixture(session: string): MailboxStatusInit | undefined {
-  const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
-  const admitted = { throughCursor: 7n, state: DeliveryState.RUNNER_ADMITTED };
-  const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
-    sessionId: session,
-    mailboxId: `mailbox-${session}`,
-    lastCursor: BigInt(cursors.last),
-    acknowledged: BigInt(cursors.acknowledged ?? 0),
-    covered: BigInt(cursors.covered ?? 0),
-  });
-  const statusBySession: Record<string, MailboxStatusInit> = {
-    [IDLE_THREAD]: {
-      mailbox: mailbox({ last: extra ? 10 : 9, acknowledged: 4, covered: 7 }),
-      unannouncedCount: extra ? 3n : 2n,
-      unacknowledgedCount: extra ? 6n : 5n,
-      latestNotice: admitted,
-      noticeDueAt: timestampAgo(-5000),
-      wait: MailboxNoticeWait.DEBOUNCE,
-    },
-    [UNNAMED_STOPPED_THREAD]: {
-      mailbox: mailbox({ last: 3, acknowledged: 1, covered: 1 }),
-      unannouncedCount: 2n,
-      unacknowledgedCount: 2n,
-      noticeDueAt: timestampAgo(-60000),
-      wait: MailboxNoticeWait.DEBOUNCE,
-    },
-    [RUNNING_THREAD]: {
-      mailbox: mailbox({ last: 2, covered: 2 }),
-      unacknowledgedCount: 2n,
-      latestNotice: { throughCursor: 2n, state: DeliveryState.FAILED, reason: "runner unavailable" },
-    },
-    [THREE_UNPROCESSED_THREAD]: {
-      mailbox: mailbox({ last: 3 }),
-      unannouncedCount: 2n,
-      unacknowledgedCount: 3n,
-      latestNotice: admitted,
-    },
-    [ONE_UNPROCESSED_THREAD]: {
-      mailbox: mailbox({ last: 1, covered: 1 }),
-      unacknowledgedCount: 1n,
-      latestNotice: admitted,
-    },
-    [DELIVERY_FAILED_THREAD]: {
-      mailbox: mailbox({ last: 1 }),
-      unannouncedCount: 1n,
-      unacknowledgedCount: 1n,
-      latestNotice: { throughCursor: 1n, state: DeliveryState.FAILED, reason: "runner unreachable" },
-    },
-  };
-  return retainedMailboxes.get(session)?.status ?? statusBySession[session];
-}
-
 function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
-}
-
-function mailboxStatusFrames(session: string) {
-  return [
-    create(SessionDispatcher.method.watchMailboxStatus.output, {
-      frame: { case: "status", value: mailboxStatusFixture(session)! },
-    }),
-  ];
 }
 
 /** What the Dispatcher answers for a Session with no mailbox: the watch fails before its first frame. */
@@ -347,191 +254,10 @@ function noMailbox(): never {
   return fail(Code.FailedPrecondition, "session has no mailbox");
 }
 
-// The stored content of a mailbox entry is opaque bytes; the page prints it as text.
-const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) =>
-  create(MailboxEntrySchema, {
-    cursor: BigInt(cursor),
-    createdAt: timestampAgo(0),
-    content: {
-      case: "event",
-      value: { provider, sourceEventKey, payload: new TextEncoder().encode(JSON.stringify(payload)) },
-    },
-  });
+const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
+const historicalThreads = new Map<string, HistoricalThread>();
+const historicalSessionIds = new Set<string>();
 
-// The Dispatcher's entries for the threads with notifications, as `WatchMailbox` frames after `afterCursor`.
-function mailboxEntryFrames(session: string, afterCursor: bigint) {
-  const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
-  const action = (cursor: number, state: string) =>
-    mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
-  const github = (cursor: number, event: string, actionName: string, conclusion?: string) =>
-    mailboxEvent(cursor, "github", `delivery-${cursor}`, { event, action: actionName, conclusion });
-  const entries =
-    retainedMailboxes.get(session)?.entries ??
-    (session === IDLE_THREAD
-      ? [
-          action(5, "decision pending"),
-          github(6, "check_run", "completed", "success"),
-          github(7, "issue_comment", "created"),
-          action(8, "running"),
-          action(9, "succeeded"),
-          ...(extra ? [github(10, "workflow_run", "completed")] : []),
-        ]
-      : session === UNNAMED_STOPPED_THREAD
-        ? [github(2, "check_run", "completed", "failure"), github(3, "pull_request", "synchronize")]
-        : session === RUNNING_THREAD
-          ? [action(1, "decision pending"), action(2, "running")]
-          : []);
-  return [
-    ...entries
-      .filter((entry) => entry.cursor > afterCursor)
-      .map((entry) => ({ frame: { case: "entry" as const, value: entry } })),
-    { frame: { case: "caughtUp" as const, value: {} } },
-  ];
-}
-
-// Each fake watch emits the actual generated resource and watch messages.
-function pullRequest(number: number) {
-  return { subject: { case: "pullRequest" as const, value: { number } } };
-}
-
-function githubSource(repository: string, number: number) {
-  return { provider: { case: "github" as const, value: { repository, subject: pullRequest(number) } } };
-}
-
-function subscriptionExamples() {
-  const githubSubscription = (
-    id: string,
-    repository: string,
-    number: number,
-    kind?: SourceFailureKind,
-    cancelled = false
-  ) => ({
-    id,
-    source: githubSource(repository, number),
-    cancelled,
-    expiresAt: timestampAgo(cancelled ? HOUR : -HOUR),
-    lastSuccessAt: timestampAgo(60000),
-    github: {
-      access: [
-        {
-          appId: 42n,
-          installationId: 11n,
-          repositoryId: 102n,
-          lastSuccessAt: timestampAgo(60000),
-          ...(kind
-            ? {
-                errorKind: kind,
-                error:
-                  kind === SourceFailureKind.RATE_LIMITED
-                    ? "GitHub rate limited (HTTP 429)"
-                    : "GitHub App access unavailable (HTTP 403)",
-                errorSince: timestampAgo(30000),
-                errorObservedAt: timestampAgo(10000),
-                retryAt: timestampAgo(-60000),
-              }
-            : {}),
-        },
-      ],
-      subject: { repositoryId: 102n, subject: pullRequest(number), lastSuccessAt: timestampAgo(60000) },
-      ...(number === 2
-        ? {
-            issueComments: {
-              errorKind: SourceFailureKind.ACCESS_DENIED,
-              error: "Conversation comments denied (HTTP 403)",
-              errorSince: timestampAgo(30000),
-              errorObservedAt: timestampAgo(10000),
-              retryAt: timestampAgo(-60000),
-            },
-            reviewComments: { lastSuccessAt: timestampAgo(60000) },
-          }
-        : {}),
-    },
-  });
-  return [
-    {
-      id: "subscription-one",
-      source: { provider: { case: "actions" as const, value: { requestId: ACTION_REQUEST_ID } } },
-      expiresAt: timestampAgo(-HOUR),
-      lastSuccessAt: timestampAgo(60000),
-      nextSourceCheckAt: timestampAgo(-30000),
-    },
-    githubSubscription("subscription-two", "test-owner/test-repository", 42, undefined, true),
-    githubSubscription("subscription-failure-1", "owner/repo", 1, SourceFailureKind.RATE_LIMITED),
-    githubSubscription("subscription-failure-2", "owner/repo", 2, SourceFailureKind.ACCESS_DENIED),
-  ];
-}
-
-function dispatcherSubscriptionFrames(
-  session: string
-): MessageInitShape<typeof SessionDispatcher.method.watchSubscriptions.output>[] | undefined {
-  if (session !== IDLE_THREAD) return undefined;
-  const watch = (
-    version: number,
-    state: string,
-    fields: Omit<MessageInitShape<typeof MailboxSubscriptionSchema>, "$typeName" | "$unknown">
-  ) => ({
-    frame: {
-      case: "upsert" as const,
-      value: {
-        subscriptionId: `00000000-0000-4000-8000-00000000000${version}`,
-        sessionId: session,
-        source: githubSource(`test-owner/dispatcher-${state}`, version),
-        version: BigInt(version),
-        expiresAt: timestampAgo(-2 * HOUR),
-        ...fields,
-      },
-    },
-  });
-  const examples = subscriptionExamples();
-  return [
-    watch(1, "accepted", { accepted: true, decisionCursor: 3n }),
-    watch(2, "pending", {}),
-    watch(3, "rejected", { accepted: false, decisionCursor: 4n }),
-    watch(4, "expired", { accepted: true, decisionCursor: 5n, expiresAt: timestampAgo(HOUR) }),
-    watch(5, "cancelled", { accepted: true, decisionCursor: 6n, cancelled: true }),
-    ...examples.map((row, index) =>
-      watch(index + 6, "example", {
-        subscriptionId: row.id,
-        source: row.source,
-        expiresAt: row.expiresAt,
-        cancelled: "cancelled" in row && row.cancelled,
-        accepted: true,
-      })
-    ),
-    { frame: { case: "providerStatus" as const, value: { subscriptions: [acceptedStatus(), ...examples] } } },
-    { frame: { case: "caughtUp" as const, value: {} } },
-  ];
-}
-
-// The provider's status for the requested Dispatcher subscriptions: the accepted watch has a GitHub access error; the
-// provider has not picked up the pending one, so it is absent.
-function acceptedStatus(): MessageInitShape<typeof SubscriptionSchema> {
-  return {
-    id: "00000000-0000-4000-8000-000000000001",
-    source: githubSource("test-owner/dispatcher-accepted", 1),
-    lastSuccessAt: timestampAgo(20 * 60000),
-    nextSourceCheckAt: timestampAgo(-60000),
-    errorKind: SourceFailureKind.ACCESS_DENIED,
-    error: "GitHub App access unavailable (HTTP 403)",
-    errorSince: timestampAgo(10 * 60000),
-    errorObservedAt: timestampAgo(30000),
-    github: {
-      access: [
-        {
-          appId: 42n,
-          installationId: 12n,
-          repositoryId: 201n,
-          lastSuccessAt: timestampAgo(20 * 60000),
-          errorKind: SourceFailureKind.ACCESS_DENIED,
-          error: "GitHub App access unavailable (HTTP 403)",
-          errorSince: timestampAgo(10 * 60000),
-          errorObservedAt: timestampAgo(30000),
-          retryAt: timestampAgo(-60000),
-        },
-      ],
-    },
-  };
-}
 function addDispatcherActivityHost(): void {
   const fixtures: ThreadView[] = [
     // A shared Codex host reports current attachment and turn state for Sessions whose retained
@@ -601,443 +327,25 @@ function withFailedTurn(thread: ThreadView): ThreadView {
     : thread;
 }
 
-const VM_APP_CONTAINERS = ["compute", EGRESS_SIDECAR];
-const VM_SIDECARS = [
-  "virtiofs-state",
-  "virtiofs-agentplane-environment-runtime-trust",
-  "virtiofs-agentplane-environment-runtime-tls",
-];
-
-function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentResourcesResponse {
-  const pod = sandbox.kubernetesDiagnostics?.pod;
-  const environmentUid = sandbox.uid;
-  if (pod?.status?.phase !== "Running") {
-    return create(GetEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
-  }
-  const sampledAt = timestampAgo(21_000);
-  const mib = 1024n * 1024n;
-  const gib = 1024n * mib;
-  const vm = pod.ownerReferences.some(({ kind }) => kind === "VirtualMachineInstance");
-  const container = (label: string, used: bigint, limit?: bigint, low = false) => {
-    const id = `container/${label}`;
-    return {
-      id,
-      label,
-      sampledAt,
-      resource: {
-        case: "containerMemory" as const,
-        value: { container: label, incarnationUid: pod.uid, workingSetBytes: used, limitBytes: limit },
-      },
-      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_MEMORY } : undefined,
-    };
-  };
-  const backing = (role: "state" | "workspace", availableBytes: bigint, low = false) => {
-    const id = `volume/${role}`;
-    const label = `${role === "workspace" ? "Workspace" : "State"} backing filesystem`;
-    return {
-      id,
-      label,
-      sampledAt,
-      resource: {
-        case: "backingFilesystem" as const,
-        value: {
-          pvcUid: `${environmentUid}-${role}-pvc`,
-          capacityBytes: 10n * gib,
-          availableBytes,
-          inodesTotal: 655360n,
-          inodesFree: low ? 36840n : 592610n,
-        },
-      },
-      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
-    };
-  };
-  return create(GetEnvironmentResourcesResponseSchema, {
-    environmentUid,
-    status: ResourceStatus.AVAILABLE,
-    readings: vm
-      ? [
-          container("compute", 6n * gib),
-          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
-          ...VM_SIDECARS.map((name) => container(name, 24n * mib)),
-          {
-            id: "guest/memory",
-            label: "Guest RAM",
-            sampledAt,
-            resource: {
-              case: "guestMemory",
-              value: {
-                runtimeBootId: "visual-guest-boot",
-                totalBytes: 8n * gib,
-                availableBytes: gib,
-              },
-            },
-            warning: {
-              resourceId: "guest/memory",
-              label: "Guest RAM",
-              reason: EnvironmentResourceWarning_Reason.LOW_MEMORY,
-            },
-          },
-          {
-            id: "guest/fs/state/workspaces",
-            label: "Guest workspace",
-            sampledAt,
-            resource: {
-              case: "guestFilesystem",
-              value: {
-                runtimeBootId: "visual-guest-boot",
-                mount: "/state/workspaces",
-                capacityBytes: 10n * gib,
-                availableBytes: 6n * gib,
-              },
-            },
-          },
-          backing("state", 7n * gib),
-        ]
-      : [
-          container(POD_RUNTIME, 794n * mib, 4n * gib),
-          container(POD_EXECUTOR, 3700n * mib, 4n * gib, true),
-          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
-          backing("state", 7n * gib),
-          backing("workspace", 700n * mib, true),
-        ],
-  });
-}
-
-function autosuspendCountdown(): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!sandbox) throw new Error("Missing ready Sandbox fixture");
-  sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
-  sandbox.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
-  threadEntityRows = interleavedRows;
-  mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
-      ? {
-          ...thread,
-          metadata: { ...thread.metadata, name: "Idle thread awaiting autosuspend" },
-          summary: {
-            ...thread.summary,
-            lastModelActivityAt: timestampAgo(13 * 60_000 + 25_000),
-            idleSince: timestampAgo(13 * 60_000 + 5_000),
-            attached: { ...thread.summary.attached!, activeTurnId: "" },
-          },
-        }
-      : thread;
-}
-
-function autosuspendBusy(): void {
-  autosuspendCountdown();
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!sandbox) throw new Error("Missing ready Sandbox fixture");
-  // Exercise busy facts taking precedence over a retained idle deadline.
-  sandbox.observedState!.autosuspendBlockers = [
-    create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: RUNNING_THREAD }),
-    create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: UNNAMED_STOPPED_THREAD }),
-    create(AutosuspendBlockerSchema, { reason: "Bootstrap" }),
-  ];
-  const countdownThread = mapThread;
-  mapThread = (thread) => {
-    const mapped = countdownThread(thread);
-    if (thread.metadata.threadId === IDLE_THREAD)
-      return { ...mapped, metadata: { ...mapped.metadata, name: "Idle thread sharing a busy Sandbox" } };
-    if (thread.metadata.threadId === RUNNING_THREAD)
-      return { ...mapped, metadata: { ...mapped.metadata, name: "Session running a turn" } };
-    if (thread.metadata.threadId === UNNAMED_STOPPED_THREAD) {
-      return {
-        ...mapped,
-        metadata: { ...mapped.metadata, name: "Session running setup" },
-        summary: { ...mapped.summary, attached: { ...mapped.summary.attached!, setupState: SetupState.RUNNING } },
-      };
-    }
-    return mapped;
-  };
-}
-
-function autosuspendStarting(): void {
-  autosuspendCountdown();
-  const ready = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
-  if (!ready) throw new Error("Missing ready Sandbox fixture");
-  SANDBOXES.push(
-    Object.assign(clone(EnvironmentDescriptorSchema, ready), {
-      name: "starting-sandbox",
-      uid: "0f9c1d2e-0000-4000-8000-000000000077",
-      executionAccount: create(ServiceAccountIdentitySchema, {
-        account: { namespace: "agentplane-visual", name: "starting-sandbox" },
-        uid: "starting-account",
-      }),
-      observedState: {
-        ...ready.observedState,
-        phase: EnvironmentPhase.CREATING,
-        idleSuspendAt: undefined,
-        autosuspendBlockers: [],
-      },
-      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined, recordStatus: {} },
-    })
-  );
-  const countdownThread = mapThread;
-  mapThread = (thread) => {
-    const mapped = countdownThread(thread);
-    return thread.metadata.threadId === IDLE_THREAD
-      ? {
-          ...mapped,
-          metadata: { ...mapped.metadata, name: "Thread waiting for Sandbox startup" },
-          summary: {
-            ...mapped.summary,
-            environmentName: "starting-sandbox",
-            environmentUid: "0f9c1d2e-0000-4000-8000-000000000077",
-            feedStatus: FeedStatus.ENDED,
-            attached: {
-              ...mapped.summary.attached!,
-              spec: visualNativeSpec(Harness.CLAUDE, "starting-sandbox"),
-              harnessState: HarnessState.STOPPED,
-            },
-          },
-        }
-      : mapped;
-  };
-  rememberDispatch(IDLE_THREAD);
-}
-
 let mapThread = (thread: ThreadView): ThreadView => thread;
-
-// A 32x32 checkerboard, 95 bytes: a real image, small enough to inline.
-const DIAGRAM_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAQMAAABJtOi3AAAABlBMVEX///8ii+b/FUc9AAAAFElEQVR42mNg+A+ERBBEKmOgsnkA7b0/wU6R7xwAAAAASUVORK5CYII=";
-
-const ACTIONS: ActionRequest[] = [
-  create(ActionRequestSchema, {
-    id: "70000000-0000-4000-8000-000000000001",
-    action: { group: "everything", name: "echo" },
-    arguments: { repository: "test-owner/test-repository", token: "test-token" },
-    title: "echo the test repository handle back",
-    description: "Confirms the fixture connection still reaches the echo Action before the demo run.",
-    idempotencyKey: "visual-pending",
-    callerIdentity: { name: "visual-test-identity", uid: "visual-test-identity-uid" },
-    state: ActionState.DECISION_PENDING,
-    version: 1n,
-    createdAt: timestampAgo(3 * 60_000),
-    updatedAt: timestampAgo(3 * 60_000),
-  }),
-  SSH_PENDING_ACTION,
-  SSH_COMPLETED_ACTION,
-  create(ActionRequestSchema, {
-    id: "70000000-0000-4000-8000-000000000002",
-    // An MCP group in MCP_GROUPS below, so its stored result is the tool's whole CallToolResult.
-    action: { group: "example_docs", name: "render_diagram" },
-    arguments: { path: "docs/test-diagram.mmd" },
-    title: "render the test diagram",
-    idempotencyKey: "visual-completed",
-    caller: { namespace: "test-agentplane", name: "test-workload" },
-    state: ActionState.SUCCEEDED,
-    version: 4n,
-    createdAt: timestampAgo(40 * 60_000),
-    updatedAt: timestampAgo(39 * 60_000),
-    decision: {
-      id: "71000000-0000-4000-8000-000000000002",
-      verdict: Verdict.ALLOW,
-      decider: {
-        case: "operator",
-        value: {
-          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
-        },
-      },
-      idempotencyKey: "visual-allow",
-      decidedAt: timestampAgo(39 * 60_000),
-    },
-    execution: {
-      id: "72000000-0000-4000-8000-000000000002",
-      state: ExecutionState.SUCCEEDED,
-      result: fromJson(ValueSchema, {
-        content: [
-          { type: "text", text: "Rendered docs/test-diagram.mmd as a 32x32 PNG." },
-          { type: "image", data: DIAGRAM_PNG, mimeType: "image/png" },
-          {
-            type: "resource_link",
-            uri: "https://docs-mcp.example.test/diagrams/test-diagram",
-            name: "test-diagram",
-            title: "Test diagram page",
-          },
-        ],
-        structuredContent: { path: "docs/test-diagram.mmd", width: 32, height: 32 },
-        isError: false,
-      }),
-      createdAt: timestampAgo(39 * 60_000),
-      startedAt: timestampAgo(39 * 60_000 - 500),
-      completedAt: timestampAgo(39 * 60_000 - 900),
-    },
-  }),
-  create(ActionRequestSchema, {
-    id: "70000000-0000-4000-8000-000000000003",
-    action: { group: "everything", name: "echo" },
-    arguments: { repository: "test-owner/other-repository" },
-    title: "echo a repository outside the binding",
-    description: "Reads test-owner/other-repository, which this workload has no binding for.",
-    idempotencyKey: "visual-denied",
-    caller: { namespace: "agentplane-visual", name: "test-coder" },
-    state: ActionState.DENIED,
-    version: 2n,
-    createdAt: timestampAgo(80 * 60_000),
-    updatedAt: timestampAgo(79 * 60_000),
-    decision: {
-      id: "71000000-0000-4000-8000-000000000003",
-      verdict: Verdict.DENY,
-      decider: {
-        case: "operator",
-        value: {
-          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
-          decisionNote: "Out of scope for this workload's binding.",
-        },
-      },
-      idempotencyKey: "visual-deny",
-      decidedAt: timestampAgo(79 * 60_000),
-    },
-  }),
-  create(ActionRequestSchema, {
-    id: "70000000-0000-4000-8000-000000000004",
-    action: { group: "github", name: "search_code" },
-    presentationContract: "github.search_code",
-    arguments: { repository: "test-owner/test-repository", query: "auto_allow" },
-    title: "search test-repository for auto_allow",
-    idempotencyKey: "visual-auto-approved",
-    caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-    state: ActionState.SUCCEEDED,
-    version: 3n,
-    createdAt: timestampAgo(15 * 60_000),
-    updatedAt: timestampAgo(14 * 60_000),
-    decision: {
-      id: "71000000-0000-4000-8000-000000000004",
-      verdict: Verdict.ALLOW,
-      decider: {
-        case: "policy",
-        value: {
-          reasonCode: PolicyDecision_ReasonCode.AUTO_APPROVE,
-          evidence: {
-            bindings: [
-              { namespace: "agentplane-visual", name: "ready-sandbox-github-public", resourceVersion: "12345" },
-            ],
-            policySets: [{ namespace: "agentplane-visual", name: "fixture_auto_allow", generation: 1n }],
-            matched: {
-              namespace: "agentplane-visual",
-              policySet: "fixture_auto_allow",
-              source: PolicySource.RULES,
-              index: 0,
-              type: PolicyKind.EXACT_ACTIONS,
-            },
-          },
-        },
-      },
-      idempotencyKey: "visual-policy-allow",
-      decidedAt: timestampAgo(14 * 60_000),
-    },
-    execution: {
-      id: "72000000-0000-4000-8000-000000000004",
-      state: ExecutionState.SUCCEEDED,
-      result: fromJson(ValueSchema, { matches: 3 }),
-      createdAt: timestampAgo(14 * 60_000),
-      startedAt: timestampAgo(14 * 60_000 - 500),
-      completedAt: timestampAgo(14 * 60_000 - 900),
-    },
-  }),
-  create(ActionRequestSchema, {
-    id: "70000000-0000-4000-8000-000000000005",
-    // A tool's error answer: the Action succeeded, and the CallToolResult says the tool failed.
-    action: { group: "example_notes", name: "get_note" },
-    arguments: { note_id: "test-missing-note" },
-    title: "read the missing test note",
-    idempotencyKey: "visual-tool-error",
-    caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-    state: ActionState.SUCCEEDED,
-    version: 4n,
-    createdAt: timestampAgo(10 * 60_000),
-    updatedAt: timestampAgo(9 * 60_000),
-    decision: {
-      id: "71000000-0000-4000-8000-000000000005",
-      verdict: Verdict.ALLOW,
-      decider: {
-        case: "operator",
-        value: {
-          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
-        },
-      },
-      idempotencyKey: "visual-allow-tool-error",
-      decidedAt: timestampAgo(9 * 60_000),
-    },
-    execution: {
-      id: "72000000-0000-4000-8000-000000000005",
-      state: ExecutionState.SUCCEEDED,
-      result: fromJson(ValueSchema, {
-        content: [{ type: "text", text: "No note has the id test-missing-note." }],
-        isError: true,
-      }),
-      createdAt: timestampAgo(9 * 60_000),
-      startedAt: timestampAgo(9 * 60_000 - 500),
-      completedAt: timestampAgo(9 * 60_000 - 900),
-    },
-  }),
-];
-
-const COMPACT_RESOURCE_ACTION = clone(ActionRequestSchema, COMPACT_POD_ACTION);
-COMPACT_RESOURCE_ACTION.id = "70000000-0000-4000-8000-000000000011";
-COMPACT_RESOURCE_ACTION.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" });
-COMPACT_RESOURCE_ACTION.arguments = {
-  apiVersion: "v1",
-  kind: "ConfigMap",
-  namespace: "test-apps",
-  name: "test-demo-config",
-};
-COMPACT_RESOURCE_ACTION.title = "read the demo config";
-COMPACT_RESOURCE_ACTION.description = "Read-only inspection of the demo configuration.";
-COMPACT_RESOURCE_ACTION.idempotencyKey = "visual-resource-compact-pending";
-
-const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
-  id: "70000000-0000-4000-8000-000000000010",
-  action: { group: "gmail", name: "drafts_create" },
-  presentationContract: "gmail.drafts_create",
-  arguments: {
-    to: ["reviewer@example.com"],
-    cc: ["release-team@example.com"],
-    subject: "Release notes",
-    body: "The release is ready.\nPlease review it before sending.",
-    thread_id: "release-thread-123",
-  },
-  title: "prepare the release email",
-  description: "Check the recipients and body before approving.",
-  idempotencyKey: "visual-gmail-draft-completed",
-  caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-  state: ActionState.SUCCEEDED,
-  version: 4n,
-  createdAt: timestampAgo(7 * 60_000),
-  updatedAt: timestampAgo(6 * 60_000),
-  decision: {
-    id: "71000000-0000-4000-8000-000000000010",
-    verdict: Verdict.ALLOW,
-    decider: {
-      case: "operator",
-      value: {
-        operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
-      },
-    },
-    idempotencyKey: "visual-allow-gmail-draft",
-    decidedAt: timestampAgo(6 * 60_000),
-  },
-  execution: {
-    id: "72000000-0000-4000-8000-000000000010",
-    state: ExecutionState.SUCCEEDED,
-    result: fromJson(ValueSchema, {
-      content: [],
-      structuredContent: {
-        id: "draft-release-123",
-        message: { payload: { headers: [{ name: "Subject", value: "Release notes" }] } },
-      },
-      isError: false,
-    }),
-    createdAt: timestampAgo(6 * 60_000),
-    startedAt: timestampAgo(6 * 60_000 - 500),
-    completedAt: timestampAgo(6 * 60_000 - 1_500),
-  },
-});
 
 let threadEntityRows = (threadId: string): Record<string, unknown>[] =>
   threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId);
+
+const sandboxThreadState: SandboxThreadFixtureState = {
+  get threadEntityRows() {
+    return threadEntityRows;
+  },
+  set threadEntityRows(rows) {
+    threadEntityRows = rows;
+  },
+  get mapThread() {
+    return mapThread;
+  },
+  set mapThread(mapper) {
+    mapThread = mapper;
+  },
+};
 
 function realisticRolloutRows(
   threadId: string,
@@ -1105,432 +413,6 @@ function threadScope(threadId: string) {
     throughCursor: BigInt(String(through)),
   });
 }
-
-function rememberInput(text: string): void {
-  new LocalCommands(THREADS[2].metadata.threadId).remember(
-    create(CommandSchema, { commandId: "locally-retained", operation: { case: "submitInput", value: { text } } })
-  );
-}
-
-function rememberSettledCommands(): void {
-  // A settled command shows while the browser that sent it still holds it.
-  const local = new LocalCommands(THREADS[2].metadata.threadId);
-  local.remember(
-    create(CommandSchema, {
-      commandId: "queued-model",
-      operation: { case: "changeModel", value: { model: "next-model" } },
-    })
-  );
-  local.remember(
-    create(CommandSchema, {
-      commandId: "queued-interrupt",
-      operation: { case: "interruptTurn", value: { turnId: "t2" } },
-    })
-  );
-}
-
-function enableSuspendedSandboxWakeOnMessage(): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === "suspended-sandbox");
-  if (!sandbox) throw new Error("Missing suspended Sandbox fixture");
-  sandbox.configuration!.wakeOnSend = true;
-  sandbox.observedState!.suspendedBy = "Requested";
-}
-
-/** An input `commandId` this browser sent to `threadId`, and the state and reason the Dispatcher reports for it. */
-function rememberDispatched(
-  threadId: string,
-  commandId: string,
-  text: string,
-  { state, reason }: { state: DeliveryState; reason: string }
-): void {
-  const command = create(CommandSchema, { commandId, operation: { case: "submitInput", value: { text } } });
-  const local = new LocalCommands(threadId);
-  local.remember(command);
-  local.acknowledgeDispatch(
-    command,
-    create(DispatchSchema, {
-      commandId,
-      sessionId: threadId,
-      ...COMMAND_TARGET,
-      operation: Operation.SUBMIT_INPUT,
-      state,
-      reason,
-      updatedAt: timestampAgo(1_000),
-    })
-  );
-}
-
-function rememberDispatch(threadId = RUNNING_THREAD): void {
-  rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
-    state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
-  });
-}
-
-// What the mock Dispatcher's stream reports for a queued command, where a scene gives it a reason of
-// its own.
-const queuedReasons = new Map<string, string>();
-const LEGACY_DISPATCH_WITH_LONG_REASON = "5034baaf-0000-4000-8000-000000000001";
-const dispatchWorksets = new Map<string, MessageInitShape<typeof DispatchWorksetSchema>>();
-const dispatchDetails = new Map<string, MessageInitShape<typeof DispatchSchema>>();
-
-const noticeAcknowledgements = new Map<string, Array<{ notice: CommandNoticeRevision; acknowledgedAt: Timestamp }>>();
-
-function dispatchWorkset(withNoticeVersions = false): void {
-  const reason =
-    "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Sandbox became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
-  const issue = {
-    commandId: LEGACY_DISPATCH_WITH_LONG_REASON,
-    operation: Operation.CHANGE_MODEL,
-    state: DeliveryState.UNKNOWN,
-    updatedAt: timestampAgo(1_000),
-    ...(withNoticeVersions ? { receiptVersion: 9007199254740993n } : {}),
-  };
-  const failed = {
-    commandId: "ef4ce91a-0000-4000-8000-000000000004",
-    operation: Operation.CHANGE_REASONING_EFFORT,
-    state: DeliveryState.FAILED,
-    reason: "Runner refused the reasoning effort change.",
-    updatedAt: timestampAgo(2_000),
-    receiptVersion: 9007199254740992n,
-  };
-  dispatchWorksets.set(RUNNING_THREAD, {
-    active: [
-      {
-        commandId: "7988d401-0000-4000-8000-000000000002",
-        operation: Operation.SUBMIT_INPUT,
-        state: DeliveryState.QUEUED_IN_DISPATCHER,
-        reason: "sandbox_resuming",
-      },
-    ],
-    recentIssues: [
-      { ...issue, journalAdmitted: true, reason: reason.slice(0, 256), reasonTruncated: true },
-      ...(withNoticeVersions ? [failed] : []),
-    ],
-    recentAdmittedOrCancelled: [
-      {
-        commandId: "2e08b63a-0000-4000-8000-000000000003",
-        operation: Operation.INTERRUPT_TURN,
-        state: DeliveryState.CANCELLED_IN_DISPATCHER,
-      },
-    ],
-    moreRecentIssuesAvailable: true,
-  });
-  dispatchDetails.set("7988d401-0000-4000-8000-000000000002", {
-    sessionId: RUNNING_THREAD,
-    commandId: "7988d401-0000-4000-8000-000000000002",
-    operation: Operation.SUBMIT_INPUT,
-    state: DeliveryState.QUEUED_IN_DISPATCHER,
-    command: {
-      commandId: "7988d401-0000-4000-8000-000000000002",
-      operation: { case: "submitInput", value: { text: "Continue when the Sandbox is ready." } },
-    },
-  });
-  dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
-  if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
-}
-
-function outstandingCommandConversation(): void {
-  const cannotApply = "runner FailedPrecondition: session cannot apply this operation";
-  const descriptions = [
-    { text: ".", reason: cannotApply },
-    { text: ".", reason: cannotApply },
-    { text: "continue", reason: cannotApply },
-    { text: ".", reason: "sandbox_deleted" },
-    {
-      text: ".",
-      reason:
-        "runner FailedPrecondition: selected model is no longer configured; the conversation cannot continue with this model",
-    },
-    { model: "chatgpt-sub/oai-responses/gpt-6-astra", reason: cannotApply },
-    { model: "chatgpt-sub/oai-responses/gpt-6.2-astra", reason: cannotApply },
-    { model: "chatgpt-sub/oai-responses/gpt-6.2-sol", reason: cannotApply },
-    { model: "chatgpt-sub/oai-responses/gpt-6.2-sol", reason: cannotApply },
-    {
-      model: "chatgpt-sub/oai-responses/gpt-6.2-sol",
-      reason:
-        "runner FailedPrecondition: cannot change model: the current model configuration is no longer available for compatibility checking",
-    },
-  ];
-  const issues = descriptions.map(({ text, model, reason }, index) => {
-    const commandId = `4d396206-d814-4443-8978-${String(index + 1).padStart(12, "0")}`;
-    const row = {
-      commandId,
-      operation: text === undefined ? Operation.CHANGE_MODEL : Operation.SUBMIT_INPUT,
-      state: DeliveryState.UNKNOWN,
-      reason,
-      updatedAt: timestampAgo((10 - index) * 1000),
-      receiptVersion: BigInt(index + 1),
-      journalAdmitted: index === 0,
-    };
-    dispatchDetails.set(commandId, {
-      ...row,
-      sessionId: RUNNING_THREAD,
-      command: {
-        commandId,
-        operation:
-          text === undefined ? { case: "changeModel", value: { model } } : { case: "submitInput", value: { text } },
-      },
-    });
-    return row;
-  });
-  const queuedId = "4d396206-d814-4443-8978-000000000011";
-  const projectedId = "4d396206-d814-4443-8978-000000000012";
-  const queued = {
-    commandId: queuedId,
-    operation: Operation.SUBMIT_INPUT,
-    state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
-    updatedAt: timestampAgo(500),
-  };
-  const archiveTestInput =
-    "Review the deployment once the Sandbox is ready. Include build status and the last deployment result in the report.";
-  dispatchDetails.set(queuedId, {
-    ...queued,
-    sessionId: RUNNING_THREAD,
-    command: { commandId: queuedId, operation: { case: "submitInput", value: { text: archiveTestInput } } },
-  });
-  const pendingHistoryIssue = {
-    commandId: projectedId,
-    operation: Operation.SUBMIT_INPUT,
-    state: DeliveryState.UNKNOWN,
-    reason: "Dispatcher did not receive an outcome before the runner disconnected.",
-    updatedAt: timestampAgo(12_000),
-    receiptVersion: 25n,
-    journalAdmitted: true,
-  };
-  dispatchDetails.set(projectedId, {
-    ...pendingHistoryIssue,
-    sessionId: RUNNING_THREAD,
-    command: {
-      commandId: projectedId,
-      operation: { case: "submitInput", value: { text: "Save a deployment summary." } },
-    },
-  });
-  const admissions = Array.from({ length: 7 }, (_, index) => ({
-    commandId: `ad710000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    operation: Operation.SUBMIT_INPUT,
-    state: DeliveryState.RUNNER_ADMITTED,
-    updatedAt: timestampAgo(15_000 + index * 1000),
-  }));
-  dispatchWorksets.set(RUNNING_THREAD, {
-    active: [queued],
-    recentIssues: [...issues, pendingHistoryIssue],
-    recentAdmittedOrCancelled: admissions,
-    moreRecentAdmittedOrCancelledAvailable: true,
-  });
-  const original = threadEntityRows;
-  threadEntityRows = (id) =>
-    id === RUNNING_THREAD
-      ? [
-          viewState(45, "turn-visual"),
-          confirmedInput(
-            34,
-            "user-earlier",
-            "user-earlier",
-            admissions.slice(0, 3).map((row) => row.commandId),
-            "Continue the repository review."
-          ),
-          item(
-            35,
-            "last-reply",
-            ItemKind.ASSISTANT_TEXT,
-            "The previous deployment is healthy. I can check the pending changes next."
-          ),
-          command(37, projectedId, Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
-            text: "Save a deployment summary.",
-          }),
-        ]
-      : original(id);
-}
-
-// A short message puts its wake failure indicator near the right edge.
-function rememberShortRefusedWake(): void {
-  const commandId = "short-wake-refused";
-  const reason = "sandbox_wake_failed";
-  queuedReasons.set(commandId, reason);
-  rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
-}
-
-function rememberFailedAndUnknownDispatches(): void {
-  rememberDispatched(RUNNING_THREAD, "wake-deadline-dispatch", "Please start the Sandbox when capacity is available.", {
-    state: DeliveryState.FAILED,
-    reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
-  });
-  rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
-    state: DeliveryState.UNKNOWN,
-    reason: "Connection to the runner closed before it returned a receipt",
-  });
-}
-
-function savedDeliveryIssueOutsideWorkset(): void {
-  const commandId = "73343335-0000-4000-8000-000000000001";
-  const state = DeliveryState.FAILED;
-  const reason = "Dispatcher could not deliver the saved input.";
-  rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
-  dispatchWorksets.set(RUNNING_THREAD, { moreRecentIssuesAvailable: true });
-  dispatchDetails.set(commandId, {
-    commandId,
-    sessionId: RUNNING_THREAD,
-    operation: Operation.SUBMIT_INPUT,
-    state,
-    reason,
-    updatedAt: timestampAgo(1_000),
-    receiptVersion: 9007199254740993n,
-  });
-}
-
-// One MCP server per row state the MCP servers page draws: linked and connected, a link whose token
-// lapsed while its refresh keeps failing, a refresh the provider refused, never linked, and
-// bearer-only backends that are up or unreachable.
-const MCP_LINKAGES: McpServerLinkage[] = [
-  create(McpServerLinkageSchema, {
-    serverId: "example_docs",
-    serverUrl: "https://docs-mcp.example.test/mcp",
-    status: McpLinkageStatus.LINKED,
-    scopes: ["openid", "offline_access"],
-  }),
-  create(McpServerLinkageSchema, {
-    serverId: "example_cluster",
-    serverUrl: "https://cluster-mcp.example.test/mcp",
-    status: McpLinkageStatus.EXPIRED,
-    scopes: ["openid", "email", "profile", "offline_access"],
-    refreshFailure: {
-      action: McpRefreshAction.RETRYING,
-      error: "the token endpoint answered HTTP 503 Service Unavailable",
-      attempts: 6,
-      retryAt: timestampFromMs(NOW + 4 * 60_000),
-    },
-  }),
-  create(McpServerLinkageSchema, {
-    serverId: "example_calendar",
-    serverUrl: "https://calendar-mcp.example.test/mcp",
-    status: McpLinkageStatus.DEGRADED,
-    scopes: ["openid", "offline_access"],
-    refreshFailure: {
-      action: McpRefreshAction.RECONNECT,
-      error: "the OAuth provider refused the token request: invalid_grant: Token is not active",
-      attempts: 1,
-    },
-  }),
-  create(McpServerLinkageSchema, {
-    serverId: "example_pantry",
-    serverUrl: "https://pantry-mcp.example.test/mcp",
-    status: McpLinkageStatus.UNLINKED,
-    scopes: [],
-  }),
-  create(McpServerLinkageSchema, {
-    serverId: "example_future",
-    serverUrl: "https://future-mcp.example.test/mcp",
-    status: 91 as McpLinkageStatus,
-    scopes: [],
-    refreshFailure: {
-      action: 91 as McpRefreshAction,
-      error: "The provider returned an unrecognized refresh action.",
-      attempts: 1,
-    },
-  }),
-];
-
-type McpFailure = {
-  reason: McpUnavailableReason;
-  detail: string;
-  lastDiscoveryAt: Timestamp | undefined;
-  failures: number;
-};
-
-/** An MCP group, available unless `failure` says why it is disconnected. */
-function mcpGroup(key: string, executorDescription: string, failure?: McpFailure): ActionGroup {
-  return create(ActionGroupSchema, {
-    key,
-    title: key,
-    description: `Test MCP backend ${key}.`,
-    executorKind: ExecutorKind.MCP,
-    executorDescription,
-    available: failure === undefined,
-    health: failure
-      ? create(McpHealthSchema, {
-          state: McpLifecycle.DISCONNECTED,
-          reason: failure.reason,
-          detail: failure.detail,
-          lastDiscoveryAt: failure.lastDiscoveryAt,
-          retryAt: timestampFromMs(NOW + 20_000),
-          failures: failure.failures,
-        })
-      : create(McpHealthSchema, {
-          state: McpLifecycle.AVAILABLE,
-          lastDiscoveryAt: timestampAgo(60_000),
-        }),
-    actions: [],
-    directTools: [],
-  });
-}
-
-const LINKED = "Linked operator account.";
-const BEARER = "Test MCP backend behind a static bearer.";
-const MCP_GROUPS: ActionGroup[] = [
-  mcpGroup("example_docs", LINKED),
-  mcpGroup("example_cluster", LINKED, {
-    reason: McpUnavailableReason.LINKAGE_UNAVAILABLE,
-    detail: `the access token expired at ${ago(2 * HOUR)
-      .replace("T", " ")
-      .slice(0, 19)} UTC and has not been refreshed`,
-    lastDiscoveryAt: timestampAgo(3 * HOUR),
-    failures: 12,
-  }),
-  mcpGroup("example_calendar", LINKED, {
-    reason: McpUnavailableReason.LINKAGE_UNAVAILABLE,
-    detail: "refreshing the token failed in a way retrying cannot fix; link the account again",
-    lastDiscoveryAt: timestampAgo(HOUR),
-    failures: 9,
-  }),
-  mcpGroup("example_pantry", LINKED, {
-    reason: McpUnavailableReason.LINKAGE_UNAVAILABLE,
-    detail: "no account is linked",
-    lastDiscoveryAt: undefined,
-    failures: 4,
-  }),
-  mcpGroup("example_mail", BEARER, {
-    reason: McpUnavailableReason.CONNECT_FAILED,
-    detail: "RuntimeError: Client failed to connect: All connection attempts failed",
-    lastDiscoveryAt: undefined,
-    failures: 7,
-  }),
-  mcpGroup("gmail", "Test Gmail action group for Agentplane rendering."),
-  create(ActionGroupSchema, {
-    ...mcpGroup("example_notes", BEARER),
-    actions: [
-      create(ActionSchema, {
-        name: "search_notes",
-        inputSchemaValidation: {
-          status: InputSchemaValidationStatus.NOT_ENFORCED,
-          reason: InputSchemaValidationReason.SCHEMA_COMPILE_FAILED,
-          detail: "Agentplane could not compile this tool's input schema.",
-        },
-      }),
-    ],
-  }),
-  mcpGroup("ssh", BEARER),
-];
-const MCP_UNKNOWN_GROUPS: ActionGroup[] = [
-  create(ActionGroupSchema, {
-    ...mcpGroup("example_future", LINKED),
-    available: false,
-    health: create(McpHealthSchema, {
-      state: 91 as McpLifecycle,
-      detail: "This backend returned an unrecognized lifecycle state.",
-    }),
-  }),
-  create(ActionGroupSchema, {
-    ...mcpGroup("example_future_reason", BEARER),
-    available: false,
-    health: create(McpHealthSchema, {
-      state: McpLifecycle.DISCONNECTED,
-      reason: 92 as McpUnavailableReason,
-      detail: "This backend returned an unrecognized health reason.",
-    }),
-  }),
-];
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
 const publications = {
@@ -1603,56 +485,6 @@ const retainedVolumes = create(ListVolumesResponseSchema, {
 }).volumes;
 
 const flags = new Set<Flag>();
-
-function actionGroups(): ActionGroup[] {
-  const groups = flags.has("unknownMcpStatus") ? [...MCP_GROUPS, ...MCP_UNKNOWN_GROUPS] : MCP_GROUPS;
-  return groups.map((row) =>
-    row.key === "example_docs" && flags.has("mcpHealthChanged")
-      ? create(ActionGroupSchema, {
-          ...row,
-          available: false,
-          health: create(McpHealthSchema, {
-            state: McpLifecycle.DISCONNECTED,
-            reason: McpUnavailableReason.CONNECT_FAILED,
-            detail: "Connection refused",
-            lastDiscoveryAt: row.health?.lastDiscoveryAt,
-            retryAt: timestampFromMs(NOW + 20_000),
-            failures: 1,
-          }),
-        })
-      : row
-  );
-}
-
-function mcpLinkages(): McpServerLinkage[] {
-  return MCP_LINKAGES.filter((row) => row.serverId !== "example_future" || flags.has("unknownMcpStatus")).map((row) =>
-    row.serverId === "example_docs" && flags.has("mcpLinkageChanged")
-      ? create(McpServerLinkageSchema, { ...row, status: McpLinkageStatus.EXPIRED })
-      : row
-  );
-}
-
-function pendingActions(): ActionRequest[] {
-  const pending = ACTIONS.filter((request) => request.state === ActionState.DECISION_PENDING);
-  if (flags.has("profiledAction")) {
-    const profiled = clone(ActionRequestSchema, SSH_PENDING_ACTION);
-    profiled.executionProfile = create(ExecutionProfileSchema, {
-      id: "action_service",
-      description: "Use the Agentplane Action Service workload authority.",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
-    return [profiled];
-  }
-  return previewAction !== null
-    ? [previewAction]
-    : flags.has("compactPodAction")
-      ? [COMPACT_POD_ACTION]
-      : flags.has("pendingActionOverflow")
-        ? [COMPACT_POD_ACTION, COMPACT_RESOURCE_ACTION, ...pending]
-        : flags.has("pendingActions")
-          ? pending
-          : [];
-}
 
 // Only what a page still asks for: the sandboxes, their bindings and their threads arrive on the
 // live streams above.
@@ -1828,25 +660,28 @@ routes.push(
   rpcRoute("actions", ActionService.method.watchActionRequests, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionRequests,
-      [{ frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions()] } } }, snapshotComplete],
-      () => pendingActions().map((value) => ({ frame: { case: "upsert" as const, value } })),
+      [
+        { frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions(flags, previewAction)] } } },
+        snapshotComplete,
+      ],
+      () => pendingActions(flags, previewAction).map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
   }),
   rpcRoute("actions", ActionService.method.watchActionGroups, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionGroups,
-      [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups()] } } }, snapshotComplete],
-      () => actionGroups().map((value) => ({ frame: { case: "upsert" as const, value } })),
+      [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups(flags)] } } }, snapshotComplete],
+      () => actionGroups(flags).map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
   }),
   rpcRoute("actions", OperatorActionService.method.watchMcpServers, (_input, signal) => {
     return liveRpcWatch(
       OperatorActionService.method.watchMcpServers,
-      [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages()] } } }, snapshotComplete],
+      [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages(flags)] } } }, snapshotComplete],
       () =>
-        mcpLinkages()
+        mcpLinkages(flags)
           .filter((linkage) => linkage.serverId === "example_docs")
           .map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
@@ -2555,8 +1390,6 @@ function historicalInventoryFrames() {
 }
 
 // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
-const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
-
 routes.unshift(
   rpcRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
     liveRpcWatch(
@@ -2612,7 +1445,7 @@ const droppedNotificationStreams = new Set<string>();
 routes.unshift(
   rpcRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
     const session = input.sessionId;
-    if (mailboxStatusFixture(session) === undefined) return noMailbox();
+    if (mailboxStatusFixture(session, flags.has("notificationExtraEntry")) === undefined) return noMailbox();
     const unavailable = flags.has("notificationStatusUnavailable");
     const drop = unavailable || flags.has("notificationStreamDropped");
     const key = session;
@@ -2621,21 +1454,21 @@ routes.unshift(
     else droppedNotificationStreams.add(key);
     return liveRpcWatch(
       SessionDispatcher.method.watchMailboxStatus,
-      unavailable ? [] : mailboxStatusFrames(session),
-      () => mailboxStatusFrames(session),
+      unavailable ? [] : mailboxStatusFrames(session, flags.has("notificationExtraEntry")),
+      () => mailboxStatusFrames(session, flags.has("notificationExtraEntry")),
       signal,
       drop
     );
   }),
   rpcRoute("dispatcher", SessionDispatcher.method.watchMailbox, (input, signal) => {
     const session = input.sessionId;
-    if (mailboxStatusFixture(session) === undefined) return noMailbox();
+    if (mailboxStatusFixture(session, flags.has("notificationExtraEntry")) === undefined) return noMailbox();
     const unavailable = flags.has("notificationStatusUnavailable");
-    const after = input.afterCursor;
+    const after = BigInt(input.afterCursor ?? 0n);
     return liveRpcWatch(
       SessionDispatcher.method.watchMailbox,
-      unavailable ? [] : mailboxEntryFrames(session, after),
-      () => mailboxEntryFrames(session, after),
+      unavailable ? [] : mailboxEntryFrames(session, after, flags.has("notificationExtraEntry")),
+      () => mailboxEntryFrames(session, after, flags.has("notificationExtraEntry")),
       signal,
       unavailable
     );
@@ -2986,55 +1819,8 @@ const visualHarness = {
     window.location.hash = route;
     mount(<App />);
   },
-  asVmSandbox(name: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
-    if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Sandbox ${name} has no running Pod fixture`);
-    const pod = sandbox.kubernetesDiagnostics.pod;
-    if (pod.status) {
-      pod.status.containerStatuses = VM_APP_CONTAINERS.map(runningContainerStatus);
-      pod.status.initContainerStatuses = VM_SIDECARS.map(runningContainerStatus);
-    }
-    sandbox.kubernetesDiagnostics.pod.ownerReferences = [
-      create(OwnerReferenceSchema, {
-        apiVersion: "kubevirt.io/v1",
-        kind: "VirtualMachineInstance",
-        name,
-        uid: `${sandbox.uid}-vmi`,
-        controller: true,
-      }),
-    ];
-  },
-  setRunningSandboxConditions(name: string): void {
-    const diagnostics = SANDBOXES.find((sandbox) => sandbox.name === name)?.kubernetesDiagnostics;
-    if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
-    const conditions = [
-      ["Running", "PodRunning", `Pod ${name} is running`, 240],
-      ["WorkloadReady", "PodReady", `Pod ${name} is Ready`, 45],
-      ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
-      ["Bootstrapped", "BootstrapSucceeded", "The bootstrap ran to success", 242],
-      ["Ready", "Connected", "The controller recently observed this incarnation", 45],
-    ] as const;
-    diagnostics.recordStatus = {
-      conditions: conditions.map(([type, reason, message, seconds]) => ({
-        type,
-        reason,
-        message,
-        status: "True",
-        lastTransitionTime: ago(seconds * 1000),
-      })),
-    };
-    diagnostics.pod.status.conditions = [
-      "PodReadyToStartContainers",
-      "Initialized",
-      "Ready",
-      "ContainersReady",
-      "PodScheduled",
-    ].map((type, index) => ({
-      type,
-      status: "True",
-      lastTransitionTime: ago([245, 245, 46, 46, 255][index]! * 1000),
-    }));
-  },
+  asVmSandbox,
+  setRunningSandboxConditions,
   addRealisticPolicyGrants(): void {
     const fixture = realisticPolicyGrants();
     POLICY_SETS.push(...fixture.sets);
@@ -3046,18 +1832,8 @@ const visualHarness = {
       fixture.callerBinding
     );
   },
-  setSandboxPreset(sandboxName: string, preset: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-    if (!sandbox?.configuration) throw new Error(`Sandbox ${sandboxName} has no configuration fixture`);
-    sandbox.configuration.preset = preset;
-  },
-  bindSandboxIdentity(sandboxName: string, identityName: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-    if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
-    sandbox.identityName = identityName;
-    sandbox.identityUid =
-      identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
-  },
+  setSandboxPreset,
+  bindSandboxIdentity,
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
@@ -3079,33 +1855,7 @@ const visualHarness = {
     );
     publishStreams(SessionDispatcher.method.watchSessions);
   },
-  setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
-    // The archived Thread has two entries after acknowledgement. Only the first is covered by the notice.
-    const entries = [
-      mailboxEvent(740, "github", "delivery-740", { event: "pull_request", action: "opened" }),
-      mailboxEvent(741, "github", "delivery-741", { event: "issue_comment", action: "created" }),
-    ];
-    const covered = entries[0].cursor;
-    retainedMailboxes.set(sessionId, {
-      entries,
-      status: {
-        mailbox: {
-          sessionId,
-          mailboxId: "retained-inbox",
-          lastCursor: entries[1].cursor,
-          acknowledged: 739n,
-          covered,
-        },
-        unacknowledgedCount: BigInt(entries.length),
-        unannouncedCount: 1n,
-        latestNotice: {
-          throughCursor: covered,
-          state: enumFromJson(DeliveryStateSchema, state),
-          reason: reason ?? undefined,
-        },
-      },
-    });
-  },
+  setRetainedMailbox,
   nameThread(threadId: string, name: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
@@ -3113,38 +1863,9 @@ const visualHarness = {
     publishStreams(AppService.method.watchThreadMetadata);
   },
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
-    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
-    if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
-    const target = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-    if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
-    const spec = thread.summary.attached?.spec;
-    if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
-    thread.summary.environmentName = target.name;
-    thread.summary.environmentUid = target.uid;
-    spec.placement = create(SessionPlacementSchema, {
-      kind: {
-        case: "centralSamplerV1",
-        value: create(CentralSamplerV1PlacementSchema, {
-          executorEnvironment: { name: target.name, uid: target.uid },
-        }),
-      },
+    centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
+      sessionActivityOverrides.set(sessionId, activity);
     });
-    spec.model = "harness-codex-model";
-    sessionActivityOverrides.set(
-      threadId,
-      create(SessionActivitySchema, {
-        recordedAt: timestampAgo(1_000),
-        kind: {
-          case: "observed",
-          value: {
-            sessionId: threadId,
-            activeTurnId: "turn-visual",
-            pendingCommands: 0,
-            host: { case: "centralSamplerV1", value: { setup: SetupState.NOT_REQUIRED } },
-          },
-        },
-      })
-    );
   },
   mountEnvironmentIdentity(identityName: string | null, width: number): void {
     const identityUid = identityName
@@ -3222,9 +1943,15 @@ const visualHarness = {
   mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {
     mount(<DisclosureVisual {...props} />);
   },
-  autosuspendCountdown,
-  autosuspendBusy,
-  autosuspendStarting,
+  autosuspendCountdown(): void {
+    autosuspendCountdown(sandboxThreadState);
+  },
+  autosuspendBusy(): void {
+    autosuspendBusy(sandboxThreadState);
+  },
+  autosuspendStarting(): void {
+    autosuspendStarting(sandboxThreadState, rememberDispatch);
+  },
   addProvisioningSandbox,
   addSuspendedSandboxes,
   queueCreateResponse(): void {
@@ -3254,33 +1981,8 @@ const visualHarness = {
     previewAction = actionPreview(action, args);
     actionIntegrationSummaries = summaries;
   },
-  longPendingAction(): void {
-    ACTIONS[1]!.arguments = {
-      host: "test-archive-host",
-      user: "test-user",
-      timeout_seconds: 60,
-      command: Array.from({ length: 55 }, (_, index) => `echo review-step-${index + 1}`).join("\n"),
-    };
-  },
-  hiddenCodepoints(): void {
-    ACTIONS[1]!.arguments = {
-      host: "test-archive-host",
-      user: "test-user",
-      timeout_seconds: 60,
-      command: 'printf "review \u202Ereversed\u202C zero\u200Bwidth control\u001B"',
-    };
-    const result = {
-      ...SSH_EXEC_RESULT,
-      stdout: "review result: visible start \u202Ereversed\u202C, joined\u200Bword, and control\u001Bmarker",
-      stderr: "stderr contains a zero-width\u200B separator and U+202E bidi override\u202C\n",
-    };
-    ACTIONS[2]!.execution!.result = fromJson(ValueSchema, {
-      _meta: { "io.modelcontextprotocol/serverInfo": { name: "ssh-mcp", version: "4.0.3" } },
-      content: [{ type: "text", text: JSON.stringify(result) }],
-      structuredContent: result,
-      isError: false,
-    });
-  },
+  longPendingAction,
+  hiddenCodepoints,
   recovery(kind: "messages" | "tools" | "quiet"): void {
     threadEntityRows = (id) => recoveryRows(id, kind);
   },
@@ -3432,7 +2134,9 @@ const visualHarness = {
     dispatchWorkset(true);
   },
   savedDeliveryIssueOutsideWorkset,
-  outstandingCommandConversation,
+  outstandingCommandConversation(): void {
+    outstandingCommandConversation(sandboxThreadState);
+  },
   completedRollout(): void {
     serveRollout("Completed diagnostic run", rollout);
   },
