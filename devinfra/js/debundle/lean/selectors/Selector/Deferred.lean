@@ -44,8 +44,8 @@ def neighbors (entities : Array Entity) : Array (Array Nat) := Id.run do
   return edges
 
 def refresh (edges : Array (Array Nat)) (entities : Array Entity)
-    (results : Array Result) (changed : Array Nat) : Array Result := Id.run do
-  if changed.isEmpty then return results
+    (results : Array Result) (changed : Array Nat) : Array Result × Array Nat := Id.run do
+  if changed.isEmpty then return (results, #[])
   let mut indices := changed
   let mut slots : Std.HashMap Nat Nat := {}
   for (i, k) in changed.zipIdx do slots := slots.insert i k
@@ -55,7 +55,7 @@ def refresh (edges : Array (Array Nat)) (entities : Array Entity)
       unless slots.contains j do
         slots := slots.insert j indices.size
         indices := indices.push j
-  if indices.size == entities.size then return Resolution.settle entities
+  if indices.size == entities.size then return (Resolution.settle entities, indices)
   let affected := indices.map fun i =>
     let e := entities[i]!
     let refs := e.references.map fun ref =>
@@ -66,14 +66,14 @@ def refresh (edges : Array (Array Nat)) (entities : Array Entity)
   let mut next := results
   for (i, result) in indices.zip (Resolution.settle affected) do
     next := next.set! i result
-  return next
+  return (next, indices)
 
 /-- Settle ordinary entities and replay deferred entities as their anchors
 become available. `resolveAnchor` classifies a name in the deferred entity's
-context; for projected exports it should use `Resolution.settled`. `replay` binds
+context once. A projected export watches its target entity. `replay` binds
 the exact saved pattern and returns its candidate rows. -/
 def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
-    (resolveAnchor : Nat → String → Array Result → Option String)
+    (resolveAnchor : Nat → String → Referent)
     (replay : Nat → List (String × String) → Except String (Array Row)) :
     Except String (Array Entity × Array Result) := do
   let mut seen : Std.HashSet Nat := {}
@@ -87,44 +87,61 @@ def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
       throw s!"deferred selector entity {entry.entityIndex} has no anchors or repeats an anchor"
 
   let mut entities := initial
-  let mut pending := deferred
   let edges := Thunk.mk fun _ => neighbors initial
   let mut results := Resolution.settle entities
   let mut failures : Array (Nat × String) := #[]
+  let anchors := deferred.map fun entry =>
+    entry.anchors.map fun name => (name, resolveAnchor entry.entityIndex name)
+  let mut pending := Array.range deferred.size
+  let mut waiting : Std.HashMap Nat (Array Nat) := {}
+  let mut remaining := seen
   for _ in [0:deferred.size + 1] do
-    let mut ready : Array (Entry × List (String × String)) := #[]
-    let mut waiting := #[]
-    for entry in pending do
-      let mut bindings := #[]
-      let mut complete := true
-      for anchor in entry.anchors do
-        match resolveAnchor entry.entityIndex anchor results with
-        | some binding => bindings := bindings.push (anchor, binding)
-        | none => complete := false
-      if complete then ready := ready.push (entry, bindings.toList)
-      else waiting := waiting.push entry
-    pending := waiting
-    if ready.isEmpty then break
+    if pending.isEmpty then break
     let mut changed := #[]
-    for (entry, bindings) in ready do
-      match replay entry.entityIndex bindings with
+    -- One subscription suffices: no other change can complete the
+    -- entry until this blocker moves. Re-read all its inputs on wakeup.
+    for k in pending do
+      let entry := deferred[k]!
+      let mut bindings := #[]
+      for (name, ref) in anchors[k]! do
+        match ref with
+        | .fixed binding => bindings := bindings.push (name, binding)
+        | .unprojected => break
+        | .projected target pos =>
+          if let some binding := Resolution.settled results target pos then
+            bindings := bindings.push (name, binding)
+          else
+            waiting := waiting.insert target ((waiting.getD target #[]).push k)
+            break
+      if bindings.size != entry.anchors.size then continue
+      remaining := remaining.erase entry.entityIndex
+      match replay entry.entityIndex bindings.toList with
       | .ok rows =>
         changed := changed.push entry.entityIndex
-        let entity := entities[entry.entityIndex]!
-        entities := entities.set! entry.entityIndex { entity with rows }
+        entities := entities.modify entry.entityIndex fun e => { e with rows }
       | .error why =>
         failures := failures.push (entry.entityIndex, why)
-    results := refresh edges.get entities results changed
+    if changed.isEmpty then break
+    -- Publish the whole wave before waking anyone, including subscribers
+    -- of projected neighbors whose rows changed indirectly.
+    let (next, affected) := refresh edges.get entities results changed
+    results := next
+    pending := #[]
+    for i in affected do
+      if let some entries := waiting[i]? then
+        pending := pending ++ entries
+        waiting := waiting.erase i
 
-  for entry in pending do
-    failures := failures.push (entry.entityIndex,
-      s!"AST_CONTAINS_BINDING anchors {reprStr entry.anchors} did not settle")
+  for entry in deferred do
+    if remaining.contains entry.entityIndex then
+      failures := failures.push (entry.entityIndex,
+        s!"AST_CONTAINS_BINDING anchors {reprStr entry.anchors} did not settle")
   for (entityIndex, why) in failures do
     results := results.set! entityIndex (.error (.invalid why))
   return (entities, results)
 
 def settle (initial : Array Entity) (deferred : Array Entry)
-    (resolveAnchor : Nat → String → Array Result → Option String)
+    (resolveAnchor : Nat → String → Referent)
     (replay : Nat → List (String × String) → Except String (Array Row)) :
     Except String (Array Result) :=
   (settleWithEntities initial deferred resolveAnchor replay).map Prod.snd

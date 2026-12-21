@@ -513,6 +513,10 @@ For host events recheck `property_read_test` with two descriptors on Object,
 and reads on both sides of a store through an alias. Recheck the installed
 property law, writable intrinsic tests and admitted capture cut audits.
 
+Run the selectors package's `deferred_test` for indirect wakeups, a 1,024-entry
+chain against full resolution, and ambiguous or repeated anchors. Recheck
+the operations selector candidates, resolution and output tests.
+
 Recheck entry output with `math_member_test` and `reached_fields_test`;
 `property_read_test` distinguishes an initial log from a replaced logger.
 Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.

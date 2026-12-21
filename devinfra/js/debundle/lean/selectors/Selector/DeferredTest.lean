@@ -22,10 +22,10 @@ def main : IO Unit := do
     { entityIndex := 0, anchors := #["Pinned"] },
     { entityIndex := 1, anchors := #["A"] },
   ]
-  let resolveAnchor : Nat → String → Array Result → Option String := fun _ anchor results =>
-    if anchor == "Pinned" then some "pinned-binding"
-    else if anchor == "A" then Selector.Resolution.settled results 0 0
-    else none
+  let resolveAnchor : Nat → String → Referent := fun _ anchor =>
+    if anchor == "Pinned" then .fixed "pinned-binding"
+    else if anchor == "A" then .projected 0 0
+    else .unprojected
   let replay : Nat → List (String × String) → Except String (Array Row) := fun entityIndex bindings =>
     if entityIndex == 0 && bindings == [("Pinned", "pinned-binding")] then
       .ok #[oneRow 10 "source-a"]
@@ -47,6 +47,26 @@ def main : IO Unit := do
   check (changed.toList.zip (Selector.Resolution.settle updated).toList |>.all
     fun (a,b) => sameResult a b) "incremental replay differs from a full solve"
 
+  -- A subscriber of the reader must wake even though the replay
+  -- changed the reader only indirectly via its projected reference.
+  let indirect ← IO.ofExcept (Selector.Deferred.settle #[reader, placeholders[1]!, placeholders[0]!]
+    #[⟨1, #["A"]⟩, ⟨2, #["Pinned"]⟩] resolveAnchor fun i bindings =>
+      if i == 2 then .ok #[oneRow 10 "a"]
+      else if bindings == [("A", "c")] then .ok #[oneRow 11 "woken"]
+      else .error "wrong narrowed anchor")
+  check (Selector.Resolution.settled indirect 1 0 == some "woken") "missed indirect wakeup"
+
+  let count := 1024
+  let chain := (Array.range count).map fun i => ({ entityIndex := i, anchors := #["prev"] } : Entry)
+  let (filled, final) ← IO.ofExcept (Selector.Deferred.settleWithEntities
+    (Array.replicate count placeholders[0]!) chain
+    (fun i _ => if i == 0 then .fixed "0" else .projected (i-1) 0)
+    fun i bs => if bs == [("prev", toString i)] then .ok #[oneRow 1 (toString (i+1))]
+      else .error "wrong chain input")
+  check (Selector.Resolution.settled final (count-1) 0 == some (toString count)) "chain did not finish"
+  for (a,b) in final.zip (Selector.Resolution.settle filled) do
+    check (reprStr a == reprStr b) "chain differs from full resolution"
+
   let settled ← IO.ofExcept (Selector.Deferred.settle placeholders deferred resolveAnchor replay)
   check (Selector.Resolution.settled settled 0 0 == some "source-a")
     "first deferred entity did not settle from its fixed pin anchor"
@@ -58,8 +78,7 @@ def main : IO Unit := do
     { exports := #["B"], rows := #[] },
   ]
   let waiting : Array Entry := #[{ entityIndex := 1, anchors := #["A"] }]
-  let anchorFromA : Nat → String → Array Result → Option String := fun _ _ results =>
-    Selector.Resolution.settled results 0 0
+  let anchorFromA : Nat → String → Referent := fun _ _ => .projected 0 0
   let mustNotRun : Nat → List (String × String) → Except String (Array Row) := fun _ _ =>
     .ok #[oneRow 3 "incorrect-first-row"]
   let unresolved ← IO.ofExcept (Selector.Deferred.settle ambiguous waiting anchorFromA mustNotRun)

@@ -773,9 +773,11 @@ Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and
 bindings after expansion.
 
-**Incremental replay.** After a wave, solve just the components connected to
-replaced rows by projected references. Include dependencies in both directions:
-a binding can constrain another row before itself becoming unresolved.
+**Incremental replay.** Classify each anchor once. A deferred entry subscribes to
+one unresolved export, rereads every anchor when woken, and never replays
+twice. Settle a whole wave together, then wake subscribers of all affected
+projected components. Include dependencies in both directions: a binding can
+constrain another row before itself becoming unresolved.
 
 **Mutable intrinsic reads.** Build host events in linked order, retaining possible realm
 receivers across alias copies and assignments. For a local host proof, remove

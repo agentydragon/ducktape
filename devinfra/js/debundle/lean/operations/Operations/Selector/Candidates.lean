@@ -794,19 +794,16 @@ def settleWithEntities (chunk : ChunkCandidates) :
   let exportIndex := chunk.exports
   let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
   let shadowed := chunk.sourceIndex.shadowed
-  let resolveAnchor := fun entityIndex anchor results => do
-    let candidate ← chunk.entities[entityIndex]?
+  let resolveAnchor (entityIndex : Nat) (anchor : String) : Selector.Resolution.Referent := Id.run do
+    let some candidate := chunk.entities[entityIndex]? | return .unprojected
     match Selector.Resolution.classifyIndexed anchor candidate.identity.canonicalModulePath exportIndex
         globalSet shadowed with
     | .reference exported =>
-      match exported.referent with
-      | .fixed binding => some binding
-      | .projected target position =>
-        if target == entityIndex then none
-        else Selector.Resolution.settled results target position
-      | .unprojected => none
-    | .global => some anchor
-    | .ambiguous _ | .wildcard => none
+      if let .projected target _ := exported.referent then
+        if target == entityIndex then return .unprojected
+      return exported.referent
+    | .global => return .fixed anchor
+    | .ambiguous _ | .wildcard => return .unprojected
   let replay := fun entityIndex bindings => do
     let context := chunk.context
     let candidate ← match chunk.entities[entityIndex]? with
