@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
