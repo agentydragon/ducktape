@@ -2252,7 +2252,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
             assert await attempted.get() == ids[0]
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
         await page.wait_for_function(
-            """([thread, ids]) => ids.every(id => ['agentplane.pending:', 'agentplane.input-echo:'].every(prefix =>
+            """([thread, ids]) => ids.every(id => ['agentplane.pending-v2:', 'agentplane.input-echo:'].every(prefix =>
                 localStorage.getItem(prefix + encodeURIComponent(thread) + ':' + encodeURIComponent(id)) === null))""",
             arg=[str(thread.id), ids],
         )

@@ -12,7 +12,6 @@ import {
   type Dispatch,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
-import { dispatchFromJson } from "./client";
 import { watchDispatches } from "./dispatch_watch";
 import { LocalCommands } from "./local_commands";
 
@@ -49,11 +48,11 @@ function queued(store: LocalCommands, commandId: string): Command {
   store.remember(command);
   store.acknowledgeDispatch(
     command,
-    dispatchFromJson({
+    create(DispatchSchema, {
       commandId,
       sessionId: SESSION,
       ...COMMAND_TARGET,
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+      state: DeliveryState.QUEUED_IN_DISPATCHER,
     })
   );
   return command;

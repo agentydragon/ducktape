@@ -1,4 +1,4 @@
-import { create, equals, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, equals, fromBinary, toBinary } from "@bufbuild/protobuf";
 
 import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
@@ -7,7 +7,8 @@ import {
   type BatchGetDispatchesResponse_Result,
   type Dispatch,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { dispatchFromJson, normalizeDeliveryState, savedInterruptResultFromJson } from "./client";
+import { base64Decode, base64Encode } from "@bufbuild/protobuf/wire";
+import { normalizeDeliveryState } from "./client";
 
 /** A typed operation retained for lost-response recovery; Command protobuf belongs to the journal. */
 type PlainOperation =
@@ -42,8 +43,6 @@ export interface LocalCommand {
   admission: EventEntry | null;
   /** Dispatcher state is durable queue evidence, not proof of a harness effect. */
   dispatch: Dispatch | null;
-  /** Previously stored immediate interrupt evidence prevents replay of an old command. */
-  interruptResult?: Dispatch | null;
 }
 
 export interface LocalCommandSnapshot {
@@ -67,6 +66,11 @@ function parseRecord(text: string): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+function storedBytes(value: unknown): Uint8Array {
+  if (typeof value !== "string") throw new Error("Invalid locally retained evidence");
+  return base64Decode(value);
+}
+
 function decode(value: Record<string, unknown>): LocalCommand {
   if (typeof value.submittedAt !== "number") {
     throw new Error("Invalid locally retained command submission time");
@@ -83,14 +87,12 @@ function decode(value: Record<string, unknown>): LocalCommand {
     !command.operation?.case
   )
     throw new Error("Invalid locally retained Command");
-  const admission = value.admission === null ? null : fromJson(EventEntrySchema, value.admission as JsonValue);
+  const admission = value.admission === null ? null : fromBinary(EventEntrySchema, storedBytes(value.admission));
   if (admission) checkAdmission(command, admission);
   let dispatch: Dispatch | null = null;
   if (value.dispatch !== undefined && value.dispatch !== null) {
-    if (typeof value.dispatch !== "object" || Array.isArray(value.dispatch)) {
-      throw new Error("Invalid locally retained Dispatcher state");
-    }
-    dispatch = dispatchFromJson(value.dispatch);
+    dispatch = fromBinary(DispatchSchema, storedBytes(value.dispatch));
+    dispatch.state = normalizeDeliveryState(dispatch.state);
     if (dispatch.commandId !== command.commandId || !dispatch.sessionId) {
       throw new Error("Invalid locally retained Dispatcher state");
     }
@@ -99,25 +101,12 @@ function decode(value: Record<string, unknown>): LocalCommand {
   if (value.attempted !== undefined && typeof value.attempted !== "boolean") {
     throw new Error("Invalid locally retained delivery state");
   }
-  let interruptResult: Dispatch | null = null;
-  if (value.interruptResult !== undefined && value.interruptResult !== null) {
-    if (
-      command.operation.case !== "interruptTurn" ||
-      typeof value.interruptResult !== "object" ||
-      Array.isArray(value.interruptResult)
-    ) {
-      throw new Error("Invalid locally retained interrupt result");
-    }
-    interruptResult = savedInterruptResultFromJson(value.interruptResult);
-    if (interruptResult.admission) checkAdmission(command, interruptResult.admission);
-  }
   return {
     submittedAt: value.submittedAt,
     attempted: value.attempted ?? true,
     command,
     admission,
     dispatch,
-    interruptResult,
   };
 }
 
@@ -156,7 +145,7 @@ export class LocalCommands {
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly threadId: string) {
-    this.prefix = `agentplane.pending:${encodeURIComponent(threadId)}:`;
+    this.prefix = `agentplane.pending-v2:${encodeURIComponent(threadId)}:`;
     this.echoPrefix = `agentplane.input-echo:${encodeURIComponent(threadId)}:`;
     this.dispatchWatchPrefix = `agentplane.dispatch-watch:${encodeURIComponent(threadId)}:`;
     this.coverageLostKey = `agentplane.dispatch-watch-coverage-lost:${encodeURIComponent(threadId)}`;
@@ -203,7 +192,6 @@ export class LocalCommands {
       attempted: false,
       admission: null,
       dispatch: null,
-      interruptResult: null,
     };
     localStorage.setItem(this.key(command.commandId), JSON.stringify(value));
     this.reload();
@@ -217,7 +205,7 @@ export class LocalCommands {
     if (raw === null) return false;
     const record = parseRecord(raw);
     const value = decode(record);
-    if (value.admission || value.dispatch || value.interruptResult) {
+    if (value.admission || value.dispatch) {
       return false;
     }
     if (value.attempted) return retryCommand !== undefined && sameCommand(value.command, retryCommand);
@@ -244,7 +232,7 @@ export class LocalCommands {
     for (const value of this.snapshot.commands) {
       const id = value.command.commandId;
       if (value.attempted && !this.serverCopies.has(this.key(id)))
-        result.set(id, Boolean(value.dispatch || value.admission || value.interruptResult));
+        result.set(id, Boolean(value.dispatch || value.admission));
     }
     for (const echo of this.snapshot.inputEchoes) {
       const raw = localStorage.getItem(this.echoKey(echo.commandId));
@@ -317,7 +305,7 @@ export class LocalCommands {
     if (dispatch.commandId !== command.commandId) throw new Error("Dispatcher receipt has a different command id");
     if (dispatch.command && !sameCommand(command, dispatch.command))
       throw new Error("Dispatcher stored a different command payload");
-    // Older open tabs use a Dispatch schema without the command field. The authored copy is already stored.
+    // The authored copy is already stored.
     const normalizedDispatch = {
       ...dispatch,
       command: undefined,
@@ -353,8 +341,8 @@ export class LocalCommands {
     try {
       const next = JSON.stringify({
         ...record,
-        admission: admission ? toJson(EventEntrySchema, admission) : null,
-        dispatch: toJson(DispatchSchema, normalizedDispatch),
+        admission: admission ? base64Encode(toBinary(EventEntrySchema, admission)) : null,
+        dispatch: base64Encode(toBinary(DispatchSchema, normalizedDispatch)),
       });
       if (persisted === null) this.cacheServerCopy(key, next);
       else localStorage.setItem(key, next);

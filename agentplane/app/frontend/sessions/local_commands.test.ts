@@ -56,7 +56,7 @@ it("retains a Session-addressed command", () => {
   new LocalCommands("thread").remember(COMMAND);
   const restored = new LocalCommands("thread").getSnapshot().commands[0];
   expect(equals(CommandSchema, create(CommandSchema, restored.command), COMMAND)).toBe(true);
-  expect(JSON.parse(localStorage.getItem("agentplane.pending:thread:input-1")!)).not.toHaveProperty("target");
+  expect(JSON.parse(localStorage.getItem("agentplane.pending-v2:thread:input-1")!)).not.toHaveProperty("target");
 });
 
 it("retains the exact command in its Session across a new page owner", () => {
@@ -317,7 +317,7 @@ it("keeps a Dispatcher admission until History projects its command", () => {
   ]);
 });
 
-it("roundtrips an UNKNOWN Dispatcher state through local ProtoJSON persistence", () => {
+it("roundtrips an UNKNOWN Dispatcher state through local binary persistence", () => {
   const store = new LocalCommands("thread");
   store.remember(COMMAND);
   store.acknowledgeDispatch(COMMAND, dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:02Z"));
@@ -326,64 +326,6 @@ it("roundtrips an UNKNOWN Dispatcher state through local ProtoJSON persistence",
   expect(restored).toHaveLength(1);
   expect(restored[0].command.commandId).toBe(COMMAND.commandId);
   expect(restored[0].dispatch?.state).toBe(DeliveryState.UNKNOWN);
-});
-
-it("maps an unrecognized enum in saved Dispatch evidence to unknown", () => {
-  const input = {
-    commandId: "legacy-input",
-    operation: { case: "submitInput", value: { text: "keep the exact legacy input" } },
-  };
-  const interrupt = {
-    commandId: "legacy-interrupt",
-    operation: { case: "interruptTurn", value: { turnId: "turn-legacy" } },
-  };
-  localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent("thread")}:${input.commandId}`,
-    JSON.stringify({
-      submittedAt: 1,
-      attempted: true,
-      command: input,
-      admission: null,
-      dispatch: {
-        commandId: input.commandId,
-        sessionId: "thread",
-        state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-        reason: "sandbox_resuming",
-        updatedAt: "2026-10-14T12:00:02Z",
-        admission: null,
-      },
-      interruptResult: null,
-    })
-  );
-  localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent("thread")}:${interrupt.commandId}`,
-    JSON.stringify({
-      submittedAt: 2,
-      attempted: true,
-      command: interrupt,
-      admission: null,
-      dispatch: null,
-      interruptResult: {
-        state: "DELIVERY_STATE_FUTURE",
-        reason: "turn already ended",
-        admission: null,
-      },
-    })
-  );
-
-  const restored = new LocalCommands("thread").getSnapshot();
-  expect(restored.error).toBeNull();
-  expect(restored.commands).toHaveLength(2);
-  const savedInput = restored.commands.find((value) => value.command.commandId === input.commandId);
-  expect(savedInput?.command).toEqual(input);
-  expect(savedInput?.dispatch?.state).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
-  expect(savedInput?.dispatch?.updatedAt?.seconds).toBe(BigInt(Date.parse("2026-10-14T12:00:02Z") / 1000));
-  expect(savedInput?.dispatch?.admission).toBeUndefined();
-
-  const savedInterrupt = restored.commands.find((value) => value.command.commandId === interrupt.commandId);
-  expect(savedInterrupt?.command).toEqual(interrupt);
-  expect(savedInterrupt?.interruptResult?.state).toBe(DeliveryState.UNKNOWN);
-  expect(savedInterrupt?.interruptResult?.admission).toBeUndefined();
 });
 
 it("normalizes an unrecognized Dispatcher enum number before retaining its receipt", () => {
@@ -407,7 +349,7 @@ it.each(["leave the thread", "renew the workset"])(
     const store = new LocalCommands("thread");
     store.remember(COMMAND);
     store.markAttempted(COMMAND.commandId);
-    const key = "agentplane.pending:thread:input-1";
+    const key = "agentplane.pending-v2:thread:input-1";
     const saved = localStorage.getItem(key);
     const member = dispatch(COMMAND, DeliveryState.FAILED, "2026-10-14T12:00:00Z");
     const row = currentReceipt({ ...member, operation: Operation.SUBMIT_INPUT, command: COMMAND, receiptVersion: 3n });
@@ -472,8 +414,8 @@ it("transfers only current originals in a mixed batch and keeps authored bytes f
     store.remember(command);
     store.markAttempted(command.commandId);
   }
-  const legacyKey = "agentplane.pending:thread:legacy";
-  const missingKey = "agentplane.pending:thread:missing";
+  const legacyKey = "agentplane.pending-v2:thread:legacy";
+  const missingKey = "agentplane.pending-v2:thread:missing";
   const legacyBytes = localStorage.getItem(legacyKey);
   const missingBytes = localStorage.getItem(missingKey);
   const read = vi.fn().mockResolvedValue([
@@ -504,7 +446,7 @@ it("transfers only current originals in a mixed batch and keeps authored bytes f
   ]);
   const stop = watchCommandOwnership(store, read, new AbortController().signal);
   try {
-    await vi.waitFor(() => expect(localStorage.getItem("agentplane.pending:thread:live")).toBeNull());
+    await vi.waitFor(() => expect(localStorage.getItem("agentplane.pending-v2:thread:live")).toBeNull());
     expect(localStorage.getItem(legacyKey)).toBe(legacyBytes);
     expect(localStorage.getItem(missingKey)).toBe(missingBytes);
     expect(
@@ -527,7 +469,7 @@ it("requires protected page membership and an exact original before removing loc
     ...dispatch(COMMAND, DeliveryState.FAILED, "2026-10-14T12:00:00Z"),
     operation: Operation.SUBMIT_INPUT,
   };
-  const saved = localStorage.getItem("agentplane.pending:thread:input-1");
+  const saved = localStorage.getItem("agentplane.pending-v2:thread:input-1");
   const lookup = vi.fn().mockResolvedValue([]);
   const waitCheck = async (times: number) => {
     await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(times));
@@ -553,13 +495,13 @@ it("requires protected page membership and an exact original before removing loc
       lookup.mockResolvedValue(receipt ? [currentReceipt({ ...receipt, receiptVersion: 3n })] : []);
       window.dispatchEvent(new Event("online"));
       await waitCheck(i + 2);
-      expect(localStorage.getItem("agentplane.pending:thread:input-1")).toBe(saved);
+      expect(localStorage.getItem("agentplane.pending-v2:thread:input-1")).toBe(saved);
     }
     const nextCheck = lookup.mock.calls.length + 1;
     lookup.mockRejectedValue(new Error("offline"));
     window.dispatchEvent(new Event("online"));
     await waitCheck(nextCheck);
-    expect(localStorage.getItem("agentplane.pending:thread:input-1")).toBe(saved);
+    expect(localStorage.getItem("agentplane.pending-v2:thread:input-1")).toBe(saved);
   } finally {
     stop();
   }
@@ -580,4 +522,12 @@ it("releases a projected input echo only when its exact text is verified", () =>
   ).toBe(true);
   expect(new LocalCommands("thread").getSnapshot().inputEchoes).toEqual([]);
   expect(fresh.getSnapshot().inputEchoes[0]?.text).toBe("  exact text\nsecond line  ");
+});
+
+it("does not replay commands from the old local storage namespace", () => {
+  localStorage.setItem(
+    "agentplane.pending:thread:input-1",
+    JSON.stringify({ submittedAt: 1, command: COMMAND, attempted: false, admission: null, dispatch: null })
+  );
+  expect(new LocalCommands("thread").getSnapshot().commands).toEqual([]);
 });

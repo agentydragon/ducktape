@@ -66,7 +66,7 @@ function localReceiptReason(receipt: LocalCommand["dispatch"]): string | undefin
 function progressStage(
   outcome: ThreadCommandOutcome | null,
   admitted: boolean,
-  receipt?: LocalCommand["dispatch"] | LocalCommand["interruptResult"],
+  receipt?: LocalCommand["dispatch"],
   issue?: CommandIssue
 ): CommandStage {
   if (outcome === ThreadCommandOutcome.EFFECTED) return "effected";
@@ -238,7 +238,7 @@ export function PendingInputMessages({
         const dispatchAdmitted =
           dispatchState !== undefined && normalizeDeliveryState(dispatchState) === DeliveryState.RUNNER_ADMITTED;
         const admitted = row !== undefined || value.admission !== null || dispatchAdmitted;
-        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null && !value.interruptResult;
+        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null;
         const stage = progressStage(outcome, admitted, value.dispatch, issue);
         const failed =
           notice?.failed ||
@@ -347,7 +347,7 @@ function LocalControlRows({
           const operation = value.command.operation;
           const admitted = value.admission !== null;
           const issue = commandIssue(value, errors);
-          const stage = progressStage(null, admitted, value.dispatch ?? value.interruptResult, issue);
+          const stage = progressStage(null, admitted, value.dispatch, issue);
           return (
             <ControlCommandBubble
               key={value.command.commandId}
@@ -359,11 +359,7 @@ function LocalControlRows({
                   <CommandOutcome
                     stage={stage}
                     subject={subject(operation.case)}
-                    reason={
-                      stage === "admitted"
-                        ? undefined
-                        : (localReceiptReason(value.dispatch) ?? value.interruptResult?.reason ?? issue?.message)
-                    }
+                    reason={stage === "admitted" ? undefined : (localReceiptReason(value.dispatch) ?? issue?.message)}
                     local
                     unsent={!value.attempted}
                   />
@@ -372,8 +368,7 @@ function LocalControlRows({
               action={
                 !admitted &&
                 !notice?.hasDispatcherReceipt &&
-                value.dispatch === null &&
-                !value.interruptResult && (
+                value.dispatch === null && (
                   <Button
                     size="compact-xs"
                     variant="subtle"

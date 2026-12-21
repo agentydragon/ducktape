@@ -150,7 +150,7 @@ export function useThreadCommands(
     const recover = async () => {
       const checks: LocalCommand[] = [];
       for (const value of store.getSnapshot().commands) {
-        if (value.admission || value.dispatch || value.interruptResult) continue;
+        if (value.admission || value.dispatch) continue;
         if (value.attempted) checks.push(value);
         else void deliver(value);
       }

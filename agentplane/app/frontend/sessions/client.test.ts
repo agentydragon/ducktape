@@ -9,7 +9,6 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   archiveThread,
   batchGetDispatches,
-  dispatchFromJson,
   interruptTurn,
   setSessionAdmission,
   changeModel,
@@ -858,17 +857,6 @@ it("retries the same Session command and payload after a lost transport reply", 
       create(SessionDispatcher.method.submitInput.input, { sessionId: "thread", ...input })
     );
   }
-});
-
-it("reads the Environment UID of a Dispatch from an older app or local record", () => {
-  const dispatch = dispatchFromJson({
-    commandId: input.commandId,
-    sessionId: "thread",
-    sandbox: "original-sandbox",
-    sandboxUid: "original-uid",
-    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-  });
-  expect(dispatch.environmentUid).toBe("original-uid");
 });
 
 const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";

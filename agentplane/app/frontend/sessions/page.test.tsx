@@ -1437,7 +1437,7 @@ it("does not send a retained command whose admission it already holds", async ()
   const command = message("retained-admitted");
   // Older tabs saved bare admission evidence before commands returned a Dispatch.
   localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
+    `agentplane.pending-v2:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
     JSON.stringify({
       command,
       submittedAt: 1,
