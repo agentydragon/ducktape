@@ -29,17 +29,20 @@ it("retries a rejected entry from the last delivered mailbox cursor", async () =
   try {
     await vi.advanceTimersByTimeAsync(0);
     const first = fetch.served[0]!;
-    expect(first.url.pathname).toBe("/upstream/dispatcher/v1/sessions/session%2Fone/mailbox/entries:watch");
+    expect(first.request.sessionId).toBe("session/one");
+    expect(first.url.pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchMailbox"
+    );
     first.send({ entry: { cursor: "1" } });
     first.send({ entry: { cursor: "2" } });
     await vi.advanceTimersByTimeAsync(1_000);
     const retry = fetch.served[1]!;
-    expect(retry.url.searchParams.get("after_cursor")).toBe("1");
+    expect(retry.request.afterCursor).toBe("1");
     retry.send({ entry: { cursor: "2" } });
     retry.end();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(delivered).toEqual([1n, 2n]);
-    expect(fetch.served[2]!.url.searchParams.get("after_cursor")).toBe("2");
+    expect(fetch.served[2]!.request.afterCursor).toBe("2");
   } finally {
     stop();
   }

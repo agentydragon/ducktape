@@ -58,26 +58,26 @@ function stream(fragment: string): ServedWatch {
 it("waits for both snapshots, fences removals, and clears stale data on subject change", async () => {
   await mount(<Host subject="alice" fence="old" />);
   expect(watches.map(({ url }) => url.pathname).sort()).toEqual([
-    "/upstream/policy/v1/policy-bindings:watch",
-    "/upstream/policy/v1/policy-sets:watch",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/WatchPolicyBindings",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/WatchPolicySets",
   ]);
-  expect(Object.fromEntries(stream("policy-bindings").url.searchParams)).toEqual({
+  expect(stream("WatchPolicyBindings").request).toEqual({
     identityUid: "alice",
-    includeEgressDiagnostics: "true",
+    includeEgressDiagnostics: true,
   });
 
   await act(async () => {
-    stream("policy-bindings").send({
+    stream("WatchPolicyBindings").send({
       snapshot: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
     });
-    stream("policy-bindings").send({ snapshotComplete: {} });
-    stream("policy-sets").send({ snapshotComplete: {} });
+    stream("WatchPolicyBindings").send({ snapshotComplete: {} });
+    stream("WatchPolicySets").send({ snapshotComplete: {} });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.querySelector("output")?.textContent).toBe("old/0");
   await act(async () => {
-    stream("policy-bindings").send({ upsert: { identity: { namespace: "policies", name: "grant", uid: "new" } } });
-    stream("policy-bindings").send({ removed: { namespace: "policies", name: "grant", uid: "old" } });
+    stream("WatchPolicyBindings").send({ upsert: { identity: { namespace: "policies", name: "grant", uid: "new" } } });
+    stream("WatchPolicyBindings").send({ removed: { namespace: "policies", name: "grant", uid: "old" } });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.querySelector("output")?.textContent).toBe("new/0");
@@ -99,14 +99,14 @@ it.each<BindingSelector>([
   { case: "everyBinding", value: true },
 ])("sends the typed binding selector %s", async (selector) => {
   await mount(<Selected selector={selector} fence="" />);
-  const request = stream("policy-bindings").url.searchParams;
-  expect(request.get("includeEgressDiagnostics")).toBe("true");
-  expect(request.get(selector.case)).toBe(String(selector.value));
+  const request = stream("WatchPolicyBindings").request;
+  expect(request.includeEgressDiagnostics).toBe(true);
+  expect(request[selector.case]).toBe(selector.value);
 });
 
 it("follows identities from a completed snapshot and fences removals by UID", async () => {
   await mount(<Identities />);
-  const identities = stream("identities");
+  const identities = stream("WatchIdentities");
   await act(async () => {
     identities.send({ snapshot: { identities: [{ identity: { namespace: "policies", name: "agent", uid: "old" } }] } });
     await vi.advanceTimersByTimeAsync(0);

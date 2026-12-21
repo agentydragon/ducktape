@@ -102,15 +102,16 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
   });
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
-    "/upstream/environments/v1/environments",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/CreateIdentity",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/CreateEnvironment",
   ]);
   expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
     name: "launched",
     description: "Agent of Sandbox launched, launched from the app.",
   });
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
+    identityUid: "identity-uid",
     policySets: ["test-basic", "test-packages"],
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
@@ -138,9 +139,9 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
-    "/upstream/environments/v1/environments",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/CreateIdentity",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/CreateEnvironment",
   ]);
 });
 
@@ -162,9 +163,9 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/policy/v1/identities",
-    `/upstream/policy/v1/identity-uids/identity-uid/policy-bindings`,
-    "/upstream/environments/v1/environments",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/CreateIdentity",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/CreateEnvironment",
   ]);
 });
 
@@ -185,12 +186,12 @@ it("deletes the Identity after a definite Environment create refusal", async () 
 
   await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 3 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
-    "/upstream/environments/v1/environments",
-    "/upstream/policy/v1/identity-uids/identity-uid",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/CreateIdentity",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/CreateEnvironment",
+    "/upstream/policy/agentplane.policy.v1.PolicyService/DeleteIdentity",
   ]);
-  expect(fetchMock.mock.calls[3]![1].method).toBe("DELETE");
+  expect(fetchMock.mock.calls[3]![1].method).toBe("POST");
 });
 
 it("sends the generated exact target through the EnvironmentService facade", async () => {
@@ -212,13 +213,14 @@ it("sends the generated exact target through the EnvironmentService facade", asy
   await setEnvironmentIdleSuspend(target, 90);
   await deleteEnvironment(target);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environment-uids/opaque-uid:suspend",
-    "/upstream/environments/v1/environment-uids/opaque-uid:resume",
-    "/upstream/environments/v1/environment-uids/opaque-uid:idle-suspend",
-    "/upstream/environments/v1/environment-uids/opaque-uid",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/SuspendEnvironment",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/SetEnvironmentIdleSuspend",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/DeleteEnvironment",
   ]);
-  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({});
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ environmentUid: "opaque-uid" });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
+    environmentUid: "opaque-uid",
     idleSuspendAfter: "90s",
   });
 });
@@ -235,15 +237,16 @@ it("reads the current credential and patches an exact stopped Environment identi
   await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environment-uids/opaque-uid:identity-record",
-    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
-    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/SetEnvironmentIdentity",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/SetEnvironmentIdentity",
   ]);
-  expect(fetchMock.mock.calls[1]![1].method).toBe("PATCH");
+  expect(fetchMock.mock.calls[1]![1].method).toBe("POST");
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
+    environmentUid: "opaque-uid",
     actingIdentityUid: "next-uid",
   });
-  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({});
+  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({ environmentUid: "opaque-uid" });
 });
 
 it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", async () => {
@@ -277,7 +280,8 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0]!;
-  expect(url).toBe("/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics");
+  expect(JSON.parse(init.body)).toEqual({ environmentUid: "sandbox-uid" });
+  expect(url).toBe("/upstream/environments/agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics");
   expect(new Headers(init.headers).get("Accept")).toBe("application/json");
   expect(status.environmentRuntimeBootId).toBe("fixture-boot");
   expect(status.lifecycle?.desiredMode).toBe(EnvironmentRuntimeLifecycleMode.QUIESCING);
@@ -380,9 +384,13 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
   expect(assignments).toHaveLength(2);
   expect(assignments[0]?.generation).toBe(9223372036854775809n);
   expect(assignments[1]?.admission).toBe(RuntimeAdmission.DRAINING);
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { limit: 100 },
+    { limit: 100, pageToken: "next/page" },
+  ]);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/runtime-assignments?limit=100",
-    "/upstream/environments/v1/runtime-assignments?limit=100&page_token=next%2Fpage",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/ListRuntimeAssignments",
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/ListRuntimeAssignments",
   ]);
 });
 

@@ -1,5 +1,7 @@
 import "./switch_probe";
-import { routes, UNANSWERED } from "./fetch_mock";
+import { rpcRoute, routes, UNANSWERED } from "./fetch_mock";
+import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
+import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 import { connectProtoResponse } from "./connect_proto";
 import { HOUR, NOW, ago } from "./clock";
 import {
@@ -61,6 +63,7 @@ import {
   viewState,
 } from "./thread_rows";
 import {
+  SessionDispatcher,
   ListSessionDispatchesRequestSchema,
   ListSessionDispatchesResponseSchema,
   SessionActivitySchema,
@@ -89,11 +92,12 @@ import {
   electricSubset,
   eventStream,
   liveConnectWatch,
-  liveNdjsonWatch,
-  ndjsonWatch,
+  liveRpcWatch,
+  rpcWatch,
   publishStreams,
 } from "./network";
 import {
+  ActionService,
   ActionGroupSchema,
   ActionSchema,
   ActionIdentitySchema,
@@ -114,18 +118,21 @@ import {
 import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import {
+  OperatorActionService,
   McpLinkageStatus,
   McpRefreshAction,
   McpServerLinkageSchema,
   type McpServerLinkage,
 } from "../../../action_service/api/contracts/operator_action_service_pb";
 import {
+  PolicyService,
   PolicyBindingSchema,
   WatchIdentitiesResponseSchema,
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../../policy/v1/policy_service_pb";
 import {
+  EgressAdmin,
   WatchCredentialsResponseSchema,
   WatchDecisionsResponseSchema,
 } from "../../../egress/api/admin/egress_admin_pb";
@@ -137,6 +144,7 @@ import {
   ServiceAccountSchema,
 } from "../../../proto/identity_pb";
 import {
+  ConnectionService,
   ConnectionSchema,
   GrantSchema,
   GrantStatus,
@@ -145,6 +153,7 @@ import {
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
+  EnvironmentService,
   CreateVolumeRequestSchema,
   DeleteVolumeRequestSchema,
   ListVolumesResponseSchema,
@@ -155,7 +164,6 @@ import {
   EnvironmentResourceWarning_Reason,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
-  BatchGetEnvironmentResourceSummariesRequestSchema,
   type EnvironmentDescriptor,
   type GetEnvironmentResourcesResponse,
 } from "../../../environments/v1/environment_service_pb";
@@ -186,7 +194,6 @@ import {
   actionRequestsSnapshotCompleteProtoJson,
   actionRequestsSnapshotProtoJson,
   actionRequestUpsertProtoJson,
-  actionStateProtoJson,
   decideActionRequestProtoJson,
   getActionRequestProtoJson,
   listActionGroupsProtoJson,
@@ -200,6 +207,8 @@ import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
 import {
+  AppService,
+  CommandNoticeRevisionSchema,
   ListThreadMetadataRequestSchema,
   ListThreadMetadataResponseSchema,
   ThreadMetadataSchema,
@@ -221,7 +230,7 @@ import {
   SetupState,
 } from "../../../proto/session_pb";
 import {
-  ReadThreadEntitiesRequestSchema,
+  HistoryService,
   ReadThreadEntitiesResponseSchema,
   ThreadCommandOutcome,
   ThreadEntityKind,
@@ -250,6 +259,7 @@ import {
   ShellCallVisual,
   ToolRunVisual,
 } from "./disclosure_visual";
+import { setEnvironmentIdentity } from "../sandboxes/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
@@ -332,9 +342,7 @@ function mailboxStatusFrames(session: string): unknown[] {
 
 /** What the Dispatcher answers for a Session with no mailbox: the watch fails before its first frame. */
 function noMailbox(): Response {
-  return new Response('{"error":{"code":9,"message":"session has no mailbox"}}\n', {
-    headers: { "Content-Type": "application/x-ndjson" },
-  });
+  return Response.json({ code: 9, message: "session has no mailbox" }, { status: 400 });
 }
 
 // The stored content of a mailbox entry is opaque bytes; the page prints it as text.
@@ -1600,169 +1608,135 @@ function pendingActions(): ActionRequest[] {
 // live streams above.
 const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: string }>>();
 const visualDraftAccount = "visual-draft-account";
-routes.push([
-  "GET",
-  /^\/upstream\/app\/v1\/draft-threads$/,
-  () => ({
+routes.push(
+  rpcRoute("app", AppService.method.listDraftThreads, () => ({
     accountKey: visualDraftAccount,
     threadIds: [...visualDrafts]
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
       .map(([id]) => id),
-  }),
-]);
+  }))
+);
 routes.push(
-  [
-    "GET",
-    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
-    (match) => {
-      if (!navigator.onLine) throw new TypeError("Offline");
-      return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(match[1])?.values() ?? [])] };
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
-    (match, _query, _signal, body) => {
-      if (!navigator.onLine) throw new TypeError("Offline");
-      const { revisionId, baseRevisionId, text } = JSON.parse(body ?? "{}") as {
-        revisionId: string;
-        baseRevisionId: string;
-        text: string;
-      };
-      const drafts = visualDrafts.get(match[1]) ?? new Map();
-      const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);
-      if (text) drafts.set(revisionId, { revisionId, text, updatedAt: new Date().toISOString() });
-      visualDrafts.set(match[1], drafts);
-      return { separated };
-    },
-  ]
+  rpcRoute("app", AppService.method.listThreadDrafts, (input) => {
+    if (!navigator.onLine) throw new TypeError("Offline");
+    return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(input.threadId)?.values() ?? [])] };
+  }),
+  rpcRoute("app", AppService.method.writeThreadDraft, (input) => {
+    if (!navigator.onLine) throw new TypeError("Offline");
+    const { revisionId, baseRevisionId, text } = input;
+    const drafts = visualDrafts.get(input.threadId) ?? new Map();
+    const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);
+    if (text) drafts.set(revisionId, { revisionId, text, updatedAt: new Date().toISOString() });
+    visualDrafts.set(input.threadId, drafts);
+    return { separated };
+  })
 );
 
 routes.push(
-  [
-    "GET",
-    /^\/upstream\/app-config\/v1\/frontend-config$/,
-    () => ({
-      frontendConfig: {
-        authoredThreads: flags.has("authoredThreads"),
-        traceSearch: {
-          grafanaBaseUrl: "https://grafana.test.invalid",
-          tempoDatasourceUid: "tempo-test",
-          deploymentEnvironment: "agentplane-visual-test",
-        },
-        langfuseSearch: {
-          baseUrl: "https://langfuse.test.invalid",
-          projectId: "langfuse-visual-test",
-          sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-          sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
-          sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
-        },
+  rpcRoute("app", AppService.method.getFrontendConfig, () => ({
+    frontendConfig: {
+      authoredThreads: flags.has("authoredThreads"),
+      traceSearch: {
+        grafanaBaseUrl: "https://grafana.test.invalid",
+        tempoDatasourceUid: "tempo-test",
+        deploymentEnvironment: "agentplane-visual-test",
       },
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/app-config\/v1\/models$/,
-    () => ({
-      grouping: flags.has("routeGroups")
-        ? {
-            groups: [
-              { id: "sub", displayName: "Subscription", models: ["harness-claude-model", "harness-codex-model"] },
-              { id: "api", displayName: "API", models: ["next-model"] },
-            ],
-          }
-        : undefined,
-      models: [
-        {
-          model: "harness-claude-model",
-          displayName: "Harness Claude Model",
-          reasoningEfforts: TEST_REASONING_EFFORTS,
-        },
-        { model: "next-model", displayName: "Next Model", reasoningEfforts: TEST_REASONING_EFFORTS },
-        {
-          model: "harness-codex-model",
-          displayName: "Harness Codex Model",
-          reasoningEfforts: TEST_REASONING_EFFORTS,
-        },
-      ],
-      harnesses: [
-        {
-          harness: "HARNESS_CLAUDE",
-          models: flags.has("claudePaused") ? [] : ["harness-claude-model", "next-model"],
-        },
-        { harness: "HARNESS_CODEX", models: ["harness-codex-model"] },
-        ...(flags.has("centralSamplerEnabled")
-          ? [{ harness: "HARNESS_CENTRAL_SAMPLER", models: ["harness-codex-model"] }]
-          : []),
-      ],
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/app\/v1\/system\/journal-stats$/,
-    () => ({
-      sampler: {
-        measuredAt: ago(60000),
-        sessions: "10",
-        blocks: "25",
-        classifiedBlocks: "25",
-        storedBytes: "1536",
-        apbBlocks: "20",
-        apbBytes: "1024",
-        apbUncompressedBytes: "4096",
+      langfuseSearch: {
+        baseUrl: "https://langfuse.test.invalid",
+        projectId: "langfuse-visual-test",
+        sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
+        sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+        sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
       },
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/app\/v1\/system\/status$/,
-    () => ({
-      components: [
-        {
-          name: "Sampler",
-          journalStore: "JOURNAL_STORE_SAMPLER",
-          state: "SYSTEM_COMPONENT_STATE_OK",
-          detail: null,
-          checkedAt: ago(4000),
-        },
-        {
-          name: "History Service",
-          journalStore: "JOURNAL_STORE_HISTORY",
-          state: "SYSTEM_COMPONENT_STATE_DOWN",
-          detail: "UNAVAILABLE: connection refused",
-          checkedAt: ago(4000),
-        },
-      ],
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/app-config\/v1\/presets$/,
-    () => ({
-      presets: [
-        {
-          name: "test-coder",
-          title: "Test coder",
-          template: "runner",
-          policySets: [...TEST_CODER_POLICY_SETS],
-          inboxTags: [],
-          threadPreset: "test-coder-thread",
-          bootstrap: "mkdir -p /state/workspaces",
-        },
-      ],
-      threadPresets: {
-        "test-coder-thread": {
-          title: "Test coder thread",
-          harness: "HARNESS_CODEX",
-          model: "harness-codex-model",
-          cwd: "/state/workspaces/{session_id}",
-          reasoningEffort: "medium",
-          instructions: "Work on public repositories only.",
-          setupScript: "",
-        },
+    },
+  })),
+  rpcRoute("app", AppService.method.listModels, () => ({
+    grouping: flags.has("routeGroups")
+      ? {
+          groups: [
+            { id: "sub", displayName: "Subscription", models: ["harness-claude-model", "harness-codex-model"] },
+            { id: "api", displayName: "API", models: ["next-model"] },
+          ],
+        }
+      : undefined,
+    models: [
+      {
+        model: "harness-claude-model",
+        displayName: "Harness Claude Model",
+        reasoningEfforts: TEST_REASONING_EFFORTS,
       },
-    }),
-  ],
+      { model: "next-model", displayName: "Next Model", reasoningEfforts: TEST_REASONING_EFFORTS },
+      {
+        model: "harness-codex-model",
+        displayName: "Harness Codex Model",
+        reasoningEfforts: TEST_REASONING_EFFORTS,
+      },
+    ],
+    harnesses: [
+      {
+        harness: "HARNESS_CLAUDE",
+        models: flags.has("claudePaused") ? [] : ["harness-claude-model", "next-model"],
+      },
+      { harness: "HARNESS_CODEX", models: ["harness-codex-model"] },
+      ...(flags.has("centralSamplerEnabled")
+        ? [{ harness: "HARNESS_CENTRAL_SAMPLER", models: ["harness-codex-model"] }]
+        : []),
+    ],
+  })),
+  rpcRoute("app", AppService.method.getJournalStats, () => ({
+    sampler: {
+      measuredAt: ago(60000),
+      sessions: "10",
+      blocks: "25",
+      classifiedBlocks: "25",
+      storedBytes: "1536",
+      apbBlocks: "20",
+      apbBytes: "1024",
+      apbUncompressedBytes: "4096",
+    },
+  })),
+  rpcRoute("app", AppService.method.getSystemStatus, () => ({
+    components: [
+      {
+        name: "Sampler",
+        journalStore: "JOURNAL_STORE_SAMPLER",
+        state: "SYSTEM_COMPONENT_STATE_OK",
+        detail: null,
+        checkedAt: ago(4000),
+      },
+      {
+        name: "History Service",
+        journalStore: "JOURNAL_STORE_HISTORY",
+        state: "SYSTEM_COMPONENT_STATE_DOWN",
+        detail: "UNAVAILABLE: connection refused",
+        checkedAt: ago(4000),
+      },
+    ],
+  })),
+  rpcRoute("app", AppService.method.listSandboxPresets, () => ({
+    presets: [
+      {
+        name: "test-coder",
+        title: "Test coder",
+        template: "runner",
+        policySets: [...TEST_CODER_POLICY_SETS],
+        inboxTags: [],
+        threadPreset: "test-coder-thread",
+        bootstrap: "mkdir -p /state/workspaces",
+      },
+    ],
+    threadPresets: {
+      "test-coder-thread": {
+        title: "Test coder thread",
+        harness: "HARNESS_CODEX",
+        model: "harness-codex-model",
+        cwd: "/state/workspaces/{session_id}",
+        reasoningEffort: "medium",
+        instructions: "Work on public repositories only.",
+        setupScript: "",
+      },
+    },
+  })),
   [
     "POST",
     /^\/upstream\/environments\/agentplane\.environments\.v1\.EnvironmentService\/ListVolumes$/,
@@ -1794,328 +1768,229 @@ routes.push(
       return connectProtoResponse(new Uint8Array());
     },
   ],
-  [
-    "GET",
-    /^\/upstream\/environments\/v1\/runtime-assignments$/,
-    () => ({
-      items: [
-        {
-          environmentUid: "runtime-ready-sandbox-uid",
-          environmentName: "ready-sandbox",
-          generation: "12",
-          incarnationUid: "runtime-ready-sandbox-pod",
-          host: "10.42.0.18",
-          port: 7443,
-          expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
-          admission: "RUNTIME_ADMISSION_SERVING",
-          acceptedBootId: "runtime-boot-12",
-        },
-      ],
-      nextPageToken: "",
-    }),
-  ],
-  ["GET", /^\/upstream\/environments\/v1\/environment-templates$/, () => ({ names: ["runner"] })],
-  [
-    "GET",
-    /^\/upstream\/app-config\/v1\/sandbox-form$/,
-    () => ({
-      policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
-      newSandboxDefaults: { wakeOnSend: false },
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-requests:watch$/,
-    (_match, _query, signal) => {
-      const path = "/upstream/actions/v1/action-requests:watch";
-      return liveNdjsonWatch(
-        path,
-        [actionRequestsSnapshotProtoJson(pendingActions()), actionRequestsSnapshotCompleteProtoJson()],
-        () => pendingActions().map(actionRequestUpsertProtoJson),
-        signal
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-groups:watch$/,
-    (_match, _query, signal) => {
-      const path = "/upstream/actions/v1/action-groups:watch";
-      return liveNdjsonWatch(
-        path,
-        [actionGroupsSnapshotProtoJson(actionGroups()), actionGroupsSnapshotCompleteProtoJson()],
-        () => actionGroups().map(actionGroupUpsertProtoJson),
-        signal
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/operator\/mcp-servers:watch$/,
-    (_match, _query, signal) => {
-      const path = "/upstream/actions/v1/operator/mcp-servers:watch";
-      return liveNdjsonWatch(
-        path,
-        [mcpLinkagesSnapshotProtoJson(mcpLinkages()), mcpLinkagesSnapshotCompleteProtoJson()],
-        () =>
-          mcpLinkages()
-            .filter((linkage) => linkage.serverId === "example_docs")
-            .map(mcpLinkageUpsertProtoJson),
-        signal
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-requests$/,
-    (_match, query) =>
-      listActionRequestsProtoJson(
-        ACTIONS.filter((request) => !query.has("state") || actionStateProtoJson(request.state) === query.get("state"))
-      ),
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-requests:history$/,
-    (_match, query) => {
-      const past = flags.has("gmailDraftHistory")
-        ? [GMAIL_DRAFT_ACTION]
-        : ACTIONS.filter((request) => request.state !== ActionState.DECISION_PENDING);
-      const filtered =
-        query.get("includeAutoAllowed") === "false"
-          ? past.filter(
-              (request) => !(request.decision?.verdict === Verdict.ALLOW && request.decision.decider.case === "policy")
-            )
-          : past;
-      const page =
-        flags.has("pagedActionHistory") && !query.has("cursor")
-          ? create(ListActionRequestHistoryResponseSchema, {
-              actionRequests: filtered.slice(0, 2),
-              nextCursor: "second-page",
-            })
-          : create(ListActionRequestHistoryResponseSchema, {
-              actionRequests: flags.has("pagedActionHistory") ? filtered.slice(2) : filtered,
-            });
-      return listActionHistoryProtoJson(page);
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-requests\/([^/]+)$/,
-    (match) => {
-      const request = previewAction?.id === match[1] ? previewAction : ACTIONS.find((item) => item.id === match[1]);
-      return request
-        ? getActionRequestProtoJson(request)
-        : Response.json({ code: 5, message: "Action request not found" }, { status: 404 });
-    },
-  ],
+  rpcRoute("environments", EnvironmentService.method.listRuntimeAssignments, () => ({
+    items: [
+      {
+        environmentUid: "runtime-ready-sandbox-uid",
+        environmentName: "ready-sandbox",
+        generation: "12",
+        incarnationUid: "runtime-ready-sandbox-pod",
+        host: "10.42.0.18",
+        port: 7443,
+        expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+        admission: "RUNTIME_ADMISSION_SERVING",
+        acceptedBootId: "runtime-boot-12",
+      },
+    ],
+    nextPageToken: "",
+  })),
+  rpcRoute("environments", EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
+  rpcRoute("app", AppService.method.getSandboxForm, () => ({
+    policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
+    newSandboxDefaults: { wakeOnSend: false },
+  })),
+  rpcRoute("actions", ActionService.method.watchActionRequests, (_input, signal) => {
+    const path = "WatchActionRequests";
+    return liveRpcWatch(
+      path,
+      [actionRequestsSnapshotProtoJson(pendingActions()), actionRequestsSnapshotCompleteProtoJson()],
+      () => pendingActions().map(actionRequestUpsertProtoJson),
+      signal
+    );
+  }),
+  rpcRoute("actions", ActionService.method.watchActionGroups, (_input, signal) => {
+    const path = "WatchActionGroups";
+    return liveRpcWatch(
+      path,
+      [actionGroupsSnapshotProtoJson(actionGroups()), actionGroupsSnapshotCompleteProtoJson()],
+      () => actionGroups().map(actionGroupUpsertProtoJson),
+      signal
+    );
+  }),
+  rpcRoute("actions", OperatorActionService.method.watchMcpServers, (_input, signal) => {
+    const path = "WatchMcpServers";
+    return liveRpcWatch(
+      path,
+      [mcpLinkagesSnapshotProtoJson(mcpLinkages()), mcpLinkagesSnapshotCompleteProtoJson()],
+      () =>
+        mcpLinkages()
+          .filter((linkage) => linkage.serverId === "example_docs")
+          .map(mcpLinkageUpsertProtoJson),
+      signal
+    );
+  }),
+  rpcRoute("actions", ActionService.method.listActionRequests, (input) =>
+    listActionRequestsProtoJson(
+      ACTIONS.filter((request) => input.state.length === 0 || input.state.includes(request.state))
+    )
+  ),
+  rpcRoute("actions", ActionService.method.listActionRequestHistory, (input) => {
+    const past = flags.has("gmailDraftHistory")
+      ? [GMAIL_DRAFT_ACTION]
+      : ACTIONS.filter((request) => request.state !== ActionState.DECISION_PENDING);
+    const filtered = !input.includeAutoAllowed
+      ? past.filter(
+          (request) => !(request.decision?.verdict === Verdict.ALLOW && request.decision.decider.case === "policy")
+        )
+      : past;
+    const page =
+      flags.has("pagedActionHistory") && !input.cursor
+        ? create(ListActionRequestHistoryResponseSchema, {
+            actionRequests: filtered.slice(0, 2),
+            nextCursor: "second-page",
+          })
+        : create(ListActionRequestHistoryResponseSchema, {
+            actionRequests: flags.has("pagedActionHistory") ? filtered.slice(2) : filtered,
+          });
+    return listActionHistoryProtoJson(page);
+  }),
+  rpcRoute("actions", ActionService.method.getActionRequest, (input) => {
+    const request =
+      previewAction?.id === input.requestId ? previewAction : ACTIONS.find((item) => item.id === input.requestId);
+    return request
+      ? getActionRequestProtoJson(request)
+      : Response.json({ code: 5, message: "Action request not found" }, { status: 404 });
+  }),
   actionIntegrationSummaryRoute(() => actionIntegrationSummaries),
-  [
-    "GET",
-    /^\/upstream\/connections\/v1\/operator\/connections$/,
-    () => ({ connections: [sampleConnection(), ...retiredConnectionRows()].map(connectionJson) }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/connections\/v1\/operator\/connection-identities$/,
-    () =>
-      toJson(
-        ListConnectionIdentitiesResponseSchema,
-        create(ListConnectionIdentitiesResponseSchema, {
-          identities: [
-            create(PrincipalIdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID }),
-            create(PrincipalIdentitySchema, {
-              name: "operator-assistant",
-              uid: "30000000-0000-4000-8000-000000000003",
-            }),
-          ],
-        })
-      ),
-  ],
+  rpcRoute("connections", ConnectionService.method.listConnections, () => ({
+    connections: [sampleConnection(), ...retiredConnectionRows()].map(connectionJson),
+  })),
+  rpcRoute("connections", ConnectionService.method.listConnectionIdentities, () =>
+    toJson(
+      ListConnectionIdentitiesResponseSchema,
+      create(ListConnectionIdentitiesResponseSchema, {
+        identities: [
+          create(PrincipalIdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID }),
+          create(PrincipalIdentitySchema, {
+            name: "operator-assistant",
+            uid: "30000000-0000-4000-8000-000000000003",
+          }),
+        ],
+      })
+    )
+  ),
   // The Settings modal mounts all three tabs at once (Mantine keepMounted), so MCP servers and
   // Notifications fetch on mount even while the OAuth clients tab is the one shown in the shot.
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-groups$/,
-    () => {
-      if (flags.has("actionGroupsUnavailable")) {
-        return Response.json(
-          { code: 14, message: "the Action Service did not answer: connection refused" },
-          { status: 503 }
-        );
-      }
-      return listActionGroupsProtoJson(MCP_GROUPS);
-    },
-  ],
-  ["GET", /^\/upstream\/actions\/v1\/operator\/push\/config$/, () => ({})],
-  ["GET", /^\/upstream\/actions\/v1\/operator\/push\/subscriptions$/, () => ({ pushSubscriptions: [] })],
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/operator\/push\/subscriptions:watch$/,
-    (_match, _query, signal) =>
-      liveNdjsonWatch(
-        "/upstream/actions/v1/operator/push/subscriptions:watch",
-        [{ snapshotComplete: {} }],
-        () =>
-          flags.has("pushBrowserAdded")
-            ? [{ upsert: { endpoint: "https://push.example/browser", userAgent: "Second browser", createdAt: ago(0) } }]
-            : [],
-        signal
-      ),
-  ],
-  [
-    "POST",
-    /^\/upstream\/connections\/v1\/operator\/connection-enrollments\/[^/]+\/preview$/,
-    () => ({
-      clientId: "test-client-registration-5d46c4f2",
-      clientName: "Test external client",
-      redirectUri: "https://test-client.example/oauth/callback",
-      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
-      version: "1",
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/connections\/v1\/operator\/connections:watch$/,
-    (_match, _query, signal) =>
-      liveNdjsonWatch(
-        CONNECTIONS_WATCH,
-        [
-          { snapshot: { connections: [sampleConnection(), ...retiredConnectionRows()].map(connectionJson) } },
-          { snapshotComplete: {} },
-        ],
-        () => [
-          {
-            upsert: connectionJson(
-              create(ConnectionSchema, { ...sampleConnection(), displayName: "Updated OAuth client" })
-            ),
-          },
-        ],
-        signal
-      ),
-  ],
-  [
-    "POST",
-    /^\/upstream\/connections\/v1\/operator\/connection-enrollments\/[^/]+\/decision$/,
-    () => ({ verdict: "VERDICT_ALLOW", redirectUrl: "https://idp.test/held-authorization" }),
-  ],
-  [
-    "POST",
-    /^\/upstream\/actions\/v1\/operator\/action-requests\/([^/]+)\/decision$/,
-    (match) => {
-      const request = ACTIONS.find((item) => item.id === match[1]);
-      return request
-        ? decideActionRequestProtoJson(
-            create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n })
-          )
-        : Response.json({ code: 5, message: "Action request not found" }, { status: 404 });
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):resources$/,
-    (match) => {
-      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
-      return sandbox ? toJson(GetEnvironmentResourcesResponseSchema, visualResources(sandbox)) : undefined;
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
-    (_match, _query, _signal, request) => {
-      if (!request) throw new Error("Missing resource summary request");
-      const { environmentUids } = fromJson(
-        BatchGetEnvironmentResourceSummariesRequestSchema,
-        JSON.parse(request) as JsonValue
+  rpcRoute("actions", ActionService.method.listActionGroups, () => {
+    if (flags.has("actionGroupsUnavailable")) {
+      return Response.json(
+        { code: 14, message: "the Action Service did not answer: connection refused" },
+        { status: 503 }
       );
-      return toJson(
-        BatchGetEnvironmentResourceSummariesResponseSchema,
-        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-          items: environmentUids.map((uid) => {
-            const sandbox = SANDBOXES.find((item) => item.uid === uid);
-            if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
-            const resources = visualResources(sandbox);
-            return {
-              environmentUid: uid,
-              status: resources.status,
-              warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
-            };
-          }),
-        })
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/,
-    (match) =>
-      runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!))!.uid, {
-        environmentRuntimeBootId: "visual-runner-boot-01",
-        lifecycle: acknowledgedQuiescingLifecycleFixture({
-          generation: 3n,
-          sessionId: "ready-session",
-          journalSealUid: "visual-incarnation-01",
-          journalSealCursor: 19n,
-          acknowledgementCursor: 18n,
+    }
+    return listActionGroupsProtoJson(MCP_GROUPS);
+  }),
+  rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
+  rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [] })),
+  rpcRoute("actions", WebPushService.method.watchPushSubscriptions, (_input, signal) =>
+    liveRpcWatch(
+      "WatchPushSubscriptions",
+      [{ snapshotComplete: {} }],
+      () =>
+        flags.has("pushBrowserAdded")
+          ? [{ upsert: { endpoint: "https://push.example/browser", userAgent: "Second browser", createdAt: ago(0) } }]
+          : [],
+      signal
+    )
+  ),
+  rpcRoute("connections", ConnectionService.method.previewConnectionEnrollment, () => ({
+    clientId: "test-client-registration-5d46c4f2",
+    clientName: "Test external client",
+    redirectUri: "https://test-client.example/oauth/callback",
+    expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    version: "1",
+  })),
+  rpcRoute("connections", ConnectionService.method.watchConnections, (_input, signal) =>
+    liveRpcWatch(
+      CONNECTIONS_WATCH,
+      [
+        { snapshot: { connections: [sampleConnection(), ...retiredConnectionRows()].map(connectionJson) } },
+        { snapshotComplete: {} },
+      ],
+      () => [
+        {
+          upsert: connectionJson(
+            create(ConnectionSchema, { ...sampleConnection(), displayName: "Updated OAuth client" })
+          ),
+        },
+      ],
+      signal
+    )
+  ),
+  rpcRoute("connections", ConnectionService.method.decideConnectionEnrollment, () => ({
+    verdict: "VERDICT_ALLOW",
+    redirectUrl: "https://idp.test/held-authorization",
+  })),
+  rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+    const request = ACTIONS.find((item) => item.id === input.requestId);
+    return request
+      ? decideActionRequestProtoJson(
+          create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n })
+        )
+      : Response.json({ code: 5, message: "Action request not found" }, { status: 404 });
+  }),
+  rpcRoute("environments", EnvironmentService.method.getEnvironmentResources, (input) => {
+    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    return sandbox ? toJson(GetEnvironmentResourcesResponseSchema, visualResources(sandbox)) : undefined;
+  }),
+  rpcRoute("environments", EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
+    const { environmentUids } = input;
+    return toJson(
+      BatchGetEnvironmentResourceSummariesResponseSchema,
+      create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+        items: environmentUids.map((uid) => {
+          const sandbox = SANDBOXES.find((item) => item.uid === uid);
+          if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
+          const resources = visualResources(sandbox);
+          return {
+            environmentUid: uid,
+            status: resources.status,
+            warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
+          };
         }),
-        processes: [
-          {
-            processId: "visual-claude-process-01",
-            pid: 18001n,
-            harness: Harness.CLAUDE,
-            state: ProcessState.RUNNING,
-            assignedSessionIds: ["ready-session"],
-          },
-        ],
+      })
+    );
+  }),
+  rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, (input) =>
+    runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === input.environmentUid)!.uid, {
+      environmentRuntimeBootId: "visual-runner-boot-01",
+      lifecycle: acknowledgedQuiescingLifecycleFixture({
+        generation: 3n,
+        sessionId: "ready-session",
+        journalSealUid: "visual-incarnation-01",
+        journalSealCursor: 19n,
+        acknowledgementCursor: 18n,
       }),
-  ],
-  [
-    "POST",
-    /^\/environment-uids\/([^/]+)\/sessions$/,
-    (_match, _query, _signal, body) => {
-      if (!queueCreateResponses || body === undefined)
-        throw new Error("No queued Session Create fixture is configured");
-      const request = JSON.parse(body) as { session_id?: string; spec?: JsonValue };
-      if (!request.session_id || !request.spec) throw new Error("Create request has no Session ID or spec");
-      const spec = fromJson(SessionSpecSchema, request.spec);
-      if (spec.placement?.kind.case !== "environmentHosted") {
-        throw new Error("Queued fixture requires native placement");
-      }
-      queuedSessionId = request.session_id;
-      return {
-        sessionId: request.session_id,
+      processes: [
+        {
+          processId: "visual-claude-process-01",
+          pid: 18001n,
+          harness: Harness.CLAUDE,
+          state: ProcessState.RUNNING,
+          assignedSessionIds: ["ready-session"],
+        },
+      ],
+    })
+  ),
+  rpcRoute("app", AppService.method.createSession, (input) => {
+    if (!queueCreateResponses) throw new Error("No queued Session Create fixture is configured");
+
+    if (!input.sessionId || !input.spec) throw new Error("Create request has no Session ID or spec");
+    const spec = fromJson(SessionSpecSchema, input.spec);
+    if (spec.placement?.kind.case !== "environmentHosted") {
+      throw new Error("Queued fixture requires native placement");
+    }
+    queuedSessionId = input.sessionId;
+    return {
+      session: {
+        sessionId: input.sessionId,
         status: { materialization: "MATERIALIZATION_WAITING", reason: "waiting for owner" },
         placement: {
           environmentHosted: toJson(EnvironmentHostedPlacementSchema, spec.placement.kind.value),
         },
-      };
-    },
-  ],
-  [
-    "GET",
-    /^\/threads$/,
-    (_match, query) => ({
-      threads: THREADS.filter(
-        (thread) => !query.has("sandbox") || thread.summary.environmentName === query.get("sandbox")
-      ).map((thread) => ({
-        metadata: toJson(ThreadMetadataSchema, thread.metadata),
-        summary: toJson(SessionSummarySchema, create(SessionSummarySchema, thread.summary)),
-      })),
-      next_page_token: null,
-    }),
-  ],
-  [
-    "GET",
-    /^\/threads\/([0-9a-f-]+)$/,
-    (match) => {
-      const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === match[1]);
-      if (!thread) return undefined;
-      const mapped = mapThread(thread);
-      return {
-        metadata: toJson(ThreadMetadataSchema, mapped.metadata),
-        summary: toJson(SessionSummarySchema, create(SessionSummarySchema, mapped.summary)),
-      };
-    },
-  ]
+      },
+    };
+  })
 );
 
 /** Encode the database-facing Electric row, including PostgreSQL JSONB and bool columns. */
@@ -2209,11 +2084,11 @@ function assistantStart(cursor: bigint, itemId: string) {
 const stderrEntry = archivedEntry(31n, fixtureStderr);
 let archive = [stderrEntry, assistantStart(34n, "m-2")];
 
-function historyObservationPage(query: URLSearchParams) {
-  const after = BigInt(query.get("after_cursor") ?? "0");
+function historyObservationPage(input: { afterCursor?: bigint; beforeCursor?: bigint; limit: number }) {
+  const after = input.afterCursor ?? 0n;
   const lastCursor = archive.at(-1)!.cursor;
-  const before = BigInt(query.get("before_cursor") ?? lastCursor + 1n);
-  const limit = Number(query.get("limit") ?? "30");
+  const before = input.beforeCursor ?? lastCursor + 1n;
+  const limit = input.limit || 30;
   const observations = archive
     .filter(({ cursor }) => cursor > after && cursor < before)
     .slice(-limit)
@@ -2230,7 +2105,7 @@ function historyObservationPage(query: URLSearchParams) {
   return { lastCursor: lastCursor.toString(), observations, settled };
 }
 
-const CONNECTIONS_WATCH = "/upstream/connections/v1/operator/connections:watch";
+const CONNECTIONS_WATCH = "WatchConnections";
 
 function connectionJson(row: Connection): Record<string, unknown> {
   return toJson(ConnectionSchema, row) as Record<string, unknown>;
@@ -2260,20 +2135,16 @@ function retiredConnectionRows(): Connection[] {
 }
 
 routes.push(
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/dispatches:batchGet$/,
-    (match, query) => ({
-      results: query.getAll("commandIds").map((commandId) => {
-        const detail = dispatchDetails.get(commandId);
-        if (!detail || detail.sessionId !== match[1]) return { commandId, notFound: {} };
-        const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? "1" };
-        return commandId === LEGACY_DISPATCH_WITH_LONG_REASON
-          ? { commandId, legacyDeletionReceipt: receipt }
-          : { commandId, dispatch: { ...COMMAND_TARGET, ...receipt } };
-      }),
+  rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (input) => ({
+    results: input.commandIds.map((commandId) => {
+      const detail = dispatchDetails.get(commandId);
+      if (!detail || detail.sessionId !== input.sessionId) return { commandId, notFound: {} };
+      const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? "1" };
+      return commandId === LEGACY_DISPATCH_WITH_LONG_REASON
+        ? { commandId, legacyDeletionReceipt: receipt }
+        : { commandId, dispatch: { ...COMMAND_TARGET, ...receipt } };
     }),
-  ],
+  })),
   // These scenes seed browser-local commands with no corresponding stored records.
   [
     "POST",
@@ -2299,122 +2170,97 @@ routes.push(
       return connectProtoResponse(toBinary(ListSessionDispatchesResponseSchema, page));
     },
   ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/dispatches\/(4d396206-[0-9a-f-]+)$/,
-    (match) => ({ dispatch: { ...COMMAND_TARGET, ...dispatchDetails.get(match[1]) } }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/app\/v1\/threads\/([^/]+)\/notice-acknowledgements$/,
-    (match, query) => ({
-      acknowledgements: (noticeAcknowledgements.get(match[1]) ?? []).filter(({ notice }) =>
-        query.get("executionFailures") === "true"
-          ? notice.outcomeCursor !== undefined
-          : notice.receiptVersion !== undefined
-      ),
-    }),
-  ],
-  [
-    "POST",
-    /^\/upstream\/app\/v1\/threads\/([^/]+)\/notice-acknowledgements:batchGet$/,
-    (match, _query, _signal, body) => {
-      const { notices } = JSON.parse(body ?? "{}") as { notices: NoticeRevision[] };
-      const acknowledgements = (noticeAcknowledgements.get(match[1]) ?? []).filter(({ notice }) =>
-        notices.some(
-          (item) =>
-            item.commandId === notice.commandId &&
-            item.receiptVersion === notice.receiptVersion &&
-            item.outcomeCursor === notice.outcomeCursor
-        )
-      );
-      return { acknowledgements };
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/app\/v1\/threads\/([^/]+)\/notice-acknowledgements$/,
-    (match, _query, _signal, body) => {
-      const { notice } = JSON.parse(body ?? "{}") as { notice: NoticeRevision };
-      noticeAcknowledgements.set(match[1], [
-        { notice, acknowledgedAt: ago(0) },
-        ...(noticeAcknowledgements.get(match[1]) ?? []),
-      ]);
-      return {};
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/dispatches:watch$/,
-    (_match, query, signal) => {
-      const worksetId = query.get("worksetSessionId");
-      if (worksetId) {
-        return ndjsonWatch(
-          [{ workset: { sessionId: worksetId, ...dispatchWorksets.get(worksetId) }, resumeToken: "visual-workset" }],
-          signal
-        );
-      }
-      if (flags.has("dispatchWatchUnavailable")) {
-        return Response.json({ error: { code: 14, message: "Dispatcher temporarily unavailable" } }, { status: 503 });
-      }
-      return ndjsonWatch(
-        [
-          ...query.getAll("filter.commandIds").map((commandId) => ({
-            dispatch: dispatchDetails.get(commandId) ?? {
-              commandId,
-              sessionId: query.get("filter.sessionId"),
-              ...COMMAND_TARGET,
-              state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-              reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
-              updatedAt: ago(1_000),
-            },
-            resumeToken: `visual-dispatch-${commandId}`,
-          })),
-          { caughtUp: {}, resumeToken: "visual-dispatch-checkpoint" },
-        ],
+  rpcRoute("dispatcher", SessionDispatcher.method.getDispatch, (input) => ({
+    dispatch: { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) },
+  })),
+  rpcRoute("app", AppService.method.listCommandNoticeAcknowledgements, (input) => ({
+    acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+      input.executionFailures ? notice.outcomeCursor !== undefined : notice.receiptVersion !== undefined
+    ),
+  })),
+  rpcRoute("app", AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
+    const acknowledgements = (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+      input.notices.some(
+        (item) =>
+          item.commandId === notice.commandId &&
+          item.receiptVersion?.toString() === notice.receiptVersion &&
+          item.outcomeCursor?.toString() === notice.outcomeCursor
+      )
+    );
+    return { acknowledgements };
+  }),
+  rpcRoute("app", AppService.method.acknowledgeCommandNotice, (input) => {
+    if (!input.notice) throw new Error("Acknowledgement requires a notice");
+    const notice = toJson(CommandNoticeRevisionSchema, input.notice) as NoticeRevision;
+    noticeAcknowledgements.set(input.threadId, [
+      { notice, acknowledgedAt: ago(0) },
+      ...(noticeAcknowledgements.get(input.threadId) ?? []),
+    ]);
+    return {};
+  }),
+  rpcRoute("dispatcher", SessionDispatcher.method.watchDispatches, (input, signal) => {
+    const worksetId = input.worksetSessionId;
+    if (worksetId) {
+      return rpcWatch(
+        [{ workset: { sessionId: worksetId, ...dispatchWorksets.get(worksetId) }, resumeToken: "visual-workset" }],
         signal
       );
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/entities$/,
-    (match, _query, _signal, body) => {
-      if (body === undefined) throw new Error("ReadThreadEntities must use a JSON request body");
-      const request = fromJson(ReadThreadEntitiesRequestSchema, JSON.parse(body) as JsonValue);
-      if (request.window.case === "keys") {
-        const ids = new Set(
-          request.window.value.keys
-            .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
-            .map(({ entityId }) => entityId)
-        );
-        const entities = threadEntityRows(match[1])
-          .filter((row) => row.entity_kind === "command" && ids.has(String(row.entity_id)))
-          .map((row) => ({
-            sessionId: match[1],
-            projectionEpoch: CONVERSATION_EPOCH,
-            entityId: row.entity_id,
-            cursor: row.cursor,
-            revisionCursor: row.revision_cursor,
-            command: row.state,
-          }));
-        return Response.json({ ...threadScope(match[1]), entities });
-      }
-      if (
-        request.projectionEpoch !== "" ||
-        request.window.case !== "range" ||
-        request.window.value.startEntityIndex !== 0n ||
-        request.window.value.limit !== 1
-      ) {
-        throw new Error("scope read must request range 0 with limit 1 at the current projection");
-      }
-      return flags.has("threadScopeUnavailable")
-        ? // A persistent service failure is distinct from a retired epoch's 410, which the
-          // production store resolves by reading the scope again.
-          Response.json({ detail: "thread fold is temporarily unavailable" }, { status: 503 })
-        : Response.json(threadScope(match[1]));
-    },
-  ],
+    }
+    if (flags.has("dispatchWatchUnavailable")) {
+      return Response.json({ error: { code: 14, message: "Dispatcher temporarily unavailable" } }, { status: 503 });
+    }
+    return rpcWatch(
+      [
+        ...(input.filter?.commandIds ?? []).map((commandId) => ({
+          dispatch: dispatchDetails.get(commandId) ?? {
+            commandId,
+            sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
+            ...COMMAND_TARGET,
+            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+            reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
+            updatedAt: ago(1_000),
+          },
+          resumeToken: `visual-dispatch-${commandId}`,
+        })),
+        { caughtUp: {}, resumeToken: "visual-dispatch-checkpoint" },
+      ],
+      signal
+    );
+  }),
+  rpcRoute("history", HistoryService.method.readThreadEntities, (input) => {
+    const request = input;
+    if (request.window.case === "keys") {
+      const ids = new Set(
+        request.window.value.keys
+          .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
+          .map(({ entityId }) => entityId)
+      );
+      const entities = threadEntityRows(input.sessionId)
+        .filter((row) => row.entity_kind === "command" && ids.has(String(row.entity_id)))
+        .map((row) => ({
+          sessionId: input.sessionId,
+          projectionEpoch: CONVERSATION_EPOCH,
+          entityId: row.entity_id,
+          cursor: row.cursor,
+          revisionCursor: row.revision_cursor,
+          command: row.state,
+        }));
+      return Response.json({ ...threadScope(input.sessionId), entities });
+    }
+    if (
+      request.projectionEpoch !== "" ||
+      request.window.case !== "range" ||
+      request.window.value.startEntityIndex !== 0n ||
+      request.window.value.limit !== 1
+    ) {
+      throw new Error("scope read must request range 0 with limit 1 at the current projection");
+    }
+    return flags.has("threadScopeUnavailable")
+      ? // A persistent service failure is distinct from a retired epoch's 410, which the
+        // production store resolves by reading the scope again.
+        Response.json({ detail: "thread fold is temporarily unavailable" }, { status: 503 })
+      : Response.json(threadScope(input.sessionId));
+  }),
   [
     "GET",
     /^\/threads\/([0-9a-f-]+)\/sync\/entities$/,
@@ -2477,16 +2323,12 @@ routes.push(
       return electricSubset(rows, `visual-chunks-${match[1]}-${match[2]}`, "thread_payload_chunk");
     },
   ],
-  [
-    "GET",
-    /^\/upstream\/app\/v1\/threads\/([0-9a-f-]+)$/,
-    (match) => {
-      const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === match[1]);
-      return thread === undefined
-        ? Response.json({ detail: "thread not found" }, { status: 404 })
-        : toJson(ThreadMetadataSchema, mapThread(thread).metadata);
-    },
-  ],
+  rpcRoute("app", AppService.method.getThreadMetadata, (input) => {
+    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.threadId);
+    return thread === undefined
+      ? Response.json({ detail: "thread not found" }, { status: 404 })
+      : toJson(ThreadMetadataSchema, mapThread(thread).metadata);
+  }),
   [
     "POST",
     /^\/upstream\/app\/agentplane\.app\.AppService\/ListThreadMetadata$/,
@@ -2508,62 +2350,44 @@ routes.push(
       );
     },
   ],
-  [
-    "GET",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/summary$/,
-    (match) => {
-      const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === match[1]);
-      if (thread === undefined) return Response.json({ detail: "session not found" }, { status: 404 });
-      return toJson(SessionSummarySchema, create(SessionSummarySchema, mapThread(thread).summary));
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/observations$/,
-    (_match, query) => historyObservationPage(query),
-  ],
-  [
-    "GET",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/events$/,
-    (_match, query) => {
-      const after = BigInt(query.get("after_cursor") ?? "0");
-      const limit = Number(query.get("limit") ?? "128");
-      const entries = archive
-        .filter(({ cursor }) => cursor > after)
-        .slice(0, limit)
-        .map((entry) => toJson(EventEntrySchema, entry));
-      return { lastCursor: archive.at(-1)!.cursor.toString(), entries, settlements: [], removed: [] };
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/entity-evidence$/,
-    (_match, _query, _signal, body) => {
-      const request = body === undefined ? {} : (JSON.parse(body) as { afterCursor?: string });
-      return {
-        observations: BigInt(request.afterCursor ?? "0") < 31n ? [{ observationCursor: "31", hasNative: true }] : [],
-      };
-    },
-  ],
-  [
-    "POST",
-    /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/native-frames$/,
-    (_match, _query, _signal, body) => {
-      const request =
-        body === undefined ? {} : (JSON.parse(body) as { observationCursor?: string; afterSequence?: string });
-      return {
-        frames:
-          request.observationCursor === "31" && BigInt(request.afterSequence ?? "0") < 31n
-            ? [{ sourceSequence: "31", entry: toJson(EventEntrySchema, stderrEntry) }]
-            : [],
-      };
-    },
-  ],
+  rpcRoute("history", HistoryService.method.getSessionSummary, (input) => {
+    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.sessionId);
+    if (thread === undefined) return Response.json({ detail: "session not found" }, { status: 404 });
+    return toJson(SessionSummarySchema, create(SessionSummarySchema, mapThread(thread).summary));
+  }),
+  rpcRoute("history", HistoryService.method.readSessionObservations, (input) => historyObservationPage(input)),
+  rpcRoute("history", HistoryService.method.readSessionEvents, (input) => {
+    const after = input.afterCursor ?? 0n;
+    const limit = input.limit || 128;
+    const entries = archive
+      .filter(({ cursor }) => cursor > after)
+      .slice(0, limit)
+      .map((entry) => toJson(EventEntrySchema, entry));
+    return { lastCursor: archive.at(-1)!.cursor.toString(), entries, settlements: [], removed: [] };
+  }),
+  rpcRoute("history", HistoryService.method.readEntityEvidence, (input) => {
+    const request = input;
+    return {
+      observations: BigInt(request.afterCursor ?? "0") < 31n ? [{ observationCursor: "31", hasNative: true }] : [],
+    };
+  }),
+  rpcRoute("history", HistoryService.method.readNativeFrames, (input) => {
+    const request = input;
+    return {
+      frames:
+        request.observationCursor === 31n && BigInt(request.afterSequence ?? "0") < 31n
+          ? [{ sourceSequence: "31", entry: toJson(EventEntrySchema, stderrEntry) }]
+          : [],
+    };
+  }),
   // No runner here admits a command, so one the page delivers on load stays unadmitted.
-  [
-    "POST",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([0-9a-f-]+):(?:submitInput|changeModel|changeReasoningEffort|interruptTurn)$/,
-    () => {
+  ...[
+    SessionDispatcher.method.submitInput,
+    SessionDispatcher.method.changeModel,
+    SessionDispatcher.method.changeReasoningEffort,
+    SessionDispatcher.method.interruptTurn,
+  ].map((method) =>
+    rpcRoute("dispatcher", method, () => {
       if (flags.has("commandAdmissionTimedOut")) {
         return Response.json({ code: 4, message: "deadline exceeded" }, { status: 504 });
       }
@@ -2571,8 +2395,8 @@ routes.push(
         return Response.json({ code: 7, message: "Permission denied by Dispatcher" }, { status: 403 });
       }
       return UNANSWERED;
-    },
-  ]
+    })
+  )
 );
 
 const unrecordedSessions = new Map<string, Session>();
@@ -2719,181 +2543,126 @@ function historicalInventoryFrames(): unknown[] {
 const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
 
 routes.unshift(
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/historicalThreads:watch$/,
-    (_match, _query, signal) =>
-      liveNdjsonWatch(
-        "/upstream/dispatcher/v1/historicalThreads:watch",
-        historicalInventoryFrames(),
-        historicalInventoryFrames,
-        signal
-      ),
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions:watch$/,
-    (_match, _query, signal) =>
-      liveNdjsonWatch(
-        "/upstream/dispatcher/v1/sessions:watch",
-        sessionInventoryFrames(),
-        sessionInventoryFrames,
-        signal,
-        flags.has("threadStreamDropped")
-      ),
-  ],
-  [
-    "GET",
-    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity-record$/,
-    (match) => {
-      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]));
-      if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
-      const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
-      const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
-      return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
-    },
-  ],
-  [
-    "PATCH",
-    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
-    (match, _query, _signal, body) => {
-      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { actingIdentityUid?: string }) : {};
-      if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
-      if (sandbox.observedState?.stopStage !== "Stopped")
-        return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      const identity = request.actingIdentityUid
-        ? identities.find((item) => item.identity?.uid === request.actingIdentityUid)?.identity
-        : undefined;
-      if (request.actingIdentityUid && !identity)
-        return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
-      if (identity?.name === "git-origin-identity") {
-        sandbox.observedState.stopStage = "";
-        publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.uid}:watch`);
-        return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      }
-      if (identity?.name === "credential-referenced-identity")
-        return Response.json(
-          { code: 9, message: "environment identity is still named by Sessions: session-001" },
-          { status: 400 }
-        );
-      sandbox.identityName = identity?.name || undefined;
-      sandbox.identityUid = identity?.uid;
-      publishStreams("/upstream/environments/v1/environments:watch");
-      publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.uid}:watch`);
-      return {};
-    },
-  ]
+  rpcRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
+    liveRpcWatch("WatchHistoricalThreads", historicalInventoryFrames(), historicalInventoryFrames, signal)
+  ),
+  rpcRoute("dispatcher", SessionDispatcher.method.watchSessions, (_input, signal) =>
+    liveRpcWatch(
+      "WatchSessions",
+      sessionInventoryFrames(),
+      sessionInventoryFrames,
+      signal,
+      flags.has("threadStreamDropped")
+    )
+  ),
+  rpcRoute("environments", EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
+    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+    const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
+    const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
+    return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
+  }),
+  rpcRoute("environments", EnvironmentService.method.setEnvironmentIdentity, (input) => {
+    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+    if (sandbox.observedState?.stopStage !== "Stopped")
+      return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
+    const identity = input.actingIdentityUid
+      ? identities.find((item) => item.identity?.uid === input.actingIdentityUid)?.identity
+      : undefined;
+    if (input.actingIdentityUid && !identity)
+      return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
+    if (identity?.name === "git-origin-identity") {
+      sandbox.observedState.stopStage = "";
+      publishStreams(`WatchEnvironment/${sandbox.uid}`);
+      return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
+    }
+    if (identity?.name === "credential-referenced-identity")
+      return Response.json(
+        { code: 9, message: "environment identity is still named by Sessions: session-001" },
+        { status: 400 }
+      );
+    sandbox.identityName = identity?.name || undefined;
+    sandbox.identityUid = identity?.uid;
+    publishStreams("WatchEnvironments");
+    publishStreams(`WatchEnvironment/${sandbox.uid}`);
+    return {};
+  })
 );
 
 const postedMessages: JsonValue[] = [];
 // Fail each Notification watch once, then leave its retries unanswered until the outage ends.
 const droppedNotificationStreams = new Set<string>();
 routes.unshift(
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/,
-    (match, query, signal) => {
-      const session = decodeURIComponent(match[1]!);
-      if (mailboxStatusFixture(session) === undefined) return noMailbox();
-      const unavailable = flags.has("notificationStatusUnavailable");
-      const drop = unavailable || flags.has("notificationStreamDropped");
-      const key = `${match[0]}?${query.toString()}`;
-      if (!drop) droppedNotificationStreams.delete(key);
-      else if (droppedNotificationStreams.has(key)) return UNANSWERED;
-      else droppedNotificationStreams.add(key);
-      return liveNdjsonWatch(
-        match[0],
-        unavailable ? [] : mailboxStatusFrames(session),
-        () => mailboxStatusFrames(session),
-        signal,
-        drop
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/entries:watch$/,
-    (match, query, signal) => {
-      const session = decodeURIComponent(match[1]!);
-      if (mailboxStatusFixture(session) === undefined) return noMailbox();
-      const unavailable = flags.has("notificationStatusUnavailable");
-      const after = Number(query.get("after_cursor") ?? "0");
-      return liveNdjsonWatch(
-        match[0],
-        unavailable ? [] : mailboxEntryFrames(session, after),
-        () => mailboxEntryFrames(session, after),
-        signal,
-        unavailable
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)$/,
-    (match) => ({ session: { sessionId: match[1], status: { activity: { observed: { sessionId: match[1] } } } } }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/subscriptions$/,
-    () => ({
-      subscriptions: flags.has("authoredThreads")
-        ? [{ source: { threads: { threadId: "demo" } }, accepted: true }]
-        : [],
-    }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/threads\/v1\/threads$/,
-    () => ({ threads: [{ threadId: "demo", agent: { name: "public-coder" } }] }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/threads\/v1\/threads\/demo$/,
-    () => ({
-      thread: { threadId: "demo", agent: { name: "public-coder" } },
-      messages: [
-        ...postedMessages,
-        {
-          messageId: "second",
-          position: "2",
-          revision: "1",
-          agent: { name: "public-coder" },
-          body: "The spike starts at the database restart. I’m checking the writers.",
-        },
-        { messageId: "first", position: "1", revision: "2", body: "Compare the last **two days** of WAL growth." },
-      ],
-    }),
-  ],
-  [
-    "POST",
-    /^\/upstream\/threads\/v1\/threads\/demo\/messages$/,
-    (_match, _query, _signal, body) => {
-      const { body: text } = JSON.parse(body ?? "{}") as { body: string };
-      const position = String(postedMessages.length + 3);
-      const message = { messageId: position, position, revision: "1", body: text };
-      postedMessages.unshift(message);
-      return { message };
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/threads\/v1\/threads\/demo\/messages\/first$/,
-    () => ({ message: { messageId: "first", revision: "1", body: "Compare the last day of WAL growth." } }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/subscriptions:watch$/,
-    (match, query, signal) => {
-      const frames = dispatcherSubscriptionFrames(decodeURIComponent(match[1]!));
-      if (frames === undefined)
-        return new Response('{"error":{"code":9,"message":"No mailbox"}}\n', {
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      // Every fixture row has a version, so a resumed watch has caught up.
-      return ndjsonWatch(query.get("after_version") === "0" ? frames : [{ caughtUp: {} }], signal);
-    },
-  ],
+  rpcRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
+    const session = input.sessionId;
+    if (mailboxStatusFixture(session) === undefined) return noMailbox();
+    const unavailable = flags.has("notificationStatusUnavailable");
+    const drop = unavailable || flags.has("notificationStreamDropped");
+    const key = session;
+    if (!drop) droppedNotificationStreams.delete(key);
+    else if (droppedNotificationStreams.has(key)) return UNANSWERED;
+    else droppedNotificationStreams.add(key);
+    return liveRpcWatch(
+      "Mailbox",
+      unavailable ? [] : mailboxStatusFrames(session),
+      () => mailboxStatusFrames(session),
+      signal,
+      drop
+    );
+  }),
+  rpcRoute("dispatcher", SessionDispatcher.method.watchMailbox, (input, signal) => {
+    const session = input.sessionId;
+    if (mailboxStatusFixture(session) === undefined) return noMailbox();
+    const unavailable = flags.has("notificationStatusUnavailable");
+    const after = Number(input.afterCursor);
+    return liveRpcWatch(
+      "Mailbox",
+      unavailable ? [] : mailboxEntryFrames(session, after),
+      () => mailboxEntryFrames(session, after),
+      signal,
+      unavailable
+    );
+  }),
+  rpcRoute("dispatcher", SessionDispatcher.method.getSession, (input) => ({
+    session: { sessionId: input.sessionId, status: { activity: { observed: { sessionId: input.sessionId } } } },
+  })),
+  rpcRoute("dispatcher", SessionDispatcher.method.listSubscriptions, () => ({
+    subscriptions: flags.has("authoredThreads") ? [{ source: { threads: { threadId: "demo" } }, accepted: true }] : [],
+  })),
+  rpcRoute("threads", ThreadService.method.listThreads, () => ({
+    threads: [{ threadId: "demo", agent: { name: "public-coder" } }],
+  })),
+  rpcRoute("threads", ThreadService.method.readThread, () => ({
+    thread: { threadId: "demo", agent: { name: "public-coder" } },
+    messages: [
+      ...postedMessages,
+      {
+        messageId: "second",
+        position: "2",
+        revision: "1",
+        agent: { name: "public-coder" },
+        body: "The spike starts at the database restart. I’m checking the writers.",
+      },
+      { messageId: "first", position: "1", revision: "2", body: "Compare the last **two days** of WAL growth." },
+    ],
+  })),
+  rpcRoute("threads", ThreadService.method.postThreadMessage, (input) => {
+    const text = input.body;
+    const position = String(postedMessages.length + 3);
+    const message = { messageId: position, position, revision: "1", body: text };
+    postedMessages.unshift(message);
+    return { message };
+  }),
+  rpcRoute("threads", ThreadService.method.readThreadMessage, () => ({
+    message: { messageId: "first", revision: "1", body: "Compare the last day of WAL growth." },
+  })),
+  rpcRoute("dispatcher", SessionDispatcher.method.watchSubscriptions, (input, signal) => {
+    const frames = dispatcherSubscriptionFrames(input.sessionId);
+    if (frames === undefined) return Response.json({ code: 9, message: "No mailbox" }, { status: 400 });
+    // Every fixture row has a version, so a resumed watch has caught up.
+    return rpcWatch(input.afterVersion === 0n ? frames : [{ caughtUp: {} }], signal);
+  }),
   [
     "GET",
     /^\/environment-uids\/[^/]+\/console\/stream$/,
@@ -2901,22 +2670,18 @@ routes.unshift(
   ]
 );
 
-routes.unshift([
-  "GET",
-  /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):watch$/,
-  (match, _query, signal) => {
+routes.unshift(
+  rpcRoute("environments", EnvironmentService.method.watchEnvironment, (input, signal) => {
     const frames = (): unknown[] => {
-      const environment = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
+      const environment = SANDBOXES.find((item) => item.uid === input.environmentUid);
       return environment ? [{ environment: toJson(EnvironmentDescriptorSchema, environment) }] : [];
     };
-    return liveNdjsonWatch(match[0], frames(), frames, signal, flags.has("watchStale"));
-  },
-]);
+    return liveRpcWatch(`WatchEnvironment/${input.environmentUid}`, frames(), frames, signal, flags.has("watchStale"));
+  })
+);
 
-routes.unshift([
-  "GET",
-  /^\/upstream\/environments\/v1\/environments:watch$/,
-  (_match, _query, signal) => {
+routes.unshift(
+  rpcRoute("environments", EnvironmentService.method.watchEnvironments, (_input, signal) => {
     const snapshot = [
       { snapshot: { environments: SANDBOXES.map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)) } },
       { snapshotComplete: {} },
@@ -2930,214 +2695,179 @@ routes.unshift([
       previous = current;
       return [...removals, ...SANDBOXES.map((sandbox) => ({ upsert: toJson(EnvironmentDescriptorSchema, sandbox) }))];
     };
-    return liveNdjsonWatch(
-      "/upstream/environments/v1/environments:watch",
+    return liveRpcWatch(
+      "WatchEnvironments",
       snapshot,
       updates,
       signal,
       flags.has("inventoryStreamDropped") || flags.has("watchStale")
     );
-  },
-]);
-
-routes.unshift(
-  [
-    "DELETE",
-    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+)$/,
-    (match) => {
-      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
-      if (!sandbox) return Response.json({ message: "Sandbox changed" }, { status: 409 });
-      // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
-      return {};
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/egress\/v1\/decisions:watch$/,
-    (_match, query, signal) => {
-      const identity = identities.find((item) => item.identity?.uid === query.get("filter.identityUid"))?.identity;
-      if (!identity?.uid || query.get("filter.identityUid") !== identity.uid) {
-        return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
-      }
-      return window.matchMedia("(max-width: 600px)").matches
-        ? Response.json({ code: 14, message: "the egress proxy did not answer: connection refused" }, { status: 503 })
-        : ndjsonWatch(
-            [
-              toJson(
-                WatchDecisionsResponseSchema,
-                create(WatchDecisionsResponseSchema, {
-                  frame: {
-                    case: "snapshot",
-                    value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
-                  },
-                })
-              ),
-            ],
-            signal
-          );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/egress\/v1\/credentials:watch$/,
-    (_match, _query, signal) =>
-      ndjsonWatch(
-        [
-          toJson(
-            WatchCredentialsResponseSchema,
-            create(WatchCredentialsResponseSchema, {
-              frame: {
-                case: "snapshot",
-                value: {
-                  credentials: [
-                    {
-                      name: "harness-github-pat",
-                      uid: "credential-uid",
-                      description: "GitHub API access",
-                      targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                    },
-                    {
-                      name: "harness-kube-token",
-                      uid: "credential-kube-uid",
-                      description: "Kubernetes API access as kube-reader",
-                      targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                      kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
-                    },
-                    {
-                      name: "build-cache",
-                      uid: "credential-build-cache",
-                      description: "Build cache access",
-                      targets: [{ method: 2, header: "x-build-cache-key" }],
-                    },
-                  ],
-                },
-              },
-            })
-          ),
-          toJson(
-            WatchCredentialsResponseSchema,
-            create(WatchCredentialsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
-          ),
-        ],
-        signal
-      ),
-  ],
-  [
-    "GET",
-    /^\/upstream\/policy\/v1\/policy-bindings:watch$/,
-    (_match, query, signal) => {
-      const subject = { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" };
-      const identityUid = query.get("identityUid");
-      if (identityUid !== null && flags.has("identityBindingsUnavailable")) {
-        return Response.json(
-          { code: 14, message: "the Policy Service identity bindings watch is unavailable" },
-          { status: 503 }
-        );
-      }
-      const bindings =
-        query.get("everyIdentity") === "true"
-          ? identityBindings
-          : identityUid !== null
-            ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
-            : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
-                item.subjectIdentityUid = "";
-                item.spec!.subject = create(SubjectSchema, subject);
-                return item;
-              });
-      return ndjsonWatch(
-        [
-          toJson(
-            WatchPolicyBindingsResponseSchema,
-            create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshot", value: { bindings } } })
-          ),
-          toJson(
-            WatchPolicyBindingsResponseSchema,
-            create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
-          ),
-        ],
-        signal
-      );
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/policy\/v1\/identities:watch$/,
-    (_match, _query, signal) => {
-      if (flags.has("identityWatchUnavailable")) {
-        return Response.json(
-          { code: 14, message: "the Policy Service identity watch is unavailable" },
-          { status: 503 }
-        );
-      }
-      return ndjsonWatch(
-        [
-          toJson(
-            WatchIdentitiesResponseSchema,
-            create(WatchIdentitiesResponseSchema, { frame: { case: "snapshot", value: { identities } } })
-          ),
-          toJson(
-            WatchIdentitiesResponseSchema,
-            create(WatchIdentitiesResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
-          ),
-        ],
-        signal
-      );
-    },
-  ],
-  [
-    "DELETE",
-    /^\/upstream\/policy\/v1\/identity-uids\/([^/]+)$/,
-    (match, query) => deleteIdentity(decodeURIComponent(match[1]!), query.get("validateOnly") === "true"),
-  ],
-  [
-    "GET",
-    /^\/upstream\/dispatcher\/v1\/sessions$/,
-    () =>
-      Response.json({ sessions: [...unrecordedSessions.values()].map((session) => toJson(SessionSchema, session)) }),
-  ],
-  [
-    "GET",
-    /^\/upstream\/policy\/v1\/policy-sets:watch$/,
-    (_match, _query, signal) =>
-      ndjsonWatch(
-        [
-          toJson(
-            WatchPolicySetsResponseSchema,
-            create(WatchPolicySetsResponseSchema, { frame: { case: "snapshot", value: { policySets: POLICY_SETS } } })
-          ),
-          toJson(
-            WatchPolicySetsResponseSchema,
-            create(WatchPolicySetsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
-          ),
-        ],
-        signal
-      ),
-  ]
+  })
 );
 
 routes.unshift(
-  [
-    "GET",
-    /^\/upstream\/actions\/v1\/action-policy:watch$/,
-    (_match, query, signal) =>
-      ndjsonWatch(
-        [
-          toJson(
-            WatchActionPolicyResponseSchema,
-            actionPolicy(
-              query.has("identityUid")
-                ? {
-                    name:
-                      identities.find((item) => item.identity?.uid === query.get("identityUid"))?.identity?.name ?? "",
-                    uid: query.get("identityUid") ?? "",
-                  }
-                : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
-            )
-          ),
-        ],
-        signal
-      ),
-  ],
+  rpcRoute("environments", EnvironmentService.method.deleteEnvironment, (input) => {
+    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    if (!sandbox) return Response.json({ message: "Sandbox changed" }, { status: 409 });
+    // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
+    return {};
+  }),
+  rpcRoute("egress", EgressAdmin.method.watchDecisions, (input, signal) => {
+    const uid = input.filter?.scope.case === "identityUid" ? input.filter.scope.value : undefined;
+    const identity = identities.find((item) => item.identity?.uid === uid)?.identity;
+    if (!identity?.uid) {
+      return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
+    }
+    return window.matchMedia("(max-width: 600px)").matches
+      ? Response.json({ code: 14, message: "the egress proxy did not answer: connection refused" }, { status: 503 })
+      : rpcWatch(
+          [
+            toJson(
+              WatchDecisionsResponseSchema,
+              create(WatchDecisionsResponseSchema, {
+                frame: {
+                  case: "snapshot",
+                  value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
+                },
+              })
+            ),
+          ],
+          signal
+        );
+  }),
+  rpcRoute("egress", EgressAdmin.method.watchCredentials, (_input, signal) =>
+    rpcWatch(
+      [
+        toJson(
+          WatchCredentialsResponseSchema,
+          create(WatchCredentialsResponseSchema, {
+            frame: {
+              case: "snapshot",
+              value: {
+                credentials: [
+                  {
+                    name: "harness-github-pat",
+                    uid: "credential-uid",
+                    description: "GitHub API access",
+                    targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
+                  },
+                  {
+                    name: "harness-kube-token",
+                    uid: "credential-kube-uid",
+                    description: "Kubernetes API access as kube-reader",
+                    targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
+                    kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
+                  },
+                  {
+                    name: "build-cache",
+                    uid: "credential-build-cache",
+                    description: "Build cache access",
+                    targets: [{ method: 2, header: "x-build-cache-key" }],
+                  },
+                ],
+              },
+            },
+          })
+        ),
+        toJson(
+          WatchCredentialsResponseSchema,
+          create(WatchCredentialsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
+        ),
+      ],
+      signal
+    )
+  ),
+  rpcRoute("policy", PolicyService.method.watchPolicyBindings, (input, signal) => {
+    const subject = input.selector.case === "subject" ? input.selector.value : {};
+    const identityUid = input.selector.case === "identityUid" ? input.selector.value : null;
+    if (identityUid !== null && flags.has("identityBindingsUnavailable")) {
+      return Response.json(
+        { code: 14, message: "the Policy Service identity bindings watch is unavailable" },
+        { status: 503 }
+      );
+    }
+    const bindings =
+      input.selector.case === "everyIdentity"
+        ? identityBindings
+        : identityUid !== null
+          ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
+          : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
+              item.subjectIdentityUid = "";
+              item.spec!.subject = create(SubjectSchema, subject);
+              return item;
+            });
+    return rpcWatch(
+      [
+        toJson(
+          WatchPolicyBindingsResponseSchema,
+          create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshot", value: { bindings } } })
+        ),
+        toJson(
+          WatchPolicyBindingsResponseSchema,
+          create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
+        ),
+      ],
+      signal
+    );
+  }),
+  rpcRoute("policy", PolicyService.method.watchIdentities, (_input, signal) => {
+    if (flags.has("identityWatchUnavailable")) {
+      return Response.json({ code: 14, message: "the Policy Service identity watch is unavailable" }, { status: 503 });
+    }
+    return rpcWatch(
+      [
+        toJson(
+          WatchIdentitiesResponseSchema,
+          create(WatchIdentitiesResponseSchema, { frame: { case: "snapshot", value: { identities } } })
+        ),
+        toJson(
+          WatchIdentitiesResponseSchema,
+          create(WatchIdentitiesResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
+        ),
+      ],
+      signal
+    );
+  }),
+  rpcRoute("policy", PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),
+  rpcRoute("dispatcher", SessionDispatcher.method.listSessions, () =>
+    Response.json({ sessions: [...unrecordedSessions.values()].map((session) => toJson(SessionSchema, session)) })
+  ),
+  rpcRoute("policy", PolicyService.method.watchPolicySets, (_input, signal) =>
+    rpcWatch(
+      [
+        toJson(
+          WatchPolicySetsResponseSchema,
+          create(WatchPolicySetsResponseSchema, { frame: { case: "snapshot", value: { policySets: POLICY_SETS } } })
+        ),
+        toJson(
+          WatchPolicySetsResponseSchema,
+          create(WatchPolicySetsResponseSchema, { frame: { case: "snapshotComplete", value: {} } })
+        ),
+      ],
+      signal
+    )
+  )
+);
+
+routes.unshift(
+  rpcRoute("actions", ActionService.method.watchActionPolicy, (input, signal) =>
+    rpcWatch(
+      [
+        toJson(
+          WatchActionPolicyResponseSchema,
+          actionPolicy(
+            input.identityUid !== undefined
+              ? {
+                  name: identities.find((item) => item.identity?.uid === input.identityUid)?.identity?.name ?? "",
+                  uid: input.identityUid ?? "",
+                }
+              : { namespace: input.subject?.namespace ?? "", name: input.subject?.name ?? "" }
+          )
+        ),
+      ],
+      signal
+    )
+  ),
   [
     "POST",
     /^\/upstream\/app\/agentplane\.app\.AppService\/WatchThreadMetadata$/,
@@ -3158,43 +2888,33 @@ routes.unshift(
       );
     },
   ],
-  [
-    "GET",
-    /^\/upstream\/history\/v1\/session-summaries:watch$/,
-    (_match, query, signal) => {
-      const wanted = new Set(query.getAll("selected.session_ids"));
-      const fields = query.get("selected.field_mask")?.split(",") ?? [];
-      const frames = () =>
-        wanted.size
-          ? [
-              {
-                snapshot: {
-                  summaries: THREADS_WITH_SANDBOXES.map(mapThread)
-                    .filter((thread) => wanted.has(thread.metadata.threadId))
-                    .map((thread) =>
-                      reduceToFields(
-                        toJson(SessionSummarySchema, create(SessionSummarySchema, thread.summary)) as JsonObject,
-                        fields
-                      )
-                    ),
-                },
+  rpcRoute("history", HistoryService.method.watchSessionSummaries, (input, signal) => {
+    const wanted = new Set(input.selected?.sessionIds);
+    const fields = input.selected?.fieldMask?.paths ?? [];
+    const frames = () =>
+      wanted.size
+        ? [
+            {
+              snapshot: {
+                summaries: THREADS_WITH_SANDBOXES.map(mapThread)
+                  .filter((thread) => wanted.has(thread.metadata.threadId))
+                  .map((thread) =>
+                    reduceToFields(
+                      toJson(SessionSummarySchema, create(SessionSummarySchema, thread.summary)) as JsonObject,
+                      fields
+                    )
+                  ),
               },
-            ]
-          : [
-              toJson(
-                WatchSessionSummariesResponseSchema,
-                create(WatchSessionSummariesResponseSchema, { observation: { case: "changed", value: {} } })
-              ),
-            ];
-      return liveNdjsonWatch(
-        "/upstream/history/v1/session-summaries:watch",
-        frames(),
-        frames,
-        signal,
-        flags.has("threadStreamDropped")
-      );
-    },
-  ]
+            },
+          ]
+        : [
+            toJson(
+              WatchSessionSummariesResponseSchema,
+              create(WatchSessionSummariesResponseSchema, { observation: { case: "changed", value: {} } })
+            ),
+          ];
+    return liveRpcWatch("WatchSessionSummaries", frames(), frames, signal, flags.has("threadStreamDropped"));
+  })
 );
 
 const camelCase = (name: string): string => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
@@ -3263,19 +2983,20 @@ function projectQueuedSession(): void {
   THREADS_WITH_SANDBOXES.push(projected);
   publishStreams("/upstream/app/agentplane.app.AppService/WatchThreadMetadata");
   unrecordedSessions.delete(sessionId);
-  publishStreams("/upstream/dispatcher/v1/sessions:watch");
-  publishStreams("/upstream/history/v1/session-summaries:watch");
+  publishStreams("WatchSessions");
+  publishStreams("WatchSessionSummaries");
 }
 
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
+  setEnvironmentIdentity,
   dispatcherActivityHost(): void {
     addDispatcherActivityHost();
   },
   addSession(value: JsonValue): void {
     const session = fromJson(SessionSchema, value);
     unrecordedSessions.set(session.sessionId, session);
-    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+    publishStreams("WatchSessions");
   },
   mountApp(route: string): void {
     window.location.hash = route;
@@ -3357,22 +3078,22 @@ const visualHarness = {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.archived = archived;
-    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+    publishStreams("WatchSessions");
   },
   setHistoricalThread(threadId: string, archived: boolean): void {
     if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
       throw new Error(`Missing thread fixture ${threadId}`);
     historicalSessionIds.add(threadId);
     historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
-    publishStreams("/upstream/dispatcher/v1/historicalThreads:watch");
-    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+    publishStreams("WatchHistoricalThreads");
+    publishStreams("WatchSessions");
   },
   setRequiredEnvironment(threadId: string, deleted: boolean): void {
     requiredEnvironmentOverrides.set(
       threadId,
       deleted ? SessionStatus_RequiredEnvironment.DELETED : SessionStatus_RequiredEnvironment.AVAILABLE
     );
-    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+    publishStreams("WatchSessions");
   },
   setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
     // The archived Thread has two entries after acknowledgement. Only the first is covered by the notice.
@@ -3525,7 +3246,7 @@ const visualHarness = {
   },
   setDispatcherActivity(sessionId: string, activity: JsonValue): void {
     sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
-    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+    publishStreams("WatchSessions");
   },
   /** Sets `flag` and serves the open streams whose path ends in `pathSuffix` again. */
   publish(flag: Flag, pathSuffix: string): void {

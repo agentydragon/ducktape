@@ -142,9 +142,19 @@ export function actionReceipt(
 }
 
 export function actionIntegrationSummaryRoute(current: () => Record<string, JsonValue> | null): Route {
+  const keyByMethod: Record<string, string> = {
+    GetGmailThreadSummaries: "gmail-thread-summaries",
+    GetGmailResourceSummaries: "gmail-resource-summaries",
+    GetGitHubLabelSummaries: "github-label-summaries",
+    GetGitHubPushFilesPreview: "github-push-files-preview",
+    GetShellCommandPreview: "shell-command-preview",
+    GetTanaNodeSummaries: "tana-node-summaries",
+    GetGoogleCalendarEventPreview: "google-calendar-event-preview",
+    GetGrocyReferenceSummaries: "grocy-reference-summaries",
+  };
   return [
-    "GET",
-    /^\/upstream\/actions\/v1\/operator\/action-requests\/[^/]+\/(gmail-thread-summaries|gmail-resource-summaries|github-label-summaries|github-push-files-preview|shell-command-preview|tana-node-summaries|google-calendar-event-preview|grocy-reference-summaries)$/,
-    (match) => current()?.[match[1]!],
+    "POST",
+    /^\/upstream\/actions\/agentplane\.action_service\.OperatorActionService\/(GetGmailThreadSummaries|GetGmailResourceSummaries|GetGitHubLabelSummaries|GetGitHubPushFilesPreview|GetShellCommandPreview|GetTanaNodeSummaries|GetGoogleCalendarEventPreview|GetGrocyReferenceSummaries)$/,
+    (match) => current()?.[keyByMethod[match[1]!]!],
   ];
 }

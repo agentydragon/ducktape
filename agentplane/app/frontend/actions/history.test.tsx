@@ -29,7 +29,10 @@ import { ActionHistory } from "./history";
 import { stateLabel } from "./requests";
 import {
   ACTION_REQUEST_WATCH,
-  TestNdjsonWatch,
+  GET_ACTION_REQUEST_PATH,
+  LIST_ACTION_GROUPS_PATH,
+  LIST_ACTION_HISTORY_PATH,
+  TestRpcStream,
   answerApi,
   button,
   DECISION_NOTE,
@@ -56,11 +59,11 @@ async function renderHistory(
   let resolve = (): void => {};
   const groupsAnswered = new Promise<void>((done) => (resolve = done));
   answerApi(async ({ path }) => {
-    if (path === "/upstream/actions/v1/action-groups") {
+    if (path === LIST_ACTION_GROUPS_PATH) {
       resolve();
       return groups instanceof Response ? groups.clone() : groups;
     }
-    if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
+    if (path !== LIST_ACTION_HISTORY_PATH) return undefined;
     await groupsAnswered;
     return rows instanceof Response ? rows.clone() : historyPage(rows);
   });
@@ -260,10 +263,11 @@ describe("ActionHistory", () => {
   });
 
   it("loads a bounded history page, follows invalidations, and pages on demand", async () => {
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      return query.get("cursor") === "page2"
+    const sent = answerApi(({ path, body }) => {
+      if (path === LIST_ACTION_GROUPS_PATH) return [];
+      if (path !== LIST_ACTION_HISTORY_PATH) return undefined;
+      const requestBody = body as { cursor?: string };
+      return requestBody.cursor === "page2"
         ? historyPage([request(ActionState.SUCCEEDED, 2)])
         : historyPage([request(ActionState.DENIED, 1)], "page2");
     });
@@ -277,27 +281,28 @@ describe("ActionHistory", () => {
     expect(container.querySelector('[data-testid="action-history-sentinel"]')).not.toBeNull();
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
-    expect(sent.filter(({ query }) => query.get("cursor") === "page2")).toHaveLength(1);
+    expect(sent.filter(({ body }) => (body as { cursor?: string }).cursor === "page2")).toHaveLength(1);
     expect(container.textContent).toContain("End of action history.");
-    const stream = TestNdjsonWatch.opened.get(ACTION_REQUEST_WATCH);
+    const stream = TestRpcStream.opened.get(ACTION_REQUEST_WATCH);
     expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
 
   it("defaults to excluding auto-allows and resets pagination when the filter changes", async () => {
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      const all = query.get("includeAutoAllowed") === "true";
+    const sent = answerApi(({ path, body }) => {
+      if (path === LIST_ACTION_GROUPS_PATH) return [];
+      if (path !== LIST_ACTION_HISTORY_PATH) return undefined;
+      const requestBody = body as { cursor?: string; includeAutoAllowed?: boolean };
+      const all = requestBody.includeAutoAllowed === true;
       return historyPage(
         [
           request(
-            all ? ActionState.SUCCEEDED : query.has("cursor") ? ActionState.CANCELLED : ActionState.DENIED,
-            all ? 3 : query.has("cursor") ? 2 : 1
+            all ? ActionState.SUCCEEDED : requestBody.cursor ? ActionState.CANCELLED : ActionState.DENIED,
+            all ? 3 : requestBody.cursor ? 2 : 1
           ),
         ],
-        query.has("cursor") ? undefined : "page2"
+        requestBody.cursor ? undefined : "page2"
       );
     });
     const container = await renderLive(
@@ -308,8 +313,8 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
     expect(
       sent
-        .filter(({ path }) => path === "/upstream/actions/v1/action-requests:history")
-        .every(({ query }) => query.get("includeAutoAllowed") === "false")
+        .filter(({ path }) => path === LIST_ACTION_HISTORY_PATH)
+        .every(({ body }) => (body as { includeAutoAllowed?: boolean }).includeAutoAllowed === false)
     ).toBe(true);
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("cancelled"));
@@ -317,9 +322,9 @@ describe("ActionHistory", () => {
     await act(async () => all.click());
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
     expect(container.textContent).not.toContain("cancelled");
-    const latest = sent.filter(({ path }) => path === "/upstream/actions/v1/action-requests:history").at(-1)!;
-    expect(latest.query.get("includeAutoAllowed")).toBe("true");
-    expect(latest.query.get("cursor")).toBeNull();
+    const latest = sent.filter(({ path }) => path === LIST_ACTION_HISTORY_PATH).at(-1)!;
+    expect(latest.body).toMatchObject({ includeAutoAllowed: true });
+    expect((latest.body as { cursor?: string }).cursor).toBeUndefined();
     const filtered = container.querySelector<HTMLInputElement>('input[value="not-auto-allowed"]')!;
     await act(async () => filtered.click());
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
@@ -328,16 +333,16 @@ describe("ActionHistory", () => {
 
   it("refreshes an unfinished receipt beyond the newest page on invalidation", async () => {
     const older = request(ActionState.RUNNING, 2);
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path === `/upstream/actions/v1/action-requests/${older.id}`) {
+    const sent = answerApi(({ path, body }) => {
+      if (path === LIST_ACTION_GROUPS_PATH) return [];
+      if (path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === older.id) {
         const update = clone(ActionRequestSchema, older);
         update.state = ActionState.SUCCEEDED;
         update.version = 3n;
         return update;
       }
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      if (query.has("cursor")) return historyPage([older]);
+      if (path !== LIST_ACTION_HISTORY_PATH) return undefined;
+      if ((body as { cursor?: string }).cursor) return historyPage([older]);
       return historyPage([request(ActionState.DENIED, 1)], "page2");
     });
     const container = await renderLive(
@@ -350,15 +355,19 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("running"));
     await send([]);
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
-    expect(sent.some(({ path }) => path === `/upstream/actions/v1/action-requests/${older.id}`)).toBe(true);
+    expect(
+      sent.some(
+        ({ path, body }) => path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === older.id
+      )
+    ).toBe(true);
   });
 
   it("stops automatic pagination after a failure and retries the same cursor explicitly", async () => {
     let fail = true;
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      if (!query.has("cursor")) return historyPage([request(ActionState.DENIED, 1)], "page2");
+    const sent = answerApi(({ path, body }) => {
+      if (path === LIST_ACTION_GROUPS_PATH) return [];
+      if (path !== LIST_ACTION_HISTORY_PATH) return undefined;
+      if (!(body as { cursor?: string }).cursor) return historyPage([request(ActionState.DENIED, 1)], "page2");
       return fail
         ? Response.json({ detail: "try again" }, { status: 503 })
         : historyPage([request(ActionState.SUCCEEDED, 2)]);
@@ -371,17 +380,17 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("Retry loading older actions"));
-    expect(sent.filter(({ query }) => query.has("cursor"))).toHaveLength(1);
+    expect(sent.filter(({ body }) => (body as { cursor?: string }).cursor)).toHaveLength(1);
     fail = false;
     await act(async () => button(container, "Retry loading older actions").click());
     await vi.waitFor(() => expect(container.textContent).toContain("End of action history."));
-    expect(sent.filter(({ query }) => query.get("cursor") === "page2")).toHaveLength(2);
+    expect(sent.filter(({ body }) => (body as { cursor?: string }).cursor === "page2")).toHaveLength(2);
   });
 
   it("restores the all-actions filter from its URL", async () => {
     const sent = answerApi(({ path }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path === "/upstream/actions/v1/action-requests:history") return historyPage([]);
+      if (path === LIST_ACTION_GROUPS_PATH) return [];
+      if (path === LIST_ACTION_HISTORY_PATH) return historyPage([]);
       return undefined;
     });
     const container = await renderLive(
@@ -393,8 +402,8 @@ describe("ActionHistory", () => {
     expect(container.querySelector<HTMLInputElement>('input[value="all"]')?.checked).toBe(true);
     expect(
       sent
-        .filter(({ path }) => path === "/upstream/actions/v1/action-requests:history")
-        .every(({ query }) => query.get("includeAutoAllowed") === "true")
+        .filter(({ path }) => path === LIST_ACTION_HISTORY_PATH)
+        .every(({ body }) => (body as { includeAutoAllowed?: boolean }).includeAutoAllowed === true)
     ).toBe(true);
   });
 

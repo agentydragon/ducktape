@@ -1,6 +1,7 @@
 /** Electric Shape, event stream and watch responses for the app harness. */
 
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
+import { RpcStream } from "./connect_fetch";
 import { connectProtoFrame } from "./connect_proto";
 
 /** A real Electric HTTP shape batch: row operations followed by a completed-snapshot control. */
@@ -90,10 +91,6 @@ export function publishStreams(pathSuffix: string): void {
   for (const stream of publishedStreams) if (stream.path.endsWith(pathSuffix)) stream.publish();
 }
 
-function ndjson(results: readonly unknown[]): string {
-  return results.map((result) => `${JSON.stringify({ result })}\n`).join("");
-}
-
 /** Send one Connect envelope initially and another on each fixture update. */
 export function liveConnectWatch(
   path: string,
@@ -102,55 +99,46 @@ export function liveConnectWatch(
   drop = false
 ): Response {
   const frame = () => connectProtoFrame(update());
-  return streamResponse("application/connect+proto", frame(), signal, { path, updates: frame }, drop);
+  return new Response(streamBody([frame()], signal, { path, updates: () => [frame()] }, drop), {
+    headers: { "content-type": "application/connect+proto" },
+  });
 }
 
 /** A live facade watch: snapshot frames first, then delta frames when a fixture publishes. */
-export function liveNdjsonWatch(
+export function liveRpcWatch(
   path: string,
   initial: readonly unknown[],
   updates: () => readonly unknown[],
   signal: AbortSignal | undefined,
   drop = false
-): Response {
-  return streamResponse(
-    "application/x-ndjson",
-    ndjson(initial),
-    signal,
-    drop ? null : { path, updates: () => ndjson(updates()) },
-    drop
-  );
+): RpcStream {
+  return new RpcStream(streamBody(initial, signal, drop ? null : { path, updates }, drop));
 }
 
-/** A gRPC-Gateway stream sends `results` and stays open until its reader cancels or signal aborts. */
-export function ndjsonWatch(results: readonly unknown[], signal: AbortSignal | undefined): Response {
-  return streamResponse("application/x-ndjson", ndjson(results), signal, null, false);
+export function rpcWatch(results: readonly unknown[], signal: AbortSignal | undefined): RpcStream {
+  return new RpcStream(streamBody(results, signal, null, false));
 }
 
 /** Emit one server-sent event and hold the connection open until the reader leaves. */
 export function eventStream(event: string, data: unknown, signal: AbortSignal | undefined): Response {
   const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  return streamResponse("text/event-stream", text, signal, null, false);
+  return new Response(streamBody([new TextEncoder().encode(text)], signal, null, false), {
+    headers: { "content-type": "text/event-stream" },
+  });
 }
 
-function streamResponse(
-  contentType: string,
-  initial: string | Uint8Array,
+function streamBody<T>(
+  initial: readonly T[],
   signal: AbortSignal | undefined,
-  publication: { path: string; updates: () => string | Uint8Array } | null,
+  publication: { path: string; updates: () => readonly T[] } | null,
   drop: boolean
-): Response {
+): ReadableStream<T> {
   let dispose = (): void => {};
   let dropping = drop;
-  const body = new ReadableStream<Uint8Array>({
+  return new ReadableStream<T>({
     start(controller) {
-      const encoder = new TextEncoder();
-      const send = (chunk: string | Uint8Array): void => {
-        if (typeof chunk === "string") {
-          if (chunk !== "") controller.enqueue(encoder.encode(chunk));
-        } else if (chunk.byteLength > 0) {
-          controller.enqueue(chunk);
-        }
+      const send = (messages: readonly T[]): void => {
+        for (const message of messages) controller.enqueue(message);
       };
       const stream =
         publication === null ? null : { path: publication.path, publish: () => send(publication.updates()) };
@@ -184,7 +172,6 @@ function streamResponse(
       dispose();
     },
   });
-  return new Response(body, { headers: { "content-type": contentType } });
 }
 
 /**

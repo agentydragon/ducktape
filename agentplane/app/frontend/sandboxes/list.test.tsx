@@ -61,7 +61,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
   vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
   const watches = serveEventStreams(
     (stream) => {
-      if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {
+      if (stream.url.pathname === "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities") {
         stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
         stream.send({ snapshotComplete: {} });
       } else if (liveSandboxData.snapshot !== null) {
@@ -76,7 +76,10 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
       }
     },
     undefined,
-    new Set(["/upstream/environments/v1/environments:watch", "/upstream/policy/v1/identities:watch"])
+    new Set([
+      "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments",
+      "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities",
+    ])
   );
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
@@ -295,7 +298,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   await type(identityInput, "retained");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(false);
-  const identityWatch = latestOn(watches, "/upstream/policy/v1/identities:watch");
+  const identityWatch = latestOn(watches, "/upstream/policy/agentplane.policy.v1.PolicyService/WatchIdentities");
   await act(async () => identityWatch.send({ upsert: { identity: { name: "retained", uid: "replacement-uid" } } }));
   expect(button.disabled).toBe(true);
   expect(container.textContent).toContain("Choose the current Identity again.");
@@ -504,7 +507,8 @@ it("requires a sample of the pressured resource before declaring recovery", () =
 it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
   liveSandboxData.snapshot = null;
   const { container, watches } = await render();
-  const inventory = () => latestOn(watches, "/upstream/environments/v1/environments:watch");
+  const inventory = () =>
+    latestOn(watches, "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments");
   const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
   const snapshot = (name: string, uid: string) => ({
     snapshot: { environments: [toJson(EnvironmentDescriptorSchema, readySandbox(name, uid))] },

@@ -21,6 +21,14 @@ import {
   listActionRequestsProtoJson,
 } from "../../testing/proto_fixtures";
 
+const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
+const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
+const LIST_ACTION_REQUESTS = `${ACTION_SERVICE}ListActionRequests`;
+const GET_ACTION_REQUEST = `${ACTION_SERVICE}GetActionRequest`;
+const DECIDE_ACTION_REQUEST = `${OPERATOR_ACTION_SERVICE}DecideActionRequest`;
+const GET_GMAIL_THREAD_SUMMARIES = `${OPERATOR_ACTION_SERVICE}GetGmailThreadSummaries`;
+const GET_TANA_NODE_SUMMARIES = `${OPERATOR_ACTION_SERVICE}GetTanaNodeSummaries`;
+
 type Notice = {
   title: string;
   body?: string;
@@ -110,22 +118,21 @@ function loadWorker(
     fetch: connectFetch(async (input: RequestInfo | URL, options?: RequestInit) => {
       const url = String(input);
       requests.push({ url, options });
-      if (url.endsWith("-summaries")) return lookup ? lookup() : Response.json({}, { status: 503 });
-      if (url.includes("/action-requests/") && options?.method !== "POST") {
-        const requestId = url.split("/").at(-1);
+      const request = JSON.parse(String(options?.body ?? "{}")) as { requestId?: string };
+      if (url === GET_GMAIL_THREAD_SUMMARIES || url === GET_TANA_NODE_SUMMARIES)
+        return lookup ? lookup() : Response.json({}, { status: 503 });
+      if (url === GET_ACTION_REQUEST) {
+        const requestId = request.requestId;
         const action = pending?.find((request) => request.id === requestId);
         return action === undefined
           ? Response.json({}, { status: 404 })
           : Response.json(getActionRequestProtoJson(action));
       }
-      const action = pending?.[0];
-      const body =
-        options?.method === "POST"
-          ? action === undefined
-            ? {}
-            : decideActionRequestProtoJson(action)
-          : listActionRequestsProtoJson(pending ?? []);
-      return Response.json(body, { status: options?.method === "POST" || pending !== null ? 200 : 403 });
+      if (url === DECIDE_ACTION_REQUEST)
+        return Response.json(pending?.[0] ? decideActionRequestProtoJson(pending[0]) : {});
+      if (url === LIST_ACTION_REQUESTS)
+        return Response.json(listActionRequestsProtoJson(pending ?? []), { status: pending !== null ? 200 : 403 });
+      throw new Error(`unexpected Action RPC ${url}`);
     }),
     crypto: { randomUUID: () => "test-intent" },
   });
@@ -210,7 +217,8 @@ describe("service worker notifications", () => {
 
     const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Deployment review · +1 thread");
-    expect(enabled.requests[1]?.url).toContain(`/operator/action-requests/${pending.id}/gmail-thread-summaries`);
+    expect(enabled.requests[1]?.url).toBe(GET_GMAIL_THREAD_SUMMARIES);
+    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
   });
 
   it("shows Tana names when available and falls back if the lookup fails", async () => {
@@ -230,7 +238,8 @@ describe("service worker notifications", () => {
       });
     const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Draft notes → Website project");
-    expect(enabled.requests[1]?.url).toContain(`/operator/action-requests/${pending.id}/tana-node-summaries`);
+    expect(enabled.requests[1]?.url).toBe(GET_TANA_NODE_SUMMARIES);
+    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
 
     const unavailable = loadWorker({ pending: [pending], previews: true });
     expect((await show(unavailable)).body).toBe("Move the draft into the project.");
@@ -312,13 +321,15 @@ describe("service worker notifications", () => {
 
     expect(worker.requests).toHaveLength(3);
     const [, read, write] = worker.requests;
-    expect(read.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
-    expect(read.options?.method).toBe("GET");
-    expect(write.url).toBe(`/upstream/actions/v1/operator/action-requests/${pending.id}/decision`);
+    expect(read.url).toBe(GET_ACTION_REQUEST);
+    expect(read.options?.method).toBe("POST");
+    expect(JSON.parse(String(read.options?.body))).toEqual({ requestId: pending.id });
+    expect(write.url).toBe(DECIDE_ACTION_REQUEST);
     expect(write.options?.method).toBe("POST");
     expect(write.options?.credentials).toBeUndefined();
     const decision = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(write.options?.body)));
     expect(decision.verdict).toBe(verdict);
+    expect(decision.requestId).toBe(pending.id);
     expect(decision.expectedVersion).toBe(pending.version);
     expect(decision.idempotencyKey).toEqual(expect.any(String));
     expect(decision.decisionNote).toBeUndefined();
@@ -330,7 +341,8 @@ describe("service worker notifications", () => {
     const worker = loadWorker({ pending: [pending] });
     await click(worker, oldDecision(pending, version), "approve");
     expect(worker.requests).toHaveLength(1);
-    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(worker.requests[0]?.url).toBe(GET_ACTION_REQUEST);
+    expect(JSON.parse(String(worker.requests[0]?.options?.body))).toEqual({ requestId: pending.id });
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
@@ -340,7 +352,7 @@ describe("service worker notifications", () => {
     const notice = await show(worker);
     pending.state = ActionState.CANCELLED;
     await click(worker, notice.data, "deny");
-    expect(worker.requests.some((request) => request.options?.method === "POST")).toBe(false);
+    expect(worker.requests.some((request) => request.url === DECIDE_ACTION_REQUEST)).toBe(false);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
@@ -406,7 +418,7 @@ describe("service worker notifications", () => {
     expect(notice.body).not.toContain(pageToken);
     expect(notice.actions).toHaveLength(2);
 
-    const decisions = () => worker.requests.filter((request) => request.options?.method === "POST");
+    const decisions = () => worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST);
     await click(worker, notice.data, "approve");
     expect(decisions()).toHaveLength(1);
     expect(worker.windows).toEqual([]);
@@ -481,7 +493,7 @@ describe("service worker notifications", () => {
     expect(notice.data).toEqual({ kind: "review", url: `/#/actions/${pending.id}` });
 
     await click(worker, notice.data, "approve");
-    expect(worker.requests.filter((request) => request.options?.method === "POST")).toHaveLength(0);
+    expect(worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST)).toHaveLength(0);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
@@ -491,7 +503,7 @@ describe("service worker notifications", () => {
     await click(worker, oldDecision(pending), "approve");
 
     expect(worker.requests).toHaveLength(1);
-    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(worker.requests[0]?.url).toBe(GET_ACTION_REQUEST);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 

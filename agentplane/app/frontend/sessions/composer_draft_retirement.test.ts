@@ -11,6 +11,8 @@ type Write = { baseRevisionId: string; text: string } & (
 );
 
 const threadId = "test-thread";
+const APP = "/upstream/app/agentplane.app.AppService/";
+const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
@@ -32,8 +34,9 @@ beforeEach(() => {
     "fetch",
     connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), window.location.href);
-      if (url.pathname.endsWith("/dispatches:batchGet")) {
-        const results = url.searchParams.getAll("commandIds").map((commandId) => {
+      if (url.pathname === `${DISPATCHER}BatchGetDispatches`) {
+        const request = JSON.parse(String(init?.body)) as { commandIds?: string[] };
+        const results = (request.commandIds ?? []).map((commandId) => {
           const text = receipts.get(commandId);
           if (text === undefined) return { commandId, notFound: {} };
           return {
@@ -50,9 +53,17 @@ beforeEach(() => {
         });
         return Promise.resolve(Response.json({ results }));
       }
-      if (!url.pathname.endsWith("/drafts")) throw new Error("Unexpected request");
-      if (init?.method === "POST") {
-        const edit = { baseRevisionId: "", text: "", ...JSON.parse(String(init.body)) } as Write;
+      if (url.pathname === `${APP}ListThreadDrafts`) {
+        return Promise.resolve(
+          Response.json({
+            accountKey: "test-operator",
+            drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
+          })
+        );
+      }
+      if (url.pathname !== `${APP}WriteThreadDraft`) throw new Error("Unexpected request");
+      {
+        const edit = { baseRevisionId: "", text: "", ...JSON.parse(String(init?.body)) } as Write;
         writes.push(edit);
         if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
         if (edit.sequence && rejectSequenceCode)
@@ -62,12 +73,6 @@ beforeEach(() => {
         if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
         return Promise.resolve(Response.json({}));
       }
-      return Promise.resolve(
-        Response.json({
-          accountKey: "test-operator",
-          drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
-        })
-      );
     })
   );
 });

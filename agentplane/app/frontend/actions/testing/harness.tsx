@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
 import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
-import { connectFetch } from "../../testing/connect_fetch";
+import { connectFetch, RpcStream } from "../../testing/connect_fetch";
 
 import { createAppQueryClient } from "../../transport/query";
 import {
@@ -47,9 +47,22 @@ import {
 /** Shared fixtures, stand-ins for the network, and mounting for the Action views' suites. */
 
 export const DECISION_NOTE = "test decision note";
-export const ACTION_REQUEST_WATCH = "/upstream/actions/v1/action-requests:watch?state=ACTION_STATE_DECISION_PENDING";
-export const ACTION_GROUP_WATCH = "/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP";
-export const MCP_LINKAGE_WATCH = "/upstream/actions/v1/operator/mcp-servers:watch";
+const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
+const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
+export const ACTION_REQUEST_WATCH: string = `${ACTION_SERVICE}WatchActionRequests`;
+export const ACTION_GROUP_WATCH: string = `${ACTION_SERVICE}WatchActionGroups`;
+export const MCP_LINKAGE_WATCH: string = `${OPERATOR_ACTION_SERVICE}WatchMcpServers`;
+export const LIST_ACTION_GROUPS_PATH: string = `${ACTION_SERVICE}ListActionGroups`;
+export const LIST_ACTION_REQUESTS_PATH: string = `${ACTION_SERVICE}ListActionRequests`;
+export const LIST_ACTION_HISTORY_PATH: string = `${ACTION_SERVICE}ListActionRequestHistory`;
+export const GET_ACTION_REQUEST_PATH: string = `${ACTION_SERVICE}GetActionRequest`;
+export const DECIDE_ACTION_REQUEST_PATH: string = `${OPERATOR_ACTION_SERVICE}DecideActionRequest`;
+export const START_MCP_SERVER_LINKAGE_PATH: string = `${OPERATOR_ACTION_SERVICE}StartMcpServerLinkage`;
+export const DISCONNECT_MCP_SERVER_PATH: string = `${OPERATOR_ACTION_SERVICE}DisconnectMcpServer`;
+export const GET_SHELL_COMMAND_PREVIEW_PATH: string = `${OPERATOR_ACTION_SERVICE}GetShellCommandPreview`;
+export const GET_GMAIL_RESOURCE_SUMMARIES_PATH: string = `${OPERATOR_ACTION_SERVICE}GetGmailResourceSummaries`;
+export const GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH: string = `${OPERATOR_ACTION_SERVICE}GetGoogleCalendarEventPreview`;
+export const GET_GROCY_REFERENCE_SUMMARIES_PATH: string = `${OPERATOR_ACTION_SERVICE}GetGrocyReferenceSummaries`;
 
 function stateName(state: ActionState): string {
   return ActionState[state].replace("ACTION_STATE_", "").toLowerCase();
@@ -163,39 +176,39 @@ const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivEl
 
 function actionResponse(path: string, value: unknown): unknown {
   if (value instanceof Response || value === undefined || value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) {
-    if (path.endsWith("/action-groups")) {
+  if (path === LIST_ACTION_GROUPS_PATH) {
+    if (Array.isArray(value)) {
       if (!value.every(isActionGroup)) throw new Error("Expected ActionGroup fixtures.");
       return listActionGroupsProtoJson(value);
     }
-    if (path.endsWith("/action-requests")) {
+    return value;
+  }
+  if (path === LIST_ACTION_REQUESTS_PATH) {
+    if (Array.isArray(value)) {
       if (!value.every(isActionRequest)) throw new Error("Expected ActionRequest fixtures.");
       return listActionRequestsProtoJson(value);
     }
     return value;
   }
   if (!isRecord(value)) return value;
-  if (path.endsWith("/action-requests:history")) {
+  if (path === LIST_ACTION_HISTORY_PATH) {
     if (!isListActionRequestHistoryResponse(value))
       throw new Error("Expected an ListActionRequestHistoryResponse fixture.");
     return listActionHistoryProtoJson(value);
   }
-  if (path.endsWith("/decision")) {
+  if (path === DECIDE_ACTION_REQUEST_PATH) {
     if (!isActionRequest(value)) throw new Error("Expected an ActionRequest decision fixture.");
     return decideActionRequestProtoJson(value);
   }
-  if (path.endsWith("/action-groups")) {
-    return value;
-  }
-  if (/\/action-requests\/[^/]+$/.test(path)) {
+  if (path === GET_ACTION_REQUEST_PATH) {
     if (!isActionRequest(value)) throw new Error("Expected an ActionRequest fixture.");
     return getActionRequestProtoJson(value);
   }
-  if (path.endsWith("/linkage/start")) {
-    if (typeof value.authorization_url !== "string") throw new Error("Expected an authorization URL fixture.");
-    return startMcpLinkageProtoJson(value.authorization_url);
+  if (path === START_MCP_SERVER_LINKAGE_PATH) {
+    if (typeof value.authorizationUrl !== "string") throw new Error("Expected an authorization URL fixture.");
+    return startMcpLinkageProtoJson(value.authorizationUrl);
   }
-  if (path.endsWith("/linkage/disconnect")) {
+  if (path === DISCONNECT_MCP_SERVER_PATH) {
     if (!isMcpServerLinkage(value.linkage)) throw new Error("Expected an MCP linkage fixture.");
     return disconnectMcpLinkageProtoJson(value.linkage);
   }
@@ -250,48 +263,49 @@ function isListActionRequestHistoryResponse(
 
 type ActionFixture = ActionRequest | ActionGroup | McpServerLinkage;
 
-/** A browser fetch stream that records the facade's NDJSON watch replay. */
-export class TestNdjsonWatch {
-  static readonly opened: Map<string, TestNdjsonWatch> = new Map();
-  static current: TestNdjsonWatch | undefined;
-  private static readonly openWaiters = new Map<string, ((watch: TestNdjsonWatch) => void)[]>();
-  private controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  private readonly encoder = new TextEncoder();
-  readonly response: Response;
+/** A browser Connect stream that records the service's ProtoJSON replay. */
+export class TestRpcStream {
+  static readonly opened: Map<string, TestRpcStream> = new Map();
+  static current: TestRpcStream | undefined;
+  private static readonly openWaiters = new Map<string, ((watch: TestRpcStream) => void)[]>();
+  private controller: ReadableStreamDefaultController<unknown> | undefined;
+  readonly response: RpcStream;
   readonly url: string;
   readonly signal: AbortSignal | undefined;
+  readonly request: unknown;
   /** Whether this stream already sent its one snapshot. */
   snapshotSent = false;
 
-  static waitForOpen(url: string): Promise<TestNdjsonWatch> {
-    const opened = TestNdjsonWatch.opened.get(url);
+  static waitForOpen(url: string): Promise<TestRpcStream> {
+    const opened = TestRpcStream.opened.get(url);
     if (opened !== undefined) return Promise.resolve(opened);
     return new Promise((resolve) => {
-      const waiters = TestNdjsonWatch.openWaiters.get(url) ?? [];
+      const waiters = TestRpcStream.openWaiters.get(url) ?? [];
       waiters.push(resolve);
-      TestNdjsonWatch.openWaiters.set(url, waiters);
+      TestRpcStream.openWaiters.set(url, waiters);
     });
   }
 
   /** The next watch opened on `url`, even when one is already open there. */
-  static waitForNext(url: string): Promise<TestNdjsonWatch> {
+  static waitForNext(url: string): Promise<TestRpcStream> {
     return new Promise((resolve) => {
-      const waiters = TestNdjsonWatch.openWaiters.get(url) ?? [];
+      const waiters = TestRpcStream.openWaiters.get(url) ?? [];
       waiters.push(resolve);
-      TestNdjsonWatch.openWaiters.set(url, waiters);
+      TestRpcStream.openWaiters.set(url, waiters);
     });
   }
 
   static reset(): void {
-    TestNdjsonWatch.opened.clear();
-    TestNdjsonWatch.openWaiters.clear();
-    TestNdjsonWatch.current = undefined;
+    TestRpcStream.opened.clear();
+    TestRpcStream.openWaiters.clear();
+    TestRpcStream.current = undefined;
   }
 
-  constructor(url: string, signal: AbortSignal | null | undefined) {
+  constructor(url: string, signal: AbortSignal | null | undefined, request: unknown) {
     this.url = url;
     this.signal = signal ?? undefined;
-    const stream = new ReadableStream<Uint8Array>({
+    this.request = request;
+    const stream = new ReadableStream<unknown>({
       start: (controller) => {
         this.controller = controller;
       },
@@ -299,12 +313,12 @@ export class TestNdjsonWatch {
         this.controller = undefined;
       },
     });
-    this.response = new Response(stream, { headers: { "content-type": "application/x-ndjson" } });
-    TestNdjsonWatch.current = this;
-    TestNdjsonWatch.opened.set(url, this);
-    const waiters = TestNdjsonWatch.openWaiters.get(url);
+    this.response = new RpcStream(stream);
+    TestRpcStream.current = this;
+    TestRpcStream.opened.set(url, this);
+    const waiters = TestRpcStream.openWaiters.get(url);
     if (waiters !== undefined) {
-      TestNdjsonWatch.openWaiters.delete(url);
+      TestRpcStream.openWaiters.delete(url);
       for (const resolve of waiters) resolve(this);
     }
     this.signal?.addEventListener("abort", () => this.close(), { once: true });
@@ -313,51 +327,41 @@ export class TestNdjsonWatch {
   sendActionRequests(value: readonly ActionRequest[]): void {
     if (this.controller === undefined) return;
     this.snapshotSent = true;
-    this.controller.enqueue(
-      this.encoder.encode(
-        `${JSON.stringify({ result: actionRequestsSnapshotProtoJson(value) })}\n${JSON.stringify({ result: actionRequestsSnapshotCompleteProtoJson() })}\n`
-      )
-    );
+    this.sendFrame(actionRequestsSnapshotProtoJson(value));
+    this.sendFrame(actionRequestsSnapshotCompleteProtoJson());
   }
 
   sendActionGroups(value: readonly ActionGroup[]): void {
     if (this.controller === undefined) return;
     this.snapshotSent = true;
-    this.controller.enqueue(
-      this.encoder.encode(
-        `${JSON.stringify({ result: actionGroupsSnapshotProtoJson(value) })}\n${JSON.stringify({ result: actionGroupsSnapshotCompleteProtoJson() })}\n`
-      )
-    );
+    this.sendFrame(actionGroupsSnapshotProtoJson(value));
+    this.sendFrame(actionGroupsSnapshotCompleteProtoJson());
   }
 
   sendMcpLinkages(value: readonly McpServerLinkage[]): void {
     if (this.controller === undefined) return;
     this.snapshotSent = true;
-    this.controller.enqueue(
-      this.encoder.encode(
-        `${JSON.stringify({ result: mcpLinkagesSnapshotProtoJson(value) })}\n${JSON.stringify({ result: mcpLinkagesSnapshotCompleteProtoJson() })}\n`
-      )
-    );
+    this.sendFrame(mcpLinkagesSnapshotProtoJson(value));
+    this.sendFrame(mcpLinkagesSnapshotCompleteProtoJson());
   }
 
   sendUpsertFrames(value: readonly ReturnType<typeof actionRequestUpsertProtoJson>[]): void {
     if (this.controller === undefined) return;
-    for (const frame of value) this.controller.enqueue(this.encoder.encode(`${JSON.stringify({ result: frame })}\n`));
+    for (const frame of value) this.sendFrame(frame);
   }
 
   sendGroupUpsertFrames(value: readonly ReturnType<typeof actionGroupUpsertProtoJson>[]): void {
     if (this.controller === undefined) return;
-    for (const frame of value) this.controller.enqueue(this.encoder.encode(`${JSON.stringify({ result: frame })}\n`));
+    for (const frame of value) this.sendFrame(frame);
   }
 
   sendLinkageUpsertFrames(value: readonly ReturnType<typeof mcpLinkageUpsertProtoJson>[]): void {
     if (this.controller === undefined) return;
-    for (const frame of value) this.controller.enqueue(this.encoder.encode(`${JSON.stringify({ result: frame })}\n`));
+    for (const frame of value) this.sendFrame(frame);
   }
 
-  sendRaw(line: string): void {
-    if (this.controller === undefined) return;
-    this.controller.enqueue(this.encoder.encode(`${line}\n`));
+  sendFrame(frame: unknown): void {
+    this.controller?.enqueue(frame);
   }
 
   drop(): void {
@@ -386,21 +390,15 @@ function installActionFetch(): void {
       const url = new URL(rawUrl, "https://app.invalid");
       if (!url.pathname.startsWith("/upstream/actions/")) return originalFetch(input, init);
       const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-      if (url.pathname.endsWith(":watch")) {
-        const watch = new TestNdjsonWatch(`${url.pathname}${url.search}`, init?.signal);
+      const requestBody = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      if ([ACTION_REQUEST_WATCH, ACTION_GROUP_WATCH, MCP_LINKAGE_WATCH].includes(url.pathname)) {
+        const watch = new TestRpcStream(url.pathname, init?.signal, requestBody);
         return watch.response;
       }
-      const requestBody =
-        typeof init?.body === "string"
-          ? init.body
-          : input instanceof Request && input.body !== null
-            ? await input.clone().text()
-            : undefined;
       const sent: Sent = {
         method,
         path: url.pathname,
-        query: url.searchParams,
-        body: requestBody ? (JSON.parse(requestBody) as unknown) : undefined,
+        body: requestBody,
       };
       const answer = await actionAnswer(sent);
       if (answer === undefined) throw new Error(`unexpected ${method} ${url.pathname}`);
@@ -431,12 +429,12 @@ export async function mount(node: ReactNode): Promise<HTMLDivElement> {
 }
 
 /** Ends the watch open on `url` as a planned renewal does, and returns the one the page opens next. */
-export async function reopen(url: string): Promise<TestNdjsonWatch> {
-  const ended = TestNdjsonWatch.opened.get(url);
+export async function reopen(url: string): Promise<TestRpcStream> {
+  const ended = TestRpcStream.opened.get(url);
   if (ended === undefined) throw new Error(`No watch is open for ${url}`);
-  const next = TestNdjsonWatch.waitForNext(url);
+  const next = TestRpcStream.waitForNext(url);
   return act(async () => {
-    ended.sendRaw(JSON.stringify({ result: { reconnectRequired: {} } }));
+    ended.sendFrame({ reconnectRequired: {} });
     ended.close();
     await vi.waitFor(() => {
       if (!ended.signal?.aborted) throw new Error("The ended watch was not released.");
@@ -448,29 +446,28 @@ export async function reopen(url: string): Promise<TestNdjsonWatch> {
 }
 
 /** Pushes one snapshot down the latest stream, or the one opened on `url`, on a fresh stream once
- * that one sent its snapshot; a string goes as the frame's raw data. */
-export async function send(value: string | readonly ActionFixture[], url?: string): Promise<void> {
+ * that one sent its snapshot. */
+export async function send(value: readonly ActionFixture[], url?: string): Promise<void> {
   let watchUrl =
     url === undefined
-      ? TestNdjsonWatch.opened.has(ACTION_REQUEST_WATCH)
+      ? TestRpcStream.opened.has(ACTION_REQUEST_WATCH)
         ? ACTION_REQUEST_WATCH
-        : [...TestNdjsonWatch.opened.keys()].at(-1)
-      : url.includes("action-groups:watch")
+        : [...TestRpcStream.opened.keys()].at(-1)
+      : url === ACTION_GROUP_WATCH
         ? ACTION_GROUP_WATCH
-        : url.includes("mcp-servers:watch")
+        : url === MCP_LINKAGE_WATCH
           ? MCP_LINKAGE_WATCH
-          : url.includes("action-requests:watch") || url.startsWith("/upstream/actions/")
+          : url === ACTION_REQUEST_WATCH
             ? ACTION_REQUEST_WATCH
             : undefined;
-  let watch = watchUrl === undefined ? undefined : TestNdjsonWatch.opened.get(watchUrl);
+  let watch = watchUrl === undefined ? undefined : TestRpcStream.opened.get(watchUrl);
   if (watch === undefined) {
     watchUrl ??= url === undefined ? ACTION_REQUEST_WATCH : undefined;
-    if (watchUrl !== undefined) watch = await TestNdjsonWatch.waitForOpen(watchUrl);
+    if (watchUrl !== undefined) watch = await TestRpcStream.waitForOpen(watchUrl);
   }
   // A stream sends one snapshot; a new one comes on the next stream.
-  if (watch !== undefined && watchUrl !== undefined && typeof value !== "string" && watch.snapshotSent)
-    watch = await reopen(watchUrl);
-  if (watch !== undefined && typeof value !== "string") {
+  if (watch !== undefined && watchUrl !== undefined && watch.snapshotSent) watch = await reopen(watchUrl);
+  if (watch !== undefined) {
     await act(async () => {
       if (watchUrl === ACTION_GROUP_WATCH) {
         const groups = value.map((item) => {
@@ -495,26 +492,20 @@ export async function send(value: string | readonly ActionFixture[], url?: strin
     });
     return;
   }
-  if (watch !== undefined && typeof value === "string") {
-    await act(async () => {
-      watch.sendRaw(value);
-      await Promise.resolve();
-    });
-    return;
-  }
   throw new Error(`No watch is open for ${url ?? "the Action requests"}`);
 }
 
 /** Pushes upsert frames down a generated watch, as the service does after its initial snapshot. */
 export async function sendUpserts(values: readonly ActionFixture[], url: string): Promise<void> {
-  const watchUrl = url.includes("action-groups:watch")
-    ? ACTION_GROUP_WATCH
-    : url.includes("mcp-servers:watch")
-      ? MCP_LINKAGE_WATCH
-      : url.includes("action-requests:watch")
-        ? ACTION_REQUEST_WATCH
-        : undefined;
-  const watch = watchUrl === undefined ? undefined : TestNdjsonWatch.opened.get(watchUrl);
+  const watchUrl =
+    url === ACTION_GROUP_WATCH
+      ? ACTION_GROUP_WATCH
+      : url === MCP_LINKAGE_WATCH
+        ? MCP_LINKAGE_WATCH
+        : url === ACTION_REQUEST_WATCH
+          ? ACTION_REQUEST_WATCH
+          : undefined;
+  const watch = watchUrl === undefined ? undefined : TestRpcStream.opened.get(watchUrl);
   if (watch === undefined) throw new Error(`No generated watch is open for ${url}`);
   await act(async () => {
     if (watchUrl === ACTION_GROUP_WATCH) {
@@ -544,7 +535,6 @@ export async function sendUpserts(values: readonly ActionFixture[], url: string)
 export interface Sent {
   method: string;
   path: string;
-  query: URLSearchParams;
   body: unknown;
 }
 
@@ -573,7 +563,7 @@ export function shownCommand(view: HTMLElement): string[] {
   return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
 }
 
-export const TEST_SHELL_PREVIEW_PATH = "/upstream/actions/v1/operator/action-requests/request-1/shell-command-preview";
+export const TEST_SHELL_PREVIEW_PATH: string = GET_SHELL_COMMAND_PREVIEW_PATH;
 
 export function button(container: HTMLElement, label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find(
@@ -599,8 +589,8 @@ afterEach(async () => {
     item.queryClient.clear();
     item.container.remove();
   }
-  for (const watch of TestNdjsonWatch.opened.values()) watch.close();
-  TestNdjsonWatch.reset();
+  for (const watch of TestRpcStream.opened.values()) watch.close();
+  TestRpcStream.reset();
   actionAnswer = () => undefined;
   actionFetchInstalled = false;
   vi.unstubAllGlobals();

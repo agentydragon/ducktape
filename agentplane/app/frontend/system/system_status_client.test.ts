@@ -56,7 +56,7 @@ it("decodes the generated AppService ProtoJSON response", async () => {
       checkedAt: new Date("2026-01-01T00:00:00Z"),
     },
   ]);
-  expect(paths).toEqual(["/upstream/app/v1/system/status"]);
+  expect(paths).toEqual(["/upstream/app/agentplane.app.AppService/GetSystemStatus"]);
 });
 
 it("treats an omitted components field as an empty list", async () => {
