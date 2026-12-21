@@ -216,6 +216,8 @@ spec:
                 secretKeyRef:
                   key: session_secret
                   name: plaid-link-oidc-config
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server:unset
           imagePullPolicy: Always
           livenessProbe:
@@ -250,12 +252,20 @@ spec:
             runAsGroup: 1000
             runAsNonRoot: true
             runAsUser: 1000
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
       imagePullSecrets:
         - name: ducktape-images-gitlab
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: plaid-mcp
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
 ---
 apiVersion: batch/v1
 kind: CronJob
