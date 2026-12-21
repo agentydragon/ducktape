@@ -16,9 +16,9 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 ## EnvironmentService listener
 
 `environment_service` optionally enables EnvironmentService on every replica, independently of
-leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs read and write
+Sandbox ownership. Only the owner reconciles a Sandbox and observes its Runtime facts. RPCs read and write
 Sandboxes as their rows, and every other kind through an uncached Kubernetes client, including watch streams;
-they never use the leader's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
+they never use the owner's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
 and every Sandbox on each LISTEN connection change. Explicit resume and `WakeEnvironment` have no wake-budget
 dependency: a configured wake executor reserves its own automatic-wake budget before it calls
 `WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
@@ -113,7 +113,7 @@ Follow-ups are tracked in [TODO.md](../TODO.md).
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. The inventory's Sandboxes
+watch, including standbys; it never consumes the owner's lifecycle facts. The inventory's Sandboxes
 are their rows, followed through change notices and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
@@ -163,7 +163,7 @@ use the separate [Runtime Gateway](runtimegateway/SPEC.md).
   running is replaced by a new incarnation on the same PVC. A Firecracker launcher is held for
   recovery if it disappears or ends, because its retained state may contain a RAM checkpoint.
 - Clearing `spec.running` deletes a plain Pod, once its published runner incarnation has sealed every
-  Session (`status.quiescedIncarnation` names the sealed Pod). After leadership takeover, absent observation history does not prove that a published
+  Session (`status.quiescedIncarnation` names the sealed Pod). After ownership takeover, absent observation history does not prove that a published
   incarnation has nothing to seal. The Sandbox stays held, with `status.stopStage: Quiescing`, while the quiesce fails or
   the ingress has not acknowledged it. The controller persists the last request time and runner Pod
   UID in `status.quiesceAttempt` together with `status.stopStage: Quiescing` before calling the runner,
@@ -376,7 +376,7 @@ use the separate [Runtime Gateway](runtimegateway/SPEC.md).
   The controller repairs claims for the stored incarnation, releases
   when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
-  running workload. The leader syncs all claims at startup and every `enabled.sync_interval`. With `disabled`
+  running workload. Replicas serialize a namespace-wide sync of all claims at startup and every `enabled.sync_interval`. With `disabled`
   no claim call is made. `identity_claims` is required; deployment configuration controls whether claims
   are enabled.
 
@@ -469,7 +469,7 @@ snapshot; stream loss does not clear that binding. Losing the
 stream immediately disqualifies facts for idle suspension and quiescence,
 then retries after one second. Connectivity loss restarts and replaces nothing.
 
-A new leader discovers published incarnations from the initial cache list and opens new watches.
+A new owner discovers published incarnations from the initial cache list and opens new watches.
 No observation or idle elapsed time survives takeover. Suspension and deletion conservatively
 require sealing published incarnations that have not already been recorded quiesced. Controller
 memory cannot prove that a Runtime never admitted work. Suspension can skip sealing a

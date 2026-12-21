@@ -14,9 +14,8 @@ closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
 Environments serves EnvironmentService and the [lifecycle proxy](#environment-control-and-native-sessions)
-at `sessions:8080`. The elected Sandbox Controller
-independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
-leader-election Lease. EnvironmentService answers Get, List and Watch from the `environment_records`
+at `sessions:8080`. Each Sandbox Controller replica watches Runtime lifecycle facts for the Sandboxes it owns.
+PostgreSQL records the controller and expiry on each Sandbox. EnvironmentService answers Get, List and Watch from the `environment_records`
 schema's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
 behind them use uncached Kubernetes reads. The Runtime proxy routes from the same rows, with Pods and
 VMs from its own informers. EnvironmentService applies exact service roles. It always resolves caller workload credentials
