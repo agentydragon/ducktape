@@ -1662,9 +1662,19 @@ The linked machine reports the first refused pair. Keep later positions
 as a lazy inventory, so a caller that only needs the failure does not
 construct the list of untested pairs.
 
-[LinkedExchange.step?](Operations/LinkedExchange.lean) selects one proof
-from the two linked statements at each position. Three more cases use
-the same traversal after a possibly suspending call:
+[LinkedExchange.step?](Operations/LinkedExchange.lean) checks each pair on
+the supplied script. A call initializing a binding needs a private reset
+or a retained-call proof. Discarded binding reads keep the seed pivot's
+original refusal and budget evidence (`linked_class_pivot_test` and
+`linked_pivot_placement_test`). Other pairs can use live bindings, distinct
+regions or lexical effects. When those laws do not apply, compare both
+prefixes through the pair at every machine budget. The thresholds and
+the complete stores must agree. For example, a string append can cross
+a boolean initializer, but not one that copies the string. Recheck
+`operations_string_append_fallback_test` in both directions and
+`operations_machine_exchange_axioms_test`.
+
+Three cases use the same traversal after a possibly suspending call:
 
 - [Literal allocation](Operations/Machine/RegionExchange.lean). A successful
   prefix preserves the number of heap regions and the presence of linked

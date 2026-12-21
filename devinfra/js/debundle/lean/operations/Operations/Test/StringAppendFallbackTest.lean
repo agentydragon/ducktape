@@ -30,6 +30,14 @@ public def main : IO Unit := do
   ok := (← check "also crosses seed" s [init,write,pivot] [pivot,init,write] [1,0] true true) && ok
   ok := (← check "var closure pivot" s [init,write,varPivot] [init,varPivot,write] [1] true true) && ok
   ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] false false) && ok
+  -- An append can cross an independent initializer in either direction.
+  -- Reading the string instead snapshots different values in the two orders.
+  for (rhs, safe) in [(Expr.bool true, true), (.var "trace", false)] do
+    let snapshot : LinkedUnit := (pivot.id, .decl .const "helper" rhs, pivot.env)
+    let early := [init,write,snapshot]
+    let late := [init,snapshot,write]
+    for (src,dst) in [(early,late),(late,early)] do
+      ok := (← check "append versus initializer" s src dst [1] safe safe) && ok
   -- Neither machine budget reaches the append past an earlier throw.
   for units in [[tdz,init,write,pivot], [tdz,init,pivot,write]] do
     let .throw _ _ := Machine.runUnits 16 units s | throw (IO.userError "TDZ did not throw")
