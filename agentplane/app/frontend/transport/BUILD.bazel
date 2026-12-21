@@ -81,13 +81,21 @@ ts_library(
     deps = [":client"],
 )
 
+ts_library(
+    name = "http_stream_fixture",
+    testonly = True,
+    srcs = ["http_stream_fixture.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = ["//:node_modules/vitest"],
+)
+
 agentplane_vitest_test(
     name = "stream_reader_test",
     srcs = ["stream_reader.test.ts"],
     deps = [
+        ":http_stream_fixture",
         ":stream_reader",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
     ],
 )
 
@@ -130,10 +138,10 @@ agentplane_vitest_test(
     name = "live_stream_test",
     srcs = ["live_stream.test.ts"],
     deps = [
+        ":http_stream_fixture",
         ":live_stream",
         ":stream_reader",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
     ],
 )
 

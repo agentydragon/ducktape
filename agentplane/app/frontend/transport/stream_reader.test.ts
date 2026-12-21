@@ -2,16 +2,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { followResponse, type StreamConnection } from "./stream_reader";
-import { type ServedWatch, stubWatchFetch } from "../testing/watch";
+import { type HttpStream, stubHttpStreams } from "./http_stream_fixture";
 
-let fetchMock: ReturnType<typeof stubWatchFetch>;
+let fetchMock: ReturnType<typeof stubHttpStreams>;
 let frames: string[] = [];
 let connections: StreamConnection[] = [];
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  fetchMock = stubWatchFetch();
+  fetchMock = stubHttpStreams();
 });
 
 afterEach(() => {
@@ -37,7 +37,7 @@ async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-function served(index: number): ServedWatch {
+function served(index: number): HttpStream {
   const stream = fetchMock.served[index];
   if (stream === undefined) throw new Error(`request ${index} was not made`);
   return stream;
