@@ -14,6 +14,14 @@ proto_library(
     deps = ["@protobuf//:descriptor_proto"],
 )
 
+ts_proto_library(
+    name = "browser_access_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":browser_access_proto",
+    visibility = ["//visibility:public"],
+)
+
 go_proto_library(
     name = "browser_access_go_proto",
     importpath = "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb",

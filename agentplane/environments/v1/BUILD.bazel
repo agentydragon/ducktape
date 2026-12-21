@@ -28,6 +28,7 @@ ts_proto_library(
     node_modules = "//:node_modules",
     proto = ":environment_service_proto",
     deps = [
+        "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:environment_lifecycle_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",

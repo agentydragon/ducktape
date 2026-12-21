@@ -60,6 +60,7 @@ ts_proto_library(
     proto = ":policy_service_proto",
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:kubernetes_pb",
     ],

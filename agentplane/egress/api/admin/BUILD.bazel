@@ -55,6 +55,7 @@ ts_proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:identity_pb",
     ],
 )

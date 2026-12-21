@@ -55,6 +55,7 @@ ts_proto_library(
     node_modules = "//:node_modules",
     proto = ":history_service_proto",
     deps = [
+        "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_log_pb",
         "//agentplane/proto:event_pb",

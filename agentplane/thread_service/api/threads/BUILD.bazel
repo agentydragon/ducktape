@@ -48,6 +48,7 @@ ts_proto_library(
     node_modules = "//:node_modules",
     proto = ":threads_proto",
     deps = [
+        "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
