@@ -27,21 +27,33 @@ watchdog outside the isolate to terminate stuck execution. Yield time only bound
 the caller waits. The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
 clears the requested heap limit, so setting a protocol field alone won't enforce it.
 
+## Session store
+
+Start with one PostgreSQL round trip per operation through the sampler. Key JSON values by
+logical Session and key. Fence writes by lease generation and enforce the Session byte budget
+in the same transaction as the write. An idle Session needs no resident coordinator.
+
+If cell A completes `await store("build", id)`, a subsequent `await load("build")` in cell B
+reads that value or a newer one, even on a different worker after handoff. A write succeeds
+only after commit. Interruption after commit cannot undo it, even if A never receives the
+acknowledgment. Concurrent writes to a key take effect in database order. A load followed by
+a store is not an atomic increment. Report database errors separately from missing keys.
+
+Async calls let the worker serve other cells during I/O. The same guarantees work with a
+blocking bridge for existing synchronous callers. Version the API if we adopt promises:
+otherwise old code could mistake a promise for a loaded value or dispatch a tool before an
+unawaited write commits. Measure per-call latency before adding a cache.
+
 ## What crosses a handoff
 
-Keep synchronous `store()` and `load()` in memory. Give writes a Session-wide sequence so
-overlapping cells cannot overwrite newer data by completing out of order. The host must
-export ordered JSON changes and accept restored values on Session open. These are proposed
-protocol changes. Bind checkpoints to the logical Session and fence writes by lease generation.
-
-- **Before tool dispatch**, commit pending changes with the tool intent. A saved build request
+- **Before tool dispatch**, record the tool intent separately from saved values. A saved build request
   proves intent only. If dispatch may have succeeded, reconcile by remote ID where possible
   and surface uncertainty otherwise. Never rerun the cell to reconstruct its state.
-- **At yield or completion**, commit changes, bounded unread output and cell status together
+- **At yield or completion**, commit bounded unread output and cell status together
   before exposing the result. A background cell must report completion even without a pending
   wait. Keep the model's cell ID stable across hosts. Advance the read cursor when the matching
   tool output commits to conversation history. History then owns the delivered output.
-- **On interruption**, restore the last committed values. Return checkpointed unread output
+- **On interruption**, leave committed values in place. Return checkpointed unread output
   as partial, identify uncertain calls and mark the cell interrupted. An external command
   may still be running. Saved process IDs alone do not restore live handles.
 
@@ -61,7 +73,7 @@ Recovery never needs a serialized JS stack, promise or timer.
    after completion but before collection. Verify the saved state, unread output and absence
    of duplicate dispatch. Repeat with two cells writing the same key.
 2. Compare extending Codex with owning the host. Can each enforce memory limits, export
-   checkpoints and report unobserved completions? Measure peak worker memory and checkpoint
+   output checkpoints, delegate store calls and report unobserved completions? Measure peak worker memory and checkpoint
    latency before choosing quotas. Decide how long to retain uncollected results and what
    `wait` reports after expiry.
 3. Measure interruptions per rollout and how long affected cells ran. If live cells must
