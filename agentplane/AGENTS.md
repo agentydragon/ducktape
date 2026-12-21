@@ -64,6 +64,14 @@ support overlapping old/new writers or have an explicitly reviewed writer cutove
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
 
+### Persisted data
+
+Prefer typed columns for fields SQL uses. When storing a protobuf message, use binary protobuf
+(`bytea` in PostgreSQL). ProtoJSON makes field names part of the storage schema: renaming a field
+can break reads even if its number stays the same. Reserve retired numbers and names. Compare
+messages with `proto.Equal`, not byte equality. Apply the same rule to checkpoints and browser
+caches. Keep JSON conversion at JSON interfaces and in versioned migrations of old data.
+
 ### PostgreSQL payloads
 
 Do not add or reintroduce `jsonb` columns in Agentplane. Use PostgreSQL `json` for opaque JSON
