@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -497,8 +496,8 @@ func TestReadManifestBindsIdentityBinaryAndBootID(t *testing.T) {
 func TestReadManifestRejectsEmptyBootIDAndUnsafeGeneration(t *testing.T) {
 	storage := testStorage(t)
 	for _, manifest := range []*Manifest{
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), Config: mustConfigJSON(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test", Config: mustConfigJSON(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
+		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
+		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test", Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
 	} {
 		data, err := json.Marshal(manifest)
 		if err != nil {
@@ -530,9 +529,9 @@ func TestReadManifestResumesOnlyUnderTheSameConfig(t *testing.T) {
 	}
 }
 
-func mustConfigJSON(t *testing.T, config *firecrackerconfig.Config) json.RawMessage {
+func mustConfigBytes(t *testing.T, config *firecrackerconfig.Config) []byte {
 	t.Helper()
-	data, err := protojson.Marshal(config)
+	data, err := proto.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
 	}
