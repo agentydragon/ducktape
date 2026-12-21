@@ -1395,6 +1395,23 @@ func restartController(r *Reconciler, c client.Client, q *fakeQuiescer) *Reconci
 	}
 }
 
+func TestSuspendedPassCannotRevokeSuccessor(t *testing.T) {
+	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
+	reconcileOnce(t, r)
+	stale := getSandbox(t, r)
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	if !registered(t, r, sandboxKey) || getPod(t, c) == nil {
+		t.Fatal("expected issued credential and Pod")
+	}
+	if _, _, err := r.ensureRuntimeCredential(t.Context(), stale, workload{}, false); !errors.Is(err, recordstore.ErrChanged) {
+		t.Fatal(err)
+	}
+	if !registered(t, r, sandboxKey) {
+		t.Fatal("old stopped pass revoked running successor credential")
+	}
+}
+
 func TestLostQuiesceReplyAcrossLeaderChange(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
