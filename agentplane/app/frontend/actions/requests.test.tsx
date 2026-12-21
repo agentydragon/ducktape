@@ -22,12 +22,11 @@ import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import {
-  TestRpcStream,
+  requestWatch,
   button,
   installActionRpc,
   mount,
   renderLive,
-  reopen,
   request,
   sendActionRequests,
   sshExec,
@@ -245,8 +244,8 @@ describe("ActionRequests", () => {
     expect(container.textContent).toContain("Pending (1)");
     await sendActionRequests([request(ActionState.DENIED, 1)]);
     expect(container.textContent).toContain("Pending (0)");
-    const stream = TestRpcStream.get(ActionService.method.watchActionRequests);
-    expect(stream?.method).toBe(ActionService.method.watchActionRequests);
+    const stream = requestWatch.current;
+    expect(stream?.signal.aborted).toBe(false);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
@@ -258,12 +257,12 @@ describe("ActionRequests", () => {
       title: "test early request",
     });
     const container = await renderLive(<ActionRequests />, [kept]);
-    const replay = await reopen(ActionService.method.watchActionRequests);
+    const replay = await requestWatch.reopen();
     await act(async () => {
-      replay.sendFrame(
+      replay.send(
         create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [kept] } } })
       );
-      replay.sendFrame(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: early } }));
+      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: early } }));
     });
     await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
     expect(container.textContent).toContain("Pending (1)");
@@ -276,7 +275,7 @@ describe("ActionRequests", () => {
       const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
       await act(async () => {
         // A dropped fetch stream is retried with a fresh request after backoff.
-        TestRpcStream.current!.drop();
+        requestWatch.current!.drop();
       });
       expect([...streamRegistry.getStatuses().values()].map((status) => status.standing)).toEqual(["current"]);
       expect(container.textContent).toContain("Pending (1)");
