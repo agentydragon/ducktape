@@ -24,7 +24,7 @@ def main : IO Unit := do
   ]
   let resolveAnchor : Nat → String → Array Result → Option String := fun _ anchor results =>
     if anchor == "Pinned" then some "pinned-binding"
-    else if anchor == "A" then settledBinding results 0 0
+    else if anchor == "A" then Selector.Resolution.settled results 0 0
     else none
   let replay : Nat → List (String × String) → Except String (Array Row) := fun entityIndex bindings =>
     if entityIndex == 0 && bindings == [("Pinned", "pinned-binding")] then
@@ -33,9 +33,9 @@ def main : IO Unit := do
       .ok #[oneRow 11 "source-b"]
     else .error "replay received unexpected bindings"
   let settled ← IO.ofExcept (Selector.Deferred.settle placeholders deferred resolveAnchor replay)
-  check (settledBinding settled 0 0 == some "source-a")
+  check (Selector.Resolution.settled settled 0 0 == some "source-a")
     "first deferred entity did not settle from its fixed pin anchor"
-  check (settledBinding settled 1 0 == some "source-b")
+  check (Selector.Resolution.settled settled 1 0 == some "source-b")
     "second deferred entity did not replay after the first entity settled"
 
   let ambiguous : Array Entity := #[
@@ -44,16 +44,31 @@ def main : IO Unit := do
   ]
   let waiting : Array Entry := #[{ entityIndex := 1, anchors := #["A"] }]
   let anchorFromA : Nat → String → Array Result → Option String := fun _ _ results =>
-    settledBinding results 0 0
+    Selector.Resolution.settled results 0 0
   let mustNotRun : Nat → List (String × String) → Except String (Array Row) := fun _ _ =>
     .ok #[oneRow 3 "incorrect-first-row"]
   let unresolved ← IO.ofExcept (Selector.Deferred.settle ambiguous waiting anchorFromA mustNotRun)
-  check (settledBinding unresolved 0 0 == none)
-    "settledBinding selected an arbitrary first row for an ambiguous anchor"
+  check (Selector.Resolution.settled unresolved 0 0 == none)
+    "Selector.Resolution.settled selected an arbitrary first row for an ambiguous anchor"
   match unresolved[1]? with
   | some (Except.error (Rejection.invalid reason)) =>
     check (reason.contains "did not settle") "unsettled anchor error lost its cause"
   | _ => throw (IO.userError "unsettled deferred entity was not rejected")
+
+  -- Ready entries on both sides of a waiting one must replay together.
+  -- A failure in the same wave does not lose the delayed dependency.
+  let mixed := deferred.push ⟨2, #["Pinned"]⟩
+  let results ← IO.ofExcept (Selector.Deferred.settle (placeholders.push placeholders[0]!) mixed
+    resolveAnchor fun i bindings => if i == 2 then .error "bad replay" else replay i bindings)
+  check (Selector.Resolution.settled results 1 0 == some "source-b") "lost a waiting selector"
+  match results[2]? with
+  | some (.error (.invalid "bad replay")) => pure ()
+  | _ => throw (IO.userError "lost a failed replay")
+
+  check (!(Selector.Deferred.settle placeholders (deferred.push deferred[0]!) resolveAnchor replay).isOk)
+    "accepted two replays for one entity"
+  check (!(Selector.Deferred.settle placeholders #[⟨0, #["Pinned", "Pinned"]⟩] resolveAnchor replay).isOk)
+    "accepted a repeated anchor"
 
   match Selector.Deferred.settle placeholders #[{ entityIndex := 0, anchors := #[] }] resolveAnchor replay with
   | .error _ => pure ()

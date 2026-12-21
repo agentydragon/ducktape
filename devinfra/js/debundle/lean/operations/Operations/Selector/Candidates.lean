@@ -805,7 +805,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
       | .fixed binding => some binding
       | .projected target position =>
         if target == entityIndex then none
-        else Selector.Deferred.settledBinding results target position
+        else Selector.Resolution.settled results target position
       | .unprojected => none
     | .global => some anchor
     | .ambiguous _ | .wildcard => none
