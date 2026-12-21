@@ -2421,10 +2421,13 @@ declarations with the same `rotate?` induction. Each step must supply the
 next state, a budget threshold, and agreement after the crossing. This is
 an up-to-stop observation; strict startup still needs its machine family.
 
-For a final row inserted earlier, `window?` finds its position in the other
-schedule once per direction. The prefix and crossed rows come from the
-schedule containing the final row. Before any isolation, alias, enum or
-computed-key proof, `onRows?` checks both full orders. Only the forward
+For each direction, `blocks?` splits off the common prefix and locates
+the first displaced row. A singleton insertion, a reader retained at
+the front and a group rotation now share this cut. An ID match only
+proposes a split: `onRows?` checks both linked orders before applying
+the law. Path literals use the same prefix scan and restore the suffix
+through `finish?`. A reader that also crosses the call still needs a
+composition of moves. Only the forward
 direction allows the computed-key proof. Recheck `computed_keys_test`
 for a changed key and `machine_read_argument_test` for captured arguments.
 Recheck `rotation_observation_axioms_test`, `host_exchange_test`,
