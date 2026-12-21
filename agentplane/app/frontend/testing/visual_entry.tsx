@@ -3,7 +3,7 @@ import { registerRoutes, rpcRoute } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
-import { NOW, timestampAgo } from "./clock";
+import { timestampAgo } from "./clock";
 import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
@@ -68,22 +68,9 @@ import {
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../../policy/v1/policy_service_pb";
-import {
-  EgressAdmin,
-  WatchCredentialsResponseSchema,
-  WatchDecisionsResponseSchema,
-} from "../../../egress/api/admin/egress_admin_pb";
-import { timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { EgressAdmin, WatchDecisionsResponseSchema } from "../../../egress/api/admin/egress_admin_pb";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
-import { IdentitySchema as PrincipalIdentitySchema, ServiceAccountSchema } from "../../../proto/identity_pb";
-import {
-  ConnectionService,
-  ConnectionSchema,
-  GrantSchema,
-  GrantStatus,
-  ListConnectionIdentitiesResponseSchema,
-  type Connection,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+import { ConnectionService } from "../../../mcp_edge/api/connection/connection_service_pb";
 import {
   EnvironmentService,
   RuntimeAdmission,
@@ -103,7 +90,6 @@ import { clone, create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import type { ThreadView } from "../sessions/client";
@@ -160,6 +146,7 @@ import {
 } from "./action_fixtures";
 import { draftRoutes } from "./draft_fixtures";
 import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures";
+import { connectionRoutes, credentialRoutes } from "./connection_fixtures";
 import {
   commandRoutes,
   dispatchWorkset,
@@ -566,20 +553,7 @@ registerRoutes(
     return request ? { actionRequest: request } : fail(Code.NotFound, "Action request not found");
   }),
   ...actionIntegrationSummaryRoutes(() => actionIntegrationSummaries),
-  rpcRoute(ConnectionService.method.listConnections, () => ({
-    connections: [sampleConnection(), ...retiredConnectionRows()],
-  })),
-  rpcRoute(ConnectionService.method.listConnectionIdentities, () =>
-    create(ListConnectionIdentitiesResponseSchema, {
-      identities: [
-        create(PrincipalIdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID }),
-        create(PrincipalIdentitySchema, {
-          name: "operator-assistant",
-          uid: "30000000-0000-4000-8000-000000000003",
-        }),
-      ],
-    })
-  ),
+  ...connectionRoutes,
   // The Settings modal mounts all three tabs at once (Mantine keepMounted), so MCP servers and
   // Notifications fetch on mount even while the OAuth clients tab is the one shown in the shot.
   rpcRoute(ActionService.method.listActionGroups, () => {
@@ -612,40 +586,6 @@ registerRoutes(
       signal
     )
   ),
-  rpcRoute(ConnectionService.method.previewConnectionEnrollment, () => ({
-    clientId: "test-client-registration-5d46c4f2",
-    clientName: "Test external client",
-    redirectUri: "https://test-client.example/oauth/callback",
-    expiresAt: timestampFromMs(NOW + 10 * 60_000),
-    version: 1n,
-  })),
-  rpcRoute(ConnectionService.method.watchConnections, (_input, signal) =>
-    liveRpcWatch(
-      ConnectionService.method.watchConnections,
-      [
-        {
-          frame: {
-            case: "snapshot" as const,
-            value: { connections: [sampleConnection(), ...retiredConnectionRows()] },
-          },
-        },
-        snapshotComplete,
-      ],
-      () => [
-        {
-          frame: {
-            case: "upsert" as const,
-            value: create(ConnectionSchema, { ...sampleConnection(), displayName: "Updated OAuth client" }),
-          },
-        },
-      ],
-      signal
-    )
-  ),
-  rpcRoute(ConnectionService.method.decideConnectionEnrollment, () => ({
-    verdict: Verdict.ALLOW,
-    redirectUrl: "https://idp.test/held-authorization",
-  })),
   rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
     const request = ACTIONS.find((item) => item.id === input.requestId);
     return request
@@ -695,29 +635,6 @@ registerRoutes(
 );
 
 const archive = historyArchive();
-
-function retiredConnectionRows(): Connection[] {
-  const sample = sampleConnection();
-  return [
-    create(ConnectionSchema, {
-      ...sample,
-      id: "10000000-0000-4000-8000-000000000002",
-      displayName: "Retired research client",
-      boundIdentity: undefined,
-      grants: sample.grants.map((grant) =>
-        create(GrantSchema, {
-          ...grant,
-          id: "20000000-0000-4000-8000-000000000002",
-          connectionId: "10000000-0000-4000-8000-000000000002",
-          identity: undefined,
-          caller: create(ServiceAccountSchema, { namespace: "agentplane-visual", name: "retired" }),
-          status: GrantStatus.REVOKED,
-          revokedAt: timestampFromDate(new Date("2026-09-09T12:03:00Z")),
-        })
-      ),
-    }),
-  ];
-}
 
 registerRoutes(
   ...commandRoutes(flags),
@@ -923,42 +840,7 @@ registerRoutes(
           signal
         );
   }),
-  rpcRoute(EgressAdmin.method.watchCredentials, (_input, signal) =>
-    rpcWatch(
-      [
-        create(WatchCredentialsResponseSchema, {
-          frame: {
-            case: "snapshot",
-            value: {
-              credentials: [
-                {
-                  name: "harness-github-pat",
-                  uid: "credential-uid",
-                  description: "GitHub API access",
-                  targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                },
-                {
-                  name: "harness-kube-token",
-                  uid: "credential-kube-uid",
-                  description: "Kubernetes API access as kube-reader",
-                  targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
-                  kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
-                },
-                {
-                  name: "build-cache",
-                  uid: "credential-build-cache",
-                  description: "Build cache access",
-                  targets: [{ method: 2, header: "x-build-cache-key" }],
-                },
-              ],
-            },
-          },
-        }),
-        create(WatchCredentialsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }),
-      ],
-      signal
-    )
-  ),
+  ...credentialRoutes,
   rpcRoute(PolicyService.method.watchPolicyBindings, (input, signal) => {
     const subject = input.selector.case === "subject" ? input.selector.value : {};
     const identityUid = input.selector.case === "identityUid" ? input.selector.value : null;

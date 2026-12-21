@@ -189,6 +189,7 @@ ts_library(
     name = "visual_entry_lib",
     srcs = [
         "action_fixtures.ts",
+        "connection_fixtures.ts",
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",

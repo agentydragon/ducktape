@@ -1,7 +1,7 @@
 # Sandbox Controller
 
 Environments serves EnvironmentService on every replica at `sessions:8080`, using the
-Session Dispatcher server SVID; reconcilers and lifecycle-fact observation stay leader-only.
+Session Dispatcher server SVID; each Sandbox has one owner for reconciliation and Runtime observation.
 See [the serving contract](SPEC.md#environmentservice-listener). App, Actions and Sessions use this
 receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
 launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
@@ -89,7 +89,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
   per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
-  Lease permission covers leader election.
+  Lease permission supports rolling back to leader election.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -115,7 +115,7 @@ At startup the controller discovers whether the cluster serves KubeVirt's API an
 VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` with reason
 `KubeVirtMissing`, and Pod Sandboxes are unaffected. It uses the
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
-on `:8081`, and replicas elect a leader by a Lease in the namespace.
+on `:8081`, and claims Sandbox rows for reconciliation.
 
 In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the controller.
 `AGENTPLANE_ENVIRONMENTS_DATABASE_URL` points at the Sessions database. Embedded startup
@@ -159,7 +159,7 @@ Explicit rebinds append a fresh binding ID to the Sandbox claim key. An
 earlier release can only remove its own binding, even when the Identity
 changes back. The write transaction takes a shared lock against controller
 claim sync before registration and holds it until commit. During upgrades
-and rollbacks, pause rebinds until all writers and the sync leader agree
+and rollbacks, pause rebinds until all writers and claim sync agree
 on the binding ID format, then verify claim sync.
 
 A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
@@ -220,9 +220,9 @@ and checkpoint requests retain their own persisted attempts and Runtime fences.
 See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)
 for blocked creates and mixed-version rollback.
 
-The leader repairs missed events by requeuing all rows at the Identity sync
+Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
-UID-labelled children without parents, without deleting them. Monitor the leader's
+UID-labelled children without parents, without deleting them. Monitor each replica's
 `agentplane_sandbox_last_success_timestamp_seconds` against pending work and `agentplane_sandbox_orphan_children`
 on the controller metrics listener, separately from serving readiness.
 
@@ -240,7 +240,7 @@ on the controller metrics listener, separately from serving readiness.
   incarnation or refused caller ends the handshake. A failed or unfinished handshake then waits
   up to one minute before another attempt. Runner stage changes
   enqueue it sooner; `quiesced` completes without another call. The recorded deadline survives
-  watch events and controller restarts. A published incarnation is conservatively sealed even after leadership takeover has lost its
+  watch events and controller restarts. A published incarnation is conservatively sealed even after ownership takeover has lost its
   observation history; empty memory cannot establish that it admitted no work. Its unsealed
   published UID stays in status if the Pod disappears, so deletion still recovers retained journals.
 - **The idle timer is controller memory, started at its first sight of each `idle-since` value.**
@@ -255,12 +255,12 @@ on the controller metrics listener, separately from serving readiness.
   write on the stale resource version. The next reconcile finds a runner in lameduck with no
   recorded cause; the Sandbox is to run, so the stop path seals it and replaces the incarnation.
   A restart between the call and the write ends the same way, at the cost of one incarnation.
-- **The elected leader watches Runtime directly.** `WatchState(observe_only=true)` uses the
+- **The Sandbox owner watches Runtime directly.** `WatchState(observe_only=true)` uses the
   Controller's own SVID and grants no Runtime command authority. This
   authenticated request binds the current workload UID for that Runtime process before facts are
   published; reconnects may retry only that UID. `runtime_states.go` keeps snapshots in memory by
   Sandbox UID and Pod UID, with boot ID and a local stream generation. A replacement fences late
-  callbacks. New leaders discover current incarnations through the initial cache list and reopen
+  callbacks. New owners discover current incarnations through the initial cache list and reopen
   watches; they wait for an authenticated snapshot before reporting connectivity or idle
   eligibility. Lost streams retry after one second. A 30-second heartbeat timeout makes idle facts
   ineligible immediately; connectivity keeps a one-minute grace. Reopening a stream restarts its
