@@ -571,6 +571,53 @@ test("a stale pin cannot fall back to the equal-valued replacement at its old or
   assert.equal(result.verdict.moves, undefined);
 });
 
+test("all structural claimants receive the same source unit witness", async () => {
+  for (const anonymous of [true, false]) {
+    const names = anonymous ? ["center", "left", "right"] : ["left", "right"];
+    const claims = names.map((name) => [
+      name,
+      "imports: []\nsource_matches:\n" +
+        (anonymous
+          ? "  - match: 'void 7;'\n    claim_statement: true\n"
+          : "  - match: 'const " + name + " = 14;'\n    bindings: [" + name + "]\n"),
+    ]);
+    const result = await runSpec("witness-" + anonymous, "void 7; const a=14; export {a as result};", claims, [], {
+      chunkImports: modulesOf(...names),
+    });
+    rejected(result, /shares a resolved source unit/);
+    const { counts, outcomes } = result.verdict.selectorFailure;
+    assert.deepEqual(counts, { unsatisfiable: names.length });
+    const selectors = names.map((name) => ({
+      logical_module: name,
+      entity: anonymous ? { anonymous_statement: 0 } : { export: name },
+    }));
+    const index = anonymous ? 0 : 1;
+    for (const row of outcomes) {
+      assert.deepEqual(row.outcome, {
+        kind: "unsatisfiable",
+        group: selectors[0],
+        witness: {
+          selectors,
+          source_units: [{ source_unit: index, body_index: index, bindings: anonymous ? [] : ["a"] }],
+        },
+      });
+    }
+  }
+});
+
+test("duplicate pin ownership retains unrelated selector failures", async () => {
+  const claims = [
+    pin(["left", "a", "first"]),
+    pin(["right", "a", "second"]),
+    ["missing", "imports: []\nsource_matches:\n  - match: 'const lost = 5;'\n    bindings: [lost]\n"],
+  ];
+  const result = await runSpec("mixed-claims", "const a=14; export {a as result};", claims, [], {
+    chunkImports: modulesOf("left", "right", "missing"),
+  });
+  rejected(result, /duplicate_claim/);
+  assert.deepEqual(result.verdict.selectorFailure.counts, { duplicate_claim: 1, no_match: 1 });
+});
+
 test("two owners cannot claim the same declaration under different aliases", async () => {
   const result = await run("claims", "const a = 7, b = 7; export const result = a + b;", modulesOf("left", "right"), [
     pins[0],
