@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "actions",
     srcs = [
+        "account.go",
         "actions.go",
         "doc.go",
         "text.go",
@@ -14,6 +15,7 @@ go_library(
         "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/cli/internal/invocation",
+        "//agentplane/egress/api/rules:egress_rules_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_sethvargo_go_retry//:go-retry",
         "@com_github_spf13_cobra//:cobra",

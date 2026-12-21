@@ -26,7 +26,7 @@ ran out first. Whatever a succeeded Action's result says, the exit status is 0.`
 func (a *commands) actionsCommand() *cobra.Command {
 	return invocation.Group("actions", "Discover, submit, follow and cancel Actions", actionsHelp,
 		a.groupsCommand(), a.listCommand(), a.showCommand(), a.profilesCommand(), a.profileCommand(), a.policyCommand(),
-		a.submitCommand(), a.getCommand(), a.resultCommand(),
+		a.submitCommand(), a.requestAccountCommand(), a.getCommand(), a.resultCommand(),
 		a.waitCommand(), a.requestsCommand(), a.eventsCommand(), a.cancelCommand())
 }
 
