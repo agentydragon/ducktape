@@ -1724,22 +1724,6 @@ enters `a.mjs` and then `b.mjs`, so `b.mjs` runs first. Inspect the
 reach modules already visited. This is the proposed schedule, and a throw
 could stop execution before those modules run.
 
-### Static spec-gap report
-
-A moved owner may not read a binding that stays in its chunk. The resolver's
-`--spec-gaps-out PATH` (Bazel: `spec_gaps_out`) finds such reads before any
-check runs, from its own reference census, for the selected view: every owner
-that reads a top-level binding declared by an unclaimed unit (`unclaimed`, a
-spec gap) or by an owner later in `import_order` (`later`, an order problem),
-and each run of unclaimed units between two units of one owner
-(`sandwiched`). It lists reads through names the chunk already exports too,
-which the check admits. Proposal-fragment owners are placed before the owners
-that read them (resolver `--proposal-fragments`),
-so their `later` rows only remain inside an owner cycle, listed under
-`order_cycles`.
-`sandwiched` rows are hints, not errors: an owner need not be contiguous
-([non-contiguous modules stay supported](../SPEC.md#contiguous-modules-are-not-a-requirement)).
-
 ### Renaming moved members
 
 With renames on, each accepted move's `members` entry becomes a
