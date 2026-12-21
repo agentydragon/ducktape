@@ -239,18 +239,14 @@ theorem classAfterScope_frame {r R cells A} (eval : Env → Expr → M W Val)
         (evalStaticInitializers (eval ctorEnv) c (staticInitializers members keys) : M W Unit)) :
     ReachFrame G r R cells A (SafeVal A)
       (buildBaseClass eval install localEnv name self ctor members : M W Val) := by
-  have phases : ReachFrame G r R cells A (SafeVal A)
-      (do
-        let (proto, c, closed) ← Machine.baseClassStart localEnv name ctor members
-        let keys ← install localEnv proto c members
-        Machine.baseClassFinish eval localEnv name self ctor members c closed keys) := by
-    apply (baseClassStart_frame away objects objectRoot functionRoot localEnv hlocal name ctor members).bind
-    rintro ⟨proto, c, closed⟩ ⟨hp, hc, hclosed⟩
-    apply (evalMemberList proto c hp hc).bind
-    intro keys _
-    apply baseClassFinish_frame away eval localEnv hlocal name self ctor members c hc closed hclosed keys
-    exact static c keys _ (Env.Safe.setHome (Env.Safe.setThis hlocal (safeVal_obj.2 hc)) _ (by simpa)) hc
-  simpa only [buildBaseClass, Machine.baseClassStart, Machine.baseClassFinish, bind_assoc, pure_bind] using phases
+  unfold buildBaseClass
+  apply (baseClassStart_frame away objects objectRoot functionRoot localEnv hlocal name ctor members).bind
+  rintro ⟨proto, c, closed⟩ ⟨hp, hc, hclosed⟩
+  apply (evalMemberList proto c hp hc).bind
+  intro keys _
+  apply baseClassFinish_frame away eval localEnv hlocal name self ctor members c hc closed hclosed keys
+  exact static c keys _ (Env.Safe.setHome (Env.Safe.setThis hlocal (safeVal_obj.2 hc)) _ (by simpa)) hc
+
 
 private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
@@ -379,17 +375,13 @@ theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
       ∀ c keys, A (.obj c) → ReachFrame G r R cells A (fun _ => True) (initStatic c keys)) :
     ReachFrame G r R cells A (SafeVal A)
       (finishDerived runMembers env name self members parents ctor initStatic) := by
-  have phases : ReachFrame G r R cells A (SafeVal A)
-      (do
-        let (proto, c, ctorEnv) ← Machine.derivedClassStart env name parents ctor
-        let keys ← runMembers env proto c members
-        finishDerivedMembers env name self members ctor c ctorEnv keys (initStatic c keys)) := by
-    apply (derivedClassStart_frame away objects env safe name parents ctor guard).bind
-    rintro ⟨proto, c, ctorEnv⟩ ⟨hp, hc, henv⟩
-    apply (framed proto c hp hc).bind
-    intro keys _
-    exact derivedClassFinish_frame away env safe name self members ctor c hc ctorEnv henv keys _ (staticFramed c keys hc)
-  simpa only [finishDerived, Machine.derivedClassStart, bind_assoc, pure_bind] using phases
+  unfold finishDerived
+  apply (derivedClassStart_frame away objects env safe name parents ctor guard).bind
+  rintro ⟨proto, c, ctorEnv⟩ ⟨hp, hc, henv⟩
+  apply (framed proto c hp hc).bind
+  intro keys _
+  exact derivedClassFinish_frame away env safe name self members ctor c hc ctorEnv henv keys _ (staticFramed c keys hc)
+
 
 end CoreJS
 
