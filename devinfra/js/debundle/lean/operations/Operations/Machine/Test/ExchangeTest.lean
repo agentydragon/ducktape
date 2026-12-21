@@ -391,13 +391,15 @@ public def main (args : List String) : IO Unit := do
         throw (IO.userError "accepted a lexical alias before its seed write")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
-    let some _ := MachineExchange.checkAfterCommonPrefix? us moved 248 left.ready
+    let checkResidual (a b : List LinkedUnit) (n : Nat) :=
+      residualAt? probe.ready [] n (MachineProjection.Contract.empty (w := world)) a b none 0 true
+    let some _ := checkResidual us moved 248
       | throw (IO.userError "same-scope common-prefix alias exchange was unavailable")
     let changedSeed : LinkedUnit ← match seed with
       | (id, .decl kind name _, env) => pure (id, .decl kind name (.num 99), env)
       | _ => throw (IO.userError "expected the seed initializer to be a declaration")
     let changedSeedMoved := [start, changedSeed, alias, spare]
-    if (MachineExchange.checkAfterCommonPrefix? us changedSeedMoved 248 left.ready).isSome then
+    if (checkResidual us changedSeedMoved 248).isSome then
       throw (IO.userError "common-prefix transfer accepted a changed seed initializer")
     let (_, _, callEnv) := start
     let some _ := callEnv.vars.lookup "start" | throw (IO.userError "missing async callee")
@@ -406,7 +408,7 @@ public def main (args : List String) : IO Unit := do
       | (id, stmt, env) =>
         (id, stmt, {env with vars := ("start", decoy) :: env.vars.filter (·.1 != "start")})
     let changedUs := [changedCall, seed, spare, alias]
-    if (MachineExchange.checkAfterCommonPrefix? changedUs moved 248 left.ready).isSome then
+    if (checkResidual changedUs moved 248).isSome then
       throw (IO.userError "same-scope common-prefix transfer accepted a changed callee binding")
     let sourceFull := unitsOf left.linked
     let targetFull := unitsOf right.linked
@@ -418,7 +420,7 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "low-fuel target completed the async-call prefix")
     if (MachineExchange.checkOrdered (sourceFull.take common) (targetFull.take common)).isOk then
       throw (IO.userError "expected the shared async prefix to have incompatible linked scopes")
-    if (MachineExchange.checkAfterCommonPrefix? sourceFull targetFull 0 left.ready).isSome then
+    if (checkResidual sourceFull targetFull 0).isSome then
       throw (IO.userError "transferred equal low-fuel outcomes across incompatible linked scopes")
     let .ok () reached := Machine.runUnits 256 (sourceFull.take common) left.ready
       | throw (IO.userError "shared linked prefix did not complete")
@@ -469,9 +471,9 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "reached-state proof accepted a changed source capture")
     let .fuel := Machine.runUnits 8 [start, seed] left.ready
       | throw (IO.userError "expected exhaustion before the alias exchange")
-    let some _ := MachineExchange.checkAfterCommonPrefix? us wrongMoved 0 left.ready
+    let some _ := checkResidual us wrongMoved 0
       | throw (IO.userError "checked an unreachable alias after the shared prefix exhausted fuel")
-    if (MachineExchange.checkAfterCommonPrefix? us wrongMoved 248 left.ready).isSome then
+    if (checkResidual us wrongMoved 248).isSome then
       throw (IO.userError "ignored the changed alias once the shared prefix completed")
 
     let tdzSource := [start, alias, seed, spare]

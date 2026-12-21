@@ -48,9 +48,12 @@ the displaced code in the same PR.
    Keep host assumptions, array permissions and certified lexical writers
    explicit. Resolve reads again after different writes. Share the prefix
    only with the [linked and first-tick checks](ALGORITHM.md#composition-of-exact-rows).
-3. **Move proofs.** [Script replay](Operations/Machine/Exchange.lean)
-   owns the evolving rows, positions and first refusal. A whole-prefix
-   comparison can avoid replay. [Rotations](Operations/RotationObservation.lean)
+3. **Move proofs.** [JointDecision.close](Operations/JointDecision.lean)
+   owns the closed intervals and the binding frontier. Exact, preview
+   and fixed-budget consumers provide composition laws and a local pair
+   proof. Keep that interface when extending the effect vocabulary.
+   [Script replay](Operations/Machine/Exchange.lean) checks supplied
+   positions and unresolved crossings, including the first refusal. [Rotations](Operations/RotationObservation.lean)
    check both linked orders before applying a law to the displaced blocks.
    Keep distinct frame and alias proofs. Matching IDs alone cannot
    establish capture agreement.

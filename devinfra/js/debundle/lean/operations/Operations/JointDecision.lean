@@ -36,15 +36,40 @@ private def widths (slots : Schedule.Inventory) : List Nat := Id.run do
   if fixed > 0 then out := out.push fixed
   return out.toList
 
-private abbrev Part (s : State World.probe) (pre xs ys : List LinkedUnit) :=
-  ∀ w d n, Machine.runUnits (n+2) (pre ++ xs) (linkState w d s) =
-    Machine.runUnits (n+2) (pre ++ ys) (linkState w d s)
+abbrev Runs (s : State World.probe) (xs ys : List LinkedUnit) :=
+  ∀ w d n, Machine.runUnits (n+2) xs (linkState w d s) =
+    Machine.runUnits (n+2) ys (linkState w d s)
 
-private theorem join {s pre a b xs ys} (h : Part s pre a b) (k : Part s (pre ++ a) xs ys) :
-    Part s pre (a ++ xs) (b ++ ys) := by
-  intro w d n
-  rw [← List.append_assoc, ← List.append_assoc, k w d n, MachineExchange.append _ (pre ++ a),
-    MachineExchange.append _ (pre ++ b), M.bind_apply, M.bind_apply, h w d n]
+/-- The judgment selects the local proof obligation. Neither consumer
+chooses cuts, creates scripts or traverses the schedule independently. -/
+structure Laws (s : State World.probe) (R : List LinkedUnit → List LinkedUnit → Type) where
+  lift : ∀ {xs ys}, Runs s xs ys → R xs ys
+  trans : ∀ {xs ys zs}, R xs ys → R ys zs → R xs zs
+  append : ∀ {xs ys}, R xs ys → ∀ tail, R (xs ++ tail) (ys ++ tail)
+  pair : ∀ pre a b tail, Option (R (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))
+
+variable {R : List LinkedUnit → List LinkedUnit → Type} {s : State World.probe}
+
+private def join (laws : Laws s R) {pre a b xs ys} (h : R (pre ++ a) (pre ++ b))
+    (k : R (pre ++ a ++ xs) (pre ++ a ++ ys)) : R (pre ++ (a ++ xs)) (pre ++ (b ++ ys)) := by
+  rw [← List.append_assoc, ← List.append_assoc]
+  exact laws.trans k (laws.append h ys)
+
+private def exactLaws (s : State World.probe) : Laws s (fun a b => PLift (Runs s a b)) where
+  lift h := ⟨h⟩
+  trans a b := ⟨fun w d n => (a.down w d n).trans (b.down w d n)⟩
+  append a tail := ⟨by
+    intro w d n
+    rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down w d n]⟩
+  pair pre a b tail := do
+    let ⟨swap⟩ ← LinkedExchange.step? s pre a b
+    return ⟨by
+      intro w d n
+      apply MachineExchange.afterPrefix
+      intro mid ran
+      change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
+      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply,
+        swap w n _ ⟨d,rfl⟩ mid ran]⟩
 
 private def remaining (xs ys : List LinkedUnit) (err : ExactProjectedSwap.ExchangeRefusal) :
     ExactProjectedSwap.ExchangeRefusal :=
@@ -57,49 +82,59 @@ private def remaining (xs ys : List LinkedUnit) (err : ExactProjectedSwap.Exchan
 
 open MachineLiveBindings
 
-private def certify (s : State World.probe) (index : Schedule.Inventory)
+/-- Supplied words are consumed as written. Only the interval driver
+chooses positions when there was no supplied word. -/
+def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : List Nat) :=
+  MachineExchange.foldPositions (R := R) (S := R)
+    (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
+    laws.trans laws.pair xs ys steps
+
+private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (pre : Thunk (List LinkedUnit)) (a b : List LinkedUnit) (facts : Facts)
     (valid : ∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid)
-    (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (PLift (Part s pre.get a b)) := do
+    (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
   if let some ⟨cert⟩ := MachineExchange.segment? a b facts (some index) path then
-    return ⟨fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n⟩
-  let positions := (ExchangeScript.scriptFor a b).map (List.map (pre.get.length + ·))
-  let ⟨runs⟩ ← MachineExchange.checkStepsFor (LinkedExchange.step? s) (pre.get ++ a) (pre.get ++ b) positions
-  return ⟨fun w d n => runs w n (linkState w d s) ⟨d,rfl⟩⟩
+    return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
+  let some script := ExchangeScript.scriptFor a b | throw ("missing interval positions" : ExactProjectedSwap.ExchangeRefusal)
+  replay laws (pre.get ++ a) (pre.get ++ b) (script.map (pre.get.length + ·))
 
-private def intervals (s : State World.probe) : List Nat → (pre : Thunk (List LinkedUnit)) →
+private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
     (∀ w d n mid, Machine.runUnits (n+2) pre.get (linkState w d s) = .ok () mid → facts.Holds mid) →
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (Part s pre.get xs ys))
+    Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ xs) (pre.get ++ ys))
   | [], _, xs, ys, _, _ => do
-    if h : xs = [] ∧ ys = [] then return ⟨by rw [h.1,h.2]; exact fun _ _ _ => rfl⟩
+    if h : xs = [] ∧ ys = [] then return laws.lift (by rw [h.1,h.2]; exact fun _ _ _ => rfl)
     throw ("unmatched residual intervals" : ExactProjectedSwap.ExchangeRefusal)
   | k :: more, pre, xs, ys, facts, valid => do
     let a := xs.take k
     let b := ys.take k
     let path := analyze facts none a
     let some slots := Schedule.inventory? a b | throw ("invalid occurrence interval" : ExactProjectedSwap.ExchangeRefusal)
-    let ⟨first⟩ ← (certify s slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
-    let ⟨rest⟩ ← intervals s more (Thunk.mk fun _ => pre.get ++ a) (xs.drop k) (ys.drop k) path.final (by
+    let first ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
+    let rest ← intervals laws more (Thunk.mk fun _ => pre.get ++ a) (xs.drop k) (ys.drop k) path.final (by
       intro w d n t h
       change Machine.runUnits _ (pre.get ++ a) _ = _ at h
       rw [MachineExchange.append] at h
       obtain ⟨_,mid,ran,last⟩ := bind_ok h
       exact path.holds (valid w d n mid ran) last)
-    return ⟨by simpa only [a,b,List.take_append_drop] using join first rest⟩
+    return by simpa only [a,b,List.take_append_drop] using join laws first rest
+
+def close (laws : Laws s R) (pre xs ys : List LinkedUnit) (slots : Schedule.Inventory) :
+    Except ExactProjectedSwap.ExchangeRefusal (R (pre ++ xs) (pre ++ ys)) :=
+  let path := analyze (Facts.linked s) none pre
+  intervals laws (widths slots) (Thunk.mk fun _ => pre) xs ys path.final (fun _ d _ _ h =>
+    path.holds (Facts.afterPrefix (pre := []) (fuel := 0) ⟨d,rfl⟩ rfl) h)
 
 private def frame (inventory : Schedule.Inventory) (changed : Option LinkedUnit)
     (s : State World.probe) (pre xs ys : List LinkedUnit) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (Part s pre xs ys)) := do
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (Runs s (pre ++ xs) (pre ++ ys))) := do
   if h : xs = [] ∧ ys = [] then
     return ⟨by rw [h.1,h.2]; exact fun _ _ _ => rfl⟩
   if let some row := changed then
     throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
   let some slots := (if pre.isEmpty then some inventory else Schedule.inventory? xs ys)
     | throw ("invalid residual occurrences" : ExactProjectedSwap.ExchangeRefusal)
-  let path := analyze (Facts.linked s) none pre
-  intervals s (widths slots) (Thunk.mk fun _ => pre) xs ys path.final (fun _ d _ _ h =>
-    path.holds (Facts.afterPrefix (pre := []) (fuel := 0) ⟨d,rfl⟩ rfl) h)
+  close (exactLaws s) pre xs ys slots
 
 /-- Check the inventory before composing the two linked orders. -/
 def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair)

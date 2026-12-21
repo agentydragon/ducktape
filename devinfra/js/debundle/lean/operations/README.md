@@ -3,8 +3,8 @@
 Start with a JavaScript bundle and YAML describing which implementations
 belong together. The [contract](../SPEC.md#acceptance) requires exact
 ordered requests, including `[]`, and one suspending machine. This guide
-describes the current CLI. Projected retries and recursive
-proofs below are [implementation gaps](PLAN.md#current-priorities).
+describes the current CLI. See the [checker plan](PLAN.md#checker-structure)
+for the shared schedule decision and its proof obligations.
 
 ## Recover minified SemVer
 
