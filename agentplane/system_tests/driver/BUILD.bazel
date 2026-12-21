@@ -94,6 +94,7 @@ py_library(
         "//agentplane/app/testing:connect",
         "@pypi//beautifulsoup4",
         "@pypi//httpx",
+        "@pypi//protobuf",
         "@pypi//pydantic",
     ],
 )

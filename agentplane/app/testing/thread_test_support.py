@@ -5,6 +5,8 @@ from uuid import UUID
 import httpx
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+# Generated protobuf type stubs import the runtime descriptors.
+# gazelle:include_dep @pypi//protobuf
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.models import ThreadMetadata

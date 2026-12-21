@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.app.testing.connect import procedure, rpc
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.fake_action_service import FakeActionService, served_action_service
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, SandboxesAccess, app_process
@@ -27,7 +27,6 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 ACTION_AUDIENCE = "test-actions"
-ACTION_REQUESTS = procedure("actions", "ListActionRequests")
 ACTION_POLICY_SUBJECT_NAMESPACE = "action-federation-tests"
 ACTION_POLICY_SUBJECT_NAME = "test-runner"
 ACTION_POLICY_IDENTITY_UID = "635c9d97-4b2e-46e1-9f91-8e195cb0df02"
@@ -39,6 +38,11 @@ class FederationReview:
     service: FakeActionService
     provider: OIDCProviderOptions
     issuer: str
+
+    def browser(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self.app.url, cookies=self.app.cookies, headers={"Origin": self.app.url}, timeout=15
+        )
 
 
 @pytest.fixture
@@ -107,7 +111,7 @@ async def federation_review(
 
 
 async def _list_action_requests(review: FederationReview) -> httpx.Response:
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
+    async with review.browser() as browser:
         return await rpc(
             browser,
             "actions",
@@ -133,7 +137,7 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     review = federation_review
     assert review.provider.client_assertions == []
 
-    async with httpx.AsyncClient(base_url=review.app.url) as anonymous:
+    async with httpx.AsyncClient(base_url=review.app.url, headers={"Origin": review.app.url}) as anonymous:
         assert (await rpc(anonymous, "actions", "ListActionRequests")).status_code == 401
 
     response = await _list_action_requests(review)
@@ -166,7 +170,7 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     assert target_claims["sub"] == login_claims["sub"]
     assert call.bearer_token != f"Bearer {review.provider.client_assertions[0]}"
 
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
+    async with review.browser() as browser:
         invalid = await rpc(browser, "actions", "ListActionRequests", {"state": ["ACTION_STATE_UNKNOWN"]})
     assert invalid.status_code == 400
 
@@ -202,7 +206,7 @@ async def test_refused_refresh_requires_a_new_operator_login(
     assert len(review.provider.issued_refresh_tokens) == 1
     assert review.provider.client_assertions == []
     assert review.service.calls == []
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
+    async with review.browser() as browser:
         assert (await browser.get("/auth/me")).status_code == 401
 
 
@@ -223,7 +227,7 @@ async def test_action_policy_watch_uses_generated_facade(
         expected_request.subject.name = ACTION_POLICY_SUBJECT_NAME
         expected_policy.subject.CopyFrom(expected_request.subject)
     async with (
-        httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies, timeout=None) as browser,
+        review.browser() as browser,
         rpc_stream(browser, "actions", "WatchActionPolicy", expected_request) as response,
     ):
         assert response.status_code == 200

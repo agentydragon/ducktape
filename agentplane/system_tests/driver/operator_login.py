@@ -17,6 +17,8 @@ import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+# Generated protobuf type stubs import the runtime descriptors.
+# gazelle:include_dep @pypi//protobuf
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.app.oidc import INSECURE_COOKIE, SECURE_COOKIE
 from agentplane.app.testing.connect import rpc
