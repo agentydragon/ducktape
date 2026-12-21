@@ -2186,6 +2186,8 @@ flowchart TD
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
     SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
     SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
+    SANDBOX_WRITER_MARKER[Candidate: a dead writer's marker wedges the Sandbox Controller]
+    SANDBOX_WRITER_MARKER -. related controller lifecycle .-> SANDBOX_QUIESCENCE_DESIGN
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
     VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
@@ -2606,6 +2608,44 @@ stopped spec as well would refuse that deletion.
 boundary, the unused-Sandbox deletion behavior, a supported recovery or deletion path for an
 unavailable Runtime or storage, and a testable migration from current guarantees.
 Select implementation separately after that decision.
+
+### `SANDBOX_WRITER_MARKER` — a dead writer's marker wedges the Sandbox Controller
+
+**Candidate; live staging wedge, not yet cleared.** Reported by the operator for
+`public-coder-ducktape-ssd-8` (2026-12-20 Pacific). Sessions rolled at 04:19 UTC on 2026-12-21;
+from 04:20:20 every Sandbox reconcile and the Identity-claim sync failed with `waiting for controller
+writer "sessions-R4SLN…" to drain`, for `ssd-1`, `ssd-6`, `ssd-7`, `ssd-8` and others. Sandbox
+conditions froze at 04:20:02 as `EnvironmentRuntimeConnected=False`/`NeverConnected` and
+`Bootstrapped=Unknown`, which blames the Runtime although it was healthy. A Pod the controller never
+finished suspending stayed behind with `spec.running=false` and an empty `accepted_boot_id`. Read
+from `sessions` logs, the Lease and the Sessions database on 2026-12-21 UTC; the old Pods' logs
+were already gone, so the exit path is unknown.
+
+The [writer gate](../environments/controlplane/writer.go) serializes passes across elections with
+the `agentplane-sandbox-writer` Lease. It has no `renewTime` or duration, is cleared only by the
+holder's own last `Update`, and is never taken over, so a holder killed mid-pass, one whose pass
+hit `writerTimeout`, or one whose release `Update` failed blocks every successor indefinitely.
+Nothing alerts, and a roll alone can trigger it. The only recovery is the manual procedure in
+[Controller election handoff](control_plane_rollout.md#controller-election-handoff): with
+contenders stopped and the holder confirmed gone, clear `holderIdentity` by an update conditional
+on the inspected `resourceVersion` and holder. That has not been done; it needs operator approval.
+
+**Decision for review (operator):** keep the non-expiring marker, or fence the writes themselves.
+Alternatives: (1) per-write epoch or `resourceVersion` preconditions from the election, rejected
+by the store when stale, so no marker is needed; (2) renew the marker with a duration longer than
+`writerTimeout` plus margin, so a dead holder's marker expires; (3) keep it and only add recovery
+and visibility. Recommendation: (1), with (3) landing first. The existing
+runbook and the `TestWriterHandoff` assertions that a successor is not admitted before drain and a
+timed-out pass keeps the fence closed encode the safety property any choice must preserve, as an
+issued write cannot be recalled when a lease expires.
+
+**Do first, independent of that decision:** retry the release `Update`; add a Sandbox condition,
+metric or alert for a marker held longer than one pass can last; and stop reporting `NeverConnected`
+while the controller cannot reconcile at all.
+
+**Exit:** a reviewed fencing choice, a deterministic test of a holder that dies mid-pass or fails to
+release followed by a successor that makes progress without ever running two writers, and a visible
+signal for a blocked controller.
 
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
