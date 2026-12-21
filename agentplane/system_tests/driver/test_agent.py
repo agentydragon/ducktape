@@ -36,7 +36,11 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
 
 
 def _create_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "https://app.test.invalid/environment-uids/test-sandbox-uid/sessions")
+    request = httpx.Request(
+        "POST",
+        "https://app.test.invalid/upstream/app/agentplane.app.AppService/CreateSession",
+        headers={"Connect-Protocol-Version": "1"},
+    )
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
 
 

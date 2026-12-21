@@ -31,6 +31,7 @@ from agentplane.action_service.api.contracts import action_service_pb2, executor
 from agentplane.app import config_pb2 as app_config
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.http2_proxy import http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.identity.auth import listener_pb2
@@ -341,7 +342,7 @@ async def external_mcp(
             ) as bff:
                 async for attempt in AsyncRetrying(stop=stop_after_delay(15), wait=wait_fixed(0.1), reraise=True):
                     with attempt:
-                        response = await bff.get("/upstream/actions/v1/action-groups")
+                        response = await rpc(bff, "actions", "ListActionGroups")
                         assert response.status_code == 200
                         groups = json_format.ParseDict(response.json(), action_service_pb2.ListActionGroupsResponse())
                         assert any(group.key == _ACTION_GROUP and group.available for group in groups.action_groups)
@@ -359,12 +360,12 @@ async def test_external_mcp_connection_uses_its_consented_identity(
     external_mcp: ExternalMcp, verdict: action_service_pb2.Verdict
 ) -> None:
     operator_bff = external_mcp.bff
-    response = await operator_bff.get("/upstream/connections/v1/operator/connection-identities")
+    response = await rpc(operator_bff, "connections", "ListConnectionIdentities")
     assert response.status_code == HTTPStatus.OK
     inventory = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionIdentitiesResponse())
     identity = one(candidate for candidate in inventory.identities if candidate.name == _IDENTITY_NAME)
     assert identity.uid == external_mcp.identity_uid
-    response = await operator_bff.get("/upstream/connections/v1/operator/connections")
+    response = await rpc(operator_bff, "connections", "ListConnections")
     assert response.status_code == HTTPStatus.OK
     connections_before = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionsResponse())
     connection_ids_before = {connection.id for connection in connections_before.connections}
@@ -385,7 +386,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         assert not policy.is_error
         assert policy.structured_content == {"subject": {"name": identity.name, "uid": identity.uid}}
 
-        response = await operator_bff.get("/upstream/connections/v1/operator/connections")
+        response = await rpc(operator_bff, "connections", "ListConnections")
         assert response.status_code == HTTPStatus.OK
         connections_after = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionsResponse())
         connection = one(
@@ -417,9 +418,12 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         request_id = submitted.structured_content.get("id")
         assert isinstance(request_id, str)
 
-        path = f"/upstream/actions/v1/action-requests/{request_id}"
-        decision_path = f"/upstream/actions/v1/operator/action-requests/{request_id}/decision"
-        pending_response = await operator_bff.get(path)
+        pending_response = await rpc(
+            operator_bff,
+            "actions",
+            "GetActionRequest",
+            action_service_pb2.GetActionRequestRequest(request_id=request_id),
+        )
         assert pending_response.status_code == HTTPStatus.OK
         pending = action_request(pending_response)
         assert pending.id == request_id
@@ -431,8 +435,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         decision = operator_action_service_pb2.DecideActionRequestRequest(
             request_id=request_id, verdict=verdict, expected_version=pending.version, idempotency_key=str(uuid4())
         )
-        body = json_format.MessageToDict(decision)
-        decided_response = await operator_bff.post(decision_path, json=body)
+        decided_response = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert decided_response.status_code == HTTPStatus.OK
         decided = decision_response(decided_response)
         allowed = verdict == action_service_pb2.VERDICT_ALLOW
@@ -448,7 +451,12 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         )
         async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.2), reraise=True):
             with attempt:
-                receipt_response = await operator_bff.get(path)
+                receipt_response = await rpc(
+                    operator_bff,
+                    "actions",
+                    "GetActionRequest",
+                    action_service_pb2.GetActionRequestRequest(request_id=request_id),
+                )
                 assert receipt_response.status_code == HTTPStatus.OK
                 receipt = action_request(receipt_response)
                 assert receipt.state == terminal_state
@@ -461,13 +469,18 @@ async def test_external_mcp_connection_uses_its_consented_identity(
             assert not receipt.execution.HasField("error")
             assert_echoed_result(receipt.execution.result, action_marker)
 
-        duplicate = await operator_bff.post(decision_path, json=body)
+        duplicate = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert duplicate.status_code == HTTPStatus.OK
         assert decision_response(duplicate) == receipt
         decision.idempotency_key = str(uuid4())
-        stale = await operator_bff.post(decision_path, json=json_format.MessageToDict(decision))
+        stale = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert stale.status_code == HTTPStatus.CONFLICT
-        unchanged = await operator_bff.get(path)
+        unchanged = await rpc(
+            operator_bff,
+            "actions",
+            "GetActionRequest",
+            action_service_pb2.GetActionRequestRequest(request_id=request_id),
+        )
         assert unchanged.status_code == HTTPStatus.OK
         assert action_request(unchanged) == receipt
         assert receipt.action.group == _ACTION_GROUP
@@ -485,7 +498,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
 
 async def test_pending_shell_preview_in_browser(external_mcp: ExternalMcp, playwright: Playwright) -> None:
     bff = external_mcp.bff
-    response = await bff.get("/upstream/connections/v1/operator/connection-identities")
+    response = await rpc(bff, "connections", "ListConnectionIdentities")
     assert response.status_code == HTTPStatus.OK
     inventory = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionIdentitiesResponse())
     identity = one(candidate for candidate in inventory.identities if candidate.uid == external_mcp.identity_uid)
@@ -538,7 +551,9 @@ async def test_pending_shell_preview_in_browser(external_mcp: ExternalMcp, playw
         lines = raw_arguments.locator(".cm-line")
         await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
         assert json.loads("\n".join(await lines.all_text_contents())) == arguments
-    response = await bff.get(f"/upstream/actions/v1/action-requests/{request_id}")
+    response = await rpc(
+        bff, "actions", "GetActionRequest", action_service_pb2.GetActionRequestRequest(request_id=request_id)
+    )
     assert response.status_code == HTTPStatus.OK
     pending = action_request(response)
     assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING

@@ -13,6 +13,7 @@ import pytest_bazel
 from pydantic import JsonValue, SecretStr
 
 from agentplane.app.oidc import SECURE_COOKIE
+from agentplane.app.testing.connect import procedure
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.mcp_connection import ExternalMCPSession
 from agentplane.system_tests.driver.operator_login import (
@@ -45,53 +46,51 @@ class _FailedMcpSession:
         raise httpx.ConnectError("must-not-appear-in-error-output")
 
 
-def _missing_action_error(request: httpx.Request, *, python_bff: bool = False) -> dict[str, JsonValue]:
-    UUID(request.url.path.removeprefix("/upstream/actions/v1/action-requests/"))
-    if python_bff:
-        return {"detail": {"code": "NOT_FOUND", "message": "unknown action request"}}
-    return {"code": 5, "message": "not found", "details": []}
+def _missing_action_error(request: httpx.Request) -> dict[str, JsonValue]:
+    assert request.url.path == procedure("actions", "GetActionRequest")
+    request_id = UUID(json.loads(request.content)["requestId"])
+    return {"code": "not_found", "message": f"unknown action request {request_id}"}
 
 
-@pytest.mark.parametrize("python_bff", [False, True])
-async def test_federation_preflight_accepts_only_the_correlated_upstream_not_found(python_bff: bool) -> None:
+async def test_federation_preflight_accepts_only_the_correlated_connect_not_found() -> None:
     probes: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         probes.append(request)
-        assert request.method == "GET"
+        assert request.method == "POST"
         assert request.url.host == "app.test.invalid"
-        return httpx.Response(404, json=_missing_action_error(request, python_bff=python_bff))
+        assert request.headers["Connect-Protocol-Version"] == "1"
+        assert request.headers["content-type"] == "application/json"
+        return httpx.Response(404, json=_missing_action_error(request))
 
     async with httpx.AsyncClient(base_url=APP, transport=httpx.MockTransport(respond)) as http:
         await verify_action_federation(http)
         await verify_action_federation(http)
     assert len(probes) == 2
-    assert probes[0].url != probes[1].url
-    assert all(
-        probe.url.path.startswith("/upstream/actions/v1/action-requests/") and probe.url.path.count("/") == 5
-        for probe in probes
-    )
+    request_ids = [UUID(json.loads(probe.content)["requestId"]) for probe in probes]
+    assert len(set(request_ids)) == len(request_ids)
+    assert all(probe.url.path == procedure("actions", "GetActionRequest") for probe in probes)
 
 
-@pytest.mark.parametrize(("field", "value"), [("code", 14), ("code", "5")])
-async def test_federation_preflight_rejects_other_upstream_failures(field: str, value: JsonValue) -> None:
+@pytest.mark.parametrize("code", ["unavailable", "permission_denied", "internal"])
+async def test_federation_preflight_rejects_other_connect_errors(code: str) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         error = _missing_action_error(request)
-        error[field] = value
+        error["code"] = code
         return httpx.Response(404, json=error)
 
     async with httpx.AsyncClient(base_url=APP, transport=httpx.MockTransport(respond)) as http:
-        with pytest.raises(LoginBlockedError, match="BFF Action federation preflight refused"):
+        with pytest.raises(LoginBlockedError, match="Connect Action federation preflight refused"):
             await verify_action_federation(http)
 
 
 @pytest.mark.parametrize("status", [200, 401, 403, 503])
-async def test_federation_preflight_requires_the_bff_not_found_status(status: int) -> None:
+async def test_federation_preflight_requires_the_connect_not_found_status(status: int) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, json=_missing_action_error(request))
 
     async with httpx.AsyncClient(base_url=APP, transport=httpx.MockTransport(respond)) as http:
-        with pytest.raises(LoginBlockedError, match="BFF Action federation preflight refused"):
+        with pytest.raises(LoginBlockedError, match="Connect Action federation preflight refused"):
             await verify_action_federation(http)
 
 
@@ -117,7 +116,7 @@ async def test_federation_preflight_withholds_response_and_transport_details(
                 raise AssertionError(failure)
 
     async with httpx.AsyncClient(base_url=APP, transport=httpx.MockTransport(respond)) as http:
-        with pytest.raises(LoginBlockedError, match="BFF Action federation preflight refused") as caught:
+        with pytest.raises(LoginBlockedError, match="Connect Action federation preflight refused") as caught:
             await verify_action_federation(http)
     assert marker not in str(caught.value)
     assert capsys.readouterr() == ("", "")
