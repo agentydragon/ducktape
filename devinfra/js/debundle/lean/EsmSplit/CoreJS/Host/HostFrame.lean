@@ -148,7 +148,7 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
           reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
     · exact errors .range _
 
-private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
+theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
     ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
