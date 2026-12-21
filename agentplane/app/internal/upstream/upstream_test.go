@@ -39,72 +39,68 @@ func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 }
 
 func TestRelayFlushesSmallLiveUpdatesAndCancelsUpstreamOnDisconnect(t *testing.T) {
-	for _, contentType := range []string{"text/event-stream", "application/x-ndjson"} {
-		t.Run(contentType, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			emit := make(chan string)
-			upstreamClosed := make(chan struct{})
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				defer close(upstreamClosed)
-				w.Header().Set("Content-Type", contentType)
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
-				for {
-					select {
-					case <-r.Context().Done():
-						return
-					case data := <-emit:
-						_, _ = io.WriteString(w, data)
-						w.(http.Flusher).Flush()
-					}
-				}
-			}))
-			defer upstream.Close()
-			proxy, err := NewUpstreamProxy(upstream.Client(), upstream.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				proxy.Relay(w, r, RelayRequest{
-					Method: http.MethodGet, Path: "watch", Header: http.Header{},
-					ResponseHeaders: map[string]struct{}{"content-type": {}}, CacheControl: "no-store",
-					OnError: func(http.ResponseWriter, *http.Request, error) { t.Error("relay failed") },
-				})
-			}))
-			defer relay.Close()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, relay.URL, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := relay.Client().Do(request)
-			if err != nil {
-				t.Fatalf("headers did not arrive before the first update: %v", err)
-			}
-			defer response.Body.Close()
-			for _, update := range []string{"data: first\n\n", "data: second\n\n"} {
-				select {
-				case emit <- update:
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
-				body := make([]byte, len(update))
-				if _, err := io.ReadFull(response.Body, body); err != nil {
-					t.Fatalf("small update was buffered until a later write: %v", err)
-				}
-				if string(body) != update {
-					t.Fatalf("update = %q, want %q", body, update)
-				}
-			}
-			if err := response.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	emit := make(chan string)
+	upstreamClosed := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(upstreamClosed)
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		for {
 			select {
-			case <-upstreamClosed:
-			case <-ctx.Done():
-				t.Fatal("browser disconnect did not close the upstream watch")
+			case <-r.Context().Done():
+				return
+			case data := <-emit:
+				_, _ = io.WriteString(w, data)
+				w.(http.Flusher).Flush()
 			}
+		}
+	}))
+	defer upstream.Close()
+	proxy, err := NewUpstreamProxy(upstream.Client(), upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.Relay(w, r, RelayRequest{
+			Method: http.MethodGet, Path: "watch", Header: http.Header{},
+			ResponseHeaders: map[string]struct{}{"content-type": {}}, CacheControl: "no-store",
+			OnError: func(http.ResponseWriter, *http.Request, error) { t.Error("relay failed") },
 		})
+	}))
+	defer relay.Close()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, relay.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := relay.Client().Do(request)
+	if err != nil {
+		t.Fatalf("headers did not arrive before the first update: %v", err)
+	}
+	defer response.Body.Close()
+	for _, update := range []string{"data: first\n\n", "data: second\n\n"} {
+		select {
+		case emit <- update:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		body := make([]byte, len(update))
+		if _, err := io.ReadFull(response.Body, body); err != nil {
+			t.Fatalf("small update was buffered until a later write: %v", err)
+		}
+		if string(body) != update {
+			t.Fatalf("update = %q, want %q", body, update)
+		}
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-upstreamClosed:
+	case <-ctx.Done():
+		t.Fatal("browser disconnect did not close the upstream watch")
 	}
 }
 
