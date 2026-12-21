@@ -4,11 +4,12 @@
  * The store over Electric's real `ShapeStream`, against a fake of the sync routes behind `fetch`:
  * what these pin is which requests the store makes and what it keeps of the answers.
  */
-import { connectFetch, RpcStream } from "../../testing/connect_fetch";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { rpcRoute, rpcFetch, RpcStream } from "../../testing/connect_fetch";
 import { act, type JSX, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
-import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { deferred } from "../../../../../util/frontend/testing/deferred";
 import { createThreadSync, threadSync } from "./sync";
@@ -20,7 +21,8 @@ import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
 import type { ThreadWindow } from "../thread_sync";
 import {
-  ReadThreadEntitiesRequestSchema,
+  HistoryService,
+  type WatchSessionSummariesResponse,
   ReadThreadEntitiesResponseSchema,
   ThreadCommandOutcome,
   ThreadCommandSchema,
@@ -36,8 +38,6 @@ import {
 } from "../../../../history_service/api/history/history_service_pb";
 
 type Json = Record<string, unknown>;
-const SESSION_SUMMARIES = "/upstream/history/agentplane.history_service.HistoryService/WatchSessionSummaries";
-const READ_THREAD_ENTITIES = "/upstream/history/agentplane.history_service.HistoryService/ReadThreadEntities";
 
 function key(relation: string, row: Json): string {
   const identity = Object.entries(ELECTRIC_SCHEMAS[relation]!)
@@ -212,49 +212,66 @@ class FakeSync {
   /** Held generated scope reads let tests publish watch changes while one read is in flight. */
   beforeScopeRead: (() => Promise<void>) | null = null;
   readonly scopeBodies: ReadThreadEntitiesRequest[] = [];
+  readonly watchRequests: URL[] = [];
   readonly requests: { thread: string; method: string; path: string; query: URLSearchParams; subset: Subset | null }[] =
     [];
   readonly #live = new Map<string, Connection>();
-  readonly #scopeWatchers = new Set<ReadableStreamDefaultController<unknown>>();
+  readonly #scopeWatchers = new Set<ReadableStreamDefaultController<WatchSessionSummariesResponse>>();
   // Handles Electric has rotated away from, each with the one its 409 names instead.
   readonly #rotated = new Map<string, string>();
   // Each subset answers from further along the log than any stream has read.
   #snapshots = 0;
 
-  fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  readonly #watch = rpcRoute("history", HistoryService.method.watchSessionSummaries, (_, signal) =>
+    this.#scopeWatch(signal)
+  );
+  readonly #read = rpcRoute("history", HistoryService.method.readThreadEntities, async (request) => {
+    this.scopeBodies.push(request);
+    if (
+      request.projectionEpoch !== "" ||
+      request.window.case !== "range" ||
+      request.window.value.startEntityIndex !== 0n ||
+      request.window.value.limit !== 1
+    ) {
+      throw new ConnectError("invalid generated scope request", Code.InvalidArgument);
+    }
+    if (this.loggedOut) throw new ConnectError("test session expired", Code.Unauthenticated);
+    if (this.unreachable) throw new TypeError("Failed to fetch");
+    await this.beforeScopeRead?.();
+    if (!this.folded) throw new ConnectError("Session is not recorded", Code.NotFound);
+    return create(ReadThreadEntitiesResponseSchema, {
+      projectionEpoch: this.epoch,
+      throughCursor: BigInt(this.through),
+    });
+  });
+
+  readonly fetch = rpcFetch(
+    [
+      this.#read,
+      {
+        path: this.#watch.path,
+        handle: (request) => {
+          this.watchRequests.push(new URL(request.url));
+          return this.#watch.handle(request);
+        },
+      },
+    ],
+    this.#electric.bind(this)
+  );
+
+  async #electric(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     const method = init?.method ?? "GET";
     const pathname = url.pathname;
-    if (pathname === SESSION_SUMMARIES) {
-      this.requests.push({ thread: "", method, path: "scope-watch", query: url.searchParams, subset: null });
-      return this.#scopeWatch(init?.signal ?? undefined);
-    }
-    const scopeMatch = pathname.match(/^\/upstream\/history\/v1\/sessions\/([^/]+)\/entities$/);
-    if (pathname === READ_THREAD_ENTITIES || scopeMatch !== null) {
-      if (typeof init?.body !== "string") return Response.json({ message: "missing request body" }, { status: 400 });
-      const request = fromJson(ReadThreadEntitiesRequestSchema, JSON.parse(init.body) as JsonValue);
-      const thread = scopeMatch === null ? request.sessionId : decodeURIComponent(scopeMatch[1]!);
-      this.requests.push({ thread, method, path: "scope", query: url.searchParams, subset: null });
-      this.scopeBodies.push(request);
-      if (
-        method !== "POST" ||
-        request.projectionEpoch !== "" ||
-        request.window.case !== "range" ||
-        request.window.value.startEntityIndex !== 0n ||
-        request.window.value.limit !== 1
-      ) {
-        return Response.json({ message: "invalid generated scope request" }, { status: 400 });
-      }
-      if (this.loggedOut) return Response.json({ detail: "test session expired" }, { status: 401 });
-      if (this.unreachable) throw new TypeError("Failed to fetch");
-      await this.beforeScopeRead?.();
-      return this.folded
-        ? this.scope()
-        : Response.json({ code: 5, message: "Session is not recorded" }, { status: 404 });
-    }
     const subset = typeof init?.body === "string" ? (JSON.parse(init.body) as Subset) : null;
     const [thread, syncPath] = pathname.replace("/threads/", "").split("/sync/");
-    this.requests.push({ thread: decodeURIComponent(thread), method, path: syncPath, query: url.searchParams, subset });
+    this.requests.push({
+      thread: decodeURIComponent(thread),
+      method,
+      path: syncPath,
+      query: url.searchParams,
+      subset,
+    });
     if (this.loggedOut) return Response.json({ detail: "test session expired" }, { status: 401 });
     if (this.unreachable) throw new TypeError("Failed to fetch");
     if (url.searchParams.get("projection_epoch") !== this.epoch) return Response.json({}, { status: 410 });
@@ -313,34 +330,22 @@ class FakeSync {
     return new Response(body, {
       headers: { ...headers(relation, handle, position), "content-type": "text/event-stream" },
     });
-  };
-
-  scope(): Response {
-    return Response.json(
-      toJson(
-        ReadThreadEntitiesResponseSchema,
-        create(ReadThreadEntitiesResponseSchema, {
-          projectionEpoch: this.epoch,
-          throughCursor: BigInt(this.through),
-        })
-      )
-    );
   }
 
   publishScopeChange(): void {
     for (const controller of this.#scopeWatchers) controller.enqueue(this.#scopeFrame());
   }
 
-  #scopeFrame(): Json {
-    return { changed: {} };
+  #scopeFrame(): WatchSessionSummariesResponse {
+    return create(HistoryService.method.watchSessionSummaries.output, { observation: { case: "changed", value: {} } });
   }
 
-  #scopeWatch(signal?: AbortSignal): Response {
-    const body = new ReadableStream<unknown>({
+  #scopeWatch(signal: AbortSignal) {
+    const body = new ReadableStream<WatchSessionSummariesResponse>({
       start: (controller) => {
         this.#scopeWatchers.add(controller);
         controller.enqueue(this.#scopeFrame());
-        signal?.addEventListener(
+        signal.addEventListener(
           "abort",
           () => {
             this.#scopeWatchers.delete(controller);
@@ -440,7 +445,7 @@ class FakeSync {
 
 function stubSync(): FakeSync {
   const sync = new FakeSync();
-  vi.stubGlobal("fetch", connectFetch(sync.fetch));
+  vi.stubGlobal("fetch", sync.fetch);
   return sync;
 }
 
@@ -657,7 +662,9 @@ it("opens one shape on the tail and pages older rows into it", async () => {
     limit: 30,
   });
   // One shape: every request after the first names its handle.
-  expect(new Set(sync.requests.map((request) => request.path))).toEqual(new Set(["scope", "scope-watch", "entities"]));
+  expect(sync.scopeBodies.length).toBeGreaterThan(0);
+  expect(sync.watchRequests.length).toBeGreaterThan(0);
+  expect(new Set(sync.requests.map((request) => request.path))).toEqual(new Set(["entities"]));
   expect(new Set(sync.requests.map((request) => request.query.get("handle")).filter(Boolean))).toEqual(
     new Set(["entities-1"])
   );
@@ -721,7 +728,7 @@ it("asks for no page before the tail after one found the window's epoch gone", a
   const older = container.querySelector("button")!;
 
   await act(async () => older.click());
-  await vi.waitFor(() => expect(sync.requests.filter((request) => request.path === "scope").length).toBeGreaterThan(1));
+  await vi.waitFor(() => expect(sync.scopeBodies.length).toBeGreaterThan(1));
   await vi.waitFor(() => expect(older.getAttribute("aria-busy")).toBe("false"));
   await act(async () => older.click());
   expect(older.getAttribute("aria-busy")).toBe("false");
@@ -734,20 +741,20 @@ it("waits for a summary change when History has not recorded the Session, then o
   sync.folded = false;
   const container = await renderThread(itemsView);
 
-  await vi.waitFor(() => expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(1));
+  await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(1));
   // No window has opened: the view has nothing to show yet.
   expect(container.textContent).toBe("");
 
   sync.folded = true;
   sync.publishScopeChange();
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
-  expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(2);
+  expect(sync.scopeBodies).toHaveLength(2);
   expect(sync.scopeBodies[0]?.projectionEpoch).toBe("");
   const window = sync.scopeBodies[0]?.window;
   if (window?.case !== "range") throw new Error("expected a range window");
   expect(window.value.startEntityIndex).toBe(0n);
   expect(window.value.limit).toBe(1);
-  expect(sync.requests.find((request) => request.path === "scope-watch")?.query.size).toBe(0);
+  expect(sync.watchRequests[0]?.searchParams.size).toBe(0);
 });
 
 it("uses a valid scope despite repeated unrelated summary changes during the read", async () => {
@@ -828,7 +835,7 @@ it("follows a stopped window on from where its log was read, by itself, showing 
   const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const reading = await sync.liveOffset("entities");
-  const scopes = sync.requests.filter((request) => request.path === "scope").length;
+  const scopes = sync.scopeBodies.length;
 
   sync.refusingLive = 1;
   await sync.close("entities");
@@ -838,7 +845,7 @@ it("follows a stopped window on from where its log was read, by itself, showing 
   // The first attempt follows the failure within a second.
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).toBeNull(), { timeout: 2_000 });
   expect(await sync.liveOffset("entities")).toBe(reading);
-  expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(scopes);
+  expect(sync.scopeBodies).toHaveLength(scopes);
   await sync.send("entities", (relation) => [
     change(relation, "update", item(3, "epoch-1", {}, { revisionCursor: "71" })),
     change(relation, "insert", item(4)),
@@ -907,7 +914,7 @@ it("re-reads a retired epoch's scope and swaps windows under the same children",
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(4));
   expect(container.querySelector("input")).toBe(draft);
-  expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(2);
+  expect(sync.scopeBodies).toHaveLength(2);
 });
 
 it("re-reads the scope as soon as the live log retires its epoch", async () => {
@@ -1060,16 +1067,13 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
   const sync = stubSync();
   sync.retire("entities-1", "entities-2");
   let reconnecting = false;
-  vi.stubGlobal(
-    "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "GET") {
-        if (sync.posted("entities").length > 0) reconnecting = true;
-        return waitForAbort(init?.signal);
-      }
-      return sync.fetch(input, init);
-    })
-  );
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET") {
+      if (sync.posted("entities").length > 0) reconnecting = true;
+      return waitForAbort(init?.signal);
+    }
+    return sync.fetch(input, init);
+  });
   const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(reconnecting).toBe(true));
@@ -1080,13 +1084,10 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
 it("cancels an in-flight snapshot when the shape closes", async () => {
   stubSync();
   let started = false;
-  vi.stubGlobal(
-    "fetch",
-    connectFetch((_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "POST") started = true;
-      return waitForAbort(init?.signal);
-    })
-  );
+  vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") started = true;
+    return waitForAbort(init?.signal);
+  });
   const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(started).toBe(true));
@@ -1097,14 +1098,11 @@ it("cancels an in-flight snapshot when the shape closes", async () => {
 it("does not start retirement recovery after a shape closes during a 409", async () => {
   const sync = stubSync();
   sync.retire("entities-1", "entities-2");
-  vi.stubGlobal(
-    "fetch",
-    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const response = await sync.fetch(input, init);
-      if (init?.method === "POST" && response.status === 409) shape.close();
-      return response;
-    })
-  );
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await sync.fetch(input, init);
+    if (init?.method === "POST" && response.status === 409) shape.close();
+    return response;
+  });
   const shape = restoredEntityShape();
   await expect(shape.subset(VIEW_STATE)).rejects.toMatchObject({ name: "AbortError" });
 });
@@ -1116,20 +1114,17 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
   const secondHeld = deferred<void>();
   let started = 0;
   let firstAnswered = false;
-  vi.stubGlobal(
-    "fetch",
-    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
-        const number = ++started;
-        if (number === 2) await secondHeld.promise;
-        const response = await sync.fetch(input, init);
-        if (number === 1) firstAnswered = true;
-        return response;
-      }
-      return sync.fetch(input, init);
-    })
-  );
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
+      const number = ++started;
+      if (number === 2) await secondHeld.promise;
+      const response = await sync.fetch(input, init);
+      if (number === 1) firstAnswered = true;
+      return response;
+    }
+    return sync.fetch(input, init);
+  });
   const shape = restoredEntityShape();
   let failure: unknown = null;
   const first = shape.subset(VIEW_STATE).catch((error: unknown) => {
@@ -1181,19 +1176,16 @@ it("resumes retirement recovery when a tab is hidden during the refresh", async 
   let hidden = false;
   let held = false;
   const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
-  vi.stubGlobal(
-    "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
-        held = true;
-        return waitForAbort(init?.signal);
-      }
-      if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
-        return waitForAbort(init?.signal);
-      return sync.fetch(input, init);
-    })
-  );
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
+      held = true;
+      return waitForAbort(init?.signal);
+    }
+    if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
+      return waitForAbort(init?.signal);
+    return sync.fetch(input, init);
+  });
   const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
@@ -1216,17 +1208,14 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
   let reads = 0;
   const oldHeld = deferred<void>();
   const newHeld = deferred<void>();
-  vi.stubGlobal(
-    "fetch",
-    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
-        await oldHeld.promise;
-        throw new DOMException("aborted", "AbortError");
-      }
-      if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
-      return sync.fetch(input, init);
-    })
-  );
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
+      await oldHeld.promise;
+      throw new DOMException("aborted", "AbortError");
+    }
+    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
+    return sync.fetch(input, init);
+  });
   const shape = restoredEntityShape();
   try {
     await vi.waitFor(() => expect(reads).toBe(1));
@@ -1315,21 +1304,18 @@ it("aborts an in-flight command subset when its thread is left", async () => {
   thread(sync, 40);
   let pending: AbortSignal | undefined;
   let aborted = false;
-  vi.stubGlobal(
-    "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      if (typeof init?.body === "string" && (JSON.parse(init.body) as Subset).where?.includes("entity_id = ANY")) {
-        return new Promise((_, reject) => {
-          pending = init.signal ?? undefined;
-          pending?.addEventListener("abort", () => {
-            aborted = true;
-            reject(pending?.reason);
-          });
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (typeof init?.body === "string" && (JSON.parse(init.body) as Subset).where?.includes("entity_id = ANY")) {
+      return new Promise((_, reject) => {
+        pending = init.signal ?? undefined;
+        pending?.addEventListener("abort", () => {
+          aborted = true;
+          reject(pending?.reason);
         });
-      }
-      return sync.fetch(input, init);
-    })
-  );
+      });
+    }
+    return sync.fetch(input, init);
+  });
   const { unmount } = await mountThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
   await vi.waitFor(() => expect(pending).toBeDefined());
 
@@ -1375,7 +1361,7 @@ it("reads only what changed when the reader comes back to a thread, keeping the 
   expect(itemsShown(container)).toContain("item-11@11");
 
   const asked = since(sync, left, "thread");
-  expect(asked.filter((request) => request.method === "POST" && request.path !== "scope")).toEqual([]);
+  expect(asked.filter((request) => request.method === "POST")).toEqual([]);
   // The log is read on from where the reader left it.
   const [read] = asked.filter((request) => request.path === "entities");
   expect([read.query.get("handle"), read.query.get("offset")]).toEqual(["entities-1", reading]);
@@ -1391,9 +1377,7 @@ it("shows the rows it held at once on coming back to a thread that has not moved
   await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
-  expect(
-    since(sync, left, "thread").filter((request) => request.method === "POST" && request.path !== "scope")
-  ).toEqual([]);
+  expect(since(sync, left, "thread").filter((request) => request.method === "POST")).toEqual([]);
 });
 
 it("opens a new window on coming back to a thread whose epoch changed while the reader was away", async () => {
@@ -1456,9 +1440,7 @@ it("keeps the bodies it held when the reader leaves a thread, and follows their 
     change(relation, "update", item(1, "epoch-1", { textRef: textRef("item-1", 3) })),
   ]);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello there"));
-  expect(
-    since(sync, left, "thread").filter((request) => request.method === "POST" && request.path !== "scope")
-  ).toEqual([]);
+  expect(since(sync, left, "thread").filter((request) => request.method === "POST")).toEqual([]);
 });
 
 it("reads the bodies it held again on coming back when their log was retired meanwhile", async () => {

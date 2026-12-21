@@ -779,6 +779,8 @@ agentplane_vitest_test(
     deps = [
         ":chronological_debug",
         ":thread_evidence",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -786,6 +788,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:event_pb",
         "//util/frontend:deferred_test_utils",
         "//util/frontend:react_test_utils",

@@ -98,6 +98,7 @@ agentplane_vitest_test(
         ":sync",
         ":window",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
