@@ -1670,7 +1670,10 @@ original refusal and budget evidence (`linked_class_pivot_test` and
 regions or lexical effects. When those laws do not apply, compare both
 prefixes through the pair at every machine budget. The thresholds and
 the complete stores must agree. For example, a string append can cross
-a boolean initializer, but not one that copies the string. Recheck
+a boolean initializer, but not one that copies the string. Likewise,
+`reached_fields_test` requires all-outcomes evidence when `FONT.code`
+crosses an independent array allocation and rejects moving `SIZES.length`
+before that allocation. Recheck
 `operations_string_append_fallback_test` in both directions and
 `operations_machine_exchange_axioms_test`.
 
