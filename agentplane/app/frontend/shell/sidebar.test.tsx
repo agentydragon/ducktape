@@ -38,6 +38,10 @@ import {
 
 type ThreadView = ThreadClientModule.ThreadView;
 
+const DISPATCHER = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/";
+const HISTORY = "/upstream/history/agentplane.history_service.HistoryService/";
+const ENVIRONMENTS = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
+
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
@@ -121,7 +125,7 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   }).session;
   if (!updated) throw new Error("Expected Dispatcher Session activity");
   await act(async () => {
-    latestOn(sessionWatches, "/upstream/dispatcher/v1/sessions:watch").send({
+    latestOn(sessionWatches, `${DISPATCHER}WatchSessions`).send({
       session: toJson(SessionSchema, updated),
       resumeToken: "pushed-session",
     });
@@ -164,18 +168,17 @@ async function render(
   onClose: ReturnType<typeof vi.fn>;
   stream: ThreadWatchEnd;
   sandboxStream: { served: ServedWatch[]; pathname: string };
-  noticeUrls: string[];
+  noticeSessionIds: string[];
 }> {
-  const noticeUrls: string[] = [];
+  const noticeSessionIds: string[] = [];
   const threadServed: ServedWatch[] = [];
   sessionWatches = threadServed;
   const served = serveEventStreams(
     (stream) => {
       const { pathname } = stream.url;
-      const match = pathname.match(/^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/);
-      if (match) {
-        noticeUrls.push(stream.url.href);
-        const session = decodeURIComponent(match[1]);
+      if (pathname === `${DISPATCHER}WatchMailboxStatus`) {
+        const session = String(stream.request.sessionId ?? "");
+        noticeSessionIds.push(session);
         const notice = options.notices?.[session];
         stream.send({
           status: notice
@@ -193,7 +196,7 @@ async function render(
         return;
       }
       if (reconnected(served, stream)) return;
-      if (pathname === "/upstream/environments/v1/environments:watch") {
+      if (pathname === `${ENVIRONMENTS}WatchEnvironments`) {
         stream.send({
           snapshot: {
             environments: Object.values(sandboxes).map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)),
@@ -205,9 +208,7 @@ async function render(
       throw new Error(`Unexpected event stream route: ${pathname}`);
     },
     undefined,
-    (path) =>
-      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
-      path === "/upstream/environments/v1/environments:watch"
+    (path) => path === `${DISPATCHER}WatchMailboxStatus` || path === `${ENVIRONMENTS}WatchEnvironments`
   );
   listedThreads = threads;
   const eventFetch = globalThis.fetch;
@@ -224,21 +225,19 @@ async function render(
         if (!reconnected(threadServed, watch)) watch.send({ changed: {}, updatesConnected: true });
         return Promise.resolve(watch.response);
       }
-      if (
-        url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" &&
-        init?.method === "POST"
-      )
+      if (url.pathname === `${ENVIRONMENTS}BatchGetEnvironmentResourceSummaries` && init?.method === "POST")
         return Promise.resolve(Response.json({ items: [] }));
-      if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
+      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
         if (
-          url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
-          url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-          url.pathname === "/upstream/history/v1/session-summaries:watch"
+          url.pathname === `${DISPATCHER}WatchSessions` ||
+          url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
+          url.pathname === `${HISTORY}WatchSessionSummaries`
         ) {
-          const watch = new ServedWatch(String(input), init?.signal ?? undefined);
+          const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
           threadServed.push(watch);
           if (!reconnected(threadServed, watch)) {
-            if (url.pathname === "/upstream/dispatcher/v1/sessions:watch") {
+            if (url.pathname === `${DISPATCHER}WatchSessions`) {
               for (const [index, candidate] of listedThreads.entries()) {
                 if (candidate.session)
                   watch.send({
@@ -247,10 +246,11 @@ async function render(
                   });
               }
               watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-            } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+            } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
               watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
             } else {
-              const ids = url.searchParams.getAll("selected.session_ids");
+              const selected = request.selected as { sessionIds?: string[] } | undefined;
+              const ids = selected?.sessionIds ?? [];
               watch.send({
                 snapshot: {
                   summaries: listedThreads
@@ -280,10 +280,10 @@ async function render(
         })
       );
     }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
+    if (url.pathname === `${DISPATCHER}ArchiveSession` || url.pathname === `${DISPATCHER}UnarchiveSession`) {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/subscriptions$/.test(url.pathname)) {
+    if (url.pathname === `${DISPATCHER}ListSubscriptions`) {
       return Promise.resolve(Response.json({ subscriptions: [] }));
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
@@ -317,8 +317,8 @@ async function render(
       served: threadServed,
       pathname: "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
     },
-    sandboxStream: { served, pathname: "/upstream/environments/v1/environments:watch" },
-    noticeUrls,
+    sandboxStream: { served, pathname: `${ENVIRONMENTS}WatchEnvironments` },
+    noticeSessionIds,
   };
 }
 
@@ -721,16 +721,16 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
       new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
-        .pathname === "/upstream/dispatcher/v1/sessions/t-1:archive"
+        .pathname === `${DISPATCHER}ArchiveSession`
   );
   expect(archiveCall).toBeDefined();
   if (!archiveCall) throw new Error("missing archive request");
-  expect(
-    (archiveCall[0] instanceof Request
+  const archiveRequest =
+    archiveCall[0] instanceof Request
       ? archiveCall[0]
-      : new Request(new URL(String(archiveCall[0]), "http://test"), archiveCall[1])
-    ).method
-  ).toBe("POST");
+      : new Request(new URL(String(archiveCall[0]), "http://test"), archiveCall[1]);
+  expect(archiveRequest.method).toBe("POST");
+  expect(await archiveRequest.json()).toEqual({ sessionId: "t-1" });
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -840,7 +840,7 @@ it.each([
   const archiveCall = fetchMock.mock.calls.find(
     ([input, init]) =>
       new URL((input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).url)
-        .pathname === "/upstream/dispatcher/v1/sessions/t-1:archive"
+        .pathname === `${DISPATCHER}ArchiveSession`
   );
   expect(archiveCall).toBeDefined();
 });
@@ -1063,7 +1063,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     sandboxThread("00000000-0000-4000-8000-000000000003", "Delivery-failed thread", "box"),
     sandboxThread("00000000-0000-4000-8000-000000000004", "Empty-inbox thread", "box"),
   ];
-  const { noticeUrls } = await render(threads, sandboxes, {
+  const { noticeSessionIds } = await render(threads, sandboxes, {
     notices: {
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
@@ -1080,9 +1080,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     },
   });
   await act(async () => {});
-  expect(
-    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-3)!)).sort()
-  ).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
+  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");
     return element === null ? undefined : [element.getAttribute("data-state"), element.textContent];
