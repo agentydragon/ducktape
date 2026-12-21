@@ -34,16 +34,27 @@ private def declaredChunks (tree : AuthoredSpec.Tree) : List String :=
 private def moduleSpec (m : AuthoredSpec.TreeModule) : SelectorCandidates.ModuleSpec :=
   { path := m.path, canonicalPath := some m.canonicalPath, spec := m.contents }
 
-private def modulesFor (tree : AuthoredSpec.Tree) (chunk : String) : Array SelectorCandidates.ModuleSpec :=
-  (tree.modules.toList.filterMap fun m =>
-    if m.chunk == chunk then some (moduleSpec m) else none).toArray
+private def groupModules (modules : List AuthoredSpec.TreeModule) :
+    Std.HashMap String (List SelectorCandidates.ModuleSpec) :=
+  modules.foldr (fun m groups =>
+    groups.insert m.chunk (moduleSpec m :: (groups[m.chunk]?).getD [])) {}
+
+private theorem groupModules_lookup (ms : List AuthoredSpec.TreeModule) (chunk : String) :
+    ((groupModules ms)[chunk]?).getD [] =
+      ms.filterMap (fun m => if m.chunk == chunk then some (moduleSpec m) else none) := by
+  induction ms with
+  | nil => simp [groupModules]
+  | cons m ms ih =>
+    unfold groupModules at *
+    by_cases h : m.chunk = chunk <;>
+      simp [List.foldr_cons, Std.HashMap.getElem?_insert, h, ih]
 
 /-- Couple the original declaration to the result certified from that exact
 input, including the helper expansion and the final residual ownership. -/
 private structure CertifiedChunk (loaded : AuthoredSpec.Tree) (files : GraphInput) where
   file : String
   spec : SelectorCandidates.ChunkProgram
-  modules : spec.modules = modulesFor loaded spec.chunk
+  modules : spec.modules = (((groupModules loaded.modules.toList)[spec.chunk]?).getD []).toArray
   imports : spec.chunkImports = (loaded.config.chunkImports.find? (·.1 == spec.chunk)).map (·.2)
   priority : spec.importOrder = ((loaded.config.importOrder.find? (·.1 == spec.chunk)).map (·.2)).getD #[]
   routing : spec.mode = (Std.HashMap.ofList loaded.config.unassignedMode.toList).getD spec.chunk .inlineInEntry
@@ -63,7 +74,7 @@ private theorem modulesConsumed {files loaded} {sources : List (CertifiedChunk l
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨m, present, rfl⟩)))
   obtain ⟨c, found, chunk⟩ := List.mem_map.mp mem
   refine ⟨c, found, chunk, ?_⟩
-  rw [c.modules, chunk, modulesFor, List.toList_toArray]
+  rw [c.modules, chunk, List.toList_toArray, groupModules_lookup]
   exact List.mem_filterMap.mpr ⟨m, present, by simp⟩
 
 /-- Explain the effective policy and the units assigned without a direct
@@ -283,6 +294,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
   let byFile := files.sourceIndex
+  let byChunk := groupModules tree.modules.toList
   let mut certified : List (CertifiedChunk tree files) := []
   for chunk in sources do
     let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
@@ -290,7 +302,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
     let source := item.file
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
-    let modules := modulesFor tree chunk
+    let modules := ((byChunk[chunk]?).getD []).toArray
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)

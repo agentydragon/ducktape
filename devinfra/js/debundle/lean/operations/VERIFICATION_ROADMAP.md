@@ -482,6 +482,10 @@ Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 Exercise both sides of the strength check with `mixed_seed_pivot_test` and
 `projected_stop_test`; `machine_literal_script_test` checks bounded replay.
 
+Use `operations_selector_candidates_test` for indexed versus exhaustive matching,
+`authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`
+for the remaining intrinsic capture proofs.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,
