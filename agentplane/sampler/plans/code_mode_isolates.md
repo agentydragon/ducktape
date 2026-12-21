@@ -27,6 +27,26 @@ watchdog outside the isolate to terminate stuck execution. Yield time only bound
 the caller waits. The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
 clears the requested heap limit, so setting a protocol field alone won't enforce it.
 
+## Optional isolation between cells
+
+Cells in one Session intentionally share saved values and may access the same workspace
+through authorized tools. Keep each cell's heap, inputs and unread output private from
+other workers, even if a bug gives JavaScript control of its worker process.
+
+One option is a fresh sandboxed process per cell. Give it only its inputs and a private
+channel to a trusted supervisor. Deny direct network access, access to sibling processes
+and shared writable files. Keep credentials and the sampler socket outside the sandbox.
+The supervisor binds the channel to one Session, cell and generation before execution.
+For example, a worker can request `load("build")` but cannot choose which Session supplies
+the value. The sampler still authorizes each tool call. Close the channel and discard the
+process when the cell ends.
+
+Compare startup latency and peak memory against running multiple isolates per process.
+A pool of prestarted, unused processes can hide startup cost at the expense of idle memory.
+Test with two Sessions using the same key and distinct values. Check that a worker cannot
+select the other Session or read its pending output, while cells in the same Session can
+still exchange values through the store.
+
 ## Session store
 
 Start with one PostgreSQL round trip per operation through the sampler. Key JSON values by
