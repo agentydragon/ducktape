@@ -229,7 +229,7 @@ func (h *harness) follow(source githubmodel.Source) subscriptionstore.Subscripti
 	return h.subscription(id)
 }
 
-// deliver is a webhook delivery of the event, as signed HTTP ingress hands it to the fanout.
+// deliver takes an event through receipt and publication before returning.
 func (h *harness) deliver(event string, payload map[string]any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -239,8 +239,13 @@ func (h *harness) deliver(event string, payload map[string]any) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.provider.fanout.Receive(h.t.Context(), ingest, false)
-	return err
+	if created, err := h.provider.fanout.Receive(h.t.Context(), ingest); err != nil || !created {
+		return fmt.Errorf("receive fixture delivery = %t, %v", created, err)
+	}
+	if applied, err := h.provider.fanout.ApplyNextReceipt(h.t.Context()); err != nil || !applied {
+		return fmt.Errorf("apply fixture delivery = %t, %v", applied, err)
+	}
+	return nil
 }
 
 func (h *harness) ingest(event string, payload map[string]any) {

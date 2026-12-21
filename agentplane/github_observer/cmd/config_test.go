@@ -113,7 +113,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if durations.AppPRRepairInterval(app) != 20*time.Minute || app.GetPrApiRequestsPerHour() != 2400 || app.GetPrApiRequestBurst() != 24 {
 		t.Errorf("settings for periodic PR repair = %v", app)
 	}
-	if !c.githubEnabled() || !app.GetAsyncReceipts() || wakeMode(app) != "shadow" || app.GetAppId() != 1234 ||
+	if !c.githubEnabled() || wakeMode(app) != "shadow" || app.GetAppId() != 1234 ||
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", app)
 	}
@@ -266,13 +266,13 @@ func TestGitHubAppDefaults(t *testing.T) {
 	// What each App reader sees, defaults applied.
 	app := load("  app: {app_id: 1234}\n")
 	got := []any{
-		app.GetAppId(), app.GetAsyncReceipts(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
+		app.GetAppId(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
 		app.GetApiVersion(), durations.AppFreshness(app), durations.AppPRRepairInterval(app), app.GetPrApiRequestsPerHour(),
 		app.GetPrApiRequestBurst(), app.GetMaxBodyBytes(), app.GetWebhookConcurrency(), app.GetWebhookQueueSize(),
 		durations.AppWebhookQueueWait(app), durations.AppWebhookTimeout(app),
 	}
 	defaults := []any{
-		int32(1234), false, "app", "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
+		int32(1234), "app", "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
 		int32(3600), int32(32), int32(1048576), int32(8), int32(0), 250 * time.Millisecond, 10 * time.Second,
 	}
 	if !slices.Equal(got, defaults) {

@@ -598,13 +598,13 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 	started := now().Add(-time.Minute)
 	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
 	running.StartedAt = &started
-	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running), true); !ok || err != nil {
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running)); !ok || err != nil {
 		t.Fatalf("receive: %v %v", ok, err)
 	}
 	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 	completed.StartedAt, completed.CompletedAt = &started, utc(now())
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{completed})
-	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+	if ok, err := g.coordinator.ApplyNextReceipt(ctx); !ok || err != nil {
 		t.Fatalf("apply: %v %v", ok, err)
 	}
 	var current string
@@ -614,10 +614,10 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 	if current != "completed" {
 		t.Errorf("older queued webhook changed current state of the same attempt from completed to %s", current)
 	}
-	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed), true); !ok || err != nil {
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed)); !ok || err != nil {
 		t.Fatalf("receive completion: %v %v", ok, err)
 	}
-	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+	if ok, err := g.coordinator.ApplyNextReceipt(ctx); !ok || err != nil {
 		t.Fatalf("apply completion: %v %v", ok, err)
 	}
 	g.reconcileAll(t, sub)
@@ -636,7 +636,7 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 	})
 	queue := func(run githubmodel.CheckRun) {
 		t.Helper()
-		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run), true); err != nil || !ok {
+		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run)); err != nil || !ok {
 			t.Fatalf("queue = %v, %v", ok, err)
 		}
 	}
@@ -653,7 +653,7 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+		if ok, err := g.coordinator.ApplyNextReceipt(ctx); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 	}

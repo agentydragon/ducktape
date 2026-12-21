@@ -63,45 +63,34 @@ type Projection struct {
 // transaction needing both locks must take the shared GitHub state lock first.
 const receiptLock = 0x4748524350
 
-// ReceiveTx returns whether a new receipt was stored and whether it needs a worker.
-// During rollout an inline writer joins an existing queue rather than overtaking it.
-func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool) (bool, bool, error) {
+// ReceiveTx stores a receipt and its work together and reports whether the receipt is new.
+func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, error) {
 	if len(ingest.Fact) == 0 {
 		fact, err := facts.Project(ingest.Event, ingest.Payload)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 		ingest.Fact = fact
 	}
 	if !json.Valid(ingest.Fact) {
-		return false, false, errors.New("GitHub delivery fact is not valid JSON")
+		return false, errors.New("GitHub delivery fact is not valid JSON")
 	}
 	fence := facts.IsInstallationEvent(ingest.Event)
-	if !async || fence {
+	if fence {
 		if err := Lock(ctx, tx); err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
-		return false, false, err
+		return false, err
 	}
-	if !async {
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
-			return false, false, err
-		}
+	// Reject invalid SQL keys before reserving the delivery ID. Check names are stored as bytes.
+	if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
+		return false, errors.New("GitHub delivery head SHA contains NUL")
 	}
-	var projection *string
-	if async {
-		// The queue must still reject invalid SQL keys before reserving
-		// the delivery ID. Check names, however, are stored as bytes.
-		if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
-			return false, false, errors.New("GitHub delivery head SHA contains NUL")
-		}
-		data, err := json.Marshal(ingest.Projection)
-		if err != nil {
-			return false, false, err
-		}
-		projection = new(string(data))
+	projection, err := json.Marshal(ingest.Projection)
+	if err != nil {
+		return false, err
 	}
 	var repositoryID *int64
 	if ingest.Repository != nil {
@@ -115,46 +104,40 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
-	var position int64
-	var receivedAt time.Time
 	var priorDigest []byte
-	err := tx.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		WITH prior AS (
-			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
+			SELECT digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
 		), inserted AS (
 			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json)
 			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::json
 			WHERE NOT EXISTS (SELECT FROM prior)
-			RETURNING position, received_at
+			RETURNING position
 		), queued AS (
 			INSERT INTO github_delivery_work (delivery_position, projection)
-			SELECT position, $10::text::json
-			FROM inserted WHERE $10::text IS NOT NULL
+			SELECT position, $10::json FROM inserted
 		)
-		SELECT position, received_at, digest FROM prior
+		SELECT digest FROM prior
 		UNION ALL
-		SELECT position, received_at, NULL FROM inserted`,
+		SELECT NULL FROM inserted`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
-		ingest.Digest, rawPayload, string(ingest.Fact), projection).Scan(&position, &receivedAt, &priorDigest)
+		ingest.Digest, rawPayload, string(ingest.Fact), string(projection)).Scan(&priorDigest)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if priorDigest != nil {
 		if !bytes.Equal(priorDigest, ingest.Digest) {
-			return false, false, ErrDeliveryReused
+			return false, ErrDeliveryReused
 		}
-		return false, false, nil
+		return false, nil
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
 		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
-	if async {
-		return true, true, nil
-	}
-	return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	return true, nil
 }
 
 // QueuedReceipt carries the original receipt timestamp through the publication transaction.
