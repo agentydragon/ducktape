@@ -200,6 +200,18 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
   }),
 ];
 
+export const sandboxNamed = (name: string): EnvironmentDescriptor | undefined =>
+  SANDBOXES.find((sandbox) => sandbox.name === name);
+
+export const sandboxByUid = (uid: string): EnvironmentDescriptor | undefined =>
+  SANDBOXES.find((sandbox) => sandbox.uid === uid);
+
+export function requiredSandbox(name: string): EnvironmentDescriptor {
+  const sandbox = sandboxNamed(name);
+  if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+  return sandbox;
+}
+
 /** One Sandbox suspended because its runner was idle, and one because a requester suspended it. */
 export function addSuspendedSandboxes(): void {
   SANDBOXES.push(
@@ -249,8 +261,7 @@ export function addProvisioningSandbox(): void {
   );
 }
 export function visualNativeSpec(harness: Harness, sandboxName: string): SessionSpec {
-  const target = SANDBOXES.find((candidate) => candidate.name === sandboxName);
-  if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
+  const target = requiredSandbox(sandboxName);
   return create(SessionSpecSchema, {
     placement: {
       kind: {

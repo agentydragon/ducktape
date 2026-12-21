@@ -4,7 +4,14 @@ import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
 import { timestampAgo } from "./clock";
-import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
+import {
+  SANDBOXES,
+  addProvisioningSandbox,
+  addSuspendedSandboxes,
+  requiredSandbox,
+  sandboxByUid,
+  visualNativeSpec,
+} from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
@@ -25,7 +32,7 @@ import {
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
 import { electricRoutes } from "./electric_fixtures";
-import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
   commandProgressRows,
@@ -593,14 +600,14 @@ registerRoutes(
       : fail(Code.NotFound, "Action request not found");
   }),
   rpcRoute(EnvironmentService.method.getEnvironmentResources, (input) => {
-    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    const sandbox = sandboxByUid(input.environmentUid);
     return sandbox ? visualResources(sandbox) : undefined;
   }),
   rpcRoute(EnvironmentService.method.batchGetEnvironmentResourceSummaries, (input) => {
     const { environmentUids } = input;
     return create(BatchGetEnvironmentResourceSummariesResponseSchema, {
       items: environmentUids.map((uid) => {
-        const sandbox = SANDBOXES.find((item) => item.uid === uid);
+        const sandbox = sandboxByUid(uid);
         if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
         const resources = visualResources(sandbox);
         return {
@@ -612,7 +619,7 @@ registerRoutes(
     });
   }),
   rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (input) =>
-    runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === input.environmentUid)!.uid, {
+    runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
       environmentRuntimeBootId: "visual-runner-boot-01",
       lifecycle: acknowledgedQuiescingLifecycleFixture({
         generation: 3n,
@@ -677,7 +684,7 @@ registerRoutes(
   }),
   ...electricRoutes(threadState, flags),
   rpcRoute(AppService.method.getThreadMetadata, (input) => {
-    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.threadId);
+    const thread = threadById(input.threadId);
     return thread === undefined ? fail(Code.NotFound, "thread not found") : threadState.mapThread(thread).metadata;
   }),
   rpcRoute(AppService.method.listThreadMetadata, (request) => {
@@ -691,7 +698,7 @@ registerRoutes(
     });
   }),
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
-    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === input.sessionId);
+    const thread = threadById(input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
     return create(SessionSummarySchema, threadState.mapThread(thread).summary);
   }),
@@ -702,14 +709,14 @@ registerRoutes(
   ...dispatcherInventoryRoutes(threadState, flags),
   // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
   rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
-    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
     return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
   }),
   rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
-    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
     if (sandbox.observedState?.stopStage !== "Stopped")
       return fail(Code.FailedPrecondition, "spec.identity changes only while nothing runs");
@@ -780,7 +787,7 @@ registerRoutes(
   ],
   rpcRoute(EnvironmentService.method.watchEnvironment, (input, signal) => {
     const frames = () => {
-      const environment = SANDBOXES.find((item) => item.uid === input.environmentUid);
+      const environment = sandboxByUid(input.environmentUid);
       return environment ? [{ environment }] : [];
     };
     return liveRpcWatch(
@@ -815,7 +822,7 @@ registerRoutes(
     );
   }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
-    const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
+    const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.Aborted, "Sandbox changed");
     // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
     return {};
@@ -976,8 +983,7 @@ const visualHarness = {
   setSandboxPreset,
   bindSandboxIdentity,
   setThreadArchived(threadId: string, archived: boolean): void {
-    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
-    if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
+    const thread = requiredThread(threadId);
     thread.metadata.archived = archived;
     publishStreams(SessionDispatcher.method.watchSessions);
   },
@@ -985,8 +991,7 @@ const visualHarness = {
   setRequiredEnvironment,
   setRetainedMailbox,
   nameThread(threadId: string, name: string): void {
-    const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
-    if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
+    const thread = requiredThread(threadId);
     thread.metadata.name = name;
     publishStreams(AppService.method.watchThreadMetadata);
   },
@@ -1008,8 +1013,7 @@ const visualHarness = {
     );
   },
   mountSandboxStatusTrigger(name: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
-    if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+    const sandbox = requiredSandbox(name);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
         <SandboxStatusTrigger sandbox={sandbox} />
@@ -1017,8 +1021,7 @@ const visualHarness = {
     );
   },
   mountSandboxStatus(name: string, width: number): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
-    if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+    const sandbox = requiredSandbox(name);
     mount(
       <div style={{ width, marginInline: "auto" }}>
         <StatusView
@@ -1036,8 +1039,7 @@ const visualHarness = {
     );
   },
   mountNotificationStatus(threadId: string, deleted: boolean): void {
-    const sandbox = THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId)?.summary
-      .environmentName;
+    const sandbox = threadById(threadId)?.summary.environmentName;
     if (sandbox === undefined) throw new Error(`Missing Sandbox for Thread ${threadId}`);
     mount(
       <NotificationStatus
