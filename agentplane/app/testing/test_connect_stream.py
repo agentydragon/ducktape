@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from collections.abc import Mapping
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
 
 
-def _frame(message: dict[str, object], flags: int = 0) -> bytes:
+def _frame(message: Mapping[str, object], flags: int = 0) -> bytes:
     payload = json.dumps(message, separators=(",", ":")).encode()
     return bytes([flags]) + struct.pack(">I", len(payload)) + payload
 
