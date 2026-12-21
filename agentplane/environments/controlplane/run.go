@@ -207,7 +207,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
-		WithWriter: (&writerGate{reader: mgr.GetAPIReader(), writer: mgr.GetClient(), namespace: s.GetNamespace(), locks: locks, leader: checkLeader}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
+		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, leader: checkLeader}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         suspender,

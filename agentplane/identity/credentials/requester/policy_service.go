@@ -59,7 +59,7 @@ func (r *policyServiceRequester) Inspect(ctx context.Context, owner Owner) (*Sna
 		return nil, errors.New("PolicyService returned a registration without its UID")
 	}
 	return &Snapshot{
-		UID: types.UID(response.GetRecordUid()), CredentialID: response.GetCredentialId(),
+		ResourceVersion: response.GetResourceVersion(), UID: types.UID(response.GetRecordUid()), CredentialID: response.GetCredentialId(),
 		Subject:         Identity{Name: response.GetSubject().GetName(), UID: types.UID(response.GetSubject().GetUid())},
 		RequestedPodUID: types.UID(response.GetRequestedPodUid()), Deleting: response.GetDeleting(),
 	}, nil
@@ -71,7 +71,7 @@ func (r *policyServiceRequester) Ensure(ctx context.Context, request Request) (C
 	}
 	msg := &policypb.EnsureWorkloadRegistrationRequest{
 		Owner: policyOwner(request.Owner), ExpectedRecordUid: string(request.Owner.ExpectedUID),
-		ExpectedCredentialId: request.ExpectedCredentialID,
+		ExpectedCredentialId: request.ExpectedCredentialID, ExpectedResourceVersion: request.Owner.ExpectedVersion, RequireAbsent: request.RequireAbsent,
 	}
 	msg.Owner.Subject = &identitypb.Identity{Name: request.Subject.Name, Uid: string(request.Subject.UID)}
 	switch binding := request.Binding.(type) {
@@ -121,7 +121,8 @@ func (r *policyServiceRequester) Revoke(ctx context.Context, owner Owner) error 
 		return errors.New("Pod-bound revocation is only supported for Action boxes")
 	}
 	_, err := r.policy.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{
-		Owner: policyOwner(owner), RecordUid: string(owner.ExpectedUID),
+		ExpectedResourceVersion: owner.ExpectedVersion,
+		Owner:                   policyOwner(owner), RecordUid: string(owner.ExpectedUID),
 	})
 	return err
 }

@@ -5699,7 +5699,6 @@ lean_library(
         ":operations_machine_live_bindings",
         ":operations_machine_prefix",
         ":operations_machine_private_reset",
-        ":operations_machine_region_exchange",
     ],
 )
 
@@ -5734,15 +5733,15 @@ lean_library(
 
 lean_proof_test(
     name = "machine_region_exchange_axioms_test",
-    modules = ["Operations.Machine.RegionExchange"],
+    modules = ["Operations.Machine.LiveBindings"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterPrefix",
-        "EsmSplit.Approaches.Operations.MachineRegionExchange.afterSeed",
-        "EsmSplit.Approaches.Operations.MachineRegionExchange.step?",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.regionAt?",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.Facts.afterPrefix",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.linkedStep?",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.commute",
         "EsmSplit.Approaches.Operations.MachineRegionExchange.literalArray",
     ],
-    deps = [":operations_machine_region_exchange"],
+    deps = [":operations_machine_live_bindings"],
 )
 
 lean_library(
