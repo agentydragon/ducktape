@@ -18,12 +18,9 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Each step proves its exact exhaustion threshold and post-state in
 the state produced by the previous step, regardless of syntax. -/
 def row? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachineDeclaration.scalar? s u <|> MachineDeclaration.varLiteral? s u <|>
-    MachineDeclaration.function? s u <|> MachineStringAppendPlacement.retained? s u <|>
-    ArithmeticPlacement.row? s u <|>
-    DenseDecision.plainRow? s u <|> ForwardedClosure.step? s u <|>
-    MachineObject.check? s u <|> MachineDeclaration.literalObject? s u <|>
-    MachinePrefix.computed? s u <|> MachinePrefix.constantCall? s u <|> CallRow.check? s u
+  MachinePrefix.sharedRow? s u <|> MachineStringAppendPlacement.retained? s u <|>
+    ArithmeticPlacement.row? s u <|> DenseDecision.plainRow? s u <|>
+    ForwardedClosure.step? s u <|> CallRow.check? s u
 
 /-- A descriptor read contributes exactly the derived value, cost and
 destination. No fact about a neighboring declaration is required. -/
