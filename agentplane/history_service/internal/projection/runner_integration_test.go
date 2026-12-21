@@ -315,7 +315,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	// A database failure while retaining the diagnostic must remain retryable, even
 	// though the original decode failure is permanent.
 	if _, err := f.db.Exec(`ALTER TABLE thread_entity ADD CONSTRAINT test_reject_failure
-		CHECK (state #>> '{operational,status}' IS DISTINCT FROM 'THREAD_FEED_STATUS_FAILED') NOT VALID`); err != nil {
+		CHECK (entity_kind <> 'view_state' OR thread_id <> '` + failed.String() + `') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

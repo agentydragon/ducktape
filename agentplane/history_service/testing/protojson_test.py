@@ -1,13 +1,13 @@
-"""The indexed row and its variant ``state`` column compose to canonical ProtoJSON."""
+"""The indexed row and its variant ``state`` column compose to a typed message."""
 
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import (
     thread_entity_from_record,
-    thread_entity_state_json,
+    thread_entity_state_bytes,
     thread_entity_variant,
 )
 from agentplane.proto import command_pb2
@@ -58,7 +58,7 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
         "entity_index": str(_UINT64_MAX),
         "cursor": str(_UINT64_MAX - 1),
         "revision_cursor": str(_UINT64_MAX - 2),
-        "state": state,
+        "state": ParseDict(state, getattr(history_service_pb2.ThreadEntity(), variant)).SerializeToString(),
     }
 
     entity = thread_entity_from_record(record)
@@ -69,10 +69,10 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
     assert entity.cursor == _UINT64_MAX - 1
     assert entity.revision_cursor == _UINT64_MAX - 2
     assert MessageToDict(thread_entity_variant(entity)) == state
-    assert thread_entity_state_json(entity) == state
+    assert thread_entity_state_bytes(entity) == record["state"]
 
 
-def test_stored_protojson_may_be_a_json_string() -> None:
+def test_electric_bytea() -> None:
     record = {
         "thread_id": "session",
         "projection_epoch": "epoch",
@@ -81,7 +81,12 @@ def test_stored_protojson_may_be_a_json_string() -> None:
         "entity_index": "0",
         "cursor": "1",
         "revision_cursor": "1",
-        "state": '{"operation":"OPERATION_INTERRUPT_TURN","outcome":"THREAD_COMMAND_OUTCOME_PENDING"}',
+        "state": "\\x"
+        + history_service_pb2.ThreadCommand(
+            operation=command_pb2.OPERATION_INTERRUPT_TURN, outcome=history_service_pb2.THREAD_COMMAND_OUTCOME_PENDING
+        )
+        .SerializeToString()
+        .hex(),
     }
 
     entity = thread_entity_from_record(record)

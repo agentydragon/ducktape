@@ -143,6 +143,9 @@ async def test_one_thread_shape_serves_a_moving_window(
             # Opening on the tail: the newest positions, however many kinds occupy them.
             tail, _ = await _subset(client, entities, handle, start, {"order_by": "entity_index DESC", "limit": 6})
             assert sorted((int(row["entity_index"]) for row in tail), reverse=True) == indexes[:6]
+            for row in tail:
+                entity = thread_entity_from_record(row)
+                assert entity.WhichOneof("entity") == row["entity_kind"]
 
             # An edit to a row the reader does not hold yet, committed before it scrolls there.
             await thread.record(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="item-01", text=" edited")))

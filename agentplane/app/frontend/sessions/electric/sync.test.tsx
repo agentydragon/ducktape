@@ -9,7 +9,7 @@ import { rpcRoute, rpcFetch, RpcStream } from "../../testing/connect_fetch";
 import { act, type JSX, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
-import { create, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { deferred } from "../../../../../util/frontend/testing/deferred";
 import { createThreadSync, threadSync } from "./sync";
@@ -91,7 +91,7 @@ function entityRow(
     cursor,
     revision_cursor: revisionCursor,
     pending: String(pending),
-    state: JSON.stringify(state),
+    state: "\\x" + Array.from(state, (b) => b.toString(16).padStart(2, "0")).join(""),
   };
 }
 
@@ -953,9 +953,9 @@ it("reloads as many rows as it held when Electric retires the shape's log, dropp
 it("accepts a saved page with a separate command beyond its upper boundary", () => {
   const sync = stubSync();
   const scope = create(ReadThreadEntitiesResponseSchema, { projectionEpoch: sync.epoch, throughCursor: 0n });
-  const row = (index: number, command = false): [string, JsonValue] => [
+  const row = (index: number, command = false): [string, Uint8Array] => [
     `row-${index}`,
-    toJson(
+    toBinary(
       ThreadEntitySchema,
       create(ThreadEntitySchema, {
         entityIndex: BigInt(index),

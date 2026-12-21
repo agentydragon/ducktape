@@ -1,4 +1,4 @@
-import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { EventSchema, ItemKind, RecoveryDisposition, TurnStatus, type Event } from "../../../proto/event_pb";
 import { Operation } from "../../../proto/command_pb";
 import {
@@ -793,8 +793,8 @@ export function recoveryRows(threadId: string, kind: "messages" | "tools" | "qui
           ),
         ];
   if (kind === "tools") {
-    const state = fromJson(ThreadItemSchema, rows[0].state as JsonValue);
-    rows[0].state = toJson(
+    const state = fromBinary(ThreadItemSchema, rows[0].state as Uint8Array);
+    rows[0].state = toBinary(
       ThreadItemSchema,
       create(ThreadItemSchema, {
         ...state,
