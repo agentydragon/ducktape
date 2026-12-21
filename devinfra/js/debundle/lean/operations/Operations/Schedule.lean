@@ -111,19 +111,6 @@ private def observedExchange? {p q} (work : MachineFamily.Prepared p q) (ps : Li
     | _, _ => none
   | _ => none
 
-def scriptObservation? {ps : List HostPromise} {p q : Program}
-    (level : Strength) (pair : CheckedProbePair p q) (plan : ExchangePlan ps p q) :
-    Option (PLift (Machine.Suspending.Equivalent level (HostPromise.Worlds ps) p q)) := do
-  let .script _ steps := plan | none
-  match h : level with
-  | .allOutcomes => none
-  | .endings =>
-    let ⟨checked⟩ ← PrivateThrow.entry? pair steps.materialize
-    return ⟨by rw [h]; exact (checked.endings ps).2⟩
-  | .upToStop =>
-    let ⟨same⟩ ← stoppedPreview? pair ps (Thunk.mk fun _ => steps.materialize)
-    return ⟨by rw [h]; exact same⟩
-
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
   exports : SameExports a b
@@ -515,9 +502,10 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       if let some ⟨same⟩ := HostRotation.batch? work.get promises incoming then
         return .exchanged allowed (.ordinary ⟨.upToStop,exports,.observation same⟩)
           (some firstFailure) (.script work.get (.generated plan))
-      if let some checked := scriptObservation? .endings pair route then
-        return .exchanged allowed (.ordinary ⟨.endings,exports,.observation checked.down⟩)
-          (some firstFailure) route
+      if let .script _ steps := route then
+        if let some ⟨checked⟩ := PrivateThrow.entry? pair steps.materialize then
+          return .exchanged allowed (.ordinary ⟨.endings,exports,.observation (checked.endings promises).2⟩)
+            (some firstFailure) route
     if !exportsMatchFrom pair.before pair.after then
       if let .ok a := EntryExports.resolve source.entry pair.before.linked then
         if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
