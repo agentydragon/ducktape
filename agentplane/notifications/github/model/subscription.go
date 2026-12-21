@@ -21,10 +21,13 @@ type Source struct {
 type Subject interface{ isSubject() }
 
 type (
-	PullRequestSubject struct{ Number int64 }
-	IssueSubject       struct{ Number int64 }
-	BranchSubject      struct{ Name string }
-	CommitSubject      struct{ SHA string }
+	PullRequestSubject struct {
+		Number         int64
+		PollAfterMerge bool
+	}
+	IssueSubject  struct{ Number int64 }
+	BranchSubject struct{ Name string }
+	CommitSubject struct{ SHA string }
 )
 
 func (PullRequestSubject) isSubject() {}

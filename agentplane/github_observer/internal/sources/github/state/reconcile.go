@@ -25,8 +25,8 @@ type SubjectState struct {
 	RetryAt *time.Time
 	// RetryAfterFailure says RetryAt retries a failed refresh rather than waiting for mergeability.
 	RetryAfterFailure bool
-	// Closed is true when the subject is a pull request last seen merged or closed.
-	Closed bool
+	// PullRequestState is empty until a pull request has been observed.
+	PullRequestState githubmodel.PullRequestState
 }
 
 // Subject reads the refresh state of the subject.
@@ -56,7 +56,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
 	}
-	state.Closed = err == nil && prState != githubmodel.PullRequestOpen
+	state.PullRequestState = prState
 	return state, nil
 }
 

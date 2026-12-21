@@ -116,7 +116,12 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
 	// The subject refresh above has read the PR's state, so a reopen is seen before these deadlines are set.
-	prDelay := p.prRepairDelay(subject, state.Closed)
+	prDelay := p.prRepairDelay(subject, state.PullRequestState == githubmodel.PullRequestClosed || state.PullRequestState == githubmodel.PullRequestMerged)
+	if pr, ok := source.Subject.(githubmodel.PullRequestSubject); ok && state.PullRequestState == githubmodel.PullRequestMerged && !pr.PollAfterMerge {
+		// Zero disables only recurring deadlines. Finish this pass, including
+		// the final observations, and preserve explicit retries and webhooks.
+		prDelay = 0
+	}
 	subjectRetry := deadline{at: state.RetryAt, reason: subscriptionstore.DueMergeabilityRecheck}
 	if state.RetryAfterFailure {
 		subjectRetry.reason = subscriptionstore.DueFailureRetry

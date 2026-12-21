@@ -12,7 +12,7 @@ func EncodeSubscriptionSource(source model.Source) (*storagepb.GitHubSource, err
 	github := &storagepb.GitHubSource{Repository: source.Repository}
 	switch subject := source.Subject.(type) {
 	case model.PullRequestSubject:
-		github.Subject = &storagepb.GitHubSource_PullRequest{PullRequest: &storagepb.PullRequest{Number: subject.Number}}
+		github.Subject = &storagepb.GitHubSource_PullRequest{PullRequest: &storagepb.PullRequest{Number: subject.Number, PollAfterMerge: subject.PollAfterMerge}}
 	case model.IssueSubject:
 		github.Subject = &storagepb.GitHubSource_Issue{Issue: &storagepb.Issue{Number: subject.Number}}
 	case model.BranchSubject:
@@ -39,7 +39,7 @@ func DecodeSubscriptionSource(stored *storagepb.GitHubSource) (model.Source, err
 		if subject.PullRequest == nil {
 			return model.Source{}, fmt.Errorf("pull request subject is required")
 		}
-		github.Subject = model.PullRequestSubject{Number: subject.PullRequest.GetNumber()}
+		github.Subject = model.PullRequestSubject{Number: subject.PullRequest.GetNumber(), PollAfterMerge: subject.PullRequest.GetPollAfterMerge()}
 	case *storagepb.GitHubSource_Issue:
 		if subject.Issue == nil {
 			return model.Source{}, fmt.Errorf("issue subject is required")
