@@ -21,8 +21,8 @@ message Load {
 
 message Store {
   string key = 1;
-  // A complete JSON value, including literal null. Preserve escaped strings.
-  bytes value_json = 2;
+  // Opaque to the sampler. Load must return these exact bytes.
+  bytes value = 2;
 }
 
 message InvokeTool {
@@ -35,16 +35,16 @@ message Notify {
   string text = 1;
 }
 
-// A replay returns the recorded result for this cell and call ID. A missing
-// key is distinct from JSON null, and an uncertain effect from a rejection.
+// A replay returns the recorded result for this cell and call ID.
 message Reply {
   uint64 call_id = 1;
   oneof result {
-    bytes value_json = 2; // Load or InvokeTool.
+    bytes tool_result_json = 2; // InvokeTool.
     MissingKey missing_key = 3;
     Committed committed = 4; // Store or Notify.
     string error = 5;
     string outcome_unknown = 6;
+    bytes stored_value = 7; // Load. Empty bytes are distinct from MissingKey.
   }
 }
 
