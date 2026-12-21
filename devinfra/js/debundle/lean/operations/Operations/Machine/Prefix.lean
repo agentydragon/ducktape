@@ -155,10 +155,21 @@ private def branch? (s : State World.probe) :
         exact first.run n w hw d⟩
   | _ => none
 
+/-- Declaration instantiation already installed the function. Evaluating
+the declaration itself does not allocate a second closure. -/
+private def hoisted? (s : State World.probe) :
+    (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+  | (id, .funDecl fn, env) =>
+    some ⟨2, {s with region := 0}, by
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 | _+2 => rfl⟩
+  | _ => none
+
 /-- Exact row laws shared by linked prefixes and whole-order composition.
 These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachineDeclaration.scalar? s u <|>
+  hoisted? s u <|> MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
     MachineObject.check? s u
 

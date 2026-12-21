@@ -4,7 +4,6 @@ public import Operations.Machine.Construction
 public import Operations.Machine.IntrinsicBudget
 public import Operations.Machine.Prefix
 public import Operations.Machine.RegExpDirect
-public import Operations.Machine.RegExpReader
 public import Operations.Machine.Segments
 
 public section
@@ -108,10 +107,18 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     | _ => none
   | _ => none
 
+abbrev Middle := State World.probe → LinkedUnit → State World.probe → Prop
+
+/-- The source call may have to keep its callee outside both crossed regions.
+The target call is checked again with the actual bindings after the move. -/
+abbrev Resolve (ps : List HostPromise) (M : Middle) :=
+  Option Nat → Option Nat → (s : State World.probe) → (u : LinkedUnit) →
+    Option {b : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u // M s u b.next}
+
 /-- A reader preceding the call and a literal moving ahead of it must
 both preserve the callee cell and object. Check the destination at entry,
 then resolve the live closure and parameter allocation at the reached state. -/
-private def resolveFactoryWith? (ps : List HostPromise) (ready : State World.probe) (native : NativeRead ps)
+def resolveFactoryWith? (ps : List HostPromise) (ready : State World.probe) (native : NativeRead ps)
     (readerRegion pivotRegion : Option Nat)
     (s : State World.probe) : (u : LinkedUnit) →
     Option {b : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u // FactoryWrite ps s u b.next}
@@ -123,7 +130,7 @@ private def resolveFactoryWith? (ps : List HostPromise) (ready : State World.pro
       factory? ps s id env x f text data h read ready readerRegion pivotRegion
   | _ => none
 
-def resolveFactory? (ps : List HostPromise) (ready : State World.probe) : Resolve ps (FactoryWrite ps) :=
+@[expose] def resolveFactory? (ps : List HostPromise) (ready : State World.probe) : Resolve ps (FactoryWrite ps) :=
   resolveFactoryWith? ps ready (nativeRead ps)
 
 /-- A source write rules out a factory certificate even if an earlier
@@ -141,77 +148,11 @@ theorem resolveFactory_after_write (ps : List HostPromise) {written : List HostR
   · rw [nativeRead_after_write ps hit]
     rfl
 
-abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
-
-def factoryReader? (ps : List HostPromise) (s : State World.probe)
-    (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    Option (PLift (FactoryReader ps s us vs)) :=
-  readerSwap? ps (FactoryWrite ps) (resolveFactoryWith? ps s) s us vs plan
-
 def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
-  | (id, .funDecl fn, env) =>
-    some ⟨2, {s with region := 0}, by
-      intro fuel w _ d
-      match fuel with
-      | 0 | 1 | _+2 => rfl⟩
   | (id, .decl .var x (.call (.var f) [.str text]), env) =>
     (resolveFactory? ps s none none s (id, .decl .var x (.call (.var f) [.str text]), env)).map fun row => row.val
   | u => (direct? ps s u).map fun row => row.budget
 
-/-- The call precedes the local pivot.
-The pivot must leave both the callee binding and the closure untouched. -/
-structure FactorySwap (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
-  rows : ∃ a b c d l r t, us = [a,b] ∧ vs = [c,d] ∧
-    FactoryWrite ps s a l ∧ Write ps l b false t ∧ Write ps s c false r ∧ FactoryWrite ps r d t
-  machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
-    Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
-
-def factorySwap? (ps : List HostPromise) (s : State World.probe) :
-    (us vs : List LinkedUnit) → Thunk (Option (List Nat)) → Option (PLift (FactorySwap ps s us vs))
-  | [a,b], [c,d], plan => do
-    guard (a.id != b.id && owned s a && owned s b)
-    let native := nativeRead ps
-    let ⟨call, first⟩ ← resolveFactoryWith? ps s native none (some (b.id+1)) s a
-    let lit ← pivot? ps native a call.next b
-    let .isTrue literal := (inferInstance : Decidable (lit.native = false)) | none
-    guard (plan.get == some [0])
-    let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
-    let moved ← pivot? ps native a s c
-    let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
-    let ⟨last, finalCall⟩ ← resolveFactoryWith? ps s native none none moved.budget.next d
-    let left := MachinePrefix.pair call lit.budget
-    let right := MachinePrefix.pair moved.budget last
-    let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
-    return ⟨⟨⟨a,b,c,d,call.next,moved.budget.next,left.next,rfl,rfl,first,
-      literal ▸ lit.write, literal' ▸ moved.write, same.symm ▸ finalCall⟩,
-      fun w hw display n => runs w hw display (n+2)⟩⟩
-  | _, _, _ => none
-
-/-- No pivot, reached reader, candidate schedule or script can turn a
-filtered constructor observation into a factory exchange certificate. -/
-theorem factorySwap_after_write (ps : List HostPromise) {written : List HostRef}
-    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
-    (id : Nat) (x f : Name) (text : JSString) (env : Env)
-    (pivot a b : LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    factorySwap? (HostPromise.withoutReads written ps).1 s
-      [(id, .decl .var x (.call (.var f) [.str text]), env), pivot] [a,b] plan = none := by
-  have missing := fun r pivotRegion t =>
-    resolveFactory_after_write ps hit s t r pivotRegion id x f text env
-  unfold resolveFactory? at missing
-  simp [factorySwap?, missing]
-
-theorem factoryReader_after_write (ps : List HostPromise) {written : List HostRef}
-    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
-    (id : Nat) (x f : Name) (text : JSString) (env : Env)
-    (reader pivot a b c : LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    factoryReader? (HostPromise.withoutReads written ps).1 s
-      [reader, (id, .decl .var x (.call (.var f) [.str text]), env), pivot] [a,b,c] plan = none := by
-  unfold factoryReader?
-  apply readerSwap_missing
-  intro t
-  exact resolveFactory_after_write ps hit s t _ _ id x f text env
-
 end EsmSplit.Approaches.Operations.MachineRegExp
-
 end

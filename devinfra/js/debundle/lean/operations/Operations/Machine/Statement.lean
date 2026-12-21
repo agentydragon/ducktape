@@ -9,7 +9,7 @@ public import Operations.Machine.RegExp
 public import Operations.Machine.StringAppendPlacement
 public import Operations.Machine.LiveBindings
 public import Operations.Machine.Prefix
-public import Operations.Machine.Scope.Check
+public import Operations.Machine.Discard
 
 public section
 
@@ -24,31 +24,27 @@ private def basic? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit
     ArithmeticPlacement.row? s u <|> DenseDecision.record? s u <|>
     ForwardedClosure.step? s u <|> CallRow.check? s u
 
-/-- Lift any normal expression law over a discarded number. The machine
-spends three transitions before the right operand. An await statement
-may suspend at entry, so require its ordinary expression frame. -/
-def sequence {s : State World.probe} {id : Nat} {env : Env} {e : Expr}
-    (k : Float) (enters : MachineScope.enters e = true) (b : MachineDeclaration.Budget s (id, .expr e, env)) :
-    MachineDeclaration.Budget s (id, .expr (.seq (.num k) e), env) :=
+def sequence {s : State World.probe} {id : Nat} {env : Env} {a e : Expr} {v : Val}
+    (hit : a.literalValue? = some v) (enters : MachineScope.enters e = true)
+    (b : MachineDeclaration.Budget s (id, .expr e, env)) :
+    MachineDeclaration.Budget s (id, .expr (.seq a e), env) :=
   ⟨b.threshold+3, b.next, by
     intro fuel w hw d
     match fuel with
     | 0 | 1 | 2 => rfl
     | n+3 =>
-      simp only [Nat.add_lt_add_iff_right]
-      cases n with
-      | zero => exact b.run 0 w hw d
-      | succ n =>
-        have step := b.run (n+1) w hw d
-        simp only [LinkedUnit.env, LinkedUnit.stmt, Machine.execStmt, MachineScope.enterExpr e enters] at step
-        exact step⟩
+      simp only [LinkedUnit.env, LinkedUnit.stmt, Discard.statement hit enters, Nat.add_lt_add_iff_right]
+      exact b.run n w hw d⟩
 
 private def expression? (nativeSpread : Bool) (s : State World.probe) (id : Nat) (env : Env) :
     (e : Expr) → Option (MachineDeclaration.Budget s (id, .expr e, env))
-  | .seq (.num k) e => do
-    if h : MachineScope.enters e then
-      return sequence k h (← expression? nativeSpread s id env e)
-    else none
+  | .seq a e => do
+    match hit : a.literalValue? with
+    | none => none
+    | some _ =>
+      if h : MachineScope.enters e then
+        return sequence hit h (← expression? nativeSpread s id env e)
+      else none
   | e => basic? nativeSpread s (id, .expr e, env)
 
 def row? (nativeSpread : Bool) (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)

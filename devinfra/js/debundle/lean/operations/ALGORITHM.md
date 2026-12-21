@@ -788,6 +788,8 @@ Interval scans consume the same linked rows. Either scan justifies the same
 run equality; if both fail, replay the prescribed adjacent exchanges using
 their own prefix states. Keep the binding conflict for diagnostics.
 
+Hoisted function declarations have an ordinary two-transition row after declaration instantiation. RegExp supplies literal, constructor and factory rows; the oriented exchange certificates live in the test-only `Machine.Test.RegExpExchange` module. `Discard.statement` lifts an ordinary expression over a discarded primitive literal, adding three transitions per comma while retaining the exact outcome and continuation. Entry must be ordinary, since `await` can suspend first.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
