@@ -119,9 +119,8 @@ message Namespaces {
 
 // Kubernetes mode's settings.
 message Kubernetes {
-  // Ignored legacy RBAC settings, accepted until existing ConfigMaps have rolled.
-  repeated string subject_namespaces = 1;
-  string accounts_namespace = 2;
+  reserved 1, 2;
+  reserved subject_namespaces, accounts_namespace;
   // EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, and the
   // owner checks.
   EnvironmentServicePeer environment_service = 3 [(buf.validate.field).required = true];

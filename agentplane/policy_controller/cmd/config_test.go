@@ -19,7 +19,6 @@ func requiredSettings() map[string]any {
 		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s",
 		"rpc": rpcListener(),
 		"kubernetes": map[string]any{
-			"subject_namespaces": []string{"agents", "tools"}, "accounts_namespace": "accounts",
 			"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
 		},
 	}
@@ -74,7 +73,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, k := c.settings, c.settings.GetKubernetes(); s.GetPolicyNamespace() != "policies" || !slices.Equal(k.GetSubjectNamespaces(), []string{"agents", "tools"}) || k.GetAccountsNamespace() != "accounts" ||
+	if s := c.settings; s.GetPolicyNamespace() != "policies" ||
 		s.GetMetricsBindAddress() != ":9090" || s.GetHealthProbeBindAddress() != ":9091" || s.GetRpc().GetListenAddress() != ":9092" {
 		t.Fatalf("settings were not read: %v", s)
 	}
@@ -286,16 +285,6 @@ func TestEachRequiredSettingIsRequired(t *testing.T) {
 	}
 }
 
-func TestKubernetesWithoutLegacyRBACSettings(t *testing.T) {
-	settings := requiredSettings()
-	delete(kubernetesSettings(settings), "subject_namespaces")
-	delete(kubernetesSettings(settings), "accounts_namespace")
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestMissingOrUnreadableFileIsRefused(t *testing.T) {
 	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing.yaml")} {
 		t.Run(path, func(t *testing.T) {
@@ -311,7 +300,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, content := range map[string]string{
 		"empty":              "",
 		"multiple documents": "policy_namespace: policies\n---\npolicy_namespace: other\n",
-		"scalar list":        "policy_namespace: policies\nkubernetes:\n  subject_namespaces: agents,tools\n",
+		"scalar list":        "policy_namespace: policies\nkubernetes:\n  workload_issuance: {namespaces: agents,tools}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, content))
