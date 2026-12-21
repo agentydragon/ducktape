@@ -3,7 +3,7 @@
 import { act, type JSX, type ReactNode } from "react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
   ActionIdentitySchema,
@@ -14,9 +14,11 @@ import {
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
-import { answerApi, mount, request, send, unmountLast } from "./testing/harness";
+import { installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
 
-const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../testing/connect_fetch";
 
 function CurrentPath(): JSX.Element {
   const location = useLocation();
@@ -57,7 +59,7 @@ it("resizes the open Actions area with the keyboard and remembers its height", a
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  await send([request(ActionState.DECISION_PENDING, 1)]);
+  await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
 
   const separator = container.querySelector<HTMLElement>('[role="separator"][aria-label="Resize Actions area"]');
   if (!separator) throw new Error("missing Actions area resize separator");
@@ -82,23 +84,23 @@ it("keeps the Actions section available and suppresses auto-open until the pendi
   const toggle = container.querySelector<HTMLButtonElement>(".agentplane-actions-sidebar-toggle");
   if (!toggle) throw new Error("missing always-visible Actions section");
 
-  await send([]);
+  await sendActionRequests([]);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  await send([first]);
+  await sendActionRequests([first]);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toContain("1");
 
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  await send([first, second]);
+  await sendActionRequests([first, second]);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(container.textContent).toContain("2");
   expect(container.textContent).not.toContain(second.title);
   await act(async () => toggle.click());
   expect(container.textContent).toContain(second.title);
 
-  await send([]);
-  await send([second]);
+  await sendActionRequests([]);
+  await sendActionRequests([second]);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/threads/test-thread");
 });
@@ -122,7 +124,7 @@ it("expands a compact action preview and only offers a decision on the compact c
     arguments: { host: "test-host.example", user: "test-user", command: "systemctl restart backup" },
   };
 
-  await send([pod, ssh]);
+  await sendActionRequests([pod, ssh]);
   const podLabel = [...container.querySelectorAll(".agentplane-actions-sidebar-name")].find((label) =>
     label.textContent?.includes("List pods in namespace test-namespace")
   );
@@ -176,7 +178,7 @@ it.each([
       mode: ExecutionProfileMode.ACTION_SERVICE,
     }),
   };
-  await send([read]);
+  await sendActionRequests([read]);
   expect(container.textContent).toContain(scope);
   expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
   for (const label of ["Approve", "Deny"])
@@ -201,7 +203,7 @@ it("requires full details before deciding on a profiled Action", async () => {
     }),
   };
 
-  await send([profiled]);
+  await sendActionRequests([profiled]);
 
   expect(container.textContent).toContain("Execution profile · action_service. Review full details before deciding.");
   expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
@@ -272,7 +274,7 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
       expands: true,
     },
   ];
-  await send(reads.map(({ request: row }) => row));
+  await sendActionRequests(reads.map(({ request: row }) => row));
   await vi.waitFor(() => expect(container.textContent).toContain("previous run"));
   for (const { request: read, visible, folded = [], expands } of reads) {
     const disclosure = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${read.title}"]`);
@@ -305,7 +307,7 @@ it("leaves the disclosure off a card whose opened version would add nothing", as
     arguments: { name: "test-sandbox", test_extra: "shown on opening" },
     title: "inspect the test sandbox with an unknown argument",
   };
-  await send([read, unparsed]);
+  await sendActionRequests([read, unparsed]);
 
   expect(container.querySelector(`button[aria-label="Expand ${read.title}"]`)).toBeNull();
   expect(container.textContent).toContain("Inspect sandbox test-sandbox");
@@ -337,7 +339,7 @@ it("offers Approve and Deny on a collapsed card of an opted-in Action, including
     arguments: { apiVersion: "v1", kind: "Pod", name: "api-0" },
     title: "inspect pod",
   };
-  await send([read]);
+  await sendActionRequests([read]);
   expect(container.querySelector(`button[aria-expanded="true"][aria-label^="Collapse"]`)).toBeNull();
   expect(container.querySelector(`button[aria-label="Approve ${read.title}"]`)).not.toBeNull();
   expect(container.querySelector(`button[aria-label="Deny ${read.title}"]`)).not.toBeNull();
@@ -363,7 +365,7 @@ it("shows compact decisions for a simple Calendar creation", async () => {
     makeRequest(3, { ...simple, description: "Agenda to review" }),
     makeRequest(4, { ...simple, send_updates: "all" }),
   ];
-  await send(requests);
+  await sendActionRequests(requests);
 
   const cards = container.querySelectorAll(".agentplane-actions-sidebar-request");
   expect(cards[0]?.textContent).toContain("Office closure");
@@ -400,7 +402,7 @@ it("offers draft creation decisions while keeping the full message one expansion
     { ...args, thread_id: "thread-123" },
     { ...args, unknown: true },
   ];
-  await send(
+  await sendActionRequests(
     drafts.map((draft, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
       action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
@@ -443,20 +445,46 @@ const tanaTag = { nodeId: "tag-1", name: "Task" };
 const shoppingAddArgs = { items: [{ shopping_list: 3, product: 21, amount: 2, note: "Plain" }] };
 const tagArgs = { nodeId: "task-1", action: "add", tagIds: ["tag-1"] };
 
-const collapsedDecisionCases: {
+type PreviewMethod =
+  | typeof OperatorActionService.method.getGrocyReferenceSummaries
+  | typeof OperatorActionService.method.getGmailThreadSummaries
+  | typeof OperatorActionService.method.getTanaNodeSummaries;
+type PreviewReply = MessageInitShape<PreviewMethod["output"]>;
+interface Preview {
+  method: PreviewMethod;
+  response: PreviewReply;
+  partial: PreviewReply;
+}
+
+function installPreviews(example: Preview, fixtures: readonly ActionRequest[]) {
+  const sent: string[] = [];
+  let completeLookup!: (data: PreviewReply) => void;
+  const pending = new Promise<PreviewReply>((resolve) => {
+    completeLookup = resolve;
+  });
+  installActionRpc([
+    rpcRoute("actions", example.method, ({ requestId }) => {
+      sent.push(requestId);
+      const index = fixtures.findIndex(({ id }) => id === requestId);
+      if (index === 1) throw new ConnectError("Lookup failed", Code.Unavailable);
+      if (index === 0) return pending;
+      return index === 2 ? example.partial : example.response;
+    }),
+  ]);
+  return { sent, completeLookup };
+}
+
+const collapsedDecisionCases: (Preview & {
   group: string;
   name: string;
-  method: string;
   args: NonNullable<ActionRequest["arguments"]>;
   unsupported?: NonNullable<ActionRequest["arguments"]>;
-  response: unknown;
-  partial: unknown;
   visible: readonly string[];
-}[] = [
+})[] = [
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    method: "GetGrocyReferenceSummaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { item_id: 52, done: true, amount: 3, clear_fields: ["note"] },
     unsupported: { item_id: 52, note: "New", clear_fields: ["note"] },
     response: { references: [shoppingTarget] },
@@ -468,7 +496,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    method: "GetGrocyReferenceSummaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { item_id: 52, note: "" },
     unsupported: { item_id: 52, note: "line one\nline two" },
     response: { references: [shoppingTarget] },
@@ -478,7 +506,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_items_add",
-    method: "GetGrocyReferenceSummaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: shoppingAddArgs,
     unsupported: { items: [...shoppingAddArgs.items, { shopping_list: 3, note: "Check supplies" }] },
     response: {
@@ -493,7 +521,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "check_node",
-    method: "GetTanaNodeSummaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-2", name: "Different node" }] },
@@ -502,7 +530,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "uncheck_node",
-    method: "GetTanaNodeSummaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-1", name: " " }] },
@@ -511,7 +539,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    method: "GetTanaNodeSummaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: tagArgs,
     unsupported: { ...tagArgs, tagIds: ["tag-1", "tag-2"] },
     response: { nodes: [tanaTarget, tanaTag, { nodeId: "tag-2", name: "Milestone" }] },
@@ -521,7 +549,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    method: "GetTanaNodeSummaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { ...tagArgs, action: "remove" },
     response: { nodes: [tanaTarget, tanaTag] },
     partial: { nodes: [tanaTag] },
@@ -552,17 +580,8 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
       arguments: argumentsValue,
     })
   );
-  let completeLookup!: (data: unknown) => void;
-  const pending = new Promise<unknown>((resolve) => {
-    completeLookup = resolve;
-  });
-  answerApi(({ path, body }) => {
-    if (path !== `${OPERATOR_ACTION_SERVICE}${example.method}`) return undefined;
-    const requestId = (body as { requestId?: string }).requestId;
-    const index = fixtures.findIndex(({ id }) => id === requestId);
-    return [pending, Response.json({}, { status: 503 }), example.partial, example.response][index];
-  });
-  await send(fixtures);
+  const { completeLookup } = installPreviews(example, fixtures);
+  await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
   expect(cards).toHaveLength(fixtures.length);
@@ -594,22 +613,19 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
   expect(cards.at(-1)?.textContent).toContain("unknown");
 });
 
-const expandedDecisionCases: {
+const expandedDecisionCases: (Preview & {
   group: string;
   name: string;
-  method: string;
   args: NonNullable<ActionRequest["arguments"]>;
   bulk: NonNullable<ActionRequest["arguments"]>;
   hidden: NonNullable<ActionRequest["arguments"]>;
-  response: unknown;
-  partial: unknown;
   completeText: string[];
   partialText: string;
-}[] = [
+})[] = [
   {
     group: "gmail",
     name: "threads_modify_labels",
-    method: "GetGmailThreadSummaries",
+    method: OperatorActionService.method.getGmailThreadSummaries,
     args: { thread_ids: ["thread-123"], add: ["Reviewed"], remove: ["Needs review"] },
     bulk: { thread_ids: ["thread-123", "thread-456"], add: ["Reviewed"] },
     hidden: { thread_ids: ["thread-123"], add: ["Needs review, Reviewed"] },
@@ -626,7 +642,7 @@ const expandedDecisionCases: {
   {
     group: "grocy_sf",
     name: "products_edit",
-    method: "GetGrocyReferenceSummaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { items: [{ product: 2, name: "Rolled oats", location: 5 }] },
     bulk: {
       items: [
@@ -637,7 +653,7 @@ const expandedDecisionCases: {
     hidden: { items: [{ product: 2, stock_qu: 6 }] },
     response: {
       references: [
-        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: "4", stockUnitId: "7" } },
+        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: 4n, stockUnitId: 7n } },
         { key: "product_edits/3", name: "Brown rice", productEditCurrent: {} },
         { key: "locations/4", name: "Cupboard" },
         { key: "locations/5", name: "Pantry" },
@@ -647,7 +663,7 @@ const expandedDecisionCases: {
     },
     partial: {
       references: [
-        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: "4" } },
+        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: 4n } },
         { key: "locations/4", name: "Cupboard" },
       ],
     },
@@ -662,7 +678,7 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const { args, bulk, hidden, response, partial } = example;
+  const { args, bulk, hidden, response } = example;
   const action = create(ActionIdentitySchema, { group: example.group, name: example.name });
   const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) => ({
     ...request(ActionState.DECISION_PENDING, index + 1),
@@ -677,17 +693,8 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
             : "",
     arguments: argumentsValue,
   }));
-  let completeLookup!: (value: unknown) => void;
-  const pendingLookup = new Promise<unknown>((resolve) => {
-    completeLookup = resolve;
-  });
-  const sent = answerApi(({ path, body }) => {
-    if (path !== `${OPERATOR_ACTION_SERVICE}${example.method}`) return undefined;
-    const requestId = (body as { requestId?: string }).requestId;
-    const fixtureIndex = fixtures.findIndex(({ id }) => id === requestId);
-    return [pendingLookup, Response.json({}, { status: 503 }), partial, response, response][fixtureIndex];
-  });
-  await send(fixtures);
+  const { sent, completeLookup } = installPreviews(example, fixtures);
+  await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
   expect(cards).toHaveLength(fixtures.length);
@@ -719,10 +726,7 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     expect(decision(card)).toBeNull();
   }
   await vi.waitFor(() => {
-    const previewed = sent
-      .filter(({ path }) => path === `${OPERATOR_ACTION_SERVICE}${example.method}`)
-      .map(({ body }) => (body as { requestId?: string }).requestId);
-    expect(new Set(previewed)).toEqual(new Set(fixtures.slice(0, 5).map(({ id }) => id)));
+    expect(new Set(sent)).toEqual(new Set(fixtures.slice(0, 5).map(({ id }) => id)));
   });
   await open(incomplete);
   await vi.waitFor(() => expect(incomplete.textContent).toContain(example.partialText));
@@ -747,13 +751,13 @@ it("shows the first two pending requests in the closed-sidebar strip and the res
   const expansion = (): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>('button[aria-controls="agentplane-actions-attention-content"]');
 
-  await send([]);
+  await sendActionRequests([]);
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
-  await send([first, second]);
+  await sendActionRequests([first, second]);
   expect(shown()).toEqual([first.id, second.id]);
   expect(expansion()).toBeNull();
 
-  await send([first, second, third]);
+  await sendActionRequests([first, second, third]);
   expect(shown()).toEqual([first.id, second.id]);
   const more = expansion();
   if (!more) throw new Error("missing expansion for the hidden pending request");
@@ -763,11 +767,11 @@ it("shows the first two pending requests in the closed-sidebar strip and the res
   expect(shown()).toEqual([first.id, second.id, third.id]);
 
   // Once the queue fits again, a later overflow starts collapsed.
-  await send([first]);
+  await sendActionRequests([first]);
   expect(expansion()).toBeNull();
-  await send([first, second, third]);
+  await sendActionRequests([first, second, third]);
   expect(shown()).toEqual([first.id, second.id]);
-  await send([]);
+  await sendActionRequests([]);
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
 });
 
@@ -779,7 +783,7 @@ it("keeps the strip's expansion across a visit to a details page that decides on
   );
   const pending = [1, 2, 3, 4].map((index) => request(ActionState.DECISION_PENDING, index));
   const decided = pending[2]!;
-  await send(pending);
+  await sendActionRequests(pending);
   const expansion = (): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>('button[aria-controls="agentplane-actions-attention-content"]');
   await act(async () => expansion()?.click());
@@ -789,7 +793,7 @@ it("keeps the strip's expansion across a visit to a details page that decides on
   if (!details) throw new Error("missing details link for the request to decide");
   await act(async () => details.click());
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
-  await send(pending.filter((request) => request.id !== decided.id));
+  await sendActionRequests(pending.filter((request) => request.id !== decided.id));
   const back = container.querySelector<HTMLAnchorElement>('a[href="/threads/test-thread"]');
   if (!back) throw new Error("missing return link");
   await act(async () => back.click());

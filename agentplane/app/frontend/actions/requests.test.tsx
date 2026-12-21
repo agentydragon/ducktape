@@ -3,13 +3,17 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { ConnectError, Code } from "@connectrpc/connect";
 
 import {
   ActionService,
   ActionIdentitySchema,
   ActionRequestSchema,
   ActionState,
+  WatchActionRequestsResponseSchema,
+  Verdict,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timestampText } from "../transport/response_fields";
@@ -18,25 +22,26 @@ import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import {
-  ACTION_REQUEST_WATCH,
-  DECIDE_ACTION_REQUEST_PATH,
   TestRpcStream,
-  answerApi,
   button,
+  installActionRpc,
   mount,
   renderLive,
   reopen,
   request,
-  send,
+  sendActionRequests,
   sshExec,
   unmountLast,
 } from "./testing/harness";
-import { actionRequestUpsertProtoJson, actionRequestsSnapshotProtoJson } from "./testing/proto_fixtures";
 
 describe("ActionRequests", () => {
   it("shows a refused decision's structured error", async () => {
     const failure = { detail: { code: "operator_federation_exchange_failed" } };
-    answerApi(() => Response.json(failure, { status: 502 }));
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.decideActionRequest, () => {
+        throw new ConnectError(JSON.stringify(failure), Code.Unavailable);
+      }),
+    ]);
     const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
     await act(async () => button(container, "Approve").click());
     await vi.waitFor(() => expect(container.textContent).toContain(JSON.stringify(failure)));
@@ -207,37 +212,41 @@ describe("ActionRequests", () => {
     ["Deny", "deny", ActionState.DENIED],
   ] as const)("sends a human %s decision and replaces the pending receipt", async (label, verdict, state) => {
     const pending = request(ActionState.DECISION_PENDING, 1);
-    const sent = answerApi(() => ({ ...pending, state, version: 2n }));
+    const decisions: unknown[] = [];
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+        decisions.push(input);
+        return { actionRequest: { ...pending, state, version: 2n } };
+      }),
+    ]);
     const container = await renderLive(<ActionRequests />, [pending]);
 
     await act(async () => button(container, label).click());
 
-    expect(sent).toMatchObject([
-      {
-        method: "POST",
-        path: DECIDE_ACTION_REQUEST_PATH,
-        body: { requestId: pending.id, verdict: `VERDICT_${verdict.toUpperCase()}`, expectedVersion: "1" },
-      },
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        requestId: pending.id,
+        verdict: verdict === "allow" ? Verdict.ALLOW : Verdict.DENY,
+        expectedVersion: 1n,
+      }),
     ]);
     expect(container.textContent).toContain("Pending (0)");
   });
 
   it("renders server-pushed pending state without requests of its own and closes the stream", async () => {
-    const sent = answerApi(() => undefined);
     const container = await mount(<ActionRequests />);
     expect(container.textContent).toContain("Loading actions");
     expect(container.textContent).not.toContain("No requests are waiting");
     expect(container.textContent).not.toContain("Pending (0)");
-    await send([]);
+    await sendActionRequests([]);
     expect(container.textContent).toContain("No requests are waiting");
     expect(container.textContent).not.toContain("Loading actions");
-    await send([request(ActionState.DECISION_PENDING, 1)]);
+    await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
     expect(container.textContent).toContain("Pending (1)");
-    await send([request(ActionState.DENIED, 1)]);
+    await sendActionRequests([request(ActionState.DENIED, 1)]);
     expect(container.textContent).toContain("Pending (0)");
-    expect(sent).toEqual([]);
-    const stream = TestRpcStream.opened.get(ACTION_REQUEST_WATCH);
-    expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
+    const stream = TestRpcStream.get(ActionService.method.watchActionRequests);
+    expect(stream?.method).toBe(ActionService.method.watchActionRequests);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
@@ -249,10 +258,12 @@ describe("ActionRequests", () => {
       title: "test early request",
     });
     const container = await renderLive(<ActionRequests />, [kept]);
-    const replay = await reopen(ACTION_REQUEST_WATCH);
+    const replay = await reopen(ActionService.method.watchActionRequests);
     await act(async () => {
-      replay.sendFrame(actionRequestsSnapshotProtoJson([kept]));
-      replay.sendFrame(actionRequestUpsertProtoJson(early));
+      replay.sendFrame(
+        create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [kept] } } })
+      );
+      replay.sendFrame(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: early } }));
     });
     await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
     expect(container.textContent).toContain("Pending (1)");

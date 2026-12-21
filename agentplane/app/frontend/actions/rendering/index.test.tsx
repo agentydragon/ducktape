@@ -1,5 +1,7 @@
 /// <reference types="node" />
 // @vitest-environment happy-dom
+import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../../testing/connect_fetch";
 import { env } from "node:process";
 import { describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -11,16 +13,7 @@ import {
   type ActionIdentity,
 } from "../../../../action_service/api/contracts/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
-import {
-  GET_GMAIL_RESOURCE_SUMMARIES_PATH,
-  GET_GROCY_REFERENCE_SUMMARIES_PATH,
-  answerApi,
-  button,
-  mount,
-  SSH_EXEC_ARGUMENTS,
-  sshExec,
-  toolResult,
-} from "../testing/harness";
+import { installActionRpc, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
 import { executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
@@ -443,12 +436,14 @@ describe("Action presentation slots", () => {
     async (name) => {
       const action = identity("gmail", name);
       const requestId = "70000000-0000-4000-8000-000000000007";
-      const path = GET_GMAIL_RESOURCE_SUMMARIES_PATH;
-      const sent = answerApi((request) =>
-        request.path === path && (request.body as { requestId?: string }).requestId === requestId
-          ? Response.json({ labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] })
-          : undefined
-      );
+
+      const sent: string[] = [];
+      installActionRpc([
+        rpcRoute("actions", OperatorActionService.method.getGmailResourceSummaries, (request) => {
+          sent.push(request.requestId);
+          return { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] };
+        }),
+      ]);
       const message = { id: "message-1", labelIds: ["INBOX", "Label_19", "Label_99"] };
       const value = name === "messages_get" ? message : { id: "thread-1", messages: [message] };
       const args = { id: value.id };
@@ -462,27 +457,24 @@ describe("Action presentation slots", () => {
         await vi.waitFor(() => expect(view.textContent).toContain("Inbox, Deployments/Reviewed, Label_99"));
         expect(view.textContent).not.toContain("Label_19");
       }
-      expect(sent.map((request) => [request.method, request.path, request.body])).toEqual([
-        ["POST", path, { requestId }],
-        ["POST", path, { requestId }],
-      ]);
+      expect(sent).toEqual([requestId, requestId]);
     }
   );
 
   it("fetches saved Gmail labels after a cached pending message review becomes a receipt", async () => {
     const action = identity("gmail", "messages_get");
     const requestId = "70000000-0000-4000-8000-000000000007";
-    const path = GET_GMAIL_RESOURCE_SUMMARIES_PATH;
+
     let completed = false;
-    const sent = answerApi((request) =>
-      request.path === path && (request.body as { requestId?: string }).requestId === requestId
-        ? Response.json(
-            completed
-              ? { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] }
-              : { messages: [{ id: "message-1", title: "Deployment approval" }] }
-          )
-        : undefined
-    );
+    const sent: string[] = [];
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.getGmailResourceSummaries, (request) => {
+        sent.push(request.requestId);
+        return completed
+          ? { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] }
+          : { messages: [{ id: "message-1", title: "Deployment approval" }] };
+      }),
+    ]);
     const args = { id: "message-1" };
     const receipt: CallToolResult = {
       content: [],
@@ -504,7 +496,7 @@ describe("Action presentation slots", () => {
     completed = true;
     await act(async () => button(view, "Show receipt").click());
     await vi.waitFor(() => expect(view.textContent).toContain("Deployments/Reviewed"));
-    expect(sent.map((request) => request.path)).toEqual([path, path]);
+    expect(sent).toEqual([requestId, requestId]);
   });
 
   it("shows a Gmail filter's exceptions and forwarding destination before approval", async () => {
@@ -755,12 +747,14 @@ describe("Action presentation slots", () => {
 
   it("resolves pending Grocy targets by saved request and keeps an unresolved ID link", async () => {
     const id = "70000000-0000-4000-8000-000000000007";
-    const path = GET_GROCY_REFERENCE_SUMMARIES_PATH;
-    const sent = answerApi((request) =>
-      request.path === path && (request.body as { requestId?: string }).requestId === id
-        ? Response.json({ references: [{ key: "products/11", name: "Coffee" }] })
-        : undefined
-    );
+
+    const sent: string[] = [];
+    installActionRpc([
+      rpcRoute("actions", OperatorActionService.method.getGrocyReferenceSummaries, (request) => {
+        sent.push(request.requestId);
+        return { references: [{ key: "products/11", name: "Coffee" }] };
+      }),
+    ]);
     const action = identity("grocy_sf", "products_merge");
     const args = { productIdToKeep: 11, productIdToRemove: 22 };
     const receipt = await mount(appActionRendering.renderDetailsArguments(action, args, id));
@@ -775,9 +769,7 @@ describe("Action presentation slots", () => {
       "Product #22"
     );
     expect(view.textContent).not.toContain("Product #11");
-    expect(sent.map((request) => [request.method, request.path, request.body])).toEqual([
-      ["POST", path, { requestId: id }],
-    ]);
+    expect(sent).toEqual([id]);
   });
 
   it.each([
