@@ -2619,7 +2619,7 @@ lean_library(
         ":operations_joint_placement_machine",
         ":operations_machine_capture",
         ":operations_nullary_writer",
-        ":operations_numeric_call",
+        ":operations_single_argument_call",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
@@ -6043,6 +6043,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignReadBudget",
+        "EsmSplit.Approaches.Operations.SharedPrefix.Arguments.single",
         "EsmSplit.Approaches.Operations.SharedPrefix.callBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.Callee.step",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
@@ -11372,9 +11373,9 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_numeric_call",
+    name = "operations_single_argument_call",
     testonly = False,
-    srcs = ["Operations/NumericCall.lean"],
+    srcs = ["Operations/SingleArgumentCall.lean"],
     module_system = True,
     deps = [
         ":operations_machine_projection",
@@ -11386,10 +11387,10 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "numeric_call_axioms_test",
-    modules = ["Operations.NumericCall"],
-    required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.machine"],
-    deps = [":operations_numeric_call"],
+    name = "single_argument_call_axioms_test",
+    modules = ["Operations.SingleArgumentCall"],
+    required_theorems = ["EsmSplit.Approaches.Operations.SingleArgumentCall.Checked.machine"],
+    deps = [":operations_single_argument_call"],
 )
 
 lean_library(
@@ -11552,10 +11553,10 @@ executable_test(
 )
 
 executable_test(
-    name = "numeric_call_test",
-    src = "Operations/Test/NumericCallTest.lean",
+    name = "single_argument_call_test",
+    src = "Operations/Test/SingleArgumentCallTest.lean",
     module_system = True,
-    deps = [":operations_numeric_call"],
+    deps = [":operations_single_argument_call"],
 )
 
 lean_library(

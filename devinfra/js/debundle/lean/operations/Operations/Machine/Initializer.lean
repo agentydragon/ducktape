@@ -113,79 +113,67 @@ theorem value_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
-/-- A lexical call with no arguments spends six ticks reaching dispatch. After
-dispatch succeeds, initialize the destination in the returned store. -/
-theorem callBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
-    {cost : Nat} (enough : 3 ≤ cost) (linked : env.vars.lookup f = some src)
-    (cell : s.cellAt src = some ⟨some callee, mutable⟩)
-    (dispatch : ∀ k, Machine.call k callee .undef [] s = if k < cost then .fuel else .ok v t)
-    (x : Name) (fuel : Nat) :
-    Machine.execStmt fuel env (.decl .const x (.call (.var f) [])) s =
-      if fuel < cost + 6 then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
-  have read : readVar env f s = .ok callee s := by
-    simp only [readVar, linked, M.bind_apply, getState, cell]
-    rfl
-  let stack := [Frame.declStmt env .const x]
-  match fuel with
-  | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
-  | n + 3 =>
-    change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-      Machine.run n >>= Ret.flow?) s = _
-    simp only [M.bind_apply, value_ok read]
-    match n with
-    | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
-    | k + 3 =>
-      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef [])))) >>=
-        Machine.run k >>= Ret.flow?) s = _
-      have called := dispatch k
-      by_cases low : k < cost
-      · rw [ite_eq_left low] at called
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
-          ite_eq_left (show k+3+3 < cost + 6 by omega)]
-      · rw [ite_eq_right low] at called
-        simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < cost + 6 by omega)]
-        have done := congrFun (finish (w := w) env .const x v (k-3)) t
-        rw [show k-3+3 = k by omega] at done
-        simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
-          Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
+/-- ArgumentListEvaluation with a checked value list and transition count.
+An ordinary operand is evaluated even when the function ignores it. -/
+def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) (ticks : Nat) : Prop :=
+  ∀ k n, Machine.run (n+ticks) (.args env es, k) s = Machine.run n (.ret (.vals vs), k) s
 
-/-- Evaluate the argument even when the callee ignores it. A numeric operand adds
-four machine transitions relative to the empty argument list. Dispatch may allocate
-or write: resume the declaration in the returned store. -/
-theorem numericCallBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val}
-    {mutable : Bool} {arg : Float} {cost : Nat} (enough : 3 ≤ cost)
-    (linked : env.vars.lookup f = some src) (cell : s.cellAt src = some ⟨some callee, mutable⟩)
-    (dispatch : ∀ k, Machine.call k callee .undef [.num arg] s = if k < cost then .fuel else .ok v t)
+theorem Arguments.empty {s : State w} {env} : Arguments s env [] [] 1 := fun _ _ => rfl
+
+theorem Arguments.single {s : State w} {env e v ticks}
+    (plain : e.argument.1 = false) (read : Evaluates s env e ticks v s) :
+    Arguments s env [e] [v] (ticks+4) := by
+  intro k n
+  rw [show n+(ticks+4) = n+3+ticks+1 by omega]
+  change Machine.run (n+3+ticks) (.expr env e.argument.2, .argHead env e.argument.1 [] :: k) s = _
+  rw [plain, show e.argument.2 = e by cases e <;> first | rfl | simp [Expr.argument] at plain, read]
+  rfl
+
+/-- Save the callee before evaluating the arguments. After dispatch,
+initialize the destination in the returned store. -/
+theorem callBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
+    {cost ticks : Nat} {es : List Expr} {vs : List Val} (enough : 3 ≤ cost) (linked : env.vars.lookup f = some src)
+    (cell : s.cellAt src = some ⟨some callee, mutable⟩) (args : Arguments s env es vs ticks)
+    (dispatch : ∀ k, Machine.call k callee .undef vs s = if k < cost then .fuel else .ok v t)
     (x : Name) (fuel : Nat) :
-    Machine.execStmt fuel env (.decl .const x (.call (.var f) [.num arg])) s =
-      if fuel < cost + 10 then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
+    Machine.execStmt fuel env (.decl .const x (.call (.var f) es)) s =
+      if fuel < cost + ticks + 5 then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
   have read : readVar env f s = .ok callee s := by
     simp only [readVar, linked, M.bind_apply, getState, cell]
     rfl
   let stack := [Frame.declStmt env .const x]
-  match fuel with
-  | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
-  | n+3 =>
-    change ((Next.over (.callCallee env [.num arg] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-      Machine.run n >>= Ret.flow?) s = _
-    simp only [M.bind_apply, value_ok read]
-    match n with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 => rw [ite_eq_left (by omega)]; rfl
-    | k+7 =>
-      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef [.num arg])))) >>=
-        Machine.run k >>= Ret.flow?) s = _
-      have called := dispatch k
-      by_cases low : k < cost
-      · rw [ite_eq_left low] at called
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
-          ite_eq_left (show k+7+3 < cost+10 by omega)]
-      · rw [ite_eq_right low] at called
-        simp only [M.bind_apply, value_ok called,
-          ite_eq_right (show ¬k+7+3 < cost+10 by omega)]
-        have done := congrFun (finish (w := w) env .const x v (k-3)) t
-        rw [show k-3+3 = k by omega] at done
-        simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
-          Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
+  have step (k : Nat) :
+      Machine.execStmt (k+ticks+5) env (.decl .const x (.call (.var f) es)) s =
+        if k < cost then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
+    rw [show k+ticks+5 = k+1+ticks+1+1+1+1 by omega]
+    change (Machine.run (k+1+ticks+1+1+1) (.expr env (.call (.var f) es), stack) >>= Ret.flow?) s = _
+    rw [M.bind_apply, ((Evaluates.named read).beforeArguments es stack (k+1+ticks)).1, args, ← M.bind_apply]
+    have resume : (Machine.run (k+1) (.ret (.vals vs), .callArgs callee .undef :: stack) : M w Ret) =
+        ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef vs)))) >>=
+          Machine.run k) := by
+      -- The suspension check distinguishes a singleton list for await.
+      match vs with
+      | [] | [_] | _ :: _ :: _ => rfl
+    rw [resume]
+    have called := dispatch k
+    by_cases low : k < cost
+    · rw [ite_eq_left low] at called ⊢
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called]
+    · rw [ite_eq_right low] at called ⊢
+      simp only [M.bind_apply, value_ok called]
+      have done := congrFun (finish (w := w) env .const x v (k-3)) t
+      rw [show k-3+3 = k by omega] at done
+      simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
+        Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
+  by_cases low : fuel < cost+ticks+5
+  · rw [ite_eq_left low]
+    have short := step (cost-1)
+    rw [ite_eq_left (by omega)] at short
+    have le : (Machine.execStmt fuel env (.decl .const x (.call (.var f) es)) : M w Flow) ⊑
+        Machine.execStmt (cost-1+ticks+5) env (.decl .const x (.call (.var f) es)) :=
+      M.le_bind ((Machine.Suspending.mono _ _ (by omega)).run _) (fun _ => M.le_refl _)
+    exact (le s).elim id (·.trans short)
+  · rw [ite_eq_right low, show fuel = fuel-(ticks+5)+ticks+5 by omega, step, ite_eq_right (by omega)]
 
 /-- PutValue on a live writable binding, followed by the expression
 statement and final return. A terminal fuel result carries no partial store. -/

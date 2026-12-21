@@ -311,26 +311,15 @@ def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIde
     else .error (.error .type "cannot mix BigInt and other types")
   | _, _ => binopNumeric op a b hostObject
 
-/-- Changing the classifier preserves a numeric result because only equality
-consults it, and equality produces booleans. -/
-theorem binopNumeric_numericResult {op : BinOp} {a b : Val} {n : Float}
-    (result : binopNumeric op a b (fun _ => none) = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
-    binopNumeric op a b hostObject = .ok (.num n) := by
-  cases op <;> try exact result
-  all_goals
-    simp only [binopNumeric, Functor.map, Except.map] at result
-    split at result <;> cases result
-
-theorem binop_numericResult {op : BinOp} {a b : Val} {n : Float}
-    (result : binop op a b = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
-    binop op a b hostObject = .ok (.num n) := by
-  unfold binop at result ⊢
-  split at result <;> (try dsimp only) <;> (repeat' split at result) <;> (repeat' split) <;>
-    first
-    | exact binopNumeric_numericResult result hostObject
-    | exact result
-    | cases result
-    | simp_all
+/-- Only equality consults the host classifier. Arithmetic, including
+string concatenation, gives the same result in every world. -/
+theorem binop_arithmetic {op : BinOp} (arith : op.comparison = false) (a b : Val)
+    (hostObject : String → Option HostObjectIdentity) :
+    binop op a b hostObject = binop op a b := by
+  have same : binopNumeric op a b hostObject = binopNumeric op a b (fun _ => none) := by
+    cases op <;> first | rfl | contradiction
+  unfold binop
+  split <;> simp only [same]
 
 /-- String operands of loose inequality compare their contents without coercion. -/
 theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=

@@ -14,6 +14,7 @@ an unsupported expression with an empty list is not a certified closed read. -/
 @[expose] def operands (env : Env) : Expr → List Addr
   | .num _ => []
   | .var x => (env.vars.lookup x).toList
+  | .unary _ a => operands env a
   | .binary _ l r => operands env l ++ operands env r
   | .assign (.var _) rhs => operands env rhs
   | _ => []
@@ -39,6 +40,7 @@ private theorem moveRead {s t : State World.probe} {env e v cs k}
   | literal lit => exact .literal lit
   | named bound live => exact .named bound ((same _ (by simp [operands, bound])).trans live)
   | direct mem _ => simp at mem
+  | negate _ ih => exact .negate (ih shape same)
   | @binary a b x y op v l r i j left right ok ihl ihr =>
     obtain ⟨ha,hb⟩ := Bool.and_eq_true_iff.mp shape
     exact .binary

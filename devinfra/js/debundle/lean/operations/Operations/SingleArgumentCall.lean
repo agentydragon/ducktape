@@ -8,7 +8,7 @@ import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
 
-namespace EsmSplit.Approaches.Operations.NumericCall
+namespace EsmSplit.Approaches.Operations.SingleArgumentCall
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -47,7 +47,7 @@ private def update? (s : State World.probe) (inner : Env) :
 
 /-- A return checked against the actual parameter bindings, including any
 shadowing of outer names. No intrinsic or host assumptions are available. -/
-inductive Saved (s : State World.probe) (callee : Val) (arg : Float) :
+inductive Saved (s : State World.probe) (callee : Val) (arg : Val) :
     Val → State World.probe → Nat → Prop where
   | ret {a o label self params stmts body site closed inner initial post steps cells cost value}
       (target : callee = .obj a)
@@ -57,19 +57,19 @@ inductive Saved (s : State World.probe) (callee : Val) (arg : Float) :
       (ha : (freeStmts stmts).contains "arguments" = false)
       (hn : (freeStmts stmts).contains newTargetName = false)
       (entered : enterFunction (.mk label .normal self params stmts site)
-        closed .undef [.num arg] .undef s = .ok inner initial)
+        closed .undef [arg] .undef s = .ok inner initial)
       (update : Update initial inner body stmts post steps)
       (read : MachineProjection.Derivation [] post inner body value cells cost) :
       Saved s callee arg value post (steps + cost + 6)
 
-structure Checked (s : State World.probe) (callee : Val) (arg : Float) where
+structure Checked (s : State World.probe) (callee : Val) (arg : Val) where
   value : Val
   post : State World.probe
   machineCost : Nat
   minimum : 3 ≤ machineCost
   saved : Saved s callee arg value post machineCost
 
-def check? (s : State World.probe) (callee : Val) (arg : Float) :
+def check? (s : State World.probe) (callee : Val) (arg : Val) :
     Option (Checked s callee arg) := match callee with
   | .obj a => do
     let ⟨o, found⟩ ← (s.objAt a).attach
@@ -86,7 +86,7 @@ def check? (s : State World.probe) (callee : Val) (arg : Float) :
       let .isTrue ha := decEq ((freeStmts stmts).contains "arguments") false | none
       let .isTrue hn := decEq ((freeStmts stmts).contains newTargetName) false | none
       match entered : enterFunction (.mk label .normal self params stmts site)
-          closed .undef [.num arg] .undef s with
+          closed .undef [arg] .undef s with
       | .ok inner initial =>
         let u ← update? initial inner stmts
         let result ← MachineProjection.intrinsic? [] u.post inner u.body
@@ -97,7 +97,7 @@ def check? (s : State World.probe) (callee : Val) (arg : Float) :
     | _, _ => none
   | _ => none
 
-variable {s : State World.probe} {callee : Val} {arg : Float}
+variable {s : State World.probe} {callee : Val} {arg : Val}
 
 private theorem Update.machine {initial inner body stmts post steps}
     (u : Update initial inner body stmts post steps) (w : World) (d : Display) (n : Nat) :
@@ -113,7 +113,7 @@ private theorem Update.machine {initial inner body stmts post steps}
     rfl
 
 theorem Checked.machine (h : Checked s callee arg) (w : World) (d : Display) (k : Nat) :
-    Machine.call k callee .undef [.num arg] (linkState w d s) =
+    Machine.call k callee .undef [arg] (linkState w d s) =
       if k < h.machineCost then .fuel else .ok h.value (linkState w d h.post) := by
   obtain ⟨v, post, mc, _, saved⟩ := h
   cases saved with
@@ -125,11 +125,11 @@ theorem Checked.machine (h : Checked s callee arg) (w : World) (d : Display) (k 
     have expr : Machine.Evaluates (linkState w d post) inner body cost v (linkState w d post) :=
       read.read (fun _ mem => by cases mem) (fun _ _ => rfl)
     have obj : (linkState w d s).objAt a = some o := found
-    have step (n : Nat) : Machine.call (n+cost+steps+3) (.obj a) .undef [.num arg] (linkState w d s) =
+    have step (n : Nat) : Machine.call (n+cost+steps+3) (.obj a) .undef [arg] (linkState w d s) =
         (Machine.run n (.ret (.val v), [.retStmt, .stmtsRest inner []]) >>=
           Machine.Ret.flow? >>= Flow.functionResult) (linkState w d post) := by
-      rw [Machine.call_local obj plain code rfl rfl (n+cost+steps+2) .undef [.num arg]]
-      change (enterFunction (.mk label .normal self params stmts site) closed .undef [.num arg] >>= fun e =>
+      rw [Machine.call_local obj plain code rfl rfl (n+cost+steps+2) .undef [arg]]
+      change (enterFunction (.mk label .normal self params stmts site) closed .undef [arg] >>= fun e =>
         Machine.run (n+cost+steps+2) (.stmts e stmts, []) >>= Machine.Ret.flow? >>= Flow.functionResult) _ = _
       rw [M.bind_apply, entry]
       change (Machine.run (n+cost+steps+2) (.stmts inner stmts, []) >>=
@@ -139,13 +139,13 @@ theorem Checked.machine (h : Checked s callee arg) (w : World) (d : Display) (k 
     dsimp only
     by_cases low : k < steps+cost+6
     · rw [ite_eq_left low]
-      have short : Machine.call (2+cost+steps+3) (.obj a) .undef [.num arg] (linkState w d s) = .fuel := by
+      have short : Machine.call (2+cost+steps+3) (.obj a) .undef [arg] (linkState w d s) = .fuel := by
         rw [step]; rfl
-      exact ((Machine.Suspending.mono k (2+cost+steps+3) (by omega)).call (.obj a) .undef [.num arg]
+      exact ((Machine.Suspending.mono k (2+cost+steps+3) (by omega)).call (.obj a) .undef [arg]
         (linkState w d s)).elim id (·.trans short)
     · rw [ite_eq_right low, show k = (k-(steps+cost+6)+3)+cost+steps+3 by omega, step]
       rfl
 
-end EsmSplit.Approaches.Operations.NumericCall
+end EsmSplit.Approaches.Operations.SingleArgumentCall
 
 end

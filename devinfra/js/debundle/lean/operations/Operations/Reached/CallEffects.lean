@@ -91,7 +91,7 @@ private theorem Writer.budget (h : Writer s i env f x) (fuel : Nat) (w : World) 
       if fuel < 22 then .fuel else .ok .normal (linkState w d h.post) := by
   let active := linkState w d {s with region := i+1}
   have run := SharedPrefix.callBudget (s := active) (cost := h.call.machineCost) (by change 3 ≤ 16; decide)
-    h.linked h.live (h.call.machine w d) x fuel
+    h.linked h.live .empty (h.call.machine w d) x fuel
   rw [inRegion_result]
   change Machine.execStmt fuel env _ {linkState w d s with region := i+1} = _ at run
   rw [run]
