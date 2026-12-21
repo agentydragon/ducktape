@@ -163,7 +163,6 @@ export function addDispatcherActivityHost(): void {
 // Historical inventory carries only archive and Session identity. It is independent of the live
 // Session watch and hides those rows from that watch after its snapshot has been accepted.
 const historicalThreads = new Map<string, HistoricalThread>();
-const historicalSessionIds = new Set<string>();
 
 function historicalInventoryFrames() {
   return [
@@ -183,7 +182,6 @@ function historicalInventoryFrames() {
 export function setHistoricalThread(threadId: string, archived: boolean): void {
   if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
     throw new Error(`Missing thread fixture ${threadId}`);
-  historicalSessionIds.add(threadId);
   historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
   publishStreams(SessionDispatcher.method.watchHistoricalThreads);
   publishStreams(SessionDispatcher.method.watchSessions);
@@ -254,7 +252,7 @@ const fixtureSessionCreatedAt = new Map(
 );
 
 function sessionInventoryFrames(threadState: SessionThreadState, flags: ReadonlySet<string>) {
-  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
+  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalThreads.has(thread.metadata.threadId))
     .map(threadState.mapThread)
     .map((thread) =>
       create(SessionSchema, {

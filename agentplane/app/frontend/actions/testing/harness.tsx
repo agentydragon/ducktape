@@ -278,16 +278,6 @@ export async function sendActionGroupUpserts(values: readonly ActionGroup[]): Pr
   });
 }
 
-export async function sendMcpLinkageUpserts(values: readonly McpServerLinkage[]): Promise<void> {
-  const watch = linkageWatch.current;
-  if (watch === undefined) throw new Error("No MCP linkage watch is open");
-  await act(async () => {
-    for (const value of values) {
-      watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "upsert", value } }));
-    }
-  });
-}
-
 /** Mounts `node` with the Action stream stubbed, then pushes `pending` down it. */
 export async function renderLive(node: ReactNode, pending: readonly ActionRequest[] = []): Promise<HTMLDivElement> {
   const container = await mount(node);
@@ -313,17 +303,17 @@ export function button(container: HTMLElement, label: string): HTMLButtonElement
 export async function unmountLast(): Promise<void> {
   const item = mounted.pop();
   if (!item) return;
+  await unmount(item);
+}
+
+async function unmount(item: (typeof mounted)[number]): Promise<void> {
   await act(async () => item.root.unmount());
   item.queryClient.clear();
   item.container.remove();
 }
 
 afterEach(async () => {
-  for (const item of mounted.splice(0)) {
-    await act(async () => item.root.unmount());
-    item.queryClient.clear();
-    item.container.remove();
-  }
+  for (const item of mounted.splice(0)) await unmount(item);
 
   actionFetchInstalled = false;
   vi.unstubAllGlobals();
