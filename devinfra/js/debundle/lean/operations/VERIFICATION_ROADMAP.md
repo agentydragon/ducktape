@@ -14,7 +14,7 @@ These are current checks. [Acceptance](../SPEC.md#acceptance) requires
 one machine throughout. The historical strength tag alone cannot justify
 machine agreement at every budget.
 
-1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
+1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Application/RunAuthored.lean)
    discover the reachable modules, bind chunks and resolve selectors.
    [Coverage](Operations/Selector/Coverage.lean) accounts for each requested owner.
    [Readback](Operations/Selector/Readback.lean) checks agreement with the
@@ -49,7 +49,7 @@ machine agreement at every budget.
    input even with a family. Run `machine_literal_script_test` to distinguish
    a script alone from a saved family at the weaker displayed level, and
    `preview_receipt_axioms_test` for the staged guarantee.
-4. **Normal startup.** `ReportSink.checkRun` requires
+4. **Normal startup.** [`ReportSink.checkRun`](Operations/Application/Startup.lean) requires
    [`strictSource` and `prepareStartup`](Operations/Startup/Transfer.lean).
    The source must finish normally in an admitted world. The checker
    proves equality before the job drain at the startup bound, reusing
@@ -58,8 +58,9 @@ machine agreement at every budget.
    quantifies existentially over the world and bound.
 5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
    checks the staged file set, compares verbatim bytes before reusing a
-   parse and reparses changed files. [`publish`](Operations/Main.lean)
-   accounts for [written imports](Operations/LiteralWriterRoute.lean) and checks the
+   parse and reparses changed files. [`OutputLayout.stage`](Operations/Graph/Output.lean)
+   calls [`verifyDecode`](Operations/Graph/Realization.lean) to account for
+   [written imports](Operations/LiteralWriterRoute.lean) and check the
    [restored program](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean).
    With no stand-ins, [`SelectorRealization.stage`](Operations/Selector/Realization.lean)
    ties the same decoder result to original and printed declaration slots,
@@ -337,8 +338,8 @@ entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
 
-- [Graph output](Operations/Graph/Output.lean) now shares preparation and
-  name restoration. In [the live counter test](corpus_exports_test.mjs),
+- [Graph output](Operations/Graph/Output.lean) shares preparation, name
+  restoration and staged verification. In [the live counter test](corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
   Declaring an empty request list for the entry must leave no output.
   The [selector checks](Operations/Selector/Realization.lean) now share

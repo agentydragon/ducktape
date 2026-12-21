@@ -5,7 +5,15 @@ Tana's main chunk, ~9.7k units, in one batch run that stays well under the 5-min
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
-## Current shape
+## What to measure now
+
+The [schedule checker](../../ARCHITECTURE.md#which-schedule-check-to-call)
+can compare whole orders and share a [checked prefix](../ALGORITHM.md#composition-of-exact-rows).
+Record which proof ran. Count row evaluations separately from explicit
+script positions and measure [complete entries](../../integration/library_splits/PLAIN_COST.md#repeating-the-measurement)
+before attributing elapsed time to crossings.
+
+## Historical pivot checker (2026-12-05)
 
 - `checkSchedule` (`EsmSplit/CoreJS/LinkedPivotCertificate.lean`) matches the candidate order left to right, like
   insertion sort. Each step pulls the next requested unit (the pivot) forward past the not-yet-placed block `crossed`,

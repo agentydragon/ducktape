@@ -21,28 +21,21 @@ to `devel`. Two failures constrain the design:
 
 Work across these boundaries in small steps:
 
-1. **Operations checks an authored layout (D1, E3).** Resolve selectors
-   and freeze the requested ownership before checking the linked order.
-   [Placement planning is out of scope](../../SPEC.md#placement-planning-is-out-of-scope).
-   Give the checker the installed programs, including template setup, live
-   bindings and the display used by each program. Check the staged bytes
-   against the result before publishing. See the [Operations plan](../operations/PLAN.md).
-2. **CoreJS defines JavaScript behavior (B1–B10).** Model the operations
-   independently of any split or package. Start with a writable global and
-   one intrinsic: save its value, replace it in a callback, then use the
-   saved and fresh values. Check identity, lookup and throws against Node
-   and applicable Test262 cases. This tests the boundary between ECMAScript
-   objects and embedder services before changing every built-in.
-3. **The world supplies interactions (A1–A3, C1–C5).** Give a property read
-   and a callback-capable call a common request/reply specification. Relate
-   [`step`, observations and `talk`](../EsmSplit/CoreJS/World.lean) to it.
-   State which objects have escaped, how callbacks can reenter, and which
-   replies each assumption permits. Prove that a missing answer blocks the
-   claim; an absent property and a JavaScript throw have their own behavior.
-4. **Extend proofs incrementally (D1–D4).** Start with one export read
-   after certified startup, then one modeled call. Study repeated calls
-   and reentry separately. Keep arbitrary client interactions off the
-   critical path for practical splits.
+1. **Operations checks an authored layout (D1, E3).** The
+   [publication gate](../PROOF_MAP.md) checks ownership, ordered requests,
+   public cells and the program read back from the staged files. Maintain
+   the [fixed layout contract](../../SPEC.md#placement-planning-is-out-of-scope).
+2. **CoreJS defines JavaScript behavior (B1–B10).** The writable global
+   example below now covers saved and replaced constructors. Check the
+   corresponding property case under a stable-read assumption (C3).
+3. **The world supplies interactions (A1–A3, C1–C5).** Start from
+   [`World.respond`](../EsmSplit/CoreJS/World.lean) and
+   [`worldAnswer`](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean).
+   Keep a declined request distinct from an absent property or a throw.
+   Audit callback reentry and ownership of escaped objects.
+4. **Extend proofs incrementally (D1–D4).** The [held reader](../operations/PLAN.md#after-startup-a-stateful-caller)
+   follows a particular client through writes and throws. Check a second
+   client before designing a general interaction theorem.
 
 Use recordings for diagnostics. Track replay consumers, older proof
 paths and the Rust comparison separately under E.
@@ -50,7 +43,11 @@ paths and the Rust comparison separately under E.
 ## D. Proof
 
 - [ ] **D1. Behavior (research).** Prove that accepted CoreJS moves and renames preserve interactions and endings for every admissible reply. Apply the result to the actual installed programs. Reject a test mutation that changes only the branch a recording missed. Two evaluator stops prove nothing about that branch.
-      For certified startup, [`ReportSink.check`](../operations/Operations/Main.lean) requires `.allOutcomes` and a normal source run in an admitted world. [`certifiedStartup`](../operations/Operations/UnitTrace.lean) gives the candidate’s own normal unit trace at the same fuel and final state. [The `certifiedThrow` test](https://github.com/agentydragon/ducktape/pull/23903) checks object identity and writes around a throw; [the CLI still rejects throwing startup](../operations/certified_startup_test.mjs). Neither example covers every reply.
+      [Strict startup](../operations/Operations/Application/Startup.lean) requires
+      `all-outcomes` and normal completion in an admitted world. The
+      [published proof](../operations/Operations/Application/PublishGraph.lean)
+      transfers both checkpoints to the installed files. Neither that
+      witness nor the held reader proves D1.
 - [ ] **D2. Unknown calls.** [`OrderedLinks.openCall`](https://github.com/agentydragon/ducktape/pull/23636) matches a reached direct initializer call with identical state and continuation. It does not prove progress through the suffix. Extend to `f(2)` versus `f(1 + 1)` with equal receiver, arguments, reachable state (including globals and handed objects) and interaction history. Allow unrelated private rows to differ. Test a callback that exposes a difference.
       [GraphTraceTest](../operations/Operations/Graph/Test/TraceTest.lean) reaches a second call after saving a callback. [MoveTest](../operations/Operations/Test/MoveTest.lean) uses `GraphState.apply_orderedLinks` to follow a reply into a moved export. These are proof clients in tests; the CLI does not require an open-call witness.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
@@ -67,7 +64,10 @@ paths and the Rust comparison separately under E.
 ## B. CoreJS and ECMAScript
 
 - [ ] **B1. Intrinsics.** Give a built-in a typed identity and a realm object. Test that lookup, replacement and invocation see the same object before removing string dispatch.
-- [ ] **B2. Globals.** Resolve a writable global at execution time. Compare a saved binding and a fresh read across a replacement, including one inside a call.
+- [x] **B2. Globals.** The [writable global fixture](../model/fixtures/writable_global/entry.mjs)
+      replaces `Uint8Array` inside a callback. The [Node and model comparison](../model/writable_global_test.mjs)
+      checks saved and fresh constructors, identity and throws. This tests a
+      binding replacement. Writes to properties have separate obligations (C3).
 - [ ] **B3. Errors.** Model error objects with identity, prototypes and properties. Test catching and rethrowing the same object.
       Engine errors are `Val.error kind msg` with operand-free model text; an uncaught one ends a run as a stop (`StopsWith`), so no certificate equates two throws that engines print differently. Full modeling: allocate each engine error as a heap object with `%TypeError.prototype%` (etc.) at its throw site; make `message` a host-defined string keyed by site and operand spelling, read as a world observation; then let `e.message`, `e.code`, `instanceof` and spread continue instead of stopping. About 177 throw sites, and frame proofs that assume a throw doesn't allocate, need revisiting. Then retire the stop rule and `Val.error`.
 - [ ] **B4. Object slots.** Exercise object keys in Map, including distinct objects with equal contents. ([`ObjKind`](../EsmSplit/CoreJS/ObjectModel.lean) holds every exotic slot.)
@@ -83,9 +83,18 @@ paths and the Rust comparison separately under E.
 - [ ] **C1. Protocol.** Account for [`World`](../EsmSplit/CoreJS/World.lean)'s `step`, observation fields and `talk` in one interaction semantics. Migrate a property read and a reentrant call first.
 - [ ] **C2. Replies.** Specify legal replies per request and who must supply them. Show that a default `none` cannot silently certify a program.
 - [ ] **C3. Assumptions.** Separate restrictions on worlds (sealed properties, absent keys, error realm) from the operations they implement. Refuse a contradicted assumption.
-      **Gap (2026-12-13 review, no counterexample yet):** program writes are checked against stable-read premises only by syntax. [`writtenReads`](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) sees a top-level `expr`/`decl` of the form `X.k = …`, `X.k op= …` or `delete X.k`, where `X` is a `globalRef` or a direct alias. A patch from a function called at startup, `Object.assign`/`defineProperty` on an intrinsic, or a longer alias chain is missed. If such a write lands in the heap while the world keeps answering the promised value, the run pairs states no real execution has. Proposal: have each property or binding premise seal its target dynamically, as `W.sealedBy` and `absentRootKeys` do, so a contradicting write yields `violated`. Keep `writtenReads` as a planner hint. First, build the counterexample: a premise whose owner is a region-0 heap object, patched inside a function called at top level.
-      [`ReferenceRun.of`](../operations/Operations/Reference.lean) calls `HostPromise.admitObservations` after normal completion. [The CLI test](../operations/certified_startup_test.mjs) rejects an exact layout when the world fails to establish `native-array-iteration`. A missing premise is distinct from a contradicted one.
-- [ ] **C4. Values.** Document which of `Val`, `Primitive`, `WVal`, `HostValue` and `HostResult` cross each boundary. Consolidate conversions while preserving object identity and limiting access to handed handles.
+      [`writtenReads`](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) tracks top-level
+      mutations and copies by linked cell. [`checkMoveNaming`](../operations/Operations/Schedule.lean)
+      also drops stability assumptions for a conflicting `Object.defineProperty`
+      capture. Keep the [direct, aliased and opaque controls](../operations/fixtures/writable_intrinsic/README.md).
+      Open question: can a method patched inside a startup call invalidate
+      another promised read? Try a direct write and `Object.defineProperty`
+      on the same target. Check which premises actually survive and compare
+      saved and fresh reads in Node. This is a hypothesis, not a known
+      accepted mismatch.
+- [ ] **C4. Values.** The [boundary types](../README.md#builtins-and-web-apis)
+      are documented. Consolidate conversions while preserving object identity
+      and limiting access to handed handles.
 - [ ] **C5. Built-ins.** Trace one built-in through CoreJS and [startup continuations](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean). Pick one implementation after checking callbacks, exceptions and observable property reads.
 - [ ] **C6. Web APIs.** Try Web IDL descriptors for one interface. Compare getter order, receiver checks and throws before expanding coverage.
 

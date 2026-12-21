@@ -41,8 +41,9 @@ applies before [common lowering](../../SPEC.md#acceptance).
 ### Move a calculation ahead of an independent initializer
 
 The [four arithmetic and call cases](plain_clients/known_numeric/README.md)
-keep the local binding with its reader. Strict startup stops because the
-checker proves only `up-to-stop`. Promote each fixed layout into the
+keep the local binding with its reader. On recheck, three reach the
+startup gate with only `up-to-stop`; string assignment fails the schedule
+check. Promote each fixed layout into the
 [arithmetic corpus](../corpus_arithmetic_test.mjs) with `runSpec` and
 renaming off. Check the requested owner and compare both entries to the
 listed values using `assert.deepStrictEqual` so that `-0` differs from

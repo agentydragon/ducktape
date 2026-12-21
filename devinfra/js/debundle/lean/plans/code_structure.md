@@ -4,9 +4,8 @@ Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_
 
 ## Small changes first
 
-1. **Clarify the schedule entry points.** [Operations.Schedule](../operations/Operations/Schedule.lean) exposes `checkLinkedMove` for existing links and `checkMoveSchedule` for programs. Document which work each caller can reuse. Keep the [refusal codes](../EsmSplit/CoreJS/StructuralRefusal.lean) stable: [Operations](../operations/host_profile_test.mjs) and [Excalidraw](../integration/excalidraw/icon_exception_order_test.mjs) assert their strings.
-2. **Check reduction requirements before optimizing.** Trace the kernel comments in [Planner](../EsmSplit/Planner.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
-3. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Operations. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
+1. **Check reduction requirements before optimizing.** Trace the kernel comments in [Planner](../EsmSplit/Planner.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
+2. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Operations. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
 
 ## Defer broad renames
 

@@ -178,8 +178,15 @@ Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_publication_test` exercises the production gate separately. It runs
 the full spec with the [Window deployment](../../../excalidraw/spec/deployment.json)
-and checks that refusal leaves no output tree. The browser smoke supplies
-no startup certificate.
+and checks either certified output or refusal without a tree. Read the
+[verdict](operations_resolved.mjs) even when the test passes. The
+[uncached run](https://app.buildbuddy.io/invocation/d920d4ba-4d71-42b6-a48b-483080aaa5ec)
+and [recheck at 2295f783](https://app.buildbuddy.io/invocation/14bdcafd-a202-4429-abf3-fad38a1c737f)
+refused: reference startup stopped at schedule position 478 on
+`unsupported host in top in window`. The layout also proved only
+`up-to-stop`. Model the Window membership query separately from proving
+the changed order at every budget. A normal reference run would still
+need that stronger proof. The browser smoke supplies no startup certificate.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke

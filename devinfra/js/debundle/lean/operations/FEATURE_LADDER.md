@@ -83,10 +83,16 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
     Moving the same block ahead of an earlier read is refused: that snapshot
     would change from `undefined` to `10`.
 
+    Moving only [the literal writer](fixtures/cli/bindings_initialized/literal.mjs)
+    keeps the initialized constant at 1 and the assignment throws `TypeError`.
+    The [mutable control](fixtures/cli/bindings_initialized/mutable.mjs) must
+    refuse: the original write succeeds. The [proof](../SPEC.md#acceptance)
+    covers the isolated literal assignment, not an arbitrary right-hand side.
+
 ## Safe layouts still to certify
 
-- Given `const initial = 1; function write() { initial = 3; } export { initial, write };`,
-  move only `write`. After startup the assignment already throws `TypeError`
-  and leaves `initial` at 1. Preserve both observations. With a mutable
-  binding, the original write succeeds, so making it write to an import
-  would change behavior.
+Replay the [four independent initializers](debug/plain_clients/known_numeric/README.md).
+Move the binding and calculation together. Preserve negative zero, string
+concatenation, a NaN argument and a string argument. For each new row law,
+change the independent marker to observe a dependency and require refusal
+when advancing the initializer would change the result.
