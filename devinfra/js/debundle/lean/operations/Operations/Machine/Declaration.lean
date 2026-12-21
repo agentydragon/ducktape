@@ -97,14 +97,9 @@ private def assignment? (s : State World.probe) (id : Nat) (env : Env) (x : Name
       by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩
   | _ => none
 
-/-- Discarding a scalar or initializing a declaration takes four ticks.
-A name assignment also evaluates its reference and writes through it. -/
+/-- A binding update or expression statement with a certified threshold. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl kind x e, env) => do
-    let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
-    let resolved ← SharedPrefix.resolve? env x e
-    let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
-    return budget
+  | (id, .decl k name e, env) => (update? s (id, .decl k name e, env)).map (·.budget)
   | (id, .expr (.assign (.var x) rhs), env) => assignment? s id env x rhs
   | (id, .expr (.assignOp target op rhs), env) => do
     let write ← MachineStringAppend.write? s (id, .expr (.assignOp target op rhs), env)
@@ -195,23 +190,6 @@ def function? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
       (lexicalFunction? s id lexical env x f).map Subtype.val
     else
       varFunction? s (id, .decl kind x (.func f), env)
-  | _ => none
-
-/-- Use the same live mutable write as the shared exchange prefix,
-including exhaustion below the four-tick threshold. -/
-def varBudget? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr) :
-    Option {b : Budget s (id, .decl .var x e, env) // b.threshold = 4} := do
-  let ⟨next, run⟩ ← SharedPrefix.varValue? s id env x e
-  return ⟨⟨4, next, by
-    intro fuel w _ d
-    match fuel with
-    | 0 | 1 => rfl
-    | n+2 =>
-      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
-      exact run w d n⟩, rfl⟩
-
-def varLiteral? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl .var x e, env) => (varBudget? s id env x e).map Subtype.val
   | _ => none
 
 /-- ObjectLiteral Evaluation allocates before evaluating the properties.

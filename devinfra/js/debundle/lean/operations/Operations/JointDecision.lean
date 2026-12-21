@@ -14,7 +14,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- The only evidence accepted for an exact change of order. The domain
 records whether any action actually needed the effective host promises. -/
 abbrev Agreement (ps : List HostPromise) (work : MachineFamily.Prepared p q) :=
-  (used : Bool) × PLift (MachineFamily.PrefixRuns (Compose.Domain ps used)
+  (used : Bool) × PLift (MachineFamily.PrefixRuns (Statement.Domain ps used)
     work.pair.before.ready work.left work.right)
 
 /-- Widths of the irreducible intervals of the requested permutation.

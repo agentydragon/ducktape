@@ -2502,7 +2502,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Compose.Laws.scan",
         "EsmSplit.Approaches.Operations.Compose.align",
         "EsmSplit.Approaches.Operations.Compose.compareAt",
-        "EsmSplit.Approaches.Operations.Compose.sequence",
+        "EsmSplit.Approaches.Operations.Statement.sequence",
         "EsmSplit.Approaches.Operations.Compose.compareOrders?",
         "EsmSplit.Approaches.Operations.Compose.checkFor?",
         "EsmSplit.Approaches.Operations.JointDecision.close",
@@ -2944,21 +2944,32 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_machine_compose",
+    name = "operations_machine_statement",
     testonly = False,
-    srcs = ["Operations/Machine/Compose.lean"],
+    srcs = ["Operations/Machine/Statement.lean"],
     module_system = True,
     deps = [
         ":operations_arithmetic_placement",
         ":operations_dense_decision",
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
-        ":operations_machine_exchange",
         ":operations_machine_prefix",
         ":operations_machine_regexp",
         ":operations_machine_scope_check",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_compose",
+    testonly = False,
+    srcs = ["Operations/Machine/Compose.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_prefix",
+        ":operations_machine_statement",
         ":operations_schedule_prepare",
     ],
 )
@@ -5960,11 +5971,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalWrite",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
         "EsmSplit.Approaches.Operations.SharedPrefix.varWrite",
-        "EsmSplit.Approaches.Operations.SharedPrefix.varValue?",
         "EsmSplit.Approaches.Operations.SharedPrefix.Source.run",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
-        "EsmSplit.Approaches.Operations.MachineDeclaration.varLiteral?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.update?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.Update.budget",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varFunction?",
