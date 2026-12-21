@@ -23,7 +23,7 @@ interface Ledger {
   violations: string[];
 }
 
-const ledger: Ledger = { pending: [], violations: [] };
+export const ledger: Ledger = { pending: [], violations: [] };
 (window as unknown as { __visualNetworkLedger__: Ledger }).__visualNetworkLedger__ = ledger;
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -35,11 +35,17 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
   const key = `${method} ${url.pathname}${url.search}`;
   ledger.pending.push(key);
+  let pending = true;
+  const settle = () => {
+    if (!pending) return;
+    pending = false;
+    ledger.pending.splice(ledger.pending.indexOf(key), 1);
+  };
   try {
     for (const route of routes) {
       if (!Array.isArray(route)) {
         if (method !== "POST" || route.path !== url.pathname) continue;
-        return route.handle(new Request(input instanceof Request ? input : url, init));
+        return await route.handle(new Request(input instanceof Request ? input : url, init), settle);
       }
       const [routeMethod, pattern, answer] = route;
       const match = url.pathname.match(pattern);
@@ -54,6 +60,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     ledger.violations.push(`unmatched ${key}`);
     return Response.json({ detail: "not in the harness" }, { status: 503 });
   } finally {
-    ledger.pending.splice(ledger.pending.indexOf(key), 1);
+    settle();
   }
 };

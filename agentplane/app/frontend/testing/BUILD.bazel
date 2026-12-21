@@ -274,6 +274,17 @@ agentplane_vitest_test(
     ],
 )
 
+agentplane_vitest_test(
+    name = "fetch_mock_test",
+    srcs = ["fetch_mock.test.ts"],
+    deps = [
+        ":fetch_mock",
+        "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
+        "//util/frontend:deferred_test_utils",
+    ],
+)
+
 ts_library(
     name = "fetch_mock",
     srcs = ["fetch_mock.ts"],
