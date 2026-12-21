@@ -27,7 +27,7 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend/transport:connect",
+        "//agentplane/app/frontend/transport:connections_client",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",
         "//agentplane/proto:identity_pb",
@@ -123,6 +123,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:connect",
+        "//agentplane/app/frontend/transport:connections_client",
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:inline_name",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",

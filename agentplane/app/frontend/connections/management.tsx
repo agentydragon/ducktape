@@ -1,3 +1,4 @@
+import { connections } from "../transport/connections_client";
 import { Alert, Button, Group, Select, Stack, Table, Text } from "@mantine/core";
 import "./management.css";
 import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
@@ -23,13 +24,12 @@ import {
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
 import {
-  ConnectionService,
   GrantStatus,
   type Connection,
   type ConnectionChunk,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 
 type Grant = Connection["grants"][number];
 
@@ -46,12 +46,11 @@ function currentGrant(connection: Connection): Grant | undefined {
 }
 
 const CONNECTIONS: CollectionConfig<Connection, never> = { kind: "Connection", key: (row) => row.id };
-const connectionService = binaryClient(ConnectionService, "/upstream/connections");
 
 function followConnections(
   handlers: CollectionWatchHandlers<CollectionFrame<Connection, ConnectionChunk, never>>
 ): () => void {
-  return followConnect((options) => connectionService.watchConnections({}, options), {
+  return followConnect((options) => connections.watchConnections({}, options), {
     ...handlers,
     onFrame: (value) => handlers.onFrame(validateConnectionWatchFrame(value).frame),
   });

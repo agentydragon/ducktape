@@ -1,7 +1,7 @@
+import { policy } from "../transport/policy_client";
 import { useMemo } from "react";
 
 import {
-  PolicyService,
   type Identity,
   type IdentityChunk,
   type PolicyBinding,
@@ -18,15 +18,13 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { type StreamConnection } from "../transport/stream_reader";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 
 /** The two independently owned resource collections shown together by the policy UI. */
 export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
 
 /** Which bindings to watch: the generated request's selector, only Identity or catalog queries. */
 export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined | "subject" }>;
-
-const policy = binaryClient(PolicyService, "/upstream/policy");
 
 function policyCollectionConfig<T extends { identity?: PolicyResourceIdentity }>(
   kind: string

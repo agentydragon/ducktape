@@ -1,9 +1,9 @@
+import { actions, actionClient, operatorActions, previews } from "../transport/actions_client";
 import { fetchWithLogin, type Fetcher } from "../transport/client";
 import { required } from "../transport/response_fields";
 import type { StreamConnection } from "../transport/stream_reader";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 import {
-  ActionService,
   ActionState,
   Verdict,
   type WatchActionGroupsResponse,
@@ -15,7 +15,6 @@ import {
 } from "../../../action_service/api/contracts/action_service_pb";
 import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import {
-  OperatorActionService,
   type GetGitHubLabelSummariesResponse,
   type GetGitHubPushFilesPreviewResponse,
   type GetGmailResourceSummariesResponse,
@@ -23,11 +22,6 @@ import {
   type GrocyReferenceSummary,
   type GetShellCommandPreviewResponse,
 } from "../../../action_service/api/contracts/operator_action_service_pb";
-
-const ACTIONS_PATH = "/upstream/actions";
-const actions = binaryClient(ActionService, ACTIONS_PATH);
-const operatorActions = (fetcher: Fetcher = fetchWithLogin) =>
-  binaryClient(OperatorActionService, ACTIONS_PATH, fetcher);
 
 function validateDecision(value: Decision): void {
   switch (value.verdict) {
@@ -91,10 +85,11 @@ export async function listActionRequests(
   state?: ActionState,
   fetcher: Fetcher = fetchWithLogin
 ): Promise<ActionRequest[]> {
+  const client = actionClient(fetcher);
   const requests: ActionRequest[] = [];
   let cursor: string | undefined;
   do {
-    const response = await binaryClient(ActionService, ACTIONS_PATH, fetcher).listActionRequests({
+    const response = await client.listActionRequests({
       limit: LIST_PAGE_SIZE,
       state: state === undefined ? [] : [state],
       cursor,
@@ -111,7 +106,7 @@ export async function listActionGroups(): Promise<ActionGroup[]> {
 }
 
 export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
-  const response = await binaryClient(ActionService, ACTIONS_PATH, fetcher).getActionRequest({ requestId });
+  const response = await actionClient(fetcher).getActionRequest({ requestId });
   return validateActionRequest(required(response.actionRequest, "request"));
 }
 
@@ -124,10 +119,10 @@ export async function getIntegrationPreviewNames(
   const timeout = AbortSignal.timeout(3000);
   const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   if (kind === "gmail") {
-    const { threads } = await operatorActions(fetch).getGmailThreadSummaries({ requestId }, options);
+    const { threads } = await previews.getGmailThreadSummaries({ requestId }, options);
     return new Map(threads.map(({ threadId, subject }) => [threadId, subject]));
   }
-  const { nodes, workspace } = await operatorActions(fetch).getTanaNodeSummaries({ requestId }, options);
+  const { nodes, workspace } = await previews.getTanaNodeSummaries({ requestId }, options);
   const names = new Map(nodes.map(({ nodeId, name }) => [nodeId, name]));
   if (workspace !== undefined) names.set(workspace.workspaceId, workspace.name);
   return names;
@@ -137,7 +132,7 @@ export async function getGoogleCalendarPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGoogleCalendarEventPreviewResponse> {
-  return operatorActions(fetch).getGoogleCalendarEventPreview(
+  return previews.getGoogleCalendarEventPreview(
     { requestId },
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
@@ -147,7 +142,7 @@ export async function getGitHubLabelSummaries(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGitHubLabelSummariesResponse> {
-  return operatorActions(fetch).getGitHubLabelSummaries(
+  return previews.getGitHubLabelSummaries(
     { requestId },
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
@@ -157,7 +152,7 @@ export async function getGitHubPushFilesPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGitHubPushFilesPreviewResponse> {
-  return operatorActions(fetch).getGitHubPushFilesPreview(
+  return previews.getGitHubPushFilesPreview(
     { requestId },
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
@@ -169,7 +164,7 @@ export async function getShellCommandPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetShellCommandPreviewResponse> {
-  return operatorActions(fetch).getShellCommandPreview(
+  return previews.getShellCommandPreview(
     { requestId },
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
@@ -179,7 +174,7 @@ export async function getGmailResourceSummaries(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGmailResourceSummariesResponse> {
-  return operatorActions(fetch).getGmailResourceSummaries(
+  return previews.getGmailResourceSummaries(
     { requestId },
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
@@ -190,7 +185,7 @@ export async function getGrocyReferenceSummaries(
   signal: AbortSignal
 ): Promise<ReadonlyMap<string, GrocyReferenceSummary>> {
   const options = { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) };
-  const { references } = await operatorActions(fetch).getGrocyReferenceSummaries({ requestId }, options);
+  const { references } = await previews.getGrocyReferenceSummaries({ requestId }, options);
   return new Map(references.map((summary) => [summary.key, summary]));
 }
 

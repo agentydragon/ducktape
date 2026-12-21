@@ -1,8 +1,8 @@
+import { environments } from "../transport/environments_client";
 import type { EnvironmentRef } from "./client";
 import { ResourceWarningsProvider } from "./resources";
 import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
 import {
-  EnvironmentService,
   type EnvironmentChunk,
   type EnvironmentDescriptor,
   type EnvironmentRemoval,
@@ -14,13 +14,11 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
-import { binaryClient, followConnect } from "../transport/connect";
+import { followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 
 import { type Live } from "../transport/live";
-
-const environments = binaryClient(EnvironmentService, "/upstream/environments");
 
 type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentRemoval>;
 

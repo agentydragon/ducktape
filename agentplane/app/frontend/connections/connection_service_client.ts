@@ -1,10 +1,9 @@
+import { connections } from "../transport/connections_client";
 /** Browser adapters for ConnectionService's generated Connect service. */
 import { create } from "@bufbuild/protobuf";
 
-import { binaryClient } from "../transport/connect";
 import { required } from "../transport/response_fields";
 import {
-  ConnectionService,
   DecideConnectionEnrollmentRequestSchema,
   EnrollmentAllowSchema,
   GrantStatus,
@@ -21,8 +20,6 @@ import {
 import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 
-const CONNECTIONS_PATH = "/upstream/connections";
-const connections = binaryClient(ConnectionService, CONNECTIONS_PATH);
 const MAX_INT64 = 9_223_372_036_854_775_807n;
 
 export type ConsentPreview = {

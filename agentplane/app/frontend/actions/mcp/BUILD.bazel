@@ -18,6 +18,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/transport:actions_client",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:response_fields",
