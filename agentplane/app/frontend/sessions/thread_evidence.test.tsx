@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { connectFetch } from "../testing/connect_fetch";
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -131,22 +132,25 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
   const laterPage = deferred<Response>();
   const observation = "9007199254740993";
   let rawAttempts = 0;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request.clone());
-    const body = (await request.json()) as { afterCursor?: string };
-    if (request.url.endsWith("/native-frames")) {
-      rawAttempts++;
-      return rawAttempts === 1
-        ? Response.json({ detail: "raw unavailable" }, { status: 503 })
-        : Response.json({ frames: [{ sourceSequence: observation }] });
-    }
-    if (body.afterCursor === observation) return laterPage.promise;
-    return Response.json({
-      observations: [{ observationCursor: observation, hasNative: true }],
-      nextAfterCursor: observation,
-    });
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      requests.push(request.clone());
+      const body = (await request.json()) as { afterCursor?: string };
+      if (request.url.endsWith("/native-frames")) {
+        rawAttempts++;
+        return rawAttempts === 1
+          ? Response.json({ detail: "raw unavailable" }, { status: 503 })
+          : Response.json({ frames: [{ sourceSequence: observation }] });
+      }
+      if (body.afterCursor === observation) return laterPage.promise;
+      return Response.json({
+        observations: [{ observationCursor: observation, hasNative: true }],
+        nextAfterCursor: observation,
+      });
+    })
+  );
   const { container } = await mountEvidence("test-thread");
   expect(requests).toHaveLength(0);
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
@@ -173,13 +177,16 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
 it("aborts an old session's read and ignores its late response after switching sessions", async () => {
   const oldResponse = deferred<Response>();
   const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return request.url.includes("/old-thread/")
-      ? oldResponse.promise
-      : Promise.resolve(Response.json({ observations: [{ observationCursor: "22", hasNative: false }] }));
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      requests.push(request);
+      return request.url.includes("/old-thread/")
+        ? oldResponse.promise
+        : Promise.resolve(Response.json({ observations: [{ observationCursor: "22", hasNative: false }] }));
+    })
+  );
   const { container, render } = await mountEvidence("old-thread");
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
   expect(requests).toHaveLength(1);

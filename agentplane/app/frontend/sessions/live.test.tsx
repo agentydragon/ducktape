@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -10,10 +11,10 @@ import {
   WatchSessionsResponseSchema,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
-import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import { followSessions, followHistoricalThreads } from "../transport/session_dispatcher_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
-import { followWatch, type WatchHandlers } from "../transport/watch_stream";
+import { followSessionSummaries } from "../transport/history_service_client";
 import { listThreadMetadata } from "./client";
 import { threadView } from "./testing/state";
 import { combinedConnection, useThreadsLive } from "./live";
@@ -44,7 +45,8 @@ vi.mock("./client", async (importOriginal) => ({
   listThreadMetadata: vi.fn(),
 }));
 vi.mock("../transport/session_dispatcher_client", () => ({
-  sessionDispatcherClient: { watchSessions: vi.fn(), watchHistoricalThreads: vi.fn() },
+  followSessions: vi.fn(),
+  followHistoricalThreads: vi.fn(),
 }));
 vi.mock("../transport/thread_metadata", () => ({ followThreadMetadata: vi.fn(() => () => {}) }));
 
@@ -54,7 +56,9 @@ function metadataChanged(): void {
     .onFrame(create(WatchThreadMetadataResponseSchema, { changed: {}, updatesConnected: true }));
 }
 
-vi.mock("../transport/watch_stream", () => ({ followWatch: vi.fn() }));
+vi.mock("../transport/history_service_client", () => ({ followSessionSummaries: vi.fn() }));
+
+type SummaryWatch = Parameters<typeof followSessionSummaries>;
 
 afterEach(async () => {
   await cleanupMounted();
@@ -75,19 +79,19 @@ async function liveThread(
     historical?: Array<{ sessionId: string; archived: boolean }>;
   } = {}
 ) {
-  let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
-  let historical!: Parameters<typeof sessionDispatcherClient.watchHistoricalThreads>[0];
-  const watches = new Map<string, WatchHandlers>();
-  vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
+  let inventory!: Parameters<typeof followSessions>[0];
+  let historical!: Parameters<typeof followHistoricalThreads>[0];
+  const watches: SummaryWatch[] = [];
+  vi.mocked(followSessions).mockImplementation((handlers) => {
     inventory = handlers;
     return () => {};
   });
-  vi.mocked(sessionDispatcherClient.watchHistoricalThreads).mockImplementation((handlers) => {
+  vi.mocked(followHistoricalThreads).mockImplementation((handlers) => {
     historical = handlers;
     return () => {};
   });
-  vi.mocked(followWatch).mockImplementation((path, handlers) => {
-    watches.set(String(path), handlers);
+  vi.mocked(followSessionSummaries).mockImplementation((request, handlers) => {
+    watches.push([request, handlers]);
     return () => {};
   });
   const value = threadView();
@@ -131,15 +135,11 @@ async function liveThread(
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     metadataChanged();
   });
-  const [selectedPath, selected] = [...watches.entries()].find(([key]) => key.includes("selected.session_ids="))!;
+  const [request, selected] = watches.find(([request]) => request.selected !== undefined)!;
   const sendSummary = (observation: MessageInitShape<typeof WatchSessionSummariesResponseSchema>["observation"]) =>
-    act(async () =>
-      selected.onFrame(
-        toJson(WatchSessionSummariesResponseSchema, create(WatchSessionSummariesResponseSchema, { observation }))
-      )
-    );
+    act(async () => selected.onFrame(create(WatchSessionSummariesResponseSchema, { observation })));
   await sendSummary({ case: "snapshot", value: { summaries: [value.summary] } });
-  return { probe: container.querySelector("span")!, inventory, historical, sendSummary, value, selectedPath };
+  return { probe: container.querySelector("span")!, inventory, historical, sendSummary, value, request };
 }
 
 it("updates watched summaries without fetching metadata again", async () => {
@@ -230,8 +230,8 @@ it.each([
   { options: { detailed: true }, lastEvent: true, model: false },
   { options: { open: true }, lastEvent: false, model: true },
 ])("requests activity fields only for the view that displays them: $options", async ({ options, lastEvent, model }) => {
-  const { selectedPath } = await liveThread(() => "", options);
-  const fields = new URL(selectedPath, "https://app.test").searchParams.get("selected.field_mask")!.split(",");
+  const { request } = await liveThread(() => "", options);
+  const fields = request.selected!.fieldMask!.paths!;
   expect(fields).toContain("last_turn_status");
   expect(fields.includes("last_event_at")).toBe(lastEvent);
   expect(fields.includes("last_model_activity_at")).toBe(model);
@@ -239,19 +239,19 @@ it.each([
 });
 
 it("watches activity only for the open Thread and switches it when navigation changes", async () => {
-  let inventory!: Parameters<typeof sessionDispatcherClient.watchSessions>[0];
-  let historical!: Parameters<typeof sessionDispatcherClient.watchHistoricalThreads>[0];
-  const watches: { path: string; handlers: WatchHandlers; stopped: boolean }[] = [];
-  vi.mocked(sessionDispatcherClient.watchSessions).mockImplementation((handlers) => {
+  let inventory!: Parameters<typeof followSessions>[0];
+  let historical!: Parameters<typeof followHistoricalThreads>[0];
+  const watches: { request: SummaryWatch[0]; handlers: SummaryWatch[1]; stopped: boolean }[] = [];
+  vi.mocked(followSessions).mockImplementation((handlers) => {
     inventory = handlers;
     return () => {};
   });
-  vi.mocked(sessionDispatcherClient.watchHistoricalThreads).mockImplementation((handlers) => {
+  vi.mocked(followHistoricalThreads).mockImplementation((handlers) => {
     historical = handlers;
     return () => {};
   });
-  vi.mocked(followWatch).mockImplementation((path, handlers) => {
-    const watch = { path: String(path), handlers, stopped: false };
+  vi.mocked(followSessionSummaries).mockImplementation((request, handlers) => {
+    const watch = { request, handlers, stopped: false };
     watches.push(watch);
     return () => {
       watch.stopped = true;
@@ -296,46 +296,44 @@ it("watches activity only for the open Thread and switches it when navigation ch
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     metadataChanged();
   });
-  const active = () => watches.filter((watch) => !watch.stopped && watch.path.includes("selected.session_ids="));
-  const byId = (id: string) =>
-    active().find((watch) =>
-      new URL(watch.path, "https://app.test").searchParams.getAll("selected.session_ids").includes(id)
-    )!;
-  const fields = (id: string) =>
-    new URL(byId(id).path, "https://app.test").searchParams.get("selected.field_mask")!.split(",");
+  const active = () => watches.filter((watch) => !watch.stopped && watch.request.selected !== undefined);
+  const byId = (id: string) => active().find((watch) => watch.request.selected!.sessionIds!.includes(id))!;
+  const fields = (id: string) => byId(id).request.selected!.fieldMask!.paths;
   expect(active()).toHaveLength(2);
   expect(fields("first")).toContain("last_model_activity_at");
   expect(fields("second")).not.toContain("last_model_activity_at");
   const sendSnapshots = async () =>
     act(async () => {
       for (const watch of active()) {
-        const ids = new URL(watch.path, "https://app.test").searchParams.getAll("selected.session_ids");
+        const ids = watch.request.selected!.sessionIds!;
         watch.handlers.onFrame(
-          toJson(
-            WatchSessionSummariesResponseSchema,
-            create(WatchSessionSummariesResponseSchema, {
-              observation: {
-                case: "snapshot",
-                value: {
-                  summaries: threads
-                    .filter((thread) => ids.includes(thread.metadata.threadId))
-                    .map((thread) => thread.summary),
-                },
+          create(WatchSessionSummariesResponseSchema, {
+            observation: {
+              case: "snapshot",
+              value: {
+                summaries: threads
+                  .filter((thread) => ids.includes(thread.metadata.threadId))
+                  .map((thread) => thread.summary),
               },
-            })
-          )
+            },
+          })
         );
       }
     });
   await sendSnapshots();
   expect(mounted.container.textContent).toContain("first");
   await act(async () => {
-    byId("first").handlers.onFrame({
-      summaryUpdate: {
-        summary: { sessionId: "first", lastModelActivityAt: "2026-01-01T00:00:00Z" },
-        changedFields: ["last_model_activity_at"],
-      },
-    });
+    byId("first").handlers.onFrame(
+      create(WatchSessionSummariesResponseSchema, {
+        observation: {
+          case: "summaryUpdate",
+          value: {
+            summary: { sessionId: "first", lastModelActivityAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")) },
+            changedFields: ["last_model_activity_at"],
+          },
+        },
+      })
+    );
   });
   expect(mounted.container.textContent).toContain("first:1767225600");
   await mounted.rerender(<Probe open="second" />);

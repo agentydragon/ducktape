@@ -58,6 +58,9 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
             if (receipt.sessionId !== sessionId || !asked.includes(receipt.commandId)) {
               throw new Error("Dispatcher returned a Dispatch outside the watch filter");
             }
+            if (receipt.state === DeliveryState.UNSPECIFIED) {
+              throw new Error("Dispatcher watch frame omitted the delivery state");
+            }
             if (snapshotPending) held.add(receipt.commandId);
             // The row reaches durable storage before its token can advance. A failed write ends this
             // connection so the next attempt replays from the last durable cursor.

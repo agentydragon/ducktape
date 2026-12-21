@@ -4,6 +4,7 @@
  * The store over Electric's real `ShapeStream`, against a fake of the sync routes behind `fetch`:
  * what these pin is which requests the store makes and what it keeps of the answers.
  */
+import { connectFetch } from "../../testing/connect_fetch";
 import { act, type JSX, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
@@ -245,7 +246,9 @@ class FakeSync {
       if (this.loggedOut) return Response.json({ detail: "test session expired" }, { status: 401 });
       if (this.unreachable) throw new TypeError("Failed to fetch");
       await this.beforeScopeRead?.();
-      return this.folded ? this.scope() : Response.json({ detail: "Session is not recorded" }, { status: 404 });
+      return this.folded
+        ? this.scope()
+        : Response.json({ code: 5, message: "Session is not recorded" }, { status: 404 });
     }
     const subset = typeof init?.body === "string" ? (JSON.parse(init.body) as Subset) : null;
     const [thread, syncPath] = pathname.replace("/threads/", "").split("/sync/");
@@ -435,7 +438,7 @@ class FakeSync {
 
 function stubSync(): FakeSync {
   const sync = new FakeSync();
-  vi.stubGlobal("fetch", sync.fetch);
+  vi.stubGlobal("fetch", connectFetch(sync.fetch));
   return sync;
 }
 
@@ -1055,13 +1058,16 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
   const sync = stubSync();
   sync.retire("entities-1", "entities-2");
   let reconnecting = false;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    if ((init?.method ?? "GET") === "GET") {
-      if (sync.posted("entities").length > 0) reconnecting = true;
-      return waitForAbort(init?.signal);
-    }
-    return sync.fetch(input, init);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET") {
+        if (sync.posted("entities").length > 0) reconnecting = true;
+        return waitForAbort(init?.signal);
+      }
+      return sync.fetch(input, init);
+    })
+  );
   const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(reconnecting).toBe(true));
@@ -1072,10 +1078,13 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
 it("cancels an in-flight snapshot when the shape closes", async () => {
   stubSync();
   let started = false;
-  vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === "POST") started = true;
-    return waitForAbort(init?.signal);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") started = true;
+      return waitForAbort(init?.signal);
+    })
+  );
   const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(started).toBe(true));
@@ -1086,11 +1095,14 @@ it("cancels an in-flight snapshot when the shape closes", async () => {
 it("does not start retirement recovery after a shape closes during a 409", async () => {
   const sync = stubSync();
   sync.retire("entities-1", "entities-2");
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await sync.fetch(input, init);
-    if (init?.method === "POST" && response.status === 409) shape.close();
-    return response;
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await sync.fetch(input, init);
+      if (init?.method === "POST" && response.status === 409) shape.close();
+      return response;
+    })
+  );
   const shape = restoredEntityShape();
   await expect(shape.subset(VIEW_STATE)).rejects.toMatchObject({ name: "AbortError" });
 });
@@ -1102,17 +1114,20 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
   const secondHeld = deferred<void>();
   let started = 0;
   let firstAnswered = false;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
-      const number = ++started;
-      if (number === 2) await secondHeld.promise;
-      const response = await sync.fetch(input, init);
-      if (number === 1) firstAnswered = true;
-      return response;
-    }
-    return sync.fetch(input, init);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
+        const number = ++started;
+        if (number === 2) await secondHeld.promise;
+        const response = await sync.fetch(input, init);
+        if (number === 1) firstAnswered = true;
+        return response;
+      }
+      return sync.fetch(input, init);
+    })
+  );
   const shape = restoredEntityShape();
   let failure: unknown = null;
   const first = shape.subset(VIEW_STATE).catch((error: unknown) => {
@@ -1164,16 +1179,19 @@ it("resumes retirement recovery when a tab is hidden during the refresh", async 
   let hidden = false;
   let held = false;
   const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
-      held = true;
-      return waitForAbort(init?.signal);
-    }
-    if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
-      return waitForAbort(init?.signal);
-    return sync.fetch(input, init);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
+        held = true;
+        return waitForAbort(init?.signal);
+      }
+      if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
+        return waitForAbort(init?.signal);
+      return sync.fetch(input, init);
+    })
+  );
   const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
@@ -1196,14 +1214,17 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
   let reads = 0;
   const oldHeld = deferred<void>();
   const newHeld = deferred<void>();
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
-      await oldHeld.promise;
-      throw new DOMException("aborted", "AbortError");
-    }
-    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
-    return sync.fetch(input, init);
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
+        await oldHeld.promise;
+        throw new DOMException("aborted", "AbortError");
+      }
+      if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
+      return sync.fetch(input, init);
+    })
+  );
   const shape = restoredEntityShape();
   try {
     await vi.waitFor(() => expect(reads).toBe(1));
@@ -1292,18 +1313,21 @@ it("aborts an in-flight command subset when its thread is left", async () => {
   thread(sync, 40);
   let pending: AbortSignal | undefined;
   let aborted = false;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    if (typeof init?.body === "string" && (JSON.parse(init.body) as Subset).where?.includes("entity_id = ANY")) {
-      return new Promise((_, reject) => {
-        pending = init.signal ?? undefined;
-        pending?.addEventListener("abort", () => {
-          aborted = true;
-          reject(pending?.reason);
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      if (typeof init?.body === "string" && (JSON.parse(init.body) as Subset).where?.includes("entity_id = ANY")) {
+        return new Promise((_, reject) => {
+          pending = init.signal ?? undefined;
+          pending?.addEventListener("abort", () => {
+            aborted = true;
+            reject(pending?.reason);
+          });
         });
-      });
-    }
-    return sync.fetch(input, init);
-  });
+      }
+      return sync.fetch(input, init);
+    })
+  );
   const { unmount } = await mountThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
   await vi.waitFor(() => expect(pending).toBeDefined());
 

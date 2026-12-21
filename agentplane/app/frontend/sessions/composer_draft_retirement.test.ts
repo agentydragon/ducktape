@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
+import { connectFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Code } from "@connectrpc/connect";
 import { ComposerDrafts } from "./composer_drafts";
 
 type Write = { baseRevisionId: string; text: string } & (
@@ -13,7 +15,7 @@ let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
 let writes: Write[];
-let rejectSequences: number | undefined;
+let rejectSequenceCode: Code | undefined;
 let loseResponse: boolean;
 
 beforeEach(() => {
@@ -24,46 +26,50 @@ beforeEach(() => {
   receipts = new Map();
   refuseWrites = false;
   writes = [];
-  rejectSequences = undefined;
+  rejectSequenceCode = undefined;
   loseResponse = false;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), window.location.href);
-    if (url.pathname.endsWith("/dispatches:batchGet")) {
-      const results = url.searchParams.getAll("commandIds").map((commandId) => {
-        const text = receipts.get(commandId);
-        if (text === undefined) return { commandId, notFound: {} };
-        return {
-          commandId,
-          dispatch: {
+  vi.stubGlobal(
+    "fetch",
+    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), window.location.href);
+      if (url.pathname.endsWith("/dispatches:batchGet")) {
+        const results = url.searchParams.getAll("commandIds").map((commandId) => {
+          const text = receipts.get(commandId);
+          if (text === undefined) return { commandId, notFound: {} };
+          return {
             commandId,
-            sessionId: threadId,
-            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-            operation: "OPERATION_SUBMIT_INPUT",
-            receiptVersion: "1",
-            command: { commandId, submitInput: { text } },
-          },
-        };
-      });
-      return Promise.resolve(Response.json({ results }));
-    }
-    if (!url.pathname.endsWith("/drafts")) throw new Error("Unexpected request");
-    if (init?.method === "POST") {
-      const edit = JSON.parse(String(init.body)) as (typeof writes)[number];
-      writes.push(edit);
-      if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
-      if (edit.sequence && rejectSequences) return Promise.resolve(Response.json({}, { status: rejectSequences }));
-      drafts.delete(edit.baseRevisionId);
-      if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId!, edit.text);
-      if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
-      return Promise.resolve(Response.json({}));
-    }
-    return Promise.resolve(
-      Response.json({
-        accountKey: "test-operator",
-        drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
-      })
-    );
-  });
+            dispatch: {
+              commandId,
+              sessionId: threadId,
+              state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+              operation: "OPERATION_SUBMIT_INPUT",
+              receiptVersion: "1",
+              command: { commandId, submitInput: { text } },
+            },
+          };
+        });
+        return Promise.resolve(Response.json({ results }));
+      }
+      if (!url.pathname.endsWith("/drafts")) throw new Error("Unexpected request");
+      if (init?.method === "POST") {
+        const edit = { baseRevisionId: "", text: "", ...JSON.parse(String(init.body)) } as Write;
+        writes.push(edit);
+        if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
+        if (edit.sequence && rejectSequenceCode)
+          return Promise.resolve(Response.json({ code: rejectSequenceCode }, { status: 400 }));
+        drafts.delete(edit.baseRevisionId);
+        if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId!, edit.text);
+        if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
+        return Promise.resolve(Response.json({}));
+      }
+      return Promise.resolve(
+        Response.json({
+          accountKey: "test-operator",
+          drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
+        })
+      );
+    })
+  );
 });
 
 afterEach(() => {
@@ -115,7 +121,7 @@ it("replays a refused edit after a reload and starts a fresh writer for new edit
   expect(first.getSnapshot().pendingSync).toBe("local");
   const restored = new ComposerDrafts(threadId);
   refuseWrites = false;
-  rejectSequences = 422;
+  rejectSequenceCode = Code.InvalidArgument;
   restored.refresh();
   await vi.runAllTimersAsync();
   expect(writes).toMatchObject([
@@ -173,7 +179,7 @@ it("retains a lost sequence and replays every original edge on overlap", async (
   expect(store.getSnapshot().pendingSync).toBe("local");
   expect(writes).toHaveLength(1);
   loseResponse = false;
-  rejectSequences = 409;
+  rejectSequenceCode = Code.Aborted;
   store.refresh();
   await vi.runAllTimersAsync();
   expect(writes[1]).toEqual(writes[0]);

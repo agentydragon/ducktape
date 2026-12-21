@@ -242,21 +242,17 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint");
 });
 
-it("treats HTTP 400 with gRPC OUT_OF_RANGE code as lost coverage", async () => {
+it("preserves coverage and the resume token when the proxy is unavailable", async () => {
   const store = new LocalCommands(SESSION);
   queued(store, "a");
-  store.saveDispatchWatchResumeToken(SESSION, ["a"], "expired-checkpoint");
-  fetchMock.fetch.mockImplementationOnce(() =>
-    Promise.resolve(
-      Response.json({ error: { code: 11, message: "dispatch deletion coverage expired" } }, { status: 400 })
-    )
-  );
+  store.saveDispatchWatchResumeToken(SESSION, ["a"], "saved-checkpoint");
+  fetchMock.fetch.mockResolvedValueOnce(new Response("test proxy unavailable", { status: 503 }));
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
 
-  expect(fetchMock.served[0].url.searchParams.has("resumeToken")).toBe(false);
-  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
+  expect(fetchMock.served[0].url.searchParams.get("resumeToken")).toBe("saved-checkpoint");
+  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(false);
 });
 
 it("does not advance a saved cursor when persisting a changed receipt fails", async () => {
@@ -275,13 +271,16 @@ it("does not advance a saved cursor when persisting a changed receipt fails", as
   expect(fetchMock.served[1].url.searchParams.get("resumeToken")).toBe("durable-checkpoint");
 });
 
-it("reconnects before a malformed receipt can advance the cursor", async () => {
+it.each([
+  ["destination", { commandId: "a", state: "DELIVERY_STATE_FAILED" }],
+  ["state", { commandId: "a", sessionId: SESSION }],
+])("reconnects before a receipt missing %s can advance the cursor", async (_field, dispatch) => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const store = new LocalCommands(SESSION);
   queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
-  fetchMock.served[0].send({ dispatch: { commandId: "a" }, resumeToken: "malformed-row-cursor" });
+  fetchMock.served[0].send({ dispatch, resumeToken: "malformed-row-cursor" });
   fetchMock.served[0].send(dispatchFrame("a", "DELIVERY_STATE_FAILED", "later-row-cursor"));
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
