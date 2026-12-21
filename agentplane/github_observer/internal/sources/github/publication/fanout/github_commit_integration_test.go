@@ -172,10 +172,10 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 				t.Errorf("fact payload = %+v", got)
 			}
 			var eventPayload, currentPayload []byte
-			if err := g.db.QueryRowContext(t.Context(), `SELECT payload FROM github_commit_event WHERE app_id = $1 ORDER BY sequence LIMIT 1`, g.app).Scan(&eventPayload); err != nil {
+			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_json FROM github_commit_event WHERE app_id = $1 ORDER BY sequence LIMIT 1`, g.app).Scan(&eventPayload); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.db.QueryRowContext(t.Context(), `SELECT payload FROM github_commit_current WHERE app_id = $1 AND head_sha = $2 AND event = 'check_run' AND entity_key = '303'`, g.app, commitA).Scan(&currentPayload); err != nil {
+			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_json FROM github_commit_current WHERE app_id = $1 AND head_sha = $2 AND event = 'check_run' AND entity_key = '303'`, g.app, commitA).Scan(&currentPayload); err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(eventPayload, currentPayload) {
@@ -557,7 +557,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	g.ingest(t, normalizedCommitStatusDelivery(g, status))
 	// Older current rows carry the aggregate field names. A retry must leave
 	// those rows and the original transition identities alone.
-	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = (
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload_json = (
 		SELECT json_object_agg(CASE key
 			WHEN 'appId' THEN 'checkAppId'
 			WHEN 'context' THEN 'name'
@@ -572,8 +572,8 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	retry.State = githubmodel.CommitStatusFailure
 	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
-		WHERE app_id = $1 AND (event = 'check_run' AND payload->'checkAppId' IS NOT NULL
-			OR event = 'status' AND payload->'headSha' IS NOT NULL)`, g.app); got != 2 {
+		WHERE app_id = $1 AND (event = 'check_run' AND payload_json->'checkAppId' IS NOT NULL
+			OR event = 'status' AND payload_json->'headSha' IS NOT NULL)`, g.app); got != 2 {
 		t.Fatalf("unchanged legacy payloads = %d, want two", got)
 	}
 
@@ -587,7 +587,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
-		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload::text = c.payload::text
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload_json::text = c.payload_json::text
 		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.check_conclusion = 'failure')
 			OR (c.event = 'status' AND c.provider_id = 52 AND c.commit_state = 'success'))`, g.app); got != 2 {
 		t.Errorf("current rows matching their new transitions = %d, want two", got)

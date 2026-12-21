@@ -122,8 +122,8 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 		WITH prior AS (
 			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
 		), inserted AS (
-			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact, fact_json)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, github_legacy_projection($9::json), $9::json
+			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::json
 			WHERE NOT EXISTS (SELECT FROM prior)
 			RETURNING position, received_at
 		), queued AS (
@@ -180,7 +180,7 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	var d Ingest
 	err := tx.QueryRowContext(ctx, `
         SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
-            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN COALESCE(d.fact_json, d.fact::json) END
+            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact_json END
         FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
         JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at, &fact)
 	if errors.Is(err, sql.ErrNoRows) {

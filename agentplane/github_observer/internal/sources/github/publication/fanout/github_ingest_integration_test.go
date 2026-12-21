@@ -99,7 +99,7 @@ func TestSignedBodyRetainsOpaqueBytesUntilExpiry(t *testing.T) {
 	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE delivery_id=$1 AND raw_body IS NULL AND fact IS NOT NULL", d.DeliveryID) != 1 || g.ingest(t, d) {
+	if postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE delivery_id=$1 AND raw_body IS NULL AND fact_json IS NOT NULL", d.DeliveryID) != 1 || g.ingest(t, d) {
 		t.Fatal("expiry must remove the body while preserving the receipt and fact")
 	}
 }
@@ -221,7 +221,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = convert_to($2::text, 'UTF8'), fact = 'null', fact_json = 'null' WHERE app_id = $1 AND delivery_id = $3`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = convert_to($2::text, 'UTF8'), fact_json = 'null' WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte
@@ -241,7 +241,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	var fact, retainedBody, digest []byte
 	var position int64
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT position, fact, raw_body, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		SELECT position, fact_json, raw_body, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		g.app, ingest.DeliveryID).Scan(&position, &fact, &retainedBody, &digest); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	var cleanupPosition int64
 	var cleanupDigest []byte
 	var retainedFact []byte
-	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest, raw_body IS NULL, fact FROM github_delivery WHERE position = $1`, position).
+	if err := g.db.QueryRowContext(t.Context(), `SELECT position, digest, raw_body IS NULL, fact_json FROM github_delivery WHERE position = $1`, position).
 		Scan(&cleanupPosition, &cleanupDigest, &bodyExpired, &retainedFact); err != nil {
 		t.Fatal(err)
 	}
@@ -735,7 +735,7 @@ func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 		postgres.Exec(t, g.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ingest.Repository.ID, ingest.Repository.Name)
 	}
 	postgres.Exec(t, g.db, `
-		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, raw_body, fact)
+		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, raw_body, fact_json)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, convert_to($9::text, 'UTF8'), $10::json)`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest,
 		string(ingest.Payload), string(fact))
@@ -817,8 +817,8 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))
 	postgres.Exec(t, g.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, raw_body, fact, received_at)
-		SELECT app_id, gen_random_uuid(), installation_id, event, digest, raw_body, fact, now() - interval '8 days'
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact_json, received_at)
+		SELECT app_id, gen_random_uuid(), installation_id, event, digest, raw_body, fact_json, now() - interval '8 days'
 		FROM github_delivery CROSS JOIN generate_series(1,$2::int) WHERE delivery_id = $1`, seed.DeliveryID, retentionPageSize+1)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {

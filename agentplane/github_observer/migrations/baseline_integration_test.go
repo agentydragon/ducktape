@@ -99,7 +99,7 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 		WHERE entity_key = '11'`).Scan(&storedCheck); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 59).Up(t.Context(), db); err != nil {
 		t.Fatal("upgrade to typed commit observations:", err)
 	}
 
@@ -315,7 +315,7 @@ func TestCommitObservationBackfillResumesAfterFailedBatch(t *testing.T) {
 	postgres.Exec(t, db, `INSERT INTO github_commit_event
 		(app_id, installation_id, repository_id, head_sha, event, payload)
 		SELECT app_id, installation_id, repository_id, head_sha, event, payload FROM github_commit_current`)
-	if err := Up(t.Context(), db); err == nil {
+	if err := migratetest.Through(t, schema, 59).Up(t.Context(), db); err == nil {
 		t.Fatal("migration accepted a malformed observation time")
 	}
 	if got := postgres.Count(t, db, "SELECT count(*) FROM github_commit_current WHERE provider_id IS NOT NULL"); got != 500 {
@@ -323,7 +323,7 @@ func TestCommitObservationBackfillResumesAfterFailedBatch(t *testing.T) {
 	}
 	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', '"2026-12-12T10:00:00Z"')
 		WHERE entity_key = '1600'`)
-	if err := Up(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 59).Up(t.Context(), db); err != nil {
 		t.Fatal("resume commit observation migration:", err)
 	}
 	assertApplied(t, db, 41)
@@ -463,7 +463,7 @@ func TestDocumentCopyResumesWithoutRestoringExpiredBodies(t *testing.T) {
 		BEGIN PERFORM nextval('stop_copy'); RETURN NEW; END $$`)
 	postgres.Exec(t, db, `CREATE TRIGGER interrupt_copy BEFORE UPDATE ON github_delivery
 		FOR EACH ROW EXECUTE FUNCTION interrupt_copy()`)
-	if err := Up(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 59).Up(t.Context(), db); err != nil {
 		t.Fatal("startup must not backfill", err)
 	}
 	if _, err := db.ExecContext(t.Context(), "CALL github_copy_documents()"); err == nil || !strings.Contains(err.Error(), "stop_copy") {
@@ -481,5 +481,38 @@ func TestDocumentCopyResumesWithoutRestoringExpiredBodies(t *testing.T) {
 			AND (raw_body IS NULL) = (position % 2 = 1 OR position = 600)
 			AND (raw_body IS NULL OR raw_body = convert_to(fact_json::text, 'UTF8'))`); n != 601 {
 		t.Fatalf("preserved %d of 601 receipts", n)
+	}
+}
+
+func TestDocumentReaderCutoverRequiresBackfillAndSupportsRollingWrites(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 59)
+	postgres.Exec(t, db, `INSERT INTO github_delivery
+		(app_id, delivery_id, installation_id, event, digest, payload, fact)
+		VALUES (1, gen_random_uuid(), 2, 'push', 'legacy', '{}', '{}')`)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "document_present") {
+		t.Fatalf("expected missing receipt to block cutover, got %v", err)
+	}
+	postgres.Exec(t, db, "CALL github_copy_documents()")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("cutover after copy:", err)
+	}
+	postgres.Exec(t, db, "UPDATE github_delivery SET raw_body = NULL WHERE digest = 'legacy'")
+	postgres.Exec(t, db, "CALL github_copy_documents()")
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
+		WHERE payload IS NULL AND raw_body IS NULL AND fact_json IS NOT NULL`); n != 1 {
+		t.Fatal("expiry left a legacy body or backfill resurrected it")
+	}
+
+	const opaque = `{"action":"created","body":"a\u0000b\ud800"}`
+	postgres.Exec(t, db, `INSERT INTO github_delivery
+		(app_id, delivery_id, installation_id, event, digest, fact, fact_json)
+		VALUES (1, gen_random_uuid(), 2, 'issue_comment', 'dual', github_legacy_projection($1::json), $1::json)`, opaque)
+	postgres.Exec(t, db, `INSERT INTO github_delivery
+		(app_id, delivery_id, installation_id, event, digest, fact_json)
+		VALUES (1, gen_random_uuid(), 2, 'issue_comment', 'new', $1)`, opaque)
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
+		WHERE fact_json::text = $1 AND fact->>'body' = 'ab'`, opaque); n != 2 {
+		t.Fatal("old and new readers disagree on rolling writes")
 	}
 }

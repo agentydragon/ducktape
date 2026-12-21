@@ -220,7 +220,7 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 
 	var firstSequence int64
 	var firstBody, firstLogin string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload->>'body', payload#>>'{reviewer,login}'
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_json->>'body', payload_json#>>'{reviewer,login}'
 		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
 		g.app, g.repository, review.ID).Scan(&firstSequence, &firstBody, &firstLogin); err != nil {
 		t.Fatal("read first review projection:", err)
@@ -233,7 +233,7 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 
 	var nextSequence int64
 	var nextBody, nextLogin string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload->>'body', payload#>>'{reviewer,login}'
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_json->>'body', payload_json#>>'{reviewer,login}'
 		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
 		g.app, g.repository, review.ID).Scan(&nextSequence, &nextBody, &nextLogin); err != nil {
 		t.Fatal("read deduplicated review projection:", err)
