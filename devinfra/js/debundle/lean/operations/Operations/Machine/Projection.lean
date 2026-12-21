@@ -277,6 +277,12 @@ private def fold {P : Expr → Type} (alg : Algebra P) : (e : Expr) → Option (
     | ⟨false, finish⟩ => return finish (← fold alg no)
   | e => alg.leaf e
 
+/-- Pure unary results. The frame consumes two transitions and preserves
+the operand's footprint. Clients transporting that footprint do not need
+to classify individual operators. -/
+inductive Unary : UnOp → Val → Val → Prop where
+  | neg (n : Float) : Unary .neg (.num n) (.num (-n))
+
 /-- Retain the original operands and all-world operator equations for the
 audit; machine costs do not describe the evaluator's fuel. -/
 inductive Evidence (stable : Addr → Prop) (entries : List StableIntrinsic) (ready : State u) (env : Env) :
@@ -289,8 +295,8 @@ inductive Evidence (stable : Addr → Prop) (entries : List StableIntrinsic) (re
       Evidence stable entries ready env (.get base key) path.value [path.root] (pathExtra (.get base key) + 1)
   | direct {d : StableIntrinsic} (mem : d ∈ entries) (read : d.DirectRead) :
       Evidence stable entries ready env d.readExpr d.property.value.val [] 7
-  | negate {a n cells i} (operand : Evidence stable entries ready env a (.num n) cells i) :
-      Evidence stable entries ready env (.unary .neg a) (.num (-n)) cells (i+2)
+  | unary {a x op v cells i} (operand : Evidence stable entries ready env a x cells i) (ok : Unary op x v) :
+      Evidence stable entries ready env (.unary op a) v cells (i+2)
   | binary {a b x y op v l r i j} (left : Evidence stable entries ready env a x l i)
       (right : Evidence stable entries ready env b y r j)
       (ok : ∀ w, StableIntrinsic.Worlds entries w → ∀ call : Call w, applyBinary call op x y = pure v) :
@@ -321,10 +327,11 @@ theorem Evidence.replay {stable entries e cells cost} {ready : State u}
       rfl)
   | member p => exact p.replay s (same p.root (by simp)) heap
   | direct mem direct => exact Evaluates.intrinsic (hw _ mem) direct
-  | negate _ ih =>
+  | @unary a x op v cells i _ ok ih =>
     intro k n
     rw [show ∀ i, n + (i + 2) = n + 1 + i + 1 from fun i => by omega]
-    exact ih same (.unaryOperand .neg :: k) (n+1)
+    have step := ih same (.unaryOperand op :: k) (n+1)
+    cases ok <;> exact step
   | binary _ _ ok left right =>
     exact Reads.binary (left fun a ha => same a (List.mem_append_left _ ha))
       (right fun a ha => same a (List.mem_append_right _ ha))
@@ -391,7 +398,7 @@ def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List Stab
     leaf := reachedLeaf stable entries ready env
     unary := fun op p => do
       match which : op, hit : p.value with
-      | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .negate (hit ▸ p.derivation)⟩
+      | .neg, .num n => return ⟨.num (-n), p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.neg n)⟩
       | _, _ => none
     binary := reachedBinary
     select := fun test _yes _no => do

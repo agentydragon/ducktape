@@ -17,7 +17,7 @@ theorem keepRead {s t : State World.probe} {env e v cells cost}
   | named linked live => exact .named linked ((same _ List.mem_cons_self).trans live)
   | member p => exact (p.receiver rfl).elim fun _ bad => bad.elim
   | direct mem _ => simp at mem
-  | negate _ ih => exact .negate (ih same)
+  | unary _ ok ih => exact .unary (ih same) ok
   | binary _ _ op left right =>
     exact .binary (left fun a ha => same a (List.mem_append_left _ ha))
       (right fun a ha => same a (List.mem_append_right _ ha)) op
