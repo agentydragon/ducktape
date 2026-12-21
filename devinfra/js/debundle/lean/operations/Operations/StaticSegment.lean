@@ -1,6 +1,8 @@
 module
 
 public import Operations.Machine.Exchange
+public import Operations.Schedule.Frontier
+public import Operations.Scalar.Key
 public import EsmSplit.SegmentOrder
 
 @[expose] public section
@@ -9,15 +11,26 @@ namespace EsmSplit.Approaches.Operations.MachineExchange
 
 open CoreJS
 
-private theorem pairwiseEither {α : Type} {R S T : α → α → Prop} {xs : List α}
-    (left : xs.Pairwise (fun a b => R a b → T a b)) (right : xs.Pairwise (fun a b => S a b → T a b)) :
-    xs.Pairwise (fun a b => R a b ∨ S a b → T a b) := by
-  induction xs with
-  | nil => exact .nil
-  | cons a tail ih =>
-    obtain ⟨l, ls⟩ := List.pairwise_cons.mp left
-    obtain ⟨r, rs⟩ := List.pairwise_cons.mp right
-    exact .cons (fun b mem h => h.elim (l b mem) (r b mem)) (ih ls rs)
+open ScheduleFrontier
+
+def footprint (cell : Option Addr) : Effect :=
+  cell.map fun a => ⟨[], [ScalarSchedule.key a]⟩
+
+private theorem separated {a b : Option Addr} (indep : ScheduleFrontier.Independent (footprint a) (footprint b)) :
+    ¬(a = b ∨ (a.isNone || b.isNone) = true) := by
+  obtain ⟨x, y, hx, hy, _, apart⟩ := indep
+  cases a with
+  | none => cases hx
+  | some a =>
+    cases b with
+    | none => cases hy
+    | some b =>
+      obtain rfl := Option.some.inj hx
+      obtain rfl := Option.some.inj hy
+      simp only [Option.isNone_some, Bool.or_self, Bool.false_eq_true, or_false, Option.some.injEq]
+      intro eq
+      subst b
+      exact (apart (ScalarSchedule.key a) List.mem_cons_self).2 List.mem_cons_self
 
 def segmentCell (u : LinkedUnit) := (write? u).map Write.cell
 
@@ -85,14 +98,16 @@ def segment? (us vs : List LinkedUnit) : Option (PLift (Segment us vs)) := do
   let ⟨target⟩ ← (checkOrdered sorted vs).toOption
   if unique : LocationOrder.scan rank (fun _ => true) sorted = true then
     let ⟨rows, exactRows⟩ := segmentAccesses rank none us
-    if barriers : LocationOrder.scan Prod.fst (fun row => row.2.isNone) rows = true then
-      if keys : SegmentOrder.inOrder Prod.snd Prod.fst {} rows = true then
-        return ⟨by
-          have sameCell := (SegmentOrder.inOrder_sound Prod.snd Prod.fst keys).2
-          have walls := (LocationOrder.scan_iff_pairwise Prod.fst _ rows).mp barriers
-          rw [exactRows, List.pairwise_map] at sameCell walls
-          refine .ordered rank sorted target (List.mergeSort_perm _ _).symm (pairwiseEither sameCell walls) ?_
-          simpa using (LocationOrder.scan_iff_pairwise rank (fun _ => true) sorted).mp unique⟩
+    if checked : scan (fun row => footprint row.2) (fun row => row.1+1) {} rows = true then
+      return ⟨by
+        have order := scan_order checked
+        rw [exactRows, List.pairwise_map] at order
+        refine .ordered rank sorted target (List.mergeSort_perm _ _).symm ?_ ?_
+        · refine order.imp ?_
+          intro a b free conflict
+          exact Nat.lt_of_not_ge fun earlier =>
+            separated (free (Nat.add_le_add_right earlier 1)) conflict
+        · simpa using (LocationOrder.scan_iff_pairwise rank (fun _ => true) sorted).mp unique⟩
   none
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=

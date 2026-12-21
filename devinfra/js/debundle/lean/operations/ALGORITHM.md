@@ -776,7 +776,7 @@ the writer. A read-modify-write checks the old state before either update.
 The loops use access lists directly. A repeated access is harmless.
 A barrier exceeds everything earlier and everything later must exceed it.
 
-**Exchange proof ([E](PLAN.md#stage-e)).** The test-only
+**Exchange proof ([E](PLAN.md#stage-e)).** The
 [ScheduleFrontier](Operations/Schedule/Frontier.lean) stores the maximum
 rank of any touch alongside the writer rank. On an accepted prefix the
 last write outranks every earlier touch. The touch maximum therefore
@@ -2562,6 +2562,17 @@ prefix transports that guard from the linked start; exhaustion does not reach
 the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
+
+The [static segment check](Operations/StaticSegment.lean) resolves
+the destination of each unconditional write once. Feed its cell key
+and one-based target rank to [the common frontier](Operations/Schedule/Frontier.lean).
+An unknown effect is a barrier in this proof. A reversal of 256 independent
+writes needs no explicit list of 32,640 swaps. Redirecting a write to the
+same cell blocks the inversion. Keep the permutation, unique rank and
+linked scope checks separate. The scan is linear in the accesses with
+expected constant-time maps; ordering the linked rows for comparison
+still takes a sort. Recheck `operations_static_segment_test` and
+`operations_schedule_frontier_axioms_test`.
 
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every

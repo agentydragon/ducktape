@@ -5,6 +5,14 @@ import Operations.SuspendedPrefix
 open CoreJS EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  -- One rank per occurrence; the proof need not materialize the
+  -- 32,640 adjacent exchanges of this permutation.
+  let many := Program.single ((List.range 256).map fun i => .decl .const s!"v{i}" (.num 1))
+  let .ok scope _ := link many (initialState World.probe many.regions [])
+    | throw (IO.userError "large reversal link")
+  let rows := unitsOf scope
+  unless rows.length == 256 && (MachineExchange.segment? rows rows.reverse).isSome do
+    throw (IO.userError "independent reversal refused")
   let p := Program.single [.decl .const "a" (.num 1), .decl .const "b" (.num 2),
     .decl .const "c" (.num 3), .expr (.var "a")]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
