@@ -30,7 +30,6 @@ ts_library(
     deps = [
         ":operator_login",
         ":parsed_json",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
     ],
 )
@@ -166,29 +165,6 @@ agentplane_vitest_test(
     deps = [
         ":watch_collection",
         "//:node_modules/vitest",
-    ],
-)
-
-ts_library(
-    name = "watch_stream",
-    srcs = ["watch_stream.ts"],
-    tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [
-        ":stream_reader",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/zod",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "watch_stream_test",
-    srcs = ["watch_stream.test.ts"],
-    deps = [
-        ":client",
-        ":stream_reader",
-        ":watch_stream",
-        "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
     ],
 )
 

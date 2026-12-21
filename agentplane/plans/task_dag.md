@@ -3033,7 +3033,7 @@ Electric replicates two History tables, `thread_entity` and `thread_payload_chun
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
 the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
 other live browser view already follows gRPC watches through the app facade
-([`watch_stream.ts`](../app/frontend/transport/watch_stream.ts)). Its costs are:
+([`connect.ts`](../app/frontend/transport/connect.ts)). Its costs are:
 
 - a single-replica `Recreate` Deployment with a 5 GiB `emptyDir` ([exception](../docs/electric_single_replica.md));
 - a logical replication slot on the History database;

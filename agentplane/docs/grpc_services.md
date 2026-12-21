@@ -151,11 +151,10 @@ connect browser routes to native gRPC backends. An HTTP annotation alone exposes
 - **Exposure.** Full-duplex `SessionJournalIngress.Push` and private `EnvironmentRuntime` use
   native gRPC. Separate operator and workload audiences into distinct services, as in
   `OperatorActionService` and `ActionService`.
-- **Browser.** For `/upstream/<service>/v1/` routes, use generated gateway handlers or typed
-  adapters over generated stubs.
-  The browser decodes ProtoJSON into protobuf-es messages from `ts_proto_library`, which for an
-  annotated proto needs the root [`//google/api`](../../google/api/BUILD.bazel) package, and follows a
-  stream with [`followWatch`](../app/frontend/transport/watch_stream.ts).
+- **Browser.** App registers Connect-Go handlers for upstream methods with HTTP annotations.
+  Use [`binaryClient` and `followConnect`](../app/frontend/transport/connect.ts) with generated
+  protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
+  covers authentication, the JSON gateway and rollout order.
 - **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Electric shape
   proxy; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
   callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.
