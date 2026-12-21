@@ -5,7 +5,6 @@ syntax = "proto3";
 
 package agentplane.action_service;
 
-import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/rpc/code.proto";
@@ -28,8 +27,7 @@ import "agentplane/proto/browser_access.proto";
 // integration app forwards for the operator, verified as for `OperatorActionService`. An operator reads every
 // caller's requests and also sees what a workload is not shown, `McpHealth.detail` and the binding diagnostics of
 // `CallerActionPolicy`, but submits and cancels nothing. A request reads the same for every reader. A workload
-// reaches the service through the egress proxy; `agentplane actions` uses this generated gRPC API, while other
-// callers may use its HTTP facade.
+// reaches the service through the egress proxy; `agentplane actions` uses this generated gRPC API.
 //
 // An error carries the gRPC status code that names it. `UNAUTHENTICATED` is a bearer that is missing, invalid or
 // expired, or a workload's whose Identity no binding names; the answer does not say which. `INVALID_ARGUMENT` is
@@ -68,7 +66,6 @@ service ActionService {
   // request, whose receipt retains the original caller UID. A repeat fails `ALREADY_EXISTS` instead of replaying the
   // first response; recover a lost response with `ListActionRequests` by key, and never resubmit under a new key.
   rpc SubmitActionRequest(SubmitActionRequestRequest) returns (SubmitActionRequestResponse) {
-    option (google.api.http) = {post: "/v1/action-requests" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -76,23 +73,18 @@ service ActionService {
   // page's `next_cursor`, or with `after_id` set to the last request's `id`; a page without `next_cursor` is the last.
   // An `after_id` that is unknown or that the caller may not read fails `NOT_FOUND`.
   rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
-    option (google.api.http) = {get: "/v1/action-requests"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The requests the caller may read that have left `ACTION_STATE_DECISION_PENDING`, newest first by when they did,
   // in pages. Continue with `cursor` set to the previous page's `next_cursor`; a page without one is the last. The
-  // route is a custom verb because a literal `history` segment beside `{request_id}` would depend on the gateway's
-  // route order.
   rpc ListActionRequestHistory(ListActionRequestHistoryRequest) returns (ListActionRequestHistoryResponse) {
-    option (google.api.http) = {get: "/v1/action-requests:history"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The receipt of one request: its current state, Decision and Execution, with the result once there is one. Reads
   // once and never waits; `WatchActionRequest` waits.
   rpc GetActionRequest(GetActionRequestRequest) returns (GetActionRequestResponse) {
-    option (google.api.http) = {get: "/v1/action-requests/{request_id}"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -105,7 +97,6 @@ service ActionService {
   // next frame until it reconnects and does not end the watch. The server bounds waiting for a stream write to clear
   // transport backpressure at five seconds; this does not guarantee when a queued frame reaches the peer.
   rpc WatchActionRequest(WatchActionRequestRequest) returns (stream WatchActionRequestResponse) {
-    option (google.api.http) = {get: "/v1/action-requests/{request_id}:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -116,7 +107,6 @@ service ActionService {
   // bounds waiting for each stream write to clear transport backpressure at five seconds; an idle drain sends
   // `reconnect_required`, but a drain during an outstanding write ends the stream without another frame.
   rpc WatchActionRequests(WatchActionRequestsRequest) returns (stream WatchActionRequestsResponse) {
-    option (google.api.http) = {get: "/v1/action-requests:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -126,14 +116,12 @@ service ActionService {
   // interrupts an executor. The dispatch claim is the cutoff, even before the executor has physically started. Where
   // the request already ended or passed the cutoff the `outcome` says so, and the receipt is unchanged.
   rpc CancelActionRequest(CancelActionRequestRequest) returns (CancelActionRequestResponse) {
-    option (google.api.http) = {post: "/v1/action-requests/{request_id}:cancel"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The request's retained events in `sequence` order after `after_sequence`. Advance `after_sequence` only after
   // recording the events returned; asking again from the last sequence seen is a no-op.
   rpc ListActionRequestEvents(ListActionRequestEventsRequest) returns (ListActionRequestEventsResponse) {
-    option (google.api.http) = {get: "/v1/action-requests/{request_id}/events"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -142,14 +130,12 @@ service ActionService {
   // and not paged. The groups come in key order and each group's Actions in name order. A group that is not
   // `available` lists no Actions.
   rpc ListActionGroups(ListActionGroupsRequest) returns (ListActionGroupsResponse) {
-    option (google.api.http) = {get: "/v1/action-groups"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // All executor kinds by default. Snapshot and upsert frames carry the authorized
   // projection. Changes outside that projection do not produce an upsert.
   rpc WatchActionGroups(WatchActionGroupsRequest) returns (stream WatchActionGroupsResponse) {
-    option (google.api.http) = {get: "/v1/action-groups:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -158,27 +144,23 @@ service ActionService {
   //
   // The request type is qualified because this service's `GetActionRequest` RPC would otherwise shadow it.
   rpc GetAction(.agentplane.action_service.GetActionRequest) returns (GetActionResponse) {
-    option (google.api.http) = {get: "/v1/action-groups/{group_key}/actions/{action_key}"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The caller-visible execution profiles. This service's configured profiles are global to its callers; profile IDs
   // are references, and no credential material is returned.
   rpc ListExecutionProfiles(ListExecutionProfilesRequest) returns (ListExecutionProfilesResponse) {
-    option (google.api.http) = {get: "/v1/execution-profiles"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Profiles are fixed for the lifetime of this replica. Each connection starts with
   // a complete replacement snapshot, including when there are no profiles.
   rpc WatchExecutionProfiles(WatchExecutionProfilesRequest) returns (stream WatchExecutionProfilesResponse) {
-    option (google.api.http) = {get: "/v1/execution-profiles:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // One execution profile's current description. An unknown profile fails `NOT_FOUND`.
   rpc GetExecutionProfile(GetExecutionProfileRequest) returns (GetExecutionProfileResponse) {
-    option (google.api.http) = {get: "/v1/execution-profiles/{profile_id}"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -188,7 +170,6 @@ service ActionService {
   // `PERMISSION_DENIED`. A subject with no matching bindings, including an unknown or retired Identity incarnation,
   // reads as having none. While `synced` is false every request takes the human path.
   rpc GetActionPolicy(GetActionPolicyRequest) returns (GetActionPolicyResponse) {
-    option (google.api.http) = {get: "/v1/action-policy"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -196,7 +177,6 @@ service ActionService {
   // snapshots. Intermediate states may be coalesced; reconnecting starts with a fresh snapshot. The stream remains
   // open while the caller is authorized and the service is running.
   rpc WatchActionPolicy(WatchActionPolicyRequest) returns (stream WatchActionPolicyResponse) {
-    option (google.api.http) = {get: "/v1/action-policy:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }

@@ -269,8 +269,8 @@ An admitted workload can read its own effective policy by omitting the selector 
 Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
 Identity incarnation in the policy namespace by UID (`identity_uid`). The UID is a canonical UUID. An operator
 must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
-Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
-or `identityUid`.
+Service readers receive `PERMISSION_DENIED`. The typed request selects a ServiceAccount with `subject`
+or an Identity incarnation with `identity_uid`.
 
 The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
 entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
@@ -323,13 +323,12 @@ notification content or decision buttons, and owns their presentation.
 
 `ActionService.GetActionRequest` reads the current receipt once. `WatchActionRequest` streams that
 receipt immediately and then on committed changes until `WatchUntil` holds or the client deadline
-ends; the last received receipt is current state. The app's generated HTTP/JSON facade exposes the stream.
-The receipt read has no `wait_seconds` or `wait_until` query
-parameters.
+ends; the last received receipt is current state. The integration app forwards the generated RPC
+over Connect. The receipt read has no wait options.
 
 Every Action Service watch bounds waiting for a stream write to clear transport backpressure at five
 seconds; an exceeded bound ends the stream with `DEADLINE_EXCEEDED`. That bound does not guarantee
-when the peer receives a frame: a facade may have queued it before the flush. Idle drain
+when the peer receives a frame: an HTTP transport may have queued it before the flush. Idle drain
 behavior keeps each watch's protocol: watches with a `reconnect_required` frame send it when no write
 is outstanding, while a drain that ends an outstanding write ends the stream without another frame.
 

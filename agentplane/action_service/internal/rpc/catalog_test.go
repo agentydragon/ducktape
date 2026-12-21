@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -169,25 +167,25 @@ func TestGetActionAnswersEveryPrincipalAndRefusesWhatTheCatalogDoesNotOffer(t *t
 	wantCode(t, "a Kubernetes bearer's read", err, codes.Unauthenticated)
 }
 
-func TestTheHTTPFacadeServesTheCatalogReads(t *testing.T) {
+func TestNativeActionServiceServesTheCatalogReads(t *testing.T) {
 	s := serveWith(t, newCatalog(t, testCatalog))
-	code, body := s.get(t, "/v1/action-groups", callerCertificate)
-	listed := &action_servicepb.ListActionGroupsResponse{}
-	if err := protojson.Unmarshal(body, listed); code != http.StatusOK || err != nil || !equalGroups(listed.GetActionGroups(), testCatalogViews(t, nil)) {
-		t.Errorf("the catalog: %d %s, %v", code, body, err)
+	listed, err := s.client.ListActionGroups(as(t, callerCertificate), &action_servicepb.ListActionGroupsRequest{})
+	if err != nil || !equalGroups(listed.GetActionGroups(), testCatalogViews(t, nil)) {
+		t.Errorf("the catalog: %v, %v", listed, err)
 	}
-	code, body = s.get(t, "/v1/action-groups/test-mcp/actions/test-read", callerCertificate)
-	action := &action_servicepb.GetActionResponse{}
-	if err := protojson.Unmarshal(body, action); code != http.StatusOK || err != nil || !proto.Equal(action.GetAction(), testReadAction(t)) {
-		t.Errorf("an Action: %d %s, %v", code, body, err)
+	action, err := s.client.GetAction(as(t, callerCertificate), &action_servicepb.GetActionRequest{GroupKey: "test-mcp", ActionKey: "test-read"})
+	if err != nil || !proto.Equal(action.GetAction(), testReadAction(t)) {
+		t.Errorf("an Action: %v, %v", action, err)
 	}
-	for path, want := range map[string]int{
-		"/v1/action-groups/test-mcp/actions/test-unknown":  http.StatusNotFound,
-		"/v1/action-groups/test-offline/actions/test-read": http.StatusServiceUnavailable,
+	for name, tc := range map[string]struct {
+		request *action_servicepb.GetActionRequest
+		code    codes.Code
+	}{
+		"unknown Action":    {&action_servicepb.GetActionRequest{GroupKey: "test-mcp", ActionKey: "test-unknown"}, codes.NotFound},
+		"unavailable group": {&action_servicepb.GetActionRequest{GroupKey: "test-offline", ActionKey: "test-read"}, codes.Unavailable},
 	} {
-		if code, body := s.get(t, path, callerCertificate); code != want {
-			t.Errorf("%s: %d %s, want %d", path, code, body, want)
-		}
+		_, err := s.client.GetAction(as(t, callerCertificate), tc.request)
+		wantCode(t, name, err, tc.code)
 	}
 }
 
@@ -350,21 +348,19 @@ func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
 	}
 }
 
-func TestMCPPageGroupFilterThroughHTTPFacade(t *testing.T) {
+func TestMCPPageGroupFilterThroughNativeGRPC(t *testing.T) {
 	s := serveWith(t, newCatalog(t, testCatalog))
-	call, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		s.facadeURL(callerCertificate)+"/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP", nil)
+	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
+		ExecutorKinds: []action_servicepb.ExecutorKind{action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := http.DefaultClient.Do(call)
+	frame, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
-	frame := &action_servicepb.WatchActionGroupsResponse{}
-	grpcstream.Gateway(t, response).Read(frame)
 	if !equalGroups(frame.GetSnapshot().GetActionGroups(), testCatalogViews(t, nil)[:2]) {
-		t.Fatalf("MCP page received %v", frame)
+		t.Fatalf("MCP snapshot received %v", frame)
 	}
 }

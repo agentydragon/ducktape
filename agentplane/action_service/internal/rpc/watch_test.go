@@ -3,7 +3,6 @@ package rpc
 import (
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -249,24 +248,21 @@ func TestAWatchOfWhatTheCallerMayNotReadOrCannotNameFails(t *testing.T) {
 	grpcstream.WantEnd(t, "a set watch of an unspecified state", set, codes.InvalidArgument)
 }
 
-func TestTheHTTPFacadeStreamsAWatchAsLinesOfJSON(t *testing.T) {
+func TestNativeActionServiceStreamsARequestWatch(t *testing.T) {
 	s := serve(t)
 	denied := s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
-	call, err := http.NewRequestWithContext(as(t, callerCertificate), http.MethodGet,
-		s.facadeURL(callerCertificate)+"/v1/action-requests/"+denied.ID.String()+":watch?until=WATCH_UNTIL_DECISION", nil)
+	stream, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{
+		RequestId: denied.ID.String(), Until: action_servicepb.WatchUntil_WATCH_UNTIL_DECISION,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := http.DefaultClient.Do(call)
+	frame, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
-	stream := grpcstream.Gateway(t, response)
-	frame := &action_servicepb.WatchActionRequestResponse{}
-	stream.Read(frame)
-	stream.WantEnd()
 	if frame.GetActionRequest().GetId() != denied.ID.String() {
 		t.Errorf("receipt %v, want request %s", frame, denied.ID)
 	}
+	grpcstream.WantEnd(t, "the completed request watch", stream, codes.OK)
 }

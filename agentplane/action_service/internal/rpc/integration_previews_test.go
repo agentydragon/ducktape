@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -13,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type gmailSummariesFunc struct {
@@ -78,11 +76,9 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 	_, err = s.operators.GetTanaNodeSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetTanaNodeSummariesRequest{RequestId: gmail.ID.String()})
 	wantCode(t, "the wrong integration receipt", err, codes.InvalidArgument)
 
-	code, body := s.get(t, "/v1/operator/action-requests/"+gmail.ID.String()+"/gmail-thread-summaries", s.operatorToken)
-	var gmailResponse operator_action_servicepb.GetGmailThreadSummariesResponse
-	if code != http.StatusOK || protojson.Unmarshal(body, &gmailResponse) != nil ||
-		len(gmailResponse.Threads) != 1 || gmailResponse.Threads[0].GetSubject() != "Deployment review" {
-		t.Fatalf("Gmail summary HTTP response %d %s", code, body)
+	gmailResponse, err := s.operators.GetGmailThreadSummaries(as(t, s.operatorToken), gmailCall)
+	if err != nil || len(gmailResponse.Threads) != 1 || gmailResponse.Threads[0].GetSubject() != "Deployment review" {
+		t.Fatalf("Gmail summaries: %v, %v", gmailResponse, err)
 	}
 	tanaResponse, err := s.operators.GetTanaNodeSummaries(as(t, s.operatorToken), tanaCall)
 	if err != nil || len(tanaResponse.Nodes) != 1 || tanaResponse.Nodes[0].GetName() != "Destination" {
@@ -205,12 +201,11 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 	_, err := s.operators.GetGoogleCalendarEventPreview(as(t, callerCertificate), request)
 	wantCode(t, "workload cannot read Calendar previews", err, codes.Unauthenticated)
 
-	code, body := s.get(t, "/v1/operator/action-requests/"+receipt.ID.String()+"/google-calendar-event-preview", s.operatorToken)
-	var response operator_action_servicepb.GetGoogleCalendarEventPreviewResponse
-	if code != http.StatusOK || protojson.Unmarshal(body, &response) != nil ||
+	response, err := s.operators.GetGoogleCalendarEventPreview(as(t, s.operatorToken), request)
+	if err != nil ||
 		response.GetEvent().GetSummary() != "Facilities coordination" ||
 		response.GetCalendar().GetSummary() != "Facilities calendar" {
-		t.Fatalf("Calendar preview response %d %s", code, body)
+		t.Fatalf("Calendar preview: %v, %v", response, err)
 	}
 
 	instances := s.submitPresentedAction(t, "test-calendar-alias", "list_event_instances", `{"recurring_event_id":"series-2","event_id":"other-event"}`, "google_calendar.list_event_instances", "test-calendar")
@@ -413,10 +408,9 @@ func TestGitHubLabelSummariesUseOnlyRecordedIssueLabels(t *testing.T) {
 	req := &operator_action_servicepb.GetGitHubLabelSummariesRequest{RequestId: receipt.ID.String()}
 	_, err := s.operators.GetGitHubLabelSummaries(as(t, callerCertificate), req)
 	wantCode(t, "workload cannot read GitHub label summaries", err, codes.Unauthenticated)
-	code, body := s.get(t, "/v1/operator/action-requests/"+receipt.ID.String()+"/github-label-summaries", s.operatorToken)
-	var response operator_action_servicepb.GetGitHubLabelSummariesResponse
-	if code != http.StatusOK || protojson.Unmarshal(body, &response) != nil || len(response.Labels) != 1 || response.Labels[0].GetColor() != "d73a4a" {
-		t.Fatalf("GitHub summary HTTP response %d %s", code, body)
+	response, err := s.operators.GetGitHubLabelSummaries(as(t, s.operatorToken), req)
+	if err != nil || len(response.Labels) != 1 || response.Labels[0].GetColor() != "d73a4a" {
+		t.Fatalf("GitHub summaries: %v, %v", response, err)
 	}
 	if got := <-recorder.calls; !slices.Equal(got, []string{"owner", "repo", "bug", "needs review", "3", "4", "5", "6", "7", "8"}) {
 		t.Errorf("looked up %q", got)
@@ -466,11 +460,10 @@ func TestGitHubPushPreviewUsesOnlyPendingRecordedTargets(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("workload triggered %d provider calls", calls.Load())
 	}
-	code, body := s.get(t, "/v1/operator/action-requests/"+receipt.ID.String()+"/github-push-files-preview", s.operatorToken)
-	var response operator_action_servicepb.GetGitHubPushFilesPreviewResponse
-	if code != http.StatusOK || protojson.Unmarshal(body, &response) != nil || response.GetBaseCommitSha() != sha ||
+	response, err := s.operators.GetGitHubPushFilesPreview(as(t, s.operatorToken), input)
+	if err != nil || response.GetBaseCommitSha() != sha ||
 		len(response.GetFiles()) != 1 || response.GetFiles()[0].GetContent() != "before" {
-		t.Fatalf("pending preview HTTP response %d %s", code, body)
+		t.Fatalf("pending preview: %v, %v", response, err)
 	}
 	cancel := func() {
 		if _, err := s.store.Cancel(t.Context(), receipt.ID, s.caller); err != nil {
