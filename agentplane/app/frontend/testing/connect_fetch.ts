@@ -147,7 +147,7 @@ function fixtureError(value: unknown, status: number): ConnectError {
   const body = value as {
     code?: number;
     message?: string;
-    detail?: string;
+    detail?: JsonValue;
     details?: JsonObject[];
     error?: { code?: number; message?: string };
   };
@@ -159,7 +159,8 @@ function fixtureError(value: unknown, status: number): ConnectError {
       value: fromJson(PreconditionFailureSchema, detail, { ignoreUnknownFields: true }),
     }));
   return new ConnectError(
-    error?.message ?? body?.detail ?? String(value),
+    error?.message ??
+      (typeof body?.detail === "string" ? body.detail : typeof value === "string" ? value : JSON.stringify(value)),
     error?.code ?? codeFromHttpStatus(status),
     undefined,
     details

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 
+	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
@@ -276,7 +277,7 @@ func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Re
 	}
 	bearer, err := r.deps.Federator.Exchange(ctx, session.Row)
 	if err != nil {
-		writeFederationError(w, err)
+		writeFederationError(w, request, err)
 		return
 	}
 	forwardUpstream(w, request, ctx, upstream, bearer)
@@ -288,10 +289,23 @@ func forwardUpstream(w http.ResponseWriter, request *http.Request, ctx context.C
 	}
 }
 
-func writeFederationError(w http.ResponseWriter, err error) {
+func writeFederationError(w http.ResponseWriter, request *http.Request, err error) {
 	var federationError *federation.FederationError
 	if errors.As(err, &federationError) {
-		httpresponse.WriteJSON(w, federationError.Status, map[string]any{"detail": map[string]string{"code": federationError.Code}})
+		body := map[string]any{"detail": map[string]string{"code": federationError.Code}}
+		// A rejected exchange never reaches the RPC handler. Preserve the same public
+		// detail in a Connect error, including the end-stream envelope for a watch.
+		// Keep HTTP 401 visible to the browser's login redirect.
+		if federationError.Status != http.StatusUnauthorized && !strings.HasPrefix(request.PathValue("path"), "v1/") {
+			code := connect.CodeUnavailable
+			if federationError.Status == http.StatusForbidden {
+				code = connect.CodePermissionDenied
+			}
+			message, _ := json.Marshal(body)
+			_ = connect.NewErrorWriter().Write(w, request, connect.NewError(code, errors.New(string(message))))
+			return
+		}
+		httpresponse.WriteJSON(w, federationError.Status, body)
 		return
 	}
 	httpresponse.WriteJSON(w, http.StatusBadGateway, map[string]any{"detail": map[string]any{"method": http.MethodPost, "url": "", "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}})

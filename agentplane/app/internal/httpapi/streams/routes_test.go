@@ -11,6 +11,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 )
 
@@ -197,5 +198,21 @@ func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 				t.Fatal("stream outlived drain")
 			}
 		})
+	}
+}
+
+func TestConnectFederationRefusal(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/upstream/actions/example.Service/Decide", nil)
+	req.SetPathValue("path", "example.Service/Decide")
+	req.Header.Set("Content-Type", "application/proto")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	response := httptest.NewRecorder()
+	writeFederationError(response, req, &federation.FederationError{Status: http.StatusBadGateway, Code: "operator_federation_exchange_failed"})
+	var body struct{ Code, Message string }
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Code != "unavailable" || body.Message != `{"detail":{"code":"operator_federation_exchange_failed"}}` {
+		t.Fatalf("unexpected Connect refusal: %s", response.Body)
 	}
 }
