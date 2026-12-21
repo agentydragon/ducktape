@@ -1442,11 +1442,19 @@ private theorem GraphState.check_advances {state : GraphState} {parts moves layo
     state.Advances { state with parts, layout } moves :=
   ⟨fun _ => (check_installed accepted).1, (check_installed accepted).2, rfl⟩
 
+/-- The context shared by every accepted move, batch and rename. -/
+structure GraphState.TransitionInvariant (state next : GraphState) : Prop where
+  installed : next.installed = state.installed
+  baseline : next.before = state.before
+  promises : next.promises = state.promises
+  sources : next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+    state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn))
+
 /-- Each operation keeps the original graph. Layout changes install the
 checked parts afresh, while a display change keeps the same modules. -/
-private theorem GraphState.apply_installed {state next : GraphState} {op : Operation} {existing : List String}
+private theorem GraphState.applyInvariant {state next : GraphState} {op : Operation} {existing : List String}
     (accepted : state.apply op existing = .ok next) :
-    next.installed = state.installed ∧ next.before = state.before ∧ state.Advances next op.moveOps := by
+    state.TransitionInvariant next ∧ state.Advances next op.moveOps := by
   cases op with
   | rename _ =>
     unfold GraphState.apply at accepted
@@ -1454,41 +1462,24 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     simp only [GraphState.rename, bind, Except.bind] at result
     repeat' first | contradiction | split at result
     cases result
-    refine ⟨rfl, rfl, ?_, (List.append_nil _).symm, rfl⟩
+    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
+    simp at index
+    refine ⟨⟨rfl, rfl, rfl, sourceRows_set index rfl⟩, ?_, (List.append_nil _).symm, rfl⟩
     simp only [Installed, checked, together]
     rw [modules_set (by assumption)]
     exact id
   | batch moves imports order =>
+    have sources := batch_sources (state := state) (existing := existing) (moves := moves) (imports := imports) (order := order) accepted
     obtain ⟨parts, layout, checked, rfl, _⟩ := batch_checked (moves := moves) (imports := imports) (order := order)
       (existing := existing) (state := state) accepted
-    exact ⟨rfl, rfl, check_advances checked⟩
+    exact ⟨⟨rfl, rfl, rfl, sources⟩, check_advances checked⟩
   | move =>
+    have sources := apply_move_sources accepted
     replace accepted := GraphState.apply_move accepted
     simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
     all_goals repeat' first | contradiction | split at accepted
     all_goals cases accepted
-    all_goals exact ⟨rfl, rfl, check_advances (of_mapError_ok (by assumption))⟩
-
-private theorem GraphState.apply_promises {state next : GraphState} {op : Operation} {existing : List String}
-    (accepted : state.apply op existing = .ok next) : next.promises = state.promises := by
-  cases op with
-  | rename _ =>
-    unfold GraphState.apply at accepted
-    have result := of_mapError_ok accepted
-    simp only [GraphState.rename, bind, Except.bind] at result
-    repeat' first | contradiction | split at result
-    cases result
-    rfl
-  | batch moves imports order =>
-    obtain ⟨parts, layout, checked, rfl, _⟩ := batch_checked (moves := moves) (imports := imports) (order := order)
-      (existing := existing) (state := state) accepted
-    rfl
-  | move =>
-    replace accepted := GraphState.apply_move accepted
-    simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
-    all_goals repeat' first | contradiction | split at accepted
-    all_goals cases accepted
-    all_goals rfl
+    all_goals exact ⟨⟨rfl, rfl, rfl, sources⟩, check_advances (of_mapError_ok (by assumption))⟩
 
 theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
@@ -1504,7 +1495,7 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     (accepted : state.apply op existing = .ok next)
     (ordered : (next.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
-  rw [← (GraphState.apply_installed accepted).1]
+  rw [← (GraphState.applyInvariant accepted).1.installed]
   exact next.orderedLinks ordered
 
 private theorem sameUnits_of_common {source left right : List LinkedUnit}
@@ -1569,29 +1560,6 @@ theorem GraphState.applyAll_rename_frame {state next : GraphState} {op : RenameO
   cases renamed
   exact ⟨rfl, rfl, rfl⟩
 
-private theorem GraphState.apply_sources {state next : GraphState} {op existing}
-    (accepted : state.apply op existing = .ok next) : sourceRows next.parts = sourceRows state.parts := by
-  cases op with
-  | move => exact apply_move_sources accepted
-  | batch => simp only [GraphState.apply] at accepted; exact batch_sources accepted
-  | rename =>
-    unfold GraphState.apply at accepted
-    have result := of_mapError_ok accepted
-    simp only [GraphState.rename, bind, Except.bind] at result
-    repeat' first | contradiction | split at result
-    cases result
-    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
-    simp at index
-    exact sourceRows_set index rfl
-
-/-- The context shared by every accepted move, batch and rename. -/
-structure GraphState.TransitionInvariant (state next : GraphState) : Prop where
-  installed : next.installed = state.installed
-  baseline : next.before = state.before
-  promises : next.promises = state.promises
-  sources : next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
-    state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn))
-
 theorem GraphState.TransitionInvariant.trans {a b c : GraphState}
     (ab : a.TransitionInvariant b) (bc : b.TransitionInvariant c) : a.TransitionInvariant c :=
   ⟨bc.installed.trans ab.installed, bc.baseline.trans ab.baseline,
@@ -1612,8 +1580,7 @@ private theorem GraphState.replayInvariant {state next : GraphState} {ops : List
     | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
     | ok intermediate =>
       simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-      obtain ⟨base, original, install⟩ := GraphState.apply_installed h
-      have step : state.TransitionInvariant intermediate := ⟨base, original, apply_promises h, apply_sources h⟩
+      obtain ⟨step, install⟩ := GraphState.applyInvariant h
       obtain ⟨tail, install'⟩ := ih (offset + 1) accepted
       refine ⟨step.trans tail, install'.1 ∘ install.1, ?_, install'.2.2.trans install.2.2⟩
       rw [install'.2.1, install.2.1, List.flatMap_cons, List.append_assoc]
@@ -1805,7 +1772,7 @@ theorem GraphState.applyKeepGoing_batchAt {ps entry input} {state next : GraphSt
       obtain ⟨continued, _, final, _⟩ := replayLevels replay
       obtain ⟨base, _, installed⟩ := applyAll_installed (state := state) (ops := pre) (existing := existing) (accepted 0)
       refine ⟨prior, checked, accepted 0, h, continued 0, ?_,
-        ((apply_installed h).2.2.1 (installed.1 (init_installed initialized).1)).1, ?_⟩
+        ((applyInvariant h).2.1 (installed.1 (init_installed initialized).1)).1, ?_⟩
       · rw [final, Array.toList_push, List.append_assoc, List.getElem?_append_right (Nat.le_of_eq size)]
         rw [size]
         simp [Operation.moveOps]

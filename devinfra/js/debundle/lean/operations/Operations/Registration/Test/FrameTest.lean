@@ -2,12 +2,11 @@ module
 
 import Operations.Startup.Transfer
 import Operations.Graph
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import Operations.Graph.Trace
 import Operations.Registration.Controls
 import Operations.Registration.Readback
 import EsmSplit.CoreJS.Modules.ConstructedOutput
-import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.Registration.Fixture
 import Operations.Machine.PrivateReset
@@ -306,30 +305,14 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
     | _, _ => throw (IO.userError "unexpected source schedule")
   unless (unitsOf pair.after.linked).map LinkedUnit.id == expected.map LinkedUnit.id do
     throw (IO.userError "unexpected registration crossing")
-  let checked := state.checked
-  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    outputParts := outputParts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let outputParts ← reprintParts state
   IO.FS.withTempDir fun root => do
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
         outputParts (root / "out") (root / "work") fun printed => do
-      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
       unless printed.files.size == 3 &&
           ["entry.mjs", "writer.mjs", "callback.mjs"].all (fun name => (printed.files.get? name).isSome) do
         throw (IO.userError "missing physical split")
-      let actual := GraphRealization.decode input state printed
-      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      let ⟨actual, decoded, installed⟩ ← stagedReadback input state printed
       corrupt input state printed "writer.mjs" fun text =>
         (text.replace "live = next" "live = false").replace "return live" "return next"
       corrupt input state printed "entry.mjs" fun text =>

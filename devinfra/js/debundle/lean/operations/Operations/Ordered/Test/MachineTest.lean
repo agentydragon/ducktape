@@ -5,10 +5,9 @@ import Operations.Ordered.Machine
 import Operations.Reference
 import Operations.StagedLayout
 import Operations.SuspendExchange
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
 
@@ -119,14 +118,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
       unless why.contains "do not establish" do
         throw (IO.userError s!"expected world admission refusal, got {why}")
       let checked := next.checked
-      let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
-      for part in checked.parts do
-        let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-          checked.nodes part.file.source (some part.file.name) part.renames.display)
-        parts := parts ++ [{
-          programs, source := part.file.source, sourceNodes := part.file.nodes,
-          constructorOffsets := part.file.constructorOffsets, writtenImports := part.file.writtenImports,
-          standIn := part.standIn, renames := part.renames }]
+      let parts ← reprintParts next
       IO.FS.withTempDir fun root => do
         let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts outputDir (root / "work")
             fun printed => do

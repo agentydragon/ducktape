@@ -4,14 +4,12 @@ import Operations.Startup.Transfer
 import Operations.Machine.Exchange
 import Operations.Machine.RetainedReply
 import Operations.RetainedDelivery
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import Operations.Graph.Trace
 import Operations.NormalExport
 import Operations.LinkedExchange
-import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.CoreJS.Modules.LinkWorld
 import EsmSplit.CoreJS.Modules.CheckedLink
-import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
 
@@ -64,26 +62,9 @@ private def parseGraph : IO InitializedGraph := do
   | .error why => throw (IO.userError why)
   | .ok state => return ⟨file.name, input, state, initialized⟩
 
-private structure StagedGraphReadback (state : GraphState) where
-  actual : Except String Program
-  decoded : actual = .ok state.checked.program
-  installed : reinstall actual state.templates = .ok state.layout.installed
-
 private def printGraph (input : GraphInput) (state : GraphState) : IO (StagedGraphReadback state) := do
   let checked := state.checked
-  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    outputParts := outputParts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let outputParts ← reprintParts state
   unless checked.parts.any (fun part => part.renames.contains ("reader", "renamedReader")) do
     throw (IO.userError "the final accepted rename was not emitted")
   IO.FS.withTempDir fun root => do
@@ -92,14 +73,10 @@ private def printGraph (input : GraphInput) (state : GraphState) : IO (StagedGra
     let saved ← IO.mkRef (none : Option (StagedGraphReadback state))
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
         outputParts outputDir workDir fun printed => do
-      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
       unless printed.files.size == 2 && (printed.files.get? "entry.mjs").isSome &&
           (printed.files.get? "right.mjs").isSome do
         throw (IO.userError "the emitted exchange did not contain both checked modules")
-      let actual := GraphRealization.decode input state printed
-      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-      saved.set (some ⟨actual, decoded, installed⟩)
+      saved.set (some (← stagedReadback input state printed))
       pure (.ok ())
     let some staged ← saved.get | throw (IO.userError "the output checker did not run")
     match result with

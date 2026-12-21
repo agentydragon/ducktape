@@ -60,6 +60,16 @@ structure Completion (context : CheckContext) (physical : Bool) where
   preview : Option { level : Strength // PreviewEntry context physical program level }
   startup : context.placementOnly = false → { json : Json // StartupEntry context physical program json }
 
+/-- All consumers use the same staged tree and the same finished decoder result. -/
+private structure StageEvidence (state : GraphState) (placementOnly : Bool)
+    (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
+    (post preview : Except String CoreJS.Program → Prop)
+    (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+  agreed : selection tree actual
+  read : state.Readback placementOnly actual
+  verified : post actual
+  retained : preview actual
+
 /-- Both request logs and authored placements stage the very state whose
 installed layout passed the publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
@@ -98,28 +108,28 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
         (sink.placementOnly = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink.toCheckContext true layout.program level }) := do
     let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
-      (fun tree actual => ((state.Readback sink.placementOnly actual ∧ post actual) ∧ previewPost actual) ∧ selection tree actual)
+      (StageEvidence state sink.placementOnly selection post previewPost)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
           simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
-        return ⟨⟨⟨verified, verify verified⟩, fun mode hit =>
-          (mode ▸ verified).publishPreview (machine.get hit).agreement⟩, agreed⟩
+        return ⟨agreed, verified, verify verified, fun mode hit =>
+          (mode ▸ verified).publishPreview (machine.get hit).agreement⟩
     let preview := if mode : sink.placementOnly then
       if hit : machine.isSome then
         some (show { level : Strength // PreviewEntry sink.toCheckContext true layout.program level } from
           ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap (by
-            obtain ⟨tree, _, ⟨_, retained⟩, _⟩ := both
-            exact ⟨layout.restoredFiles tree, retained mode hit⟩)⟩)
+            obtain ⟨tree, _, evidence⟩ := both
+            exact ⟨layout.restoredFiles tree, evidence.retained mode hit⟩)⟩)
       else none
     else none
     return (⟨by
-      obtain ⟨tree, _, ⟨⟨read, verified⟩, _⟩, agreed⟩ := both
-      refine ⟨layout.restoredFiles tree, ?_, verified⟩
+      obtain ⟨tree, _, evidence⟩ := both
+      refine ⟨layout.restoredFiles tree, ?_, evidence.verified⟩
       intro strict
-      obtain ⟨realized, exports⟩ := physical _ _ agreed (complete strict)
-      exact ⟨tree, complete strict, read.decoded.trans realized.decoded.symm, realized, exports,
-        (strict ▸ read).publishStartup (family strict)⟩⟩, preview)
+      obtain ⟨realized, exports⟩ := physical _ _ evidence.agreed (complete strict)
+      exact ⟨tree, complete strict, evidence.read.decoded.trans realized.decoded.symm, realized, exports,
+        (strict ▸ evidence.read).publishStartup (family strict)⟩⟩, preview)
   match selectedDeployment : sink.deployment.startup? with
   | some d =>
     have deploymentIsWindow : sink.deployment = .window d :=

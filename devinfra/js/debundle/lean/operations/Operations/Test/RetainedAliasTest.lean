@@ -2,7 +2,7 @@ module
 
 import Operations.Startup.Transfer
 import Operations.Machine.Exchange
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import Operations.RetainedDelivery
 import Operations.RetainedAlias
 import NativeJs.Input
@@ -176,30 +176,14 @@ private def emit (input : GraphInput) (state : GraphState)
     | throw (IO.userError "lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
     | throw (IO.userError "unexpected promises")
-  let checked := state.checked
-  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    outputParts := outputParts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let outputParts ← reprintParts state
   IO.FS.withTempDir fun root => do
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
         outputParts (root / "out") (root / "work") fun printed => do
-      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
 
       unless printed.files.size == 4 && (printed.files.get? "detached.mjs").isNone do
         throw (IO.userError "incorrect retained output")
-      let actual := GraphRealization.decode input state printed
-      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      let ⟨actual, decoded, installed⟩ ← stagedReadback input state printed
       rejectEdits input state printed
       have allowed : HostPromise.Worlds state.promises (host false) := by
         rw [empty]

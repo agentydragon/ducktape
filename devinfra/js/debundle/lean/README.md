@@ -4,8 +4,8 @@ The **operations CLI**, `//devinfra/js/debundle/lean:operations`, checks
 an authored JavaScript split against the original program. The
 [contract](SPEC.md#acceptance) requires explicit ordered requests for
 every owner and agreement on one suspending machine through startup.
-[Current gaps](operations/PLAN.md#current-priorities) include projected
-retries and recursive proof dependencies. See the
+[Current gaps](operations/PLAN.md#current-priorities) include overlapping
+exchange attempts and checking a finite caller on the installed output. See the
 [CLI guide](operations/README.md) for current behavior.
 
 ```sh
