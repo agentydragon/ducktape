@@ -64,6 +64,12 @@ import {
 } from "./thread_rows";
 import {
   SessionDispatcher,
+  DeliveryState,
+  MailboxNoticeWait,
+  DeliveryStateSchema,
+  type MailboxStatusSchema,
+  type MailboxSubscriptionSchema,
+  MailboxEntrySchema,
   DispatchSchema,
   DispatchWorksetSchema,
   ListSessionDispatchesResponse_Coverage,
@@ -177,6 +183,7 @@ import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
 import {
+  enumFromJson,
   clone,
   create,
   fromJson,
@@ -232,6 +239,7 @@ import {
   SSH_EXEC_RESULT,
   SSH_PENDING_ACTION,
 } from "../actions/testing/visual_fixtures";
+import { SourceFailureKind, type SubscriptionSchema } from "../../../notifications/api/notifications_pb";
 import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
@@ -258,60 +266,65 @@ const COMMAND_TARGET = { environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" 
 // Each test owns its local-command fixtures.
 localStorage.clear();
 
-const retainedMailboxes = new Map<string, { status: JsonObject; entries: ReturnType<typeof mailboxEvent>[] }>();
+function timestampAgo(ms: number): Timestamp {
+  return timestampFromDate(new Date(NOW - ms));
+}
+
+type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
+const retainedMailboxes = new Map<string, { status: MailboxStatusInit; entries: ReturnType<typeof mailboxEvent>[] }>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
 const historicalThreads = new Map<string, HistoricalThread>();
 const historicalSessionIds = new Set<string>();
 
 // The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
 // notice states the Notification Service fixtures below describe.
-function mailboxStatusFixture(session: string): JsonObject | undefined {
+function mailboxStatusFixture(session: string): MailboxStatusInit | undefined {
   const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
-  const admitted = { throughCursor: "7", state: "DELIVERY_STATE_RUNNER_ADMITTED" };
+  const admitted = { throughCursor: 7n, state: DeliveryState.RUNNER_ADMITTED };
   const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
     sessionId: session,
     mailboxId: `mailbox-${session}`,
-    lastCursor: String(cursors.last),
-    acknowledged: String(cursors.acknowledged ?? 0),
-    covered: String(cursors.covered ?? 0),
+    lastCursor: BigInt(cursors.last),
+    acknowledged: BigInt(cursors.acknowledged ?? 0),
+    covered: BigInt(cursors.covered ?? 0),
   });
-  const statusBySession: Record<string, JsonObject> = {
+  const statusBySession: Record<string, MailboxStatusInit> = {
     [IDLE_THREAD]: {
       mailbox: mailbox({ last: extra ? 10 : 9, acknowledged: 4, covered: 7 }),
-      unannouncedCount: extra ? "3" : "2",
-      unacknowledgedCount: extra ? "6" : "5",
+      unannouncedCount: extra ? 3n : 2n,
+      unacknowledgedCount: extra ? 6n : 5n,
       latestNotice: admitted,
-      noticeDueAt: ago(-5000),
-      wait: "MAILBOX_NOTICE_WAIT_DEBOUNCE",
+      noticeDueAt: timestampAgo(-5000),
+      wait: MailboxNoticeWait.DEBOUNCE,
     },
     [UNNAMED_STOPPED_THREAD]: {
       mailbox: mailbox({ last: 3, acknowledged: 1, covered: 1 }),
-      unannouncedCount: "2",
-      unacknowledgedCount: "2",
-      noticeDueAt: ago(-60000),
-      wait: "MAILBOX_NOTICE_WAIT_DEBOUNCE",
+      unannouncedCount: 2n,
+      unacknowledgedCount: 2n,
+      noticeDueAt: timestampAgo(-60000),
+      wait: MailboxNoticeWait.DEBOUNCE,
     },
     [RUNNING_THREAD]: {
       mailbox: mailbox({ last: 2, covered: 2 }),
-      unacknowledgedCount: "2",
-      latestNotice: { throughCursor: "2", state: "DELIVERY_STATE_FAILED", reason: "runner unavailable" },
+      unacknowledgedCount: 2n,
+      latestNotice: { throughCursor: 2n, state: DeliveryState.FAILED, reason: "runner unavailable" },
     },
     [THREE_UNPROCESSED_THREAD]: {
       mailbox: mailbox({ last: 3 }),
-      unannouncedCount: "2",
-      unacknowledgedCount: "3",
+      unannouncedCount: 2n,
+      unacknowledgedCount: 3n,
       latestNotice: admitted,
     },
     [ONE_UNPROCESSED_THREAD]: {
       mailbox: mailbox({ last: 1, covered: 1 }),
-      unacknowledgedCount: "1",
+      unacknowledgedCount: 1n,
       latestNotice: admitted,
     },
     [DELIVERY_FAILED_THREAD]: {
       mailbox: mailbox({ last: 1 }),
-      unannouncedCount: "1",
-      unacknowledgedCount: "1",
-      latestNotice: { throughCursor: "1", state: "DELIVERY_STATE_FAILED", reason: "runner unreachable" },
+      unannouncedCount: 1n,
+      unacknowledgedCount: 1n,
+      latestNotice: { throughCursor: 1n, state: DeliveryState.FAILED, reason: "runner unreachable" },
     },
   };
   return retainedMailboxes.get(session)?.status ?? statusBySession[session];
@@ -322,7 +335,11 @@ function fail(code: Code, message: string): never {
 }
 
 function mailboxStatusFrames(session: string) {
-  return [fromJson(SessionDispatcher.method.watchMailboxStatus.output, { status: mailboxStatusFixture(session)! })];
+  return [
+    create(SessionDispatcher.method.watchMailboxStatus.output, {
+      frame: { case: "status", value: mailboxStatusFixture(session)! },
+    }),
+  ];
 }
 
 /** What the Dispatcher answers for a Session with no mailbox: the watch fails before its first frame. */
@@ -331,14 +348,18 @@ function noMailbox(): never {
 }
 
 // The stored content of a mailbox entry is opaque bytes; the page prints it as text.
-const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) => ({
-  cursor: String(cursor),
-  createdAt: ago(0),
-  event: { provider, sourceEventKey, subscriptionIds: [], payload: btoa(JSON.stringify(payload)) },
-});
+const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) =>
+  create(MailboxEntrySchema, {
+    cursor: BigInt(cursor),
+    createdAt: timestampAgo(0),
+    content: {
+      case: "event",
+      value: { provider, sourceEventKey, payload: new TextEncoder().encode(JSON.stringify(payload)) },
+    },
+  });
 
 // The Dispatcher's entries for the threads with notifications, as `WatchMailbox` frames after `afterCursor`.
-function mailboxEntryFrames(session: string, afterCursor: number) {
+function mailboxEntryFrames(session: string, afterCursor: bigint) {
   const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
   const action = (cursor: number, state: string) =>
     mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
@@ -361,51 +382,67 @@ function mailboxEntryFrames(session: string, afterCursor: number) {
           ? [action(1, "decision pending"), action(2, "running")]
           : []);
   return [
-    ...entries.filter((entry) => Number(entry.cursor) > afterCursor).map((entry) => ({ entry })),
-    { caughtUp: {} },
-  ].map((frame) => fromJson(SessionDispatcher.method.watchMailbox.output, frame as JsonValue));
+    ...entries
+      .filter((entry) => entry.cursor > afterCursor)
+      .map((entry) => ({ frame: { case: "entry" as const, value: entry } })),
+    { frame: { case: "caughtUp" as const, value: {} } },
+  ];
 }
 
 // Each fake watch emits the actual generated resource and watch messages.
+function pullRequest(number: number) {
+  return { subject: { case: "pullRequest" as const, value: { number } } };
+}
+
+function githubSource(repository: string, number: number) {
+  return { provider: { case: "github" as const, value: { repository, subject: pullRequest(number) } } };
+}
+
 function subscriptionExamples() {
-  const githubSubscription = (id: string, repository: string, number: number, kind?: string, cancelled = false) => ({
+  const githubSubscription = (
+    id: string,
+    repository: string,
+    number: number,
+    kind?: SourceFailureKind,
+    cancelled = false
+  ) => ({
     id,
-    source: { github: { repository, subject: { pullRequest: { number } } } },
+    source: githubSource(repository, number),
     cancelled,
-    expiresAt: ago(cancelled ? HOUR : -HOUR),
-    lastSuccessAt: ago(60000),
+    expiresAt: timestampAgo(cancelled ? HOUR : -HOUR),
+    lastSuccessAt: timestampAgo(60000),
     github: {
       access: [
         {
-          appId: "42",
-          installationId: "11",
-          repositoryId: "102",
-          lastSuccessAt: ago(60000),
+          appId: 42n,
+          installationId: 11n,
+          repositoryId: 102n,
+          lastSuccessAt: timestampAgo(60000),
           ...(kind
             ? {
-                errorKind: `SOURCE_FAILURE_KIND_${kind}`,
+                errorKind: kind,
                 error:
-                  kind === "RATE_LIMITED"
+                  kind === SourceFailureKind.RATE_LIMITED
                     ? "GitHub rate limited (HTTP 429)"
                     : "GitHub App access unavailable (HTTP 403)",
-                errorSince: ago(30000),
-                errorObservedAt: ago(10000),
-                retryAt: ago(-60000),
+                errorSince: timestampAgo(30000),
+                errorObservedAt: timestampAgo(10000),
+                retryAt: timestampAgo(-60000),
               }
             : {}),
         },
       ],
-      subject: { repositoryId: "102", subject: { pullRequest: { number } }, lastSuccessAt: ago(60000) },
+      subject: { repositoryId: 102n, subject: pullRequest(number), lastSuccessAt: timestampAgo(60000) },
       ...(number === 2
         ? {
             issueComments: {
-              errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+              errorKind: SourceFailureKind.ACCESS_DENIED,
               error: "Conversation comments denied (HTTP 403)",
-              errorSince: ago(30000),
-              errorObservedAt: ago(10000),
-              retryAt: ago(-60000),
+              errorSince: timestampAgo(30000),
+              errorObservedAt: timestampAgo(10000),
+              retryAt: timestampAgo(-60000),
             },
-            reviewComments: { lastSuccessAt: ago(60000) },
+            reviewComments: { lastSuccessAt: timestampAgo(60000) },
           }
         : {}),
     },
@@ -413,38 +450,45 @@ function subscriptionExamples() {
   return [
     {
       id: "subscription-one",
-      source: { actions: { requestId: ACTION_REQUEST_ID } },
-      expiresAt: ago(-HOUR),
-      lastSuccessAt: ago(60000),
-      nextSourceCheckAt: ago(-30000),
+      source: { provider: { case: "actions" as const, value: { requestId: ACTION_REQUEST_ID } } },
+      expiresAt: timestampAgo(-HOUR),
+      lastSuccessAt: timestampAgo(60000),
+      nextSourceCheckAt: timestampAgo(-30000),
     },
     githubSubscription("subscription-two", "test-owner/test-repository", 42, undefined, true),
-    githubSubscription("subscription-failure-1", "owner/repo", 1, "RATE_LIMITED"),
-    githubSubscription("subscription-failure-2", "owner/repo", 2, "ACCESS_DENIED"),
+    githubSubscription("subscription-failure-1", "owner/repo", 1, SourceFailureKind.RATE_LIMITED),
+    githubSubscription("subscription-failure-2", "owner/repo", 2, SourceFailureKind.ACCESS_DENIED),
   ];
 }
 
-function dispatcherSubscriptionFrames(session: string) {
+function dispatcherSubscriptionFrames(
+  session: string
+): MessageInitShape<typeof SessionDispatcher.method.watchSubscriptions.output>[] | undefined {
   if (session !== IDLE_THREAD) return undefined;
-  const watch = (version: number, state: string, fields: object) => ({
-    upsert: {
-      subscriptionId: `00000000-0000-4000-8000-00000000000${version}`,
-      sessionId: session,
-      source: {
-        github: { repository: `test-owner/dispatcher-${state}`, subject: { pullRequest: { number: version } } },
+  const watch = (
+    version: number,
+    state: string,
+    fields: Omit<MessageInitShape<typeof MailboxSubscriptionSchema>, "$typeName" | "$unknown">
+  ) => ({
+    frame: {
+      case: "upsert" as const,
+      value: {
+        subscriptionId: `00000000-0000-4000-8000-00000000000${version}`,
+        sessionId: session,
+        source: githubSource(`test-owner/dispatcher-${state}`, version),
+        version: BigInt(version),
+        expiresAt: timestampAgo(-2 * HOUR),
+        ...fields,
       },
-      version: String(version),
-      expiresAt: ago(-2 * HOUR),
-      ...fields,
     },
   });
   const examples = subscriptionExamples();
   return [
-    watch(1, "accepted", { accepted: true, decisionCursor: "3" }),
+    watch(1, "accepted", { accepted: true, decisionCursor: 3n }),
     watch(2, "pending", {}),
-    watch(3, "rejected", { accepted: false, decisionCursor: "4" }),
-    watch(4, "expired", { accepted: true, decisionCursor: "5", expiresAt: ago(HOUR) }),
-    watch(5, "cancelled", { accepted: true, decisionCursor: "6", cancelled: true }),
+    watch(3, "rejected", { accepted: false, decisionCursor: 4n }),
+    watch(4, "expired", { accepted: true, decisionCursor: 5n, expiresAt: timestampAgo(HOUR) }),
+    watch(5, "cancelled", { accepted: true, decisionCursor: 6n, cancelled: true }),
     ...examples.map((row, index) =>
       watch(index + 6, "example", {
         subscriptionId: row.id,
@@ -454,35 +498,35 @@ function dispatcherSubscriptionFrames(session: string) {
         accepted: true,
       })
     ),
-    { providerStatus: { subscriptions: [acceptedStatus(), ...examples] } },
-    { caughtUp: {} },
-  ].map((frame) => fromJson(SessionDispatcher.method.watchSubscriptions.output, frame as JsonValue));
+    { frame: { case: "providerStatus" as const, value: { subscriptions: [acceptedStatus(), ...examples] } } },
+    { frame: { case: "caughtUp" as const, value: {} } },
+  ];
 }
 
 // The provider's status for the requested Dispatcher subscriptions: the accepted watch has a GitHub access error; the
 // provider has not picked up the pending one, so it is absent.
-function acceptedStatus() {
+function acceptedStatus(): MessageInitShape<typeof SubscriptionSchema> {
   return {
     id: "00000000-0000-4000-8000-000000000001",
-    source: { github: { repository: "test-owner/dispatcher-accepted", subject: { pullRequest: { number: 1 } } } },
-    lastSuccessAt: ago(20 * 60000),
-    nextSourceCheckAt: ago(-60000),
-    errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+    source: githubSource("test-owner/dispatcher-accepted", 1),
+    lastSuccessAt: timestampAgo(20 * 60000),
+    nextSourceCheckAt: timestampAgo(-60000),
+    errorKind: SourceFailureKind.ACCESS_DENIED,
     error: "GitHub App access unavailable (HTTP 403)",
-    errorSince: ago(10 * 60000),
-    errorObservedAt: ago(30000),
+    errorSince: timestampAgo(10 * 60000),
+    errorObservedAt: timestampAgo(30000),
     github: {
       access: [
         {
-          appId: "42",
-          installationId: "12",
-          repositoryId: "201",
-          lastSuccessAt: ago(20 * 60000),
-          errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+          appId: 42n,
+          installationId: 12n,
+          repositoryId: 201n,
+          lastSuccessAt: timestampAgo(20 * 60000),
+          errorKind: SourceFailureKind.ACCESS_DENIED,
           error: "GitHub App access unavailable (HTTP 403)",
-          errorSince: ago(10 * 60000),
-          errorObservedAt: ago(30000),
-          retryAt: ago(-60000),
+          errorSince: timestampAgo(10 * 60000),
+          errorObservedAt: timestampAgo(30000),
+          retryAt: timestampAgo(-60000),
         },
       ],
     },
@@ -2556,7 +2600,7 @@ routes.unshift(
     const session = input.sessionId;
     if (mailboxStatusFixture(session) === undefined) return noMailbox();
     const unavailable = flags.has("notificationStatusUnavailable");
-    const after = Number(input.afterCursor);
+    const after = input.afterCursor;
     return liveRpcWatch(
       "Mailbox",
       unavailable ? [] : mailboxEntryFrames(session, after),
@@ -3017,12 +3061,16 @@ const visualHarness = {
           sessionId,
           mailboxId: "retained-inbox",
           lastCursor: entries[1].cursor,
-          acknowledged: "739",
+          acknowledged: 739n,
           covered,
         },
-        unacknowledgedCount: String(entries.length),
-        unannouncedCount: "1",
-        latestNotice: { throughCursor: covered, state, reason },
+        unacknowledgedCount: BigInt(entries.length),
+        unannouncedCount: 1n,
+        latestNotice: {
+          throughCursor: covered,
+          state: enumFromJson(DeliveryStateSchema, state),
+          reason: reason ?? undefined,
+        },
       },
     });
   },
