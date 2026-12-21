@@ -50,10 +50,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     pending = false;
     ledger.pending.splice(ledger.pending.indexOf(key), 1);
   };
+  const failed = (error: unknown) => {
+    ledger.violations.push(`fixture failed for ${key}: ${String(error)}`);
+  };
   try {
     for (const route of routes.values()) {
       if (!Array.isArray(route)) {
-        const response = dispatch(route, settle);
+        const response = dispatch(route, { unanswered: settle, failed });
         if (response) return await response;
         continue;
       }
@@ -62,13 +65,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       if (routeMethod !== method || !match) continue;
       const requestBody =
         typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : undefined;
-      const body = answer(match, url.searchParams, signal, requestBody);
+      const body = await answer(match, url.searchParams, signal, requestBody);
       if (body instanceof Response) return body;
       if (body === undefined) return Response.json({ detail: `no such sandbox ${match[1]}` }, { status: 404 });
       return Response.json(body);
     }
     ledger.violations.push(`unmatched ${key}`);
     return Response.json({ detail: "not in the harness" }, { status: 503 });
+  } catch (error) {
+    if (!(signal?.aborted && signal.reason === error)) failed(error);
+    throw error;
   } finally {
     settle();
   }

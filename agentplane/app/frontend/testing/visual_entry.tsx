@@ -482,11 +482,11 @@ registerRoutes(
       .map(([id]) => id),
   })),
   rpcRoute(AppService.method.listThreadDrafts, (input) => {
-    if (!navigator.onLine) throw new TypeError("Offline");
+    if (!navigator.onLine) return fail(Code.Unavailable, "Offline");
     return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(input.threadId)?.values() ?? [])] };
   }),
   rpcRoute(AppService.method.writeThreadDraft, (input) => {
-    if (!navigator.onLine) throw new TypeError("Offline");
+    if (!navigator.onLine) return fail(Code.Unavailable, "Offline");
     const { revisionId, baseRevisionId, text } = input;
     const drafts = visualDrafts.get(input.threadId) ?? new Map();
     const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);

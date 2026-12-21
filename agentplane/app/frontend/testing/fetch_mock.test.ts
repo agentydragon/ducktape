@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 import { AppService } from "../../app_service_pb";
-import { rpcFetch } from "./connect_fetch";
+import { rpcFetch, RpcStream } from "./connect_fetch";
 import { clearRoutes, ledger, registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 
 afterEach(() => {
   clearRoutes();
+  ledger.violations.length = 0;
 });
 
 it("tracks each fetch until its handler resolves or rejects, even for identical URLs", async () => {
@@ -22,6 +25,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
   expect(ledger.pending).toEqual(["POST /rpc"]);
   first.reject(new Error("offline"));
   await expect(a).rejects.toThrow("offline");
+  expect(ledger.violations).toEqual(["fixture failed for POST /rpc: Error: offline"]);
   expect(ledger.pending).toEqual([]);
 });
 
@@ -49,6 +53,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
   expect(ledger.pending).toEqual(["POST /other"]);
   other.resolve(new Response());
   await sibling;
+  expect(ledger.violations).toEqual([]);
   expect(ledger.pending).toEqual([]);
 });
 
@@ -64,6 +69,52 @@ it("matches only exact POST paths and leaves unmatched request bodies for fallba
   expect(await (await fetch(new Request("http://test/rpc/other", { method: "POST", body: "other" }))).text()).toBe(
     "fallback other"
   );
+});
+
+const client = createClient(
+  AppService,
+  createConnectTransport({
+    baseUrl: "http://test/upstream/app",
+    fetch: (input, init) => window.fetch(input, init),
+    useBinaryFormat: true,
+  })
+);
+
+it("reports a broken unary fixture even when the client catches the RPC error", async () => {
+  const route = rpcRoute(AppService.method.listThreadMetadata, () => {
+    throw new Error("invalid fixture");
+  });
+  registerRoutes(route);
+  await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Internal });
+  expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: invalid fixture`]);
+});
+
+it("reports failures from a watch body after fetch has settled", async () => {
+  const route = rpcRoute(
+    AppService.method.watchThreadMetadata,
+    () =>
+      new RpcStream(
+        new ReadableStream<never>({
+          start(controller) {
+            controller.error(new Error("bad frame"));
+          },
+        })
+      )
+  );
+  registerRoutes(route);
+  const watch = client.watchThreadMetadata({})[Symbol.asyncIterator]();
+  await expect(watch.next()).rejects.toMatchObject({ code: Code.Internal });
+  expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: bad frame`]);
+});
+
+it("allows intentional service errors", async () => {
+  registerRoutes(
+    rpcRoute(AppService.method.listThreadMetadata, () => {
+      throw new ConnectError("offline", Code.Unavailable);
+    })
+  );
+  await expect(client.listThreadMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
+  expect(ledger.violations).toEqual([]);
 });
 
 it("rejects duplicate RPC paths even when their handlers differ", () => {
