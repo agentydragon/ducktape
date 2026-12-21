@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
@@ -7815,27 +7814,14 @@ test_runner(
     ],
 )
 
-rust_binary(
-    name = "scalar_authored_capture",
-    testonly = True,
-    srcs = ["scalar_authored_capture.rs"],
-    edition = "2024",
-    deps = [
-        "//devinfra/js/debundle/artifacts:js_chunk",
-        "@crates//:anyhow",
-    ],
-)
-
 js_test(
     name = "scalar_authored_test",
     data = [
-        ":scalar_authored_capture",
         ":scalar_authored_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 
@@ -7853,13 +7839,11 @@ test_runner(
 js_test(
     name = "selected_receipt_test",
     data = [
-        ":scalar_authored_capture",
         ":selected_receipt_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :selected_receipt_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 
@@ -7894,14 +7878,12 @@ test_runner(
 js_test(
     name = "scalar_authored_receipt_test",
     data = [
-        ":scalar_authored_capture",
         ":scalar_authored_receipt_runner",
         ":scalar_authored_runner",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_receipt_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
         "SCALAR_RECEIPT": "$(rootpath :scalar_authored_receipt_runner)",
     },
 )
@@ -10841,29 +10823,6 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_selector_corpus_oracle_test_lib",
-    testonly = True,
-    srcs = ["Operations/Selector/Test/CorpusOracleTest.lean"],
-    module_system = True,
-    deps = [
-        ":operations_selector_candidates",
-        ":operations_selector_output",
-        ":operations_selector_spec_tree",
-        "//devinfra/js/debundle/lean/native_js:input",
-        "//devinfra/js/debundle/lean/selectors:export",
-        "@lean4_hash//:fast",
-        "@lean4_hash//:hex",
-    ],
-)
-
-lean_binary(
-    name = "operations_selector_corpus_oracle_runner",
-    testonly = True,
-    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
-    deps = [":operations_selector_corpus_oracle_test_lib"],
-)
-
-lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/Selector/Placement.lean"],
@@ -12356,12 +12315,10 @@ js_test(
     name = "inspected_intent_test",
     data = [
         ":inspected_intent_runner",
-        ":scalar_authored_capture",
     ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "inspected_intent_test.mjs",
     env = {
         "INSPECT_INTENT": "$(rootpath :inspected_intent_runner)",
-        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )
 

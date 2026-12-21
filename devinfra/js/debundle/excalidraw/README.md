@@ -31,9 +31,7 @@ a complete modeled startup. The current full layout still falls short of that
 gate. Build `:operations_split` explicitly while it has the `manual` tag.
 `operations_publication_test` checks the gate on the complete authored spec in
 CI. Remove the tag when the spec passes with a normal startup certificate.
-`:operations_placement_preview` supplies the test-only layout for browser replay. `:spec_placements` and
-`:selected_deployment_placements` expose Rust resolver output for the explicit
-selector oracle and its placement-subset test.
+`:operations_placement_preview` supplies the test-only layout for browser replay.
 
 The [module specs](spec/modules) use structural source selectors and mirror
 original paths in the pinned

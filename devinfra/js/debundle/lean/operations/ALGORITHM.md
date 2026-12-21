@@ -1277,10 +1277,8 @@ renaming the directory into place.
 **Authored control (test only).** [ScalarAuthored](Operations/Scalar/Authored.lean)
 loads the config and module YAML with [`AuthoredSpec.loadTree`](Operations/Selector/SpecTree.lean).
 It requires root `.`, list `js-files.txt` and no embedded loaders. The
-[capture adapter](scalar_authored_capture.rs) calls
-[`load_js_chunks`](../../artifacts/js_chunk.rs) and requires one chunk
-(`main`) with one file. Both the load path and the original source path
-must normalize to [main.js](fixtures/cli/scalar_authored/main.js).
+capture reads the JS list and requires one entry
+whose load path and original source path are both [main.js](fixtures/cli/scalar_authored/main.js).
 Unlisted siblings are outside the inventory.
 
 The selector and graph share one parse of the captured UTF-8 text under

@@ -238,12 +238,4 @@ L = [library_splits](../lean/integration/library_splits), B = [excalidraw](../le
 
 ## Selectors and placement exchange
 
-S = [selectors/resolution/selector_resolve](../selectors/resolution/selector_resolve). These are upstream inputs; a later rejection can still catch a bad resolution.
-
-- **S1 · Partial distinctness.** `S/collect.rs:291–330` projects targets to different declarations; `targets.rs:79–135` and `decide.rs:68–120` compare only the representative. For `use(a,b)` claiming both declarations plus a second claim on b, index all units per claim and require conflict.
-- **S2 · Stale dependency.** `S/references.rs:200–252` can use B to narrow C while rejecting B against A. `projection.rs:429–477` and `record.rs:34–105` can then label C independent. Recompute or retain failed dependencies; fail an `own_selector` claim for the surviving wrapper.
-- **S3 · Impossible open reference.** `S/references.rs:96–100,206–229` only requires a binding while the referent is ambiguous. For Widget ∈ {a,b} and `new unrelated(1)`, report incompatibility or provisional status without choosing Widget.
-- **S4 · Wrong conflict.** `S/references.rs:105–121,231–249` uses vacuous or per-column tests. Distinguish no shape candidates from jointly unsatisfiable pins (rows (a,x),(y,b), need (a,b)); show the conflicting set.
-- **S5 · Repeated var.** `S/collect.rs:303–314` picks one declaration; `selectors/ownership/resolved_ownership.rs:71–87,136–149` requires exactly one site. Send a two-site cell through placement, carry all sites or surface the limit early.
-- **S6 · Inconsistent cap.** `S/collect.rs:435–445` counts after frozen anchors but before projected names settle. Compare equivalent anchors on 101 calls narrowed to one. Report raw and filtered counts at a common stage and budget the matcher separately.
 - **S7 · Lean controls.** `lean/operations/authored_spec_test.mjs:52–74` uses contiguous owners. Move [0,2] around a retained unit via selectors and compare the emitted behavior. `lean/selectors/Selector/ResolutionTest:84–87` checks a missing target. Also reject a nonexistent column on an existing one-export entity.
