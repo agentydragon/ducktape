@@ -14,8 +14,6 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
-        "legacy_subscriptions_integration_test.go",
-        "pr_observations_integration_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
@@ -24,7 +22,6 @@ go_test(
         "//agentplane/github_observer/internal/subscriptionstore",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/notifications/model",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
     ],

@@ -44,7 +44,7 @@ func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM session_fold_pending WHERE session_id=$1`, id) != 1 {
 		t.Fatal("fold trigger did not queue history")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=28 AND is_applied`) != 1 {
+	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=37 AND is_applied`) != 1 {
 		t.Fatal("baseline not recorded")
 	}
 }
@@ -57,7 +57,7 @@ func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,3,'fixture-source')`, id)
 	postgres.Exec(t, db, `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,3,$2,31)`, id, []byte("fixture retained event"))
-	postgres.Exec(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) SELECT generate_series(1,27),true`)
+	postgres.Exec(t, db, `INSERT INTO history_service_goose_version(version_id,is_applied) SELECT generate_series(1,36),true`)
 	var relation uint64
 	if err := db.QueryRowContext(t.Context(), `SELECT 'session_event_block'::regclass::oid`).Scan(&relation); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id BETWEEN 1 AND 28 AND is_applied`) != 28 {
+	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id BETWEEN 1 AND 37 AND is_applied`) != 37 {
 		t.Fatal("adoption rewrote Goose history")
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid=$1 AND relname='session_event_block'`, relation) != 1 {
@@ -96,7 +96,7 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=28 AND is_applied`) != 1 {
+	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=37 AND is_applied`) != 1 {
 		t.Fatal("baseline recorded more than once")
 	}
 }

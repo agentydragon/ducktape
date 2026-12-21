@@ -22,7 +22,6 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/history_service/internal/storage",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:session_go_proto",

@@ -620,7 +620,7 @@ Identities deleted since PolicyService's database became the store have one. Not
 rows back: `GetIdentity` looks up live names, `WatchIdentities` lists live records and reports a
 deletion only for UIDs the reader holds, and the web UI lists live Identities.
 
-[Identity table](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
+[Identity table](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
 
 Showing deactivated Identities would take:
 
@@ -648,7 +648,7 @@ rejects caller-supplied attribution from an Identity workload. It takes the send
 from authentication and requires a named Sandbox controller owner even when the recipient
 Session runs as that same Identity. The trusted service path supplies the sender and Sandbox
 name itself. Both the [store](../session_dispatcher/internal/store/mailbox.go) and the
-[mailbox schema](../session_dispatcher/migrations/dispatcher/00042_baseline.sql) require the
+[mailbox schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) require the
 name. Only the Sandbox UID is optional today.
 
 - **Sender and receipts.** Within a Session mailbox, the sender Identity name and UID scope
@@ -734,7 +734,7 @@ A candidate split, for review:
 - **Small records stay deactivated.** Identity and Environment rows remain as the stubs
   that attribution links resolve to: UID, name, owner, and creation and deactivation times.
   Wherever names must be unique, enforce uniqueness only among live records in the same scope,
-  as [Identity already does](../policy_controller/internal/identitystore/migrations/00019_baseline.sql).
+  as [Identity already does](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql).
   Reusing a name creates a new UID. Historical links still resolve to the old UID.
 - **Purge Session content to reclaim space.** Trace context items, tool outputs and provider
   requests and responses kept for debugging through both stores, including journals, packed
@@ -1375,8 +1375,8 @@ assigned it while it stored the Sandbox and WorkloadCredential CRs, retired 2026
 
 Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by design. They label
 configuration rather than records that are deleted and recreated.
-[Policy schema](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
-[Dispatcher schema](../session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
+[Policy schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
+[Dispatcher schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
 [EnvironmentService](../environments/v1/environment_service.proto) ·
 [Sandbox types](../sandboxes/api/types.go)
 

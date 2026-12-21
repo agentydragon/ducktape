@@ -23,8 +23,8 @@ The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-d
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
 The Go app runs embedded Goose migrations under its stable advisory lock before opening the
-HTTP listener. [Baseline 8](internal/migrations/app/00008_baseline.sql) creates the schema on
-an empty database. Goose skips it where version 8 is already applied, retaining operator sessions
+HTTP listener. [Baseline 12](internal/migrations/app/00012_baseline.sql) creates the schema on
+an empty database. Goose skips it where version 12 is already applied, retaining operator sessions
 and Thread metadata. Later migrations must support older replicas still serving during the roll.
 
 The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
@@ -361,7 +361,7 @@ draft until a live receipt matches the Session, command and original text. It ch
 when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
 and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
 
-[Migration 9](internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
+[Migration 9](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
 successor replaces it, the operator discards it, or the browser confirms submission. The database
 retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
 writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
@@ -372,14 +372,14 @@ one request for each contiguous parent-to-child run from one writer, with only t
 PostgreSQL stores that tip and records the skipped IDs directly as a retired range. A tab pinned
 to any skipped ID can still fork. If the first edit forks, only its ID records that decision.
 
-[The writer lock](internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
+[The writer lock](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
 the same composer across replicas. An overlap with an earlier write or a lost response makes the
 browser retry the original revisions individually. Older replicas reject a sequence because it
 omits the single revision ID, triggering the same fallback. The browser keeps pending operations
 until acknowledgement. This reduces requests and database writes during normal sync. Offline
 storage still grows with each input until sync succeeds.
 
-[Migration 11](internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
+[Migration 11](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/app/internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
 UUIDv4 revisions by Thread, issuer and subject. It keeps each ID and its original fork decision.
 A random ID alone cannot distinguish a replay from a first offline save. Only rows with a
 `NULL` body move. Later UUIDv4 retirements stay in `thread_draft_revision`. Vacuum can reuse

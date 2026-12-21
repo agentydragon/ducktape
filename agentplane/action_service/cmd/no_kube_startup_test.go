@@ -18,7 +18,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -48,7 +47,7 @@ const (
 var noKubeActionsDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &noKubeActionsDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &noKubeActionsDatabase))
 }
 
 func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.T) {

@@ -152,7 +152,7 @@ No prefix has durable History protection or approval for deletion.
 
 **Staging, December 15 at 22:20 UTC.** A read-only `LIMIT 0` query against `session_history`
 accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` and
-`sandbox_uid` failed on the first column. [History migration 36](../history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
+`sandbox_uid` failed on the first column. [History migration 36](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
 dropped all three. [#25031](https://github.com/agentydragon/ducktape/pull/25031) changed
 the [binding query](../sampler/internal/sessionstore/journal_audit.go) to match
 `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).

@@ -13,7 +13,7 @@ go_library(
         "volumes.go",
         "writes.go",
     ],
-    embedsrcs = ["00008_baseline.sql"] + glob(["migrations/*.sql"]),
+    embedsrcs = glob(["migrations/*.sql"]),
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
@@ -52,7 +52,6 @@ go_test(
     deps = [
         "//agentplane/environments/templatespec",
         "//agentplane/environments/testing/testscheme",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/sandboxes/api",
         "//agentplane/session_dispatcher/migrations",
         "//agentplane/testing/postgres",

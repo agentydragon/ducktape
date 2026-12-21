@@ -48,19 +48,29 @@ migration provider used in production.
   binary or an explicitly reviewed forward repair/restore procedure; do not claim a comment-only
   `Down` block reverses retained state.
 
-### Sampler and History baselines
+### PostgreSQL baselines
 
-| Service | Bootstrap SQL                                                              | Goose history                   |
-| ------- | -------------------------------------------------------------------------- | ------------------------------- |
-| Sampler | [47](../../sampler/migrations/schema/0047_baseline.sql)                    | `central_sampler_goose_version` |
-| History | [28](../../history_service/internal/migrations/history/00028_baseline.sql) | `history_service_goose_version` |
+For older installations, first apply the [previous migration chains](https://github.com/agentydragon/ducktape/tree/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane)
+through these versions. Check the service's writer cutovers before upgrading.
+
+| Service            | Bootstrap SQL                                                                      | Goose history                             |
+| ------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------- |
+| action_service     | [25](../../action_service/migrations/actions/00025_baseline.sql)                   | `action_service_goose_version`            |
+| app                | [12](../../app/internal/migrations/app/00012_baseline.sql)                         | `agentplane_app_goose_version`            |
+| environments       | [17](../../environments/internal/recordstore/migrations/00017_baseline.sql)        | `environments_goose_version`              |
+| github_observer    | [63](../../github_observer/migrations/notifications/00063_baseline.sql)            | `notification_service_goose_version`      |
+| history_service    | [37](../../history_service/internal/migrations/history/00037_baseline.sql)         | `history_service_goose_version`           |
+| policy_controller  | [31](../../policy_controller/internal/identitystore/migrations/00031_baseline.sql) | `policy_controller_goose_version`         |
+| sampler            | [71](../../sampler/migrations/schema/00071_baseline.sql)                           | `central_sampler_goose_version`           |
+| session_dispatcher | [56](../../session_dispatcher/migrations/dispatcher/00056_baseline.sql)            | `runner_gateway_dispatcher_goose_version` |
+| thread_service     | [2](../../thread_service/migrations/threads/00002_baseline.sql)                    | `thread_service_goose_version`            |
 
 Each baseline keeps the service's advisory lock and uses the version already deployed at
 the squash. On an empty database Goose creates the schema and records that version. When
 the version is already applied, Goose skips the bootstrap and leaves the earlier ledger,
 schema and evidence intact. Later migrations still run.
 
-Neither bootstrap upgrades an older populated database. If startup reports that it expected
+No bootstrap upgrades an older populated database. If startup reports that it expected
 an empty database, check the configured database URL, Goose history and schema before retrying.
 For an older installation, locate the migration chain that covers its recorded version through
 the baseline. Preserve backups and follow that chain's writer cutovers, including the

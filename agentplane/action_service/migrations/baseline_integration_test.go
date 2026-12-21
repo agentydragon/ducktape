@@ -30,7 +30,7 @@ func TestFreshBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, db)
-	if got := postgres.Count(t, db, `SELECT count(*) FROM action_service_goose_version WHERE version_id=23 AND is_applied`); got != 1 {
+	if got := postgres.Count(t, db, `SELECT count(*) FROM action_service_goose_version WHERE version_id=25 AND is_applied`); got != 1 {
 		t.Fatalf("baseline rows = %d", got)
 	}
 	if got := postgres.Count(t, db, `SELECT count(*) FROM action_request WHERE arguments::jsonb='{"human":true}'::jsonb`); got != 1 {

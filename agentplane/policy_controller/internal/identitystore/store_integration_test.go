@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -129,52 +128,6 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 	constraintViolation(t, exec(t, db, claim, firstUID, "other"), "23514")
 	postgres.Exec(t, db, claim, firstUID, "sandbox")
 	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23505")
-}
-
-func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	migratetest.UpTo(t, db, schema, 19)
-	// Restore the v18 columns and checks so the upgrade runs with both kinds of document present.
-	postgres.Exec(t, db, `ALTER TABLE policy_object
-		DROP COLUMN binding_projection_supplied,
-		ADD CONSTRAINT policy_binding_actions_ready_retired CHECK (
-			CASE WHEN kind = 'PolicyBinding' THEN NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "ActionsReady")') ELSE TRUE END),
-		ADD CONSTRAINT policy_binding_egress_ready_retired CHECK (
-			CASE WHEN kind = 'PolicyBinding' THEN NOT jsonb_path_exists(object::jsonb, '$.status.conditions[*] ? (@.type == "EgressReady")') ELSE TRUE END)`)
-	postgres.Exec(t, db, `CREATE OR REPLACE FUNCTION policy_binding_project_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
-	BEGIN
-		NEW.binding_expires_at := CASE WHEN NEW.kind = 'PolicyBinding' THEN (NEW.object #>> '{spec,expiresAt}')::timestamptz END;
-		RETURN NEW;
-	END;
-	$$`)
-	postgres.Exec(t, db, `UPDATE policy_controller_goose_version SET version_id = 18 WHERE version_id = 19`)
-	const set = `{ "spec" : {"argumentSchema":{"enum":["before\u0000after","before\ud800after"]}} }`
-	postgres.Exec(t, db, `INSERT INTO policy_object (kind, name, uid, revision, object)
-		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set)
-	const insertBinding = `INSERT INTO policy_object (kind, name, uid, revision, object)
-		VALUES ('PolicyBinding', 'binding', $1, 1, $2)`
-	postgres.Exec(t, db, insertBinding, secondUID, `{"spec":{"policySets":["missing"],"expiresAt":"2026-12-01T00:00:00Z"}}`)
-	if err := schema.Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	var wire string
-	if err := db.QueryRowContext(t.Context(), `SELECT object FROM policy_object WHERE uid=$1`, firstUID).Scan(&wire); err != nil {
-		t.Fatal(err)
-	}
-	if wire != set {
-		t.Fatalf("policy document = %s, want %s", wire, set)
-	}
-	const updateBinding = `UPDATE policy_object SET object=$2 WHERE uid=$1`
-	for _, retired := range []string{"ActionsReady", "EgressReady"} {
-		doc := `{"spec":{"subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"` + firstUID + `"}]},"status":{"conditions":[{"type":"` + retired + `"}]}}`
-		constraintViolation(t, exec(t, db, updateBinding, secondUID, doc), "23514")
-	}
-	postgres.Exec(t, db, updateBinding, secondUID, `{"spec":{"expiresAt":"2026-12-02T00:00:00Z","subject":{"namespace":"tools","name":"account"},"policySetRefs":[{"uid":"11111111-1111-4111-8111-111111111111"}]}}`)
-	var same bool
-	if err := db.QueryRowContext(t.Context(), `SELECT binding_expires_at='2026-12-02T00:00:00Z'::timestamptz
-		FROM policy_object WHERE uid=$1`, secondUID).Scan(&same); err != nil || !same {
-		t.Fatalf("typed binding expiry was not updated: equal=%t, err=%v", same, err)
-	}
 }
 
 func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
