@@ -1,9 +1,9 @@
 // Draft: agentplane/sampler/plans/code_mode_isolates.md.
 syntax = "proto3";
 
-package agentplane.code_mode.v1;
+package agentplane.code_mode;
 
-import "agentplane/code_mode/v1/calls.proto";
+import "agentplane/code_mode/calls.proto";
 
 service CodeModeSupervisor {
   // One stream per cell attachment. Disconnecting does not cancel execution.
@@ -100,6 +100,14 @@ message Finished {
     STATUS_CANCELLED = 3;
     STATUS_INTERRUPTED = 4;
   }
+  enum InterruptionReason {
+    INTERRUPTION_REASON_UNSPECIFIED = 0;
+    INTERRUPTION_REASON_DRAIN_DEADLINE = 1;
+    INTERRUPTION_REASON_WORKER_LOST = 2;
+  }
   Status status = 1;
   string error = 2;
+  // Set only for STATUS_INTERRUPTED. Earlier output remains readable as
+  // partial output; committed writes and external effects are not rolled back.
+  InterruptionReason interruption_reason = 3;
 }
