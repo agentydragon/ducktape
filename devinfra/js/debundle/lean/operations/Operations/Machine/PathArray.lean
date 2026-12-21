@@ -30,6 +30,33 @@ theorem PreservedOn.heap {keep} {t : State w} (h : PreservedOn keep s t) (a : Ad
   unfold State.objAt
   rw [(h.kept a.region ok).2]
 
+/-- Transport one local write, keeping the private state relation for
+the next field's binding and property reads. -/
+theorem advance {t : State w} {r : Nat} {u : State World.probe} {keep : Nat → Prop} {α : Type} {m : M w α} {v : α} (d : Display)
+    (away : keep r) (own : s.region = r)
+    (loc : Local r (fun _ => False) m)
+    (hit : m (linkState w d s) = .ok v (linkState w d u))
+    (before : PreservedOn keep s t) (reg : t.region = r) :
+    ∃ z, m t = .ok v z ∧ PreservedOn keep u z ∧ z.region = r ∧ u.region = r := by
+  have eq := before.kept r away
+  have sees : Sees r (fun _ => False) (linkState w d s) t :=
+    ⟨own,reg,eq.2.symm,eq.1.symm,by simp⟩
+  obtain ⟨heap,cells,wrote,ran⟩ := loc _ _ _ _ sees hit
+  refine ⟨_,ran,?_,reg,?_⟩
+  · constructor
+    intro i keptRegion
+    change _ = (linkState w d u).cells[i]? ∧ _ = (linkState w d u).heap[i]?
+    rw [wrote]
+    by_cases same : r = i
+    · subst i
+      have kept := sees.put heap cells
+      exact ⟨kept.cells.symm,kept.heap.symm⟩
+    simp only [State.put,set!_getElem?,same,↓reduceIte]
+    exact before.kept i keptRegion
+  · change (linkState w d u).region = r
+    rw [wrote]
+    exact own
+
 /-- Evaluate the operand with ordinary GetValue and arithmetic laws.
 Every read, including intermediate receivers, must be inside the frame. -/
 structure Input (keep : Nat → Prop) (s : State World.probe) (env : Env) (e : Expr) where
@@ -161,10 +188,6 @@ def planOn? (native : Bool) (keep : Nat → Prop) [DecidablePred keep] (s : Stat
 abbrev Preserved (peer : Nat) (s : State World.probe) (t : State w) := PreservedOn (privateRegion peer) s t
 abbrev Plan (peer : Nat) (s : State World.probe) (u : LinkedUnit) (native : Bool := false) :=
   PlanOn (privateRegion peer) s u native
-
-def planFor? (native : Bool) (peer : Nat) := planOn? native (privateRegion peer)
-
-def plan? := planFor? false
 
 end EsmSplit.Approaches.Operations.MachinePathArray
 

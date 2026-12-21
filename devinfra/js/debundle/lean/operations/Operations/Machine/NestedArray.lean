@@ -1,7 +1,7 @@
 module
 
 public import Operations.Machine.LiteralBudget
-public import Operations.Machine.PathRecord
+public import Operations.Machine.PathArray
 
 public section
 
@@ -77,7 +77,7 @@ def array {es : List Expr} {vs : List Val} {a : Addr} {u : State World.probe}
     rfl
   intro w d t holds reg
   obtain ⟨mid,wrote,next,inside,read⟩ := args.replay w d t holds reg
-  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away.2 args.inside (local_alloc _) (linked w d) next inside
+  obtain ⟨z,done,kept,ok,_⟩ := MachinePathArray.advance d away.2 args.inside (local_alloc _) (linked w d) next inside
   refine ⟨z,?_,kept,ok,?_⟩
   · simp only [M.bind_apply,wrote,done]
     rfl
@@ -114,7 +114,7 @@ def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
     simp only [M.bind_apply,rhs.run,linked,tail.run]
   intro w d t holds reg
   obtain ⟨u,h,kept,ok,read⟩ := rhs.replay w d t holds reg
-  obtain ⟨z,put,next,inside,_⟩ := MachinePathRecord.advance (m := createData a (.str key) v) d away.2 rhs.inside
+  obtain ⟨z,put,next,inside,_⟩ := MachinePathArray.advance (m := createData a (.str key) v) d away.2 rhs.inside
     (local_defineOwn own (.str key) _) (linked w d) kept ok
   obtain ⟨final,done,stable,region,rest⟩ := tail.replay w d z next inside
   refine ⟨final,?_,stable,region,?_⟩
@@ -141,7 +141,7 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   · intro w d
     simp only [M.bind_apply,linked,fields.run]
   intro w d t holds inside
-  obtain ⟨u',hit,next,ok,_⟩ := MachinePathRecord.advance d away.2 reg (local_alloc _) (linked w d) holds inside
+  obtain ⟨u',hit,next,ok,_⟩ := MachinePathArray.advance d away.2 reg (local_alloc _) (linked w d) holds inside
   obtain ⟨z,done,kept,region,read⟩ := fields.replay w d u' next ok
   refine ⟨z,?_,kept,region,?_⟩
   · simp only [M.bind_apply,hit,done]
@@ -164,7 +164,7 @@ def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ kee
     simp only [write,M.bind_apply,makeFunc_from_probe made w d]
     rfl
   intro w d t holds region
-  obtain ⟨z,done,kept,ok,_⟩ := MachinePathRecord.advance d away.2 reg (local_makeFunc env f)
+  obtain ⟨z,done,kept,ok,_⟩ := MachinePathArray.advance d away.2 reg (local_makeFunc env f)
     (makeFunc_from_probe made w d) holds region
   refine ⟨z,?_,kept,ok,?_⟩
   · simp only [write,M.bind_apply,done]

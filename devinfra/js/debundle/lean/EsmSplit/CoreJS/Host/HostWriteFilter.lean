@@ -15,6 +15,18 @@ private def propertyMutation? : Expr → Option (Expr × Expr)
   | .delete base key => some (base, key)
   | _ => none
 
+/-- A frame for implicit protocol reads may not know the receiver's
+identity. A computed key can replace any descriptor, including a symbol.
+This screens explicit writes; it does not certify an arbitrary call. -/
+def mayStoreKey (key : String) (u : LinkedUnit) : Bool := Id.run do
+  let e ← match u.stmt with
+    | .expr e | .decl _ _ e => pure e
+    | _ => return false
+  let some (_, k) := propertyMutation? e | return false
+  match k with
+  | .str text => return text.toString?.all (· == key)
+  | _ => return true
+
 /-- Source writes cannot justify a stable property snapshot. Track direct bindings
 and aliases by linked cell, independently of their spelling in different modules. -/
 def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do

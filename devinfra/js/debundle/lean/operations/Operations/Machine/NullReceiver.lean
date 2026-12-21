@@ -78,8 +78,8 @@ def replay {peer r : Nat} {src mid final : State World.probe} {text value : JSSt
   · intro w d
     simp only [M.bind_apply,start,written]
   intro w d t kept region
-  obtain ⟨u,allocates,next,inside',_⟩ := MachinePathRecord.advance d away reg local_allocate (start w d) kept region
-  obtain ⟨z,done,stable,ok,_⟩ := MachinePathRecord.advance d away inside (local_writeObj own f)
+  obtain ⟨u,allocates,next,inside',_⟩ := MachinePathArray.advance d away reg local_allocate (start w d) kept region
+  obtain ⟨z,done,stable,ok,_⟩ := MachinePathArray.advance d away inside (local_writeObj own f)
     (written w d) next inside'
   refine ⟨z,?_,stable,ok,fun n k => assignment decoded allocates done k n⟩
   simp only [M.bind_apply,allocates,done]

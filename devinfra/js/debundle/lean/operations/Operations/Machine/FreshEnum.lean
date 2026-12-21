@@ -191,10 +191,10 @@ def replay {peer r : Nat} {src mid recv bound final : State World.probe}
   · intro w d
     simp only [M.bind_apply,init,create,enterCell,written]
   intro w d t kept region
-  obtain ⟨v,h1,k1,r1,m1⟩ := MachinePathRecord.advance d away reg (local_alloc o) (init w d) kept region
-  obtain ⟨z,h2,k2,r2,m2⟩ := MachinePathRecord.advance d away m1 local_allocate (create w d) k1 r1
-  obtain ⟨y,h3,k3,r3,m3⟩ := MachinePathRecord.advance d away m2 (local_newCell b) (enterCell w d) k2 r2
-  obtain ⟨endState,h4,k4,r4,_⟩ := MachinePathRecord.advance d away m3 (local_writeObj own f) (written w d) k3 r3
+  obtain ⟨v,h1,k1,r1,m1⟩ := MachinePathArray.advance d away reg (local_alloc o) (init w d) kept region
+  obtain ⟨z,h2,k2,r2,m2⟩ := MachinePathArray.advance d away m1 local_allocate (create w d) k1 r1
+  obtain ⟨y,h3,k3,r3,m3⟩ := MachinePathArray.advance d away m2 (local_newCell b) (enterCell w d) k2 r2
+  obtain ⟨endState,h4,k4,r4,_⟩ := MachinePathArray.advance d away m3 (local_writeObj own f) (written w d) k3 r3
   refine ⟨endState,?_,k4,r4,fun n k =>
     evaluates decoded h1 input.plain (input.run k1 h2) h2 h3 h4 k n⟩
   simp only [M.bind_apply,h1,h2,h3,h4]

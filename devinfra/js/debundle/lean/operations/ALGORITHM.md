@@ -1937,9 +1937,9 @@ same values in either order. A throw or stop uses the existing visible
 exit comparison. The [certificate tests](Operations/Reached/Test/FieldsTest.lean)
 cover both the two-hop read and a pair of reads in a var initializer.
 
-For [records reading private fields](Operations/Machine/PathRecord.lean),
+For [records reading private fields](Operations/Machine/NestedArray.lean),
 allocate the record before checking its values. For each string key,
-evaluate the literal or private data path, then run the own data property
+evaluate the operand or nested allocation, then run the own data property
 definition. Transport each successful write to the corresponding state
 after the call. Agreement on private regions holds again at that point,
 so the next field sees the actual earlier writes. In
@@ -2309,7 +2309,12 @@ The hook can change `events` if it has no path from there into a protected
 region.
 Check the native iterator and its `next` method, and require the
 native array iteration promise to seal both prototype descriptors
-across the hook. Reserve enough machine steps for every index and
+across the hook. A crossed store to `next` through an unresolved
+receiver can replace the iterator method even when it cannot reach
+the source array. Decline that frame for a matching or unknown key.
+The [iterator controls](initializer_effects_test.mjs) replace the
+descriptor through an alias and require a schedule refusal before
+startup. Reserve enough machine steps for every index and
 the final iterator result. A returning call therefore gives the same
 array contents; a stop can omit the private allocation.
 
@@ -2622,11 +2627,21 @@ prefix and window against that exclusion. In the two-hop regression,
 `indirect()` can reach `last` through `read()`; calling it prevents
 the move even though the call site does not mention `last`.
 
-For a nested array or record, check the [allocation tree](Operations/Machine/NestedArray.lean)
+For a flat or nested array or record, check the [allocation tree](Operations/Machine/NestedArray.lean)
 at the reached state. For `var rows = [seed.value]`, protect the
 input regions and the destination. In [the test](Operations/Reached/Test/FieldsTest.lean),
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
+
+For the allocation frame, start with region zero, the crossed rows'
+regions and their captured references. Follow outgoing references in the
+reached store. The complement is the proposed private heap. Check closure,
+queued roots, the destination and all operand reads before using that
+frame. This replaces the separate masks for a single call and a group.
+A call can see an unrelated earlier write without gaining access to the
+tree. Calling a hoisted reader of the tree exposes its destination.
+Recheck `machine_path_array_axioms_test` for frame preservation and
+`machine_nested_array_axioms_test` for both flat and nested writes.
 
 A regular expression literal such as `/a/g` allocates in the
 declaration's own region. Use the [literal budget](Operations/Machine/LiteralBudget.lean)
