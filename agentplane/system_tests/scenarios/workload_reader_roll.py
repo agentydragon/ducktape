@@ -26,6 +26,7 @@ from agentplane.system_tests.driver.workload_registrations import live_registrat
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
+_OVERLAP_SECONDS = 90
 
 
 async def _policy_pods(cluster: Cluster) -> set[str]:
@@ -100,7 +101,8 @@ async def _roll_settings(
         replacement_settings["workload_reader_scopes"] = (
             settings.get("workload_reader_scopes", {}) | updates["workload_reader_scopes"]
         )
-    volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
+    spec = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]
+    volumes = spec["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
     # Each replacement must start with these settings. An in-place ConfigMap edit could leave the
     # kubelet serving its cached version while a replacement starts.
@@ -118,18 +120,30 @@ async def _roll_settings(
         },
     )
 
-    async def apply(name: str) -> None:
+    async def release_overlap() -> None:
         await cluster.kubectl(
             "patch",
             resource,
-            "--type=json",
+            "--type=merge",
             "-p",
-            json.dumps(
-                [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
-            ),
+            json.dumps({"spec": {"minReadySeconds": spec.get("minReadySeconds")}}),
         )
+
+    async def apply(name: str) -> None:
+        patch: list[dict[str, object]] = [
+            {"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}
+        ]
         if watch_overlap:
-            await _wait_for_ready_overlap(cluster, deployment, config_map, replacement)
+            # Keep the new Ready Pod from counting as Available until we have observed both versions.
+            patch.append({"op": "add", "path": "/spec/minReadySeconds", "value": _OVERLAP_SECONDS})
+        await cluster.kubectl("patch", resource, "--type=json", "-p", json.dumps(patch))
+        if watch_overlap:
+            try:
+                await _wait_for_ready_overlap(cluster, deployment, config_map, replacement)
+            except BaseException as error:
+                await cleanup_without_masking(error, release_overlap)
+                raise
+            await release_overlap()
         await cluster.wait_for_rollout(resource)
 
     async def restore() -> None:
@@ -146,30 +160,12 @@ async def _roll_settings(
         await restore()
 
 
-@asynccontextmanager
-async def _hold_dispatcher_overlap(cluster: Cluster) -> AsyncIterator[None]:
-    resource = "deployment/sessions"
-    spec = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]
-    original = spec.get("minReadySeconds")
-
-    async def patch(seconds: int | None) -> None:
-        await cluster.kubectl(
-            "patch", resource, "--type=merge", "-p", json.dumps({"spec": {"minReadySeconds": seconds}})
-        )
-
-    await patch(5)
-    try:
-        yield
-    except BaseException as error:
-        await cleanup_without_masking(error, lambda: patch(original))
-        raise
-    else:
-        await patch(original)
-
-
 async def _wait_for_ready_overlap(cluster: Cluster, deployment: str, original: str, replacement: str) -> None:
     async for attempt in AsyncRetrying(
-        retry=retry_if_exception_type(AssertionError), wait=wait_fixed(0.25), stop=stop_after_delay(90), reraise=True
+        retry=retry_if_exception_type(AssertionError),
+        wait=wait_fixed(0.25),
+        stop=stop_after_delay(_OVERLAP_SECONDS),
+        reraise=True,
     ):
         with attempt:
             pods = json.loads(
@@ -419,9 +415,8 @@ async def live_session_continues_after_the_reader_roll(
             await restore_policy_replicas()
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             # Replace and restore the Dispatcher Pod template with selector-free settings.
-            async with (
-                _hold_dispatcher_overlap(cluster),
-                _roll_settings(cluster, "sessions", "sessions-settings", "settings.yaml", {}, watch_overlap=True),
+            async with _roll_settings(
+                cluster, "sessions", "sessions-settings", "settings.yaml", {}, watch_overlap=True
             ):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-dispatcher-roll", "Read the marker after the Dispatcher rollout.")
