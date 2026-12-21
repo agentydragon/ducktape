@@ -286,8 +286,8 @@ private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option 
     owners := owners.insert claim.binding claim
   return none
 
-private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except String Unit := do
-  match ← duplicateClaimRow? settled with
+private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except SelectorRefusal Unit := do
+  match ← (duplicateClaimRow? settled).mapError (fun reason => { reason }) with
   | none => pure ()
   | some row =>
     match row.outcome with
@@ -298,8 +298,10 @@ private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except Strin
       let duplicateName := match row.entity with
         | .export name => name
         | _ => "<unnamed>"
-      throw s!"duplicate_claim: binding {reprStr binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {claimedBy.logicalModule} as `{claimedByName}`; duplicate owner {row.logicalModule} as `{duplicateName}`"
-    | _ => throw "internal error: duplicate claim diagnostic has the wrong outcome"
+      let reason := s!"duplicate_claim: binding {reprStr binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {claimedBy.logicalModule} as `{claimedByName}`; duplicate owner {row.logicalModule} as `{duplicateName}`"
+      let report : Selector.Export.OutcomeReport := ⟨#[row]⟩
+      throw { reason, selectorFailure := report.failureDiagnosticsJson? }
+    | _ => throw { reason := "internal error: duplicate claim diagnostic has the wrong outcome" }
 
 private def settledEntities (settled : SettledChunk) : Array Selector.Resolution.Entity :=
   settled.sourceEntities ++ settled.pinEntities
@@ -384,7 +386,7 @@ private def exportPlacementWithDiagnostics (settled : SettledChunk) :
 that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
   let settled ← settleChunk input
-  rejectDuplicateBindingClaims settled
+  (rejectDuplicateBindingClaims settled).mapError (·.reason)
   let outcomes ← Selector.Export.buildOutcomeReport settled.candidates.program settled.candidates.sourceIndex
     (settledEntities settled) (settledInfos settled) (settledResults settled)
   return { outcomes, placement := ← exportPlacement settled }
@@ -501,7 +503,7 @@ existing reason string. -/
 def resolveChunkWithDiagnostics (input : ChunkProgram) :
     Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × Receipt) := do
   let settled ← (settleChunk input).mapError fun reason => { reason }
-  rejectDuplicateBindingClaims settled |>.mapError fun reason => { reason }
+  rejectDuplicateBindingClaims settled
   let placement ← exportPlacementWithDiagnostics settled
   let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList).mapError fun reason => { reason }

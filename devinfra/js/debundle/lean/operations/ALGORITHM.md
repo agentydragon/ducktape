@@ -2681,6 +2681,10 @@ Bounded call exchange uses the saved call's execution threshold.
 The destination must still differ from the callee cell. A literal return
 can therefore cross a marker at 13 ticks, just as in prefix composition.
 
+A duplicate binding claim carries its source declaration and first
+claimant from selector resolution into the rejected CLI verdict.
+The reason and selectorFailure both describe that same claim.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
