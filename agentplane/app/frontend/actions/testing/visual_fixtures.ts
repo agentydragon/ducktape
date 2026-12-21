@@ -5,7 +5,8 @@ import {
   ActionRequestSchema,
   type ActionRequest,
 } from "../../../../action_service/api/contracts/action_service_pb";
-import type { Route } from "../../testing/fetch_mock";
+import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
 
 export type ActionKey = { group: string; name: string; presentationContract?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;
@@ -141,20 +142,16 @@ export function actionReceipt(
   return receipt;
 }
 
-export function actionIntegrationSummaryRoute(current: () => Record<string, JsonValue> | null): Route {
-  const keyByMethod: Record<string, string> = {
-    GetGmailThreadSummaries: "gmail-thread-summaries",
-    GetGmailResourceSummaries: "gmail-resource-summaries",
-    GetGitHubLabelSummaries: "github-label-summaries",
-    GetGitHubPushFilesPreview: "github-push-files-preview",
-    GetShellCommandPreview: "shell-command-preview",
-    GetTanaNodeSummaries: "tana-node-summaries",
-    GetGoogleCalendarEventPreview: "google-calendar-event-preview",
-    GetGrocyReferenceSummaries: "grocy-reference-summaries",
-  };
+export function actionIntegrationSummaryRoutes(current: () => Record<string, JsonValue> | null): RpcRoute[] {
+  const methods = OperatorActionService.method;
   return [
-    "POST",
-    /^\/upstream\/actions\/agentplane\.action_service\.OperatorActionService\/(GetGmailThreadSummaries|GetGmailResourceSummaries|GetGitHubLabelSummaries|GetGitHubPushFilesPreview|GetShellCommandPreview|GetTanaNodeSummaries|GetGoogleCalendarEventPreview|GetGrocyReferenceSummaries)$/,
-    (match) => current()?.[keyByMethod[match[1]!]!],
+    rpcRoute("actions", methods.getGmailThreadSummaries, () => current()?.["gmail-thread-summaries"]),
+    rpcRoute("actions", methods.getGmailResourceSummaries, () => current()?.["gmail-resource-summaries"]),
+    rpcRoute("actions", methods.getGitHubLabelSummaries, () => current()?.["github-label-summaries"]),
+    rpcRoute("actions", methods.getGitHubPushFilesPreview, () => current()?.["github-push-files-preview"]),
+    rpcRoute("actions", methods.getShellCommandPreview, () => current()?.["shell-command-preview"]),
+    rpcRoute("actions", methods.getTanaNodeSummaries, () => current()?.["tana-node-summaries"]),
+    rpcRoute("actions", methods.getGoogleCalendarEventPreview, () => current()?.["google-calendar-event-preview"]),
+    rpcRoute("actions", methods.getGrocyReferenceSummaries, () => current()?.["grocy-reference-summaries"]),
   ];
 }

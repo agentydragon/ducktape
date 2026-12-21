@@ -8,7 +8,7 @@ import { ActionPresentationsVisual } from "./action_presentations_visual";
 // Action decision buttons use the shell stylesheet at desktop widths.
 import "../../shell/shell.css";
 import {
-  actionIntegrationSummaryRoute,
+  actionIntegrationSummaryRoutes,
   actionPreview,
   actionReceipt,
   SSH_COMPLETED_ACTION,
@@ -22,7 +22,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
   let pending: ActionRequest | undefined;
   let receipt: ActionRequest | undefined;
   let integrationSummaries: Record<string, JsonValue> | null = null;
-  routes.push(actionIntegrationSummaryRoute(() => integrationSummaries));
+  routes.push(...actionIntegrationSummaryRoutes(() => integrationSummaries));
 
   Object.assign(window, {
     agentplaneVisual: {

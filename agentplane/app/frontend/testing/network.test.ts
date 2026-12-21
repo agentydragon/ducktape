@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import { create } from "@bufbuild/protobuf";
+import { WireType } from "@bufbuild/protobuf/wire";
+import { createClient } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
+import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
+import { rpcRoute } from "./connect_fetch";
 import { expect, it } from "vitest";
 import { liveRpcWatch, publishStreams } from "./network";
 
@@ -45,4 +51,25 @@ it("removes an aborted watch and honors a signal already aborted at construction
     publishStreams("WatchAbort");
     expect(published).toBe(false);
   }
+});
+
+it("preserves unknown protobuf fields through a visual RPC in both directions", async () => {
+  const route = rpcRoute("app", AppService.method.listThreadMetadata, (request) => {
+    const page = create(ListThreadMetadataResponseSchema, { nextPageToken: request.pageToken });
+    page.$unknown = request.$unknown;
+    return page;
+  });
+  const client = createClient(
+    AppService,
+    createConnectTransport({
+      baseUrl: "http://test/upstream/app",
+      useBinaryFormat: true,
+      fetch: (input, init) => route.handle(new Request(input, init)),
+    })
+  );
+  const request = create(ListThreadMetadataRequestSchema, { pageToken: "page" });
+  request.$unknown = [{ no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) }];
+  const page = await client.listThreadMetadata(request);
+  expect(page.nextPageToken).toBe("page");
+  expect(page.$unknown).toEqual(request.$unknown);
 });
