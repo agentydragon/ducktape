@@ -186,10 +186,10 @@ async function render(
                 mailbox: { sessionId: session, mailboxId: session },
                 unannouncedCount: String(notice.queued ?? 0),
                 unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
-                noticeDueAt: notice.eligibleAt,
-                latestNotice: notice.noticeState
-                  ? { throughCursor: "1", state: notice.noticeState, reason: notice.error }
-                  : undefined,
+                ...(notice.eligibleAt && { noticeDueAt: notice.eligibleAt }),
+                ...(notice.noticeState && {
+                  latestNotice: { throughCursor: "1", state: notice.noticeState, reason: notice.error ?? "" },
+                }),
               }
             : {},
         });
@@ -269,7 +269,7 @@ async function render(
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init);
     const url = new URL(request.url);
-    if (url.pathname === "/upstream/app-config/v1/models") {
+    if (url.pathname === "/upstream/app/agentplane.app.AppService/ListModels") {
       return Promise.resolve(
         Response.json({
           models: [],
@@ -1093,8 +1093,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
   expect(
     fetchMock.mock.calls.map(
-      ([input, init]) =>
-        (input instanceof Request ? input : new Request(new URL(String(input), "http://test"), init)).method
+      ([input]) => new URL(input instanceof Request ? input.url : String(input), "http://test").pathname
     )
-  ).not.toContain("POST");
+  ).not.toContain(`${DISPATCHER}AcknowledgeMailbox`);
 });
