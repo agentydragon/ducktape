@@ -187,14 +187,8 @@ import {
   mcpLinkages,
   pendingActions,
 } from "./action_fixtures";
-import {
-  dispatcherSubscriptionFrames,
-  mailboxEntryFrames,
-  mailboxStatusFixture,
-  mailboxStatusFrames,
-  setRetainedMailbox,
-} from "./mailbox_fixtures";
 import { draftRoutes } from "./draft_fixtures";
+import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures";
 import {
   COMMAND_TARGET,
   LEGACY_DISPATCH_WITH_LONG_REASON,
@@ -231,11 +225,6 @@ localStorage.clear();
 
 function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
-}
-
-/** What the Dispatcher answers for a Session with no mailbox: the watch fails before its first frame. */
-function noMailbox(): never {
-  return fail(Code.FailedPrecondition, "session has no mailbox");
 }
 
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
@@ -1193,39 +1182,8 @@ registerRoutes(
 );
 
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
-// Fail each Notification watch once, then leave its retries unanswered until the outage ends.
-const droppedNotificationStreams = new Set<string>();
 registerRoutes(
-  rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
-    const session = input.sessionId;
-    if (mailboxStatusFixture(session, flags.has("notificationExtraEntry")) === undefined) return noMailbox();
-    const unavailable = flags.has("notificationStatusUnavailable");
-    const drop = unavailable || flags.has("notificationStreamDropped");
-    const key = session;
-    if (!drop) droppedNotificationStreams.delete(key);
-    else if (droppedNotificationStreams.has(key)) return UNANSWERED;
-    else droppedNotificationStreams.add(key);
-    return liveRpcWatch(
-      SessionDispatcher.method.watchMailboxStatus,
-      unavailable ? [] : mailboxStatusFrames(session, flags.has("notificationExtraEntry")),
-      () => mailboxStatusFrames(session, flags.has("notificationExtraEntry")),
-      signal,
-      drop
-    );
-  }),
-  rpcRoute(SessionDispatcher.method.watchMailbox, (input, signal) => {
-    const session = input.sessionId;
-    if (mailboxStatusFixture(session, flags.has("notificationExtraEntry")) === undefined) return noMailbox();
-    const unavailable = flags.has("notificationStatusUnavailable");
-    const after = input.afterCursor;
-    return liveRpcWatch(
-      SessionDispatcher.method.watchMailbox,
-      unavailable ? [] : mailboxEntryFrames(session, after, flags.has("notificationExtraEntry")),
-      () => mailboxEntryFrames(session, after, flags.has("notificationExtraEntry")),
-      signal,
-      unavailable
-    );
-  }),
+  ...notificationRoutes((flag) => flags.has(flag)),
   rpcRoute(SessionDispatcher.method.getSession, (input) => ({
     session: {
       sessionId: input.sessionId,
@@ -1264,17 +1222,6 @@ registerRoutes(
   rpcRoute(ThreadService.method.readThreadMessage, () => ({
     message: { messageId: "first", revision: 1n, body: "Compare the last day of WAL growth." },
   })),
-  rpcRoute(SessionDispatcher.method.watchSubscriptions, (input, signal) => {
-    const frames = dispatcherSubscriptionFrames(input.sessionId);
-    if (frames === undefined) return fail(Code.FailedPrecondition, "No mailbox");
-    // Every fixture row has a version, so a resumed watch has caught up.
-    return rpcWatch(
-      input.afterVersion === 0n
-        ? frames
-        : [create(SessionDispatcher.method.watchSubscriptions.output, { frame: { case: "caughtUp", value: {} } })],
-      signal
-    );
-  }),
   [
     "GET",
     /^\/environment-uids\/[^/]+\/console\/stream$/,
