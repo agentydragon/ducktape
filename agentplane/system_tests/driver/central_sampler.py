@@ -102,9 +102,15 @@ async def _owned_native_sandbox(
     Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        target = await environment.create_environment(
-            CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
-        )
+        request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        try:
+            target = await environment.create_environment(request)
+        except ServiceError as error:
+            # Environments can exhaust its two-second watch wait before seeing the new Identity.
+            # This refusal precedes creation. Give the same UID one more watch window.
+            if error.code != grpc.StatusCode.INVALID_ARGUMENT or error.details != "unknown identity UID":
+                raise
+            target = await environment.create_environment(request)
         owned: list[EnvironmentTarget] = []
         remember_sandbox(owned, target)
 
