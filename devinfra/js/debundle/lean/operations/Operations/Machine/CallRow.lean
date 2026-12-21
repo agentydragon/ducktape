@@ -46,14 +46,14 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
           (fun _ _ => .empty) h.machine
       | [a] =>
         let .isTrue plain := decEq a.argument.1 false | none
-        let input ← MachineProjection.intrinsic? [] active env a
+        let input ← MachineProjection.derive? (fun _ => True) [] active env a
         -- Keep calls that hand out a closure or object on the ordered path.
         guard input.value.primitive?.isSome
         let h ← SingleArgumentCall.check? active fn input.value
         return shape.symm ▸ budget (id := id) (es := [a]) (vs := [input.value])
           (ticks := input.cost+4) linked live target h.minimum
-          (fun w d => .single plain (input.derivation.read (s := linkState w d active)
-            (fun _ mem => by cases mem) (fun _ _ => rfl)))
+          (fun w d => .single plain (input.derivation.replay (s := linkState w d active)
+            (fun _ mem => by cases mem) (fun _ _ => rfl) (fun _ _ => rfl)))
           h.machine
       | _ => none
     | _ => none

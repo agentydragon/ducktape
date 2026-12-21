@@ -177,20 +177,12 @@ state. Its derivation supplies the exact cost for every world and display. -/
 def computed? (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x e, env) => do
-    guard (e matches .binary .. | .cond .. | .get ..)
     let ⟨dest, bound, access⟩ ← MachineProjection.destination? s env x kind
-    if e matches .get .. then
-      let path ← MachineProjection.path? (fun _ => True) s env e
-      return ⟨MachineProjection.pathExtra e + 1 + 3, {s.assign dest path.value with region := 0}, by
-        intro fuel w _ d
-        have read := path.replay {linkState w d s with region := id+1} rfl (fun _ _ => rfl)
-        exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
-          read bound access.live fuel⟩
-    let rhs ← MachineProjection.intrinsic? [] s env e
+    let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
     return ⟨rhs.cost + 3, {s.assign dest rhs.value with region := 0}, by
       intro fuel w _ d
-      have read := rhs.derivation.read (s := {linkState w d s with region := id+1})
-        (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl)
+      have read := rhs.derivation.replay (s := {linkState w d s with region := id+1})
+        (by simp [StableIntrinsic.Worlds]) (fun _ _ => rfl) (fun _ _ => rfl)
       exact MachineProjection.Reads.declarationBudget (s := linkState w d s) (id := id)
         read bound access.live fuel⟩
   | _ => none

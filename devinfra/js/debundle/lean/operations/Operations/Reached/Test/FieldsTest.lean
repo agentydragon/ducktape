@@ -219,9 +219,10 @@ public def main : IO Unit := do
   let values := "var rows = [first,second]; console.log(rows);"
   batch (inputs ++ "report(1); " ++ values) [1,2,4] true
   let source := "report(0); var seed = { value: 3 }; "
-  let read := "var rows = [seed.value]; console.log(rows);"
-  batch (source ++ "report(1); " ++ read) [1,3] true
-  batch (source ++ "seed.value = 5; " ++ read) [1,3] false
+  for init in ["[seed.value]", "[seed.value + 3]", "[{ count: seed.value + 3 }]"] do
+    let read := "var rows = " ++ init ++ "; console.log(rows);"
+    batch (source ++ "report(1); " ++ read) [1,3] true
+    batch (source ++ "seed.value = 5; " ++ read) [1,3] false
   for init in ["/a/g", "{ modes: { a: !0, b: !1 } }"] do
     let tail := "var item = " ++ init ++ "; console.log(item);"
     batch ("report(1); " ++ tail) [1] true

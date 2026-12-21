@@ -36,6 +36,7 @@ private theorem memberDescriptor {s : State World.probe} {env : Env} {entries : 
   obtain ⟨_, _, _, _, derivation⟩ := source
   cases derivation with
   | literal hit => cases hit
+  | member p => exact (p.receiver rfl).elim fun _ bad => bad.elim
   | direct mem _ => exact ⟨_, mem, rfl⟩
 
 theorem noCapture_after_write (ps : List HostPromise) {written : List HostRef} {binding : String}

@@ -365,6 +365,11 @@ entry too would change its value to 15. Reject that layout.
 
 ## Recheck after a change
 
+For operand proofs run `operations_machine_projection_axioms_test`,
+`arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
+Check property reads inside arithmetic in `record_prefix_test` and
+inside allocations in `reached_fields_test`.
+
 For physical publication run `keep_going_test` (refused then accepted rename and strict replay),
 `operations_graph_realization_test` (stale physical spelling), `authored_spec_test` and
 `certified_startup_test`. See the [proof map](../PROOF_MAP.md).

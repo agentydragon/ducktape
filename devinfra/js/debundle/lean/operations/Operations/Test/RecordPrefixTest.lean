@@ -18,8 +18,8 @@ private def target (p : Nat × Stmt) := Program.mk "entry" [
 
 /-- A reordered allocation and read must agree at the cut. The opaque
 conditional can branch, and two independent writes after it can move. -/
-private def mixedCut : IO Unit := do
-  let get := (3,Stmt.decl .const "snapshot" (.get (.var "r") (.str "x")))
+private def mixedCut (rhs : Expr) : IO Unit := do
+  let get := (3,Stmt.decl .const "snapshot" rhs)
   let barrier := (4,Stmt.ite (.var "marker") (.expr (.num 1)) (.expr (.num 2)))
   let a := (5,Stmt.decl .const "a" (.num 7))
   let b := (6,Stmt.decl .const "b" (.num 8))
@@ -40,7 +40,9 @@ private def mixedCut : IO Unit := do
     | throw (IO.userError "expected uninitialized receiver")
 
 public def main : IO Unit := do
-  mixedCut
+  let member := Expr.get (.var "r") (.str "x")
+  mixedCut member
+  mixedCut (.binary .add member (.num 3))
   let check (width : Nat) (p q : Program) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
