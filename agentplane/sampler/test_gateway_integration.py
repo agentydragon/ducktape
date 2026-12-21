@@ -809,14 +809,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "policySetRefs": [{"name": "bind-child"}],
             },
         )
-        async with asyncio.timeout(15):
-            while True:
-                binding = await manager.get_policy_binding("bind-child")
-                if binding is not None and any(
-                    c.type == "EnvironmentReady" and c.status == "True" for c in binding.status.conditions
-                ):
-                    break
-                await asyncio.sleep(0.1)
+        await manager.wait_for_binding("bind-child", "EnvironmentReady", timeout_s=15, poll_s=0.1)
         created = await succeeded("sessions", "create", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
         assert created["session"]["identity"] == MessageToDict(sandbox.execution_identity)
         retained = await stack.dispatcher.get_session(central)

@@ -16,6 +16,7 @@ py_library(
         "//agentplane/policy/v1:policy_service_pb2_grpc",
         "@pypi//grpcio",
         "@pypi//protobuf",
+        "@pypi//tenacity",
     ],
 )
 
