@@ -53,12 +53,12 @@
       "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-09f7b8ae849f/aiquota.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-abeca388ffcb/aiquota.zip",
       "sha256": "9fIhlRGVJBJw3rQLnyBZXOh7VCQJ/JdcBNZrkqEaMyg="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-09f7b8ae849f/aiquota-0.1.0-py3-none-any.whl",
-      "sha256": "XwQ+BEWsYRu3xiKJtxflNxWTuMfs6ipvzFnv9XUpS7Y="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-abeca388ffcb/aiquota-0.1.0-py3-none-any.whl",
+      "sha256": "VxpxkGv+nobY8YNcdjU2vNrLhotVV8E2dmb9eZ8irX0="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-9e62cb38616b/cluster_health.skill",
