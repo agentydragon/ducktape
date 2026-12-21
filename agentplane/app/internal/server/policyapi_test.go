@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,24 +10,13 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
-type policyRouteUpstream struct{}
-
-func (policyRouteUpstream) ConnectProcedures() []string {
-	return []string{policypb.PolicyService_WatchPolicyBindings_FullMethodName}
-}
-
-func (policyRouteUpstream) ForwardHTTP(w http.ResponseWriter, _ *http.Request, _ context.Context, _ string, _ string) error {
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
 func TestPolicyRoutesAreConnectOnlyAndCallerProtected(t *testing.T) {
 	authentication, err := auth.New(auth.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := newHTTPServer(authentication)
-	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{PolicyHTTP: policyRouteUpstream{}})
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{PolicyHTTP: streamhttp.Upstream{policypb.PolicyService_WatchPolicyBindings_FullMethodName: nil}})
 	handler := server.Handler(authentication)
 
 	for _, request := range []struct {

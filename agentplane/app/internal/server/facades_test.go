@@ -3,7 +3,6 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
@@ -53,7 +52,12 @@ func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (stri
 func connectTestServer(t *testing.T, upstream streamhttp.Upstream, bearer string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := upstream.ForwardHTTP(w, r, r.Context(), strings.TrimPrefix(r.URL.Path, "/"), bearer); err != nil {
+		forward, ok := upstream[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if err := forward(w, r, r.Context(), bearer); err != nil {
 			t.Error(err)
 		}
 	}))

@@ -46,17 +46,6 @@ func TestConsoleRelayReportsUnavailableAsJSONString(t *testing.T) {
 	}
 }
 
-type streamTestUpstream struct {
-	procedures []string
-	forward    func(http.ResponseWriter, *http.Request, context.Context, string, string) error
-}
-
-func (f *streamTestUpstream) ConnectProcedures() []string { return f.procedures }
-
-func (f *streamTestUpstream) ForwardHTTP(w http.ResponseWriter, request *http.Request, ctx context.Context, path, bearer string) error {
-	return f.forward(w, request, ctx, path, bearer)
-}
-
 type recordedRoute struct {
 	handler      http.Handler
 	operatorOnly bool
@@ -69,12 +58,9 @@ func (r *routeRecorder) RegisterRawRoute(pattern string, handler http.Handler, o
 }
 
 func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
-	environment := &streamTestUpstream{procedures: []string{
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_ListVolumes_FullMethodName,
-	}}
-	action := &streamTestUpstream{procedures: []string{"/test.actions.v1.ActionService/ListActionGroups"}}
-	history := &streamTestUpstream{procedures: []string{"/test.history.v1.HistoryService/ReadThreadEntities"}}
+	environment := Upstream{environmentpb.EnvironmentService_GetEnvironment_FullMethodName: nil, environmentpb.EnvironmentService_ListVolumes_FullMethodName: nil}
+	action := Upstream{"/test.actions.v1.ActionService/ListActionGroups": nil}
+	history := Upstream{"/test.history.v1.HistoryService/ReadThreadEntities": nil}
 	registrar := &routeRecorder{routes: make(map[string]recordedRoute)}
 	RegisterRoutes(registrar, nil, Dependencies{
 		EnvironmentHTTP: environment,
@@ -103,8 +89,8 @@ func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
 func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.T) {
 	var bodyText string
 	var gotMethod, gotPath, gotQuery, gotBearer string
-	upstream := &streamTestUpstream{forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
-		gotMethod, gotPath, gotQuery, gotBearer = request.Method, path, request.URL.RawQuery, bearer
+	upstream := func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		gotMethod, gotPath, gotQuery, gotBearer = request.Method, request.URL.Path, request.URL.RawQuery, bearer
 		requestBody, err := io.ReadAll(request.Body)
 		if err != nil {
 			return err
@@ -114,9 +100,9 @@ func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.
 		w.WriteHeader(http.StatusAccepted)
 		_, err = io.WriteString(w, `{"ok":true}`)
 		return err
-	}}
+	}
 	request := httptest.NewRequest(http.MethodPost, "/upstream/actions/test.actions.v1.ActionService/Call?x=1", strings.NewReader("streamed request"))
-	request.SetPathValue("path", "test.actions.v1.ActionService/Call")
+
 	request.Header.Set("Content-Type", "application/proto")
 	request.Header.Set("Connect-Protocol-Version", "1")
 	request.Header.Set("Accept", "application/proto")
@@ -127,16 +113,16 @@ func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.
 	if response.Code != http.StatusAccepted || response.Body.String() != `{"ok":true}` {
 		t.Fatalf("action facade response = %d %q", response.Code, response.Body.String())
 	}
-	if gotMethod != http.MethodPost || gotPath != "test.actions.v1.ActionService/Call" || gotQuery != "x=1" || gotBearer != "federated-token" || bodyText != "streamed request" {
+	if gotMethod != http.MethodPost || gotPath != "/upstream/actions/test.actions.v1.ActionService/Call" || gotQuery != "x=1" || gotBearer != "federated-token" || bodyText != "streamed request" {
 		t.Fatalf("facade request = %s %s?%s bearer=%q body=%q", gotMethod, gotPath, gotQuery, gotBearer, bodyText)
 	}
 	if response.Header().Get("Content-Type") != "application/proto" {
 		t.Fatalf("facade response headers = %#v", response.Header())
 	}
 
-	failed := &streamTestUpstream{forward: func(http.ResponseWriter, *http.Request, context.Context, string, string) error {
+	failed := func(http.ResponseWriter, *http.Request, context.Context, string) error {
 		return context.DeadlineExceeded
-	}}
+	}
 	failedResponse := httptest.NewRecorder()
 	forwardUpstream(failedResponse, request, context.Background(), failed, "token")
 	var failedBody struct {
@@ -155,36 +141,36 @@ func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.
 	}
 
 	var dispatcherPath, dispatcherQuery string
-	dispatcher := &streamTestUpstream{forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
-		dispatcherPath, dispatcherQuery = path, request.URL.RawQuery
+	dispatcher := func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		dispatcherPath, dispatcherQuery = request.URL.Path, request.URL.RawQuery
 		if bearer != "" {
 			t.Errorf("dispatcher forward bearer = %q", bearer)
 		}
 		w.WriteHeader(http.StatusPartialContent)
 		_, err := io.WriteString(w, "dispatcher bytes")
 		return err
-	}}
+	}
 	dispatcherRequest := httptest.NewRequest(http.MethodPost, "/upstream/dispatcher/test.dispatcher.v1.Service/List?cursor=3", nil)
-	dispatcherRequest.SetPathValue("path", "test.dispatcher.v1.Service/List")
+
 	dispatcherRequest.Header.Set("Content-Type", "application/proto")
 	dispatcherRequest.Header.Set("Connect-Protocol-Version", "1")
 	dispatcherResponse := httptest.NewRecorder()
 	forwardUpstream(dispatcherResponse, dispatcherRequest, context.Background(), dispatcher, "")
-	if dispatcherPath != "test.dispatcher.v1.Service/List" || dispatcherQuery != "cursor=3" || dispatcherResponse.Code != http.StatusPartialContent || dispatcherResponse.Body.String() != "dispatcher bytes" {
+	if dispatcherPath != "/upstream/dispatcher/test.dispatcher.v1.Service/List" || dispatcherQuery != "cursor=3" || dispatcherResponse.Code != http.StatusPartialContent || dispatcherResponse.Body.String() != "dispatcher bytes" {
 		t.Fatalf("dispatcher forwarding = %q?%q -> %d %q", dispatcherPath, dispatcherQuery, dispatcherResponse.Code, dispatcherResponse.Body.String())
 	}
 }
 
 func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 	entered := make(chan struct{})
-	upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
+	upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
 		close(entered)
 		<-ctx.Done()
 		return ctx.Err()
-	}}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequest(http.MethodPost, "/upstream/actions/example.v1.Service/Call", nil)
-	request.SetPathValue("path", "example.v1.Service/Call")
+
 	request.Header.Set("Content-Type", "application/proto")
 	request.Header.Set("Connect-Protocol-Version", "1")
 	response := httptest.NewRecorder()
@@ -212,13 +198,13 @@ func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 	cases := map[string]func(*streamingRoutes, http.ResponseWriter, *http.Request, chan<- struct{}){
 		"history": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
+			upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
 				close(entered)
 				<-ctx.Done()
 				return ctx.Err()
-			}}
-			request.SetPathValue("path", "history.v1.HistoryService/WatchSessionSummaries")
-			routes.historyFacade(w, request, upstream)
+			}
+
+			routes.callerFacade(w, request, upstream)
 		},
 		"electric": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
 			routes.deps.Electric = http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
@@ -260,7 +246,7 @@ func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 
 func TestConnectFederationRefusal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/upstream/actions/example.Service/Decide", nil)
-	req.SetPathValue("path", "example.Service/Decide")
+
 	req.Header.Set("Content-Type", "application/proto")
 	req.Header.Set("Connect-Protocol-Version", "1")
 	response := httptest.NewRecorder()

@@ -14,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
@@ -30,10 +29,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type Upstream interface {
-	ConnectProcedures() []string
-	ForwardHTTP(http.ResponseWriter, *http.Request, context.Context, string, string) error
-}
+// Upstream binds each advertised Connect procedure to its in-process handler.
+type Upstream map[string]Forwarder
+
+type Forwarder func(http.ResponseWriter, *http.Request, context.Context, string) error
 
 type SandboxInventory interface {
 	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
@@ -70,7 +69,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	for _, route := range []struct {
 		prefix       string
 		upstream     Upstream
-		serve        func(http.ResponseWriter, *http.Request, Upstream)
+		serve        func(http.ResponseWriter, *http.Request, Forwarder)
 		operatorOnly bool
 	}{
 		{"environments", dependencies.EnvironmentHTTP, routes.callerFacade, false},
@@ -80,12 +79,9 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		{"egress", dependencies.EgressHTTP, routes.appSVIDFacade, true},
 		{"threads", dependencies.ThreadsHTTP, routes.appSVIDFacade, true},
 		{"dispatcher", dependencies.DispatcherHTTP, routes.appSVIDFacade, true},
-		{"history", dependencies.HistoryHTTP, routes.historyFacade, false},
+		{"history", dependencies.HistoryHTTP, routes.callerFacade, false},
 	} {
-		if route.upstream == nil {
-			continue
-		}
-		for _, procedure := range route.upstream.ConnectProcedures() {
+		for procedure, forward := range route.upstream {
 			operatorOnly := route.operatorOnly
 			switch procedure {
 			case environmentpb.EnvironmentService_CreateVolume_FullMethodName,
@@ -97,8 +93,10 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 				operatorOnly = true
 			}
 			server.RegisterRawRoute("POST /upstream/"+route.prefix+procedure, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-				request.SetPathValue("path", strings.TrimPrefix(procedure, "/"))
-				route.serve(w, request, route.upstream)
+				if procedure == historypb.HistoryService_ReadThreadEntities_FullMethodName {
+					setCacheAccount(w, request)
+				}
+				route.serve(w, request, forward)
 			}), operatorOnly)
 		}
 	}
@@ -177,7 +175,7 @@ func (r *streamingRoutes) electric(w http.ResponseWriter, request *http.Request)
 }
 
 // These backends admit the app's service SVID; the browser session bounds each stream.
-func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
+func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Request, upstream Forwarder) {
 	ctx, cancel, err := r.operatorLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -187,20 +185,16 @@ func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Req
 	forwardUpstream(w, request, ctx, upstream, "")
 }
 
-func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
-	path := request.PathValue("path")
-	if "/"+path == historypb.HistoryService_ReadThreadEntities_FullMethodName {
-		if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
-			// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
-			// identifiers safe in an HTTP header.
-			account, _ := json.Marshal([2]string{session.Login.Issuer, session.Login.Subject})
-			w.Header().Set("Agentplane-Cache-Account", base64.RawURLEncoding.EncodeToString(account))
-		}
+func setCacheAccount(w http.ResponseWriter, request *http.Request) {
+	if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
+		// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
+		// identifiers safe in an HTTP header.
+		account, _ := json.Marshal([2]string{session.Login.Issuer, session.Login.Subject})
+		w.Header().Set("Agentplane-Cache-Account", base64.RawURLEncoding.EncodeToString(account))
 	}
-	r.callerFacade(w, request, upstream)
 }
 
-func (r *streamingRoutes) callerFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
+func (r *streamingRoutes) callerFacade(w http.ResponseWriter, request *http.Request, upstream Forwarder) {
 	ctx, cancel, err := r.callerLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -210,7 +204,7 @@ func (r *streamingRoutes) callerFacade(w http.ResponseWriter, request *http.Requ
 	forwardUpstream(w, request, ctx, upstream, "")
 }
 
-func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
+func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Forwarder) {
 	ctx, cancel, err := r.operatorLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -235,8 +229,8 @@ func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Re
 	forwardUpstream(w, request, ctx, upstream, bearer)
 }
 
-func forwardUpstream(w http.ResponseWriter, request *http.Request, ctx context.Context, upstream Upstream, bearer string) {
-	if err := upstream.ForwardHTTP(w, request, ctx, request.PathValue("path"), bearer); err != nil {
+func forwardUpstream(w http.ResponseWriter, request *http.Request, ctx context.Context, upstream Forwarder, bearer string) {
+	if err := upstream(w, request, ctx, bearer); err != nil {
 		writeUpstreamOpenError(w, request, err)
 	}
 }
