@@ -21,6 +21,7 @@ go_library(
         "//agentplane/environments/reference",
         "//agentplane/environments/templatespec",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
@@ -32,6 +33,7 @@ go_library(
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
