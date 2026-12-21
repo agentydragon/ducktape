@@ -655,3 +655,20 @@ func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.C
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
 }
+
+func TestCheckpointRetainsIdentityUntilRetirement(t *testing.T) {
+	access, rows, _, ids := claimingAccess(t, "former", "next")
+	sb := rebindable(t, rows, ids["former"])
+	sb.Status.RunnerCredential = &sandboxapi.RunnerCredential{PodUID: "retained"}
+	sb.Status.Volumes = &sandboxapi.SandboxVolumes{State: &sandboxapi.StateBinding{Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}}}
+	rows.record(t, sb)
+	for _, target := range []*identitypb.Identity{nil, {Name: "next", Uid: ids["next"].UID}} {
+		var stopped *SandboxNotStoppedError
+		if err := access.SetIdentity(t.Context(), sb.Name, string(sb.UID), target); !errors.As(err, &stopped) {
+			t.Fatalf("changed checkpoint Identity: %v", err)
+		}
+	}
+	if !rows.read(t, sb.Name).Spec.Identity.Matches("former", ids["former"].UID) {
+		t.Fatal("updated checkpoint binding")
+	}
+}

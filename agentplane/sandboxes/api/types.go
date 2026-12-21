@@ -83,6 +83,15 @@ type QuiesceAttempt struct {
 
 const FirecrackerRunningAnnotation = "agentplane.allegedly.works/firecracker-running"
 
+// HasRetainedLauncher reports durable evidence of a Firecracker guest.
+// A stopped checkpoint keeps both its launcher and its original credentials.
+func (s *Sandbox) HasRetainedLauncher() bool {
+	v := s.Status.Volumes
+	c := s.Status.RunnerCredential
+	return v != nil && v.State != nil && v.State.Layout.Type == templatespec.RawDiskImage &&
+		(s.Status.Incarnation != nil || (c != nil && c.PodUID != ""))
+}
+
 // RunnerCredentialKind is the workload kind a runner credential generation was issued for.
 type RunnerCredentialKind string
 

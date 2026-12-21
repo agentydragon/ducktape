@@ -165,6 +165,11 @@ func computeRequirements(sandbox *sandboxapi.Sandbox, w workload) compute.Requir
 
 func (k *KubernetesBackend) reconcileWorkload(ctx context.Context, r *Reconciler, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
 	if isFirecrackerPod(w.pod) {
+		// A wake restores the old guest, including its in-memory credentials.
+		// A missing Identity or mismatched credential must keep it checkpointed.
+		if running && gate != nil && w.pod.Annotations[FirecrackerRunningAnnotation] != "true" {
+			return w, gate, nil
+		}
 		blocked, err := r.convergeFirecracker(ctx, sandbox, w.pod, running)
 		return w, blocked, err
 	}
