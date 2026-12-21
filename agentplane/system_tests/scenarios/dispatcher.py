@@ -1150,8 +1150,12 @@ DROP FUNCTION IF EXISTS test_hold_controller();
             if starting:
                 ready = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
                 assert ready.observed_state.runtime_incarnation_uid == pod_uid
-            if phase == "remove":
-                await environment.wait_for_environment_removal(target, timeout_s=BOUND_SECONDS)
-            else:
                 await delete_sandbox(environment, target)
+            else:
+                if phase == "quiesce":
+                    # Watch the original request through handoff. A second
+                    # suspend could hide a lost request or race reconnection.
+                    await environment.wait_for_environment(target, is_stopped, timeout_s=BOUND_SECONDS)
+                    await environment.delete_environment(target)
+                await environment.wait_for_environment_removal(target, timeout_s=BOUND_SECONDS)
             await delete_sandbox(environment, other)
