@@ -218,6 +218,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/egress/api/admin:egress_admin_pb",
         "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",
         "//agentplane/notifications/api:notifications_pb",
