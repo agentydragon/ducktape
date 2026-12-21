@@ -89,7 +89,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
   per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
-  Lease permission is for leader election.
+  Lease permission covers leader election and the writer protocol stamp.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -186,6 +186,29 @@ for older replicas during the UID rollout. Migration 10 removes that trigger aft
 UID-aware create path. Current creates write the exact UID directly, and no later migration or template change
 binds unresolved records. The controller reports `TemplateNotFound` for unresolved records and for pins whose UID
 has been deleted.
+
+## Reconciliation and handoff
+
+The leader admits independent Sandbox names concurrently. It uses half the record
+pool limit (at least one worker) and a separate pool of that size plus one for
+transaction-scoped advisory locks. The extra slot is for Identity claim sync.
+The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
+its transaction or connection ends. An external call can still finish afterward.
+
+Each Sandbox-owned Kubernetes create first reserves a unique attempt in
+`sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
+The reservation prevents finalization until confirmed. Independent volumes use
+their existing provisioning attempts. Deletes target exact UIDs. Quiescence
+and checkpoint requests retain their own persisted attempts and Runtime fences.
+See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)
+for blocked creates and mixed-version rollback.
+
+The leader repairs missed events by requeuing all rows at the Identity sync
+interval (one minute with claims disabled), plus up to 20% jitter. It also reports
+UID-labelled children without parents, without deleting them. Monitor the leader's
+`agentplane_sandbox_last_success_timestamp_seconds` against pending work,
+`agentplane_sandbox_legacy_writer_blocked` and `agentplane_sandbox_orphan_children`
+on the controller metrics listener, separately from serving readiness.
 
 ## Design notes
 

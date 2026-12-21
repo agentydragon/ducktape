@@ -2,66 +2,95 @@ package controlplane
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
-	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/prometheus/client_golang/prometheus"
 	coordination "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
-// Leave time for the 30s Runtime handshake, its status write and marker release.
-const writerTimeout = 45 * time.Second
+const (
+	writerTimeout  = 45 * time.Second
+	scopedProtocol = "scoped-writers-v1"
+)
 
-// Election decides who may start work, but expiry cannot recall an issued
-// write. Serialize passes across elections with a non-expiring, CAS-released
-// marker. Never steal it, even on restart of the same Pod.
-type writerGate struct {
-	mu                  sync.Mutex
-	reader              client.Reader
-	writer              client.Writer
-	namespace, identity string
-	leader              func(context.Context) error
+var (
+	legacyBlocked = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_legacy_writer_blocked", Help: "An occupied legacy writer prevents scoped reconciliation."})
+	lastPass      = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_last_success_timestamp_seconds", Help: "Unix time of the last successful Sandbox reconciliation on this replica."})
+)
+
+func init() {
+	metrics.Registry.MustRegister(legacyBlocked, lastPass)
 }
 
-func (g *writerGate) run(ctx context.Context, work func(context.Context) error) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+type writerGate struct {
+	reader    client.Reader
+	writer    client.Writer
+	namespace string
+	leader    func(context.Context) error
+	locks     *sql.DB
+}
+
+// A protocol stamp excludes older binaries, including on rollback. Old
+// writers only acquire a nil holder. Never steal an outstanding old pass.
+func (g *writerGate) activate(ctx context.Context) error {
 	key := client.ObjectKey{Namespace: g.namespace, Name: "agentplane-sandbox-writer"}
 	var marker coordination.Lease
 	err := g.reader.Get(ctx, key, &marker)
+	protocol := scopedProtocol
 	switch {
 	case apierrors.IsNotFound(err):
 		marker.Namespace, marker.Name = key.Namespace, key.Name
-		marker.Spec.HolderIdentity = &g.identity
+		marker.Spec.HolderIdentity = &protocol
 		err = g.writer.Create(ctx, &marker)
 	case err != nil:
 		return err
-	case marker.Spec.HolderIdentity != nil:
-		return fmt.Errorf("waiting for controller writer %q to drain", *marker.Spec.HolderIdentity)
-	default:
-		marker.Spec.HolderIdentity = &g.identity
+	case marker.Spec.HolderIdentity == nil:
+		marker.Spec.HolderIdentity = &protocol
 		err = g.writer.Update(ctx, &marker)
+	case *marker.Spec.HolderIdentity != protocol:
+		legacyBlocked.Set(1)
+		return fmt.Errorf("waiting for legacy controller writer %q to drain", *marker.Spec.HolderIdentity)
 	}
-	if err != nil {
+	if err == nil {
+		legacyBlocked.Set(0)
+	}
+	return err
+}
+
+// A transaction-scoped lock excludes another pass on this key until drain
+// or PostgreSQL session loss. A lock alone cannot fence a remote effect:
+// child creates have persistent receipts, updates and deletes have object
+// preconditions, and Runtime calls have durable incarnation fences.
+func (g *writerGate) run(ctx context.Context, name string, work func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-
-	// Check after admission. Cancellation stops new passes, but an admitted
-	// pass drains independently. Panic or deadline leaves the fence closed.
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerTimeout)
 	defer cancel()
-	if err = g.leader(ctx); err == nil {
-		err = work(drain)
+	err := postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
+		var acquired bool
+		if err := tx.QueryRowContext(drain, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, "agentplane/sandbox/"+g.namespace+"/"+name).Scan(&acquired); err != nil {
+			return err
+		}
+		if !acquired {
+			return fmt.Errorf("previous Sandbox pass still draining: %q", name)
+		}
+		if err := g.leader(ctx); err != nil {
+			return err
+		}
+		if err := g.activate(drain); err != nil {
+			return err
+		}
+		return work(drain)
+	})
+	if err == nil && name != "" {
+		lastPass.SetToCurrentTime()
 	}
-	if drain.Err() != nil || errors.Is(err, context.DeadlineExceeded) || apierrors.IsTimeout(err) {
-		return fmt.Errorf("writer %s did not confirm drain: %w", g.identity, errors.Join(err, drain.Err()))
-	}
-	marker.Spec.HolderIdentity = nil
-	return errors.Join(err, g.writer.Update(drain, &marker))
+	return err
 }

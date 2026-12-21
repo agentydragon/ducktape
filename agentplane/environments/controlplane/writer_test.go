@@ -1,50 +1,42 @@
 package controlplane
 
 import (
-	"context"
-	"errors"
 	"testing"
 
+	coordination "k8s.io/api/coordination/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestWriterHandoff(t *testing.T) {
+func TestWriterProtocolHandoff(t *testing.T) {
 	c := fake.NewClientBuilder().Build()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	current := "old"
-	gate := func(id string) *writerGate {
-		return &writerGate{reader: c, writer: c, namespace: "test", identity: id, leader: func(context.Context) error {
-			if id != current {
-				return errors.New("lost election")
-			}
-			return nil
-		}}
-	}
-	old, next := gate("old"), gate("next")
-	forbidden := func(context.Context) error { t.Fatal("overlapping or stale writer"); return nil }
-	bg := context.Background()
-	if err := old.run(ctx, func(pass context.Context) error {
-		current = "next"
-		cancel()
-		if next.run(bg, forbidden) == nil {
-			t.Fatal("successor admitted before drain")
-		}
-		return pass.Err()
-	}); err != nil {
+	key := client.ObjectKey{Namespace: "test", Name: "agentplane-sandbox-writer"}
+	old := coordination.Lease{}
+	old.Namespace, old.Name = key.Namespace, key.Name
+	holder := "legacy-process"
+	old.Spec.HolderIdentity = &holder
+	if err := c.Create(t.Context(), &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.run(bg, forbidden) == nil {
-		t.Fatal("stale writer admitted")
+	gate := writerGate{reader: c, writer: c, namespace: "test"}
+	if gate.activate(t.Context()) == nil {
+		t.Fatal("stole occupied legacy marker")
 	}
-	if err := next.run(bg, func(context.Context) error { return nil }); err != nil {
+	old.Spec.HolderIdentity = nil
+	if err := c.Update(t.Context(), &old); err != nil {
 		t.Fatal(err)
 	}
-	if next.run(bg, func(context.Context) error { return context.DeadlineExceeded }) == nil {
-		t.Fatal("lost timeout")
+	if err := gate.activate(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	current = "replacement"
-	if gate(current).run(bg, forbidden) == nil {
-		t.Fatal("timeout released marker")
+	old.Spec.HolderIdentity = &holder
+	if c.Update(t.Context(), &old) == nil {
+		t.Fatal("legacy writer acquired stale marker")
+	}
+	if err := gate.activate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(t.Context(), key, &old); err != nil || old.Spec.HolderIdentity == nil || *old.Spec.HolderIdentity != scopedProtocol {
+		t.Fatalf("legacy protocol not excluded: %v", err)
 	}
 }

@@ -64,7 +64,7 @@ func (s claimSync) Start(ctx context.Context) error {
 	ticker := time.NewTicker(owner.SyncInterval())
 	defer ticker.Stop()
 	for {
-		if err := s.reconciler.withWriter(ctx, func(ctx context.Context) error { return owner.Sync(ctx, s.reconciler.listBindings) }); err != nil && ctx.Err() == nil {
+		if err := s.reconciler.withWriter(ctx, "", func(ctx context.Context) error { return owner.Sync(ctx, s.reconciler.listBindings) }); err != nil && ctx.Err() == nil {
 			log.Error(err, "Identity claim sync failed; the next tick retries")
 		}
 		select {
