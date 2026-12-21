@@ -397,10 +397,10 @@ it("hides only the Langfuse link when Langfuse search is unconfigured", async ()
   expect(menuItem(items, "Thread traces Grafana")).toBeDefined();
 });
 
-function TestLiveProviders({ children }: { children: JSX.Element }): JSX.Element {
+function TestLiveProviders({ threadId, children }: { threadId: string; children: JSX.Element }): JSX.Element {
   return (
     <MemoryRouter>
-      <ThreadsLiveProvider openThreadId={null}>
+      <ThreadsLiveProvider openThreadId={threadId}>
         <SandboxesLiveProvider>
           <WaitForInventory>{children}</WaitForInventory>
         </SandboxesLiveProvider>
@@ -444,7 +444,7 @@ function page(
     </ThreadSyncContext.Provider>
   );
   return (
-    <TestLiveProviders>
+    <TestLiveProviders threadId={threadId}>
       {afterThreadsSnapshot ? <WaitForThreadsSnapshot>{content}</WaitForThreadsSnapshot> : content}
     </TestLiveProviders>
   );
