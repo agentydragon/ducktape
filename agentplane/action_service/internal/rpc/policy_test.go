@@ -3,9 +3,6 @@ package rpc
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +18,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -77,7 +73,7 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	until("recovered index", func(policy *action_servicepb.CallerActionPolicy) bool { return policy.GetSynced() })
 }
 
-func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
+func TestWatchActionPolicyUsesGetAuthorization(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
 	namespace.binding(t, "watched-binding", callerAccount, "watched-set")
@@ -115,23 +111,6 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 	}
 	_, err = invalid.Recv()
 	wantCode(t, "operator without a subject", err, codes.InvalidArgument)
-
-	call, err := http.NewRequestWithContext(as(t, s.operatorToken), http.MethodGet,
-		s.url+"/v1/action-policy:watch?subject.namespace="+callerAccount.Namespace+"&subject.name="+callerAccount.Name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	call.Header.Set("Authorization", "Bearer "+s.operatorToken)
-	response, err := http.DefaultClient.Do(call)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	frame := &action_servicepb.WatchActionPolicyResponse{}
-	grpcstream.Gateway(t, response).Read(frame)
-	if !proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
-		t.Fatalf("HTTP watch = %v", frame)
-	}
 }
 
 func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) {
@@ -510,48 +489,46 @@ func TestAPolicyIndexWhoseWatchFailsShowsNothingAutoDecided(t *testing.T) {
 	}
 }
 
-func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
+func TestNativeActionServiceAnswersActionPolicy(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
 	namespace.binding(t, "test-caller-binding", callerAccount, "test-set")
 	namespace.binding(t, "test-other-binding", otherAccount, "test-set")
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	account := fmt.Sprintf("?subject.namespace=%s&subject.name=%s", otherAccount.Namespace, otherAccount.Name)
 	identity := s.otherCaller.Identity.Proto()
-	named := "?" + url.Values{"identityUid": {identity.GetUid()}}.Encode()
 	for name, tc := range map[string]struct {
-		token, query string
-		request      *action_servicepb.GetActionPolicyRequest
+		token   string
+		request *action_servicepb.GetActionPolicyRequest
 	}{
-		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
-		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
+		"a caller's own":                 {callerCertificate, &action_servicepb.GetActionPolicyRequest{}},
+		"another account's, by a caller": {callerCertificate, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
+		"an account's, by an operator":   {s.operatorToken, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
+		"an Identity's, by an operator":  {s.operatorToken, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
 	} {
-		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
-		answered := &action_servicepb.GetActionPolicyResponse{}
-		if code != http.StatusOK || protojson.Unmarshal(body, answered) != nil {
-			t.Errorf("%s: %d %s", name, code, body)
-			continue
-		}
-		rpc, err := s.client.GetActionPolicy(as(t, tc.token), tc.request)
-		if err != nil || !proto.Equal(answered, rpc) || len(rpc.GetActionPolicy().GetBindings()) != 1 {
-			t.Errorf("%s: the HTTP answer %v differs from the RPC's %v, %v", name, answered, rpc, err)
+		got, err := s.client.GetActionPolicy(as(t, tc.token), tc.request)
+		if err != nil || len(got.GetActionPolicy().GetBindings()) != 1 {
+			t.Errorf("%s: policy = %v, %v", name, got, err)
 		}
 	}
 	for name, tc := range map[string]struct {
-		token, query string
-		code         int
+		token   string
+		request *action_servicepb.GetActionPolicyRequest
+		code    codes.Code
 	}{
-		"no bearer":                     {"", "", http.StatusUnauthorized},
-		"an unlabeled reader":           {readerCertificate, "", http.StatusForbidden},
-		"an operator naming no account": {s.operatorToken, "", http.StatusBadRequest},
-		"a subject without a name":      {callerCertificate, "?subject.namespace=" + testNamespace, http.StatusBadRequest},
-		"both selectors":                {callerCertificate, account + "&" + strings.TrimPrefix(named, "?"), http.StatusBadRequest},
+		"no bearer":                     {"", &action_servicepb.GetActionPolicyRequest{}, codes.Unauthenticated},
+		"an unlabeled reader":           {readerCertificate, &action_servicepb.GetActionPolicyRequest{}, codes.PermissionDenied},
+		"an operator naming no account": {s.operatorToken, &action_servicepb.GetActionPolicyRequest{}, codes.InvalidArgument},
+		"a subject without a name": {
+			callerCertificate,
+			&action_servicepb.GetActionPolicyRequest{Subject: &identitypb.ServiceAccount{Namespace: testNamespace}}, codes.InvalidArgument,
+		},
+		"both selectors": {
+			callerCertificate,
+			&action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount), IdentityUid: proto.String(identity.Uid)}, codes.InvalidArgument,
+		},
 	} {
-		if code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token); code != tc.code {
-			t.Errorf("%s: %d %s, want %d", name, code, body, tc.code)
-		}
+		_, err := s.client.GetActionPolicy(as(t, tc.token), tc.request)
+		wantCode(t, name, err, tc.code)
 	}
 }

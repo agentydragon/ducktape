@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -328,36 +326,36 @@ func TestAStoredRequestTheAPICannotShowIsAnInternalError(t *testing.T) {
 	}
 }
 
-func TestTheHTTPFacadeAnswersAsTheRPCs(t *testing.T) {
+func TestNativeActionServiceReadsRequests(t *testing.T) {
 	s := serve(t)
-	request := s.submit(t, s.caller, "test-http").ID.String()
-	code, body := s.get(t, "/v1/action-requests/"+request, callerCertificate)
-	answered := &action_servicepb.GetActionRequestResponse{}
-	if code != http.StatusOK || protojson.Unmarshal(body, answered) != nil {
-		t.Fatalf("receipt: %d %s", code, body)
+	request := s.submit(t, s.caller, "test-native").ID.String()
+	answered, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: request})
+	if err != nil || answered.GetActionRequest().GetId() != request {
+		t.Fatalf("receipt: %v, %v", answered, err)
 	}
-	rpc, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: request})
-	if err != nil || !proto.Equal(answered, rpc) {
-		t.Errorf("the HTTP receipt %v differs from the RPC's %v, %v", answered, rpc, err)
+	listed, err := s.client.ListActionRequests(as(t, s.operatorToken), &action_servicepb.ListActionRequestsRequest{
+		State: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING},
+	})
+	if err != nil || !slices.Equal(orderedIDs(listed.GetActionRequests()), []string{request}) {
+		t.Errorf("pending requests: %v, %v", listed, err)
 	}
-	code, body = s.get(t, "/v1/action-requests?state=ACTION_STATE_DECISION_PENDING", s.operatorToken)
-	listed := &action_servicepb.ListActionRequestsResponse{}
-	if code != http.StatusOK || protojson.Unmarshal(body, listed) != nil || !slices.Equal(orderedIDs(listed.GetActionRequests()), []string{request}) {
-		t.Errorf("pending requests: %d %s", code, body)
+	if _, err := s.client.ListActionRequestHistory(as(t, readerCertificate), &action_servicepb.ListActionRequestHistoryRequest{}); err != nil {
+		t.Errorf("service reader's history: %v", err)
+	}
+	if _, err := s.client.ListActionRequestEvents(as(t, callerCertificate), &action_servicepb.ListActionRequestEventsRequest{RequestId: request}); err != nil {
+		t.Errorf("owner's events: %v", err)
 	}
 	for name, tc := range map[string]struct {
-		path, token string
-		code        int
+		token string
+		id    string
+		code  codes.Code
 	}{
-		"history":                         {"/v1/action-requests:history", readerCertificate, http.StatusOK},
-		"events":                          {"/v1/action-requests/" + request + "/events?after_sequence=0", callerCertificate, http.StatusOK},
-		"no bearer":                       {"/v1/action-requests/" + request, "", http.StatusUnauthorized},
-		"another caller's receipt":        {"/v1/action-requests/" + request, otherCertificate, http.StatusNotFound},
-		"a request ID that is not a UUID": {"/v1/action-requests/test-not-a-uuid", callerCertificate, http.StatusBadRequest},
+		"no bearer":                       {"", request, codes.Unauthenticated},
+		"another caller's receipt":        {otherCertificate, request, codes.NotFound},
+		"a request ID that is not a UUID": {callerCertificate, "test-not-a-uuid", codes.InvalidArgument},
 	} {
-		if code, body := s.get(t, tc.path, tc.token); code != tc.code {
-			t.Errorf("%s: %d %s, want %d", name, code, body, tc.code)
-		}
+		_, err := s.client.GetActionRequest(as(t, tc.token), &action_servicepb.GetActionRequestRequest{RequestId: tc.id})
+		wantCode(t, name, err, tc.code)
 	}
 }
 

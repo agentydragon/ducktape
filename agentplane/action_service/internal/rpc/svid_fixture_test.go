@@ -1,15 +1,10 @@
 package rpc
 
 import (
-	"context"
-	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
@@ -20,9 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,7 +31,7 @@ const (
 	samplerCertificate      = certificatePrefix + "central-sampler"
 )
 
-// Each caller uses the same transport identity for direct RPCs and its HTTP facade.
+// Each caller uses a separate transport identity for direct RPCs.
 type certificateConnections struct {
 	grpcmethods.Connections
 	transports map[string]credentials.TransportCredentials
@@ -104,34 +97,10 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 
 func (s *served) connectCertificates(t *testing.T, address string) {
 	t.Helper()
-	s.certificateURLs = map[string]string{}
 	for selector, transport := range s.connections.transports {
 		connection := grpcserver.NewClient(t, address, grpc.WithTransportCredentials(transport))
 		s.connections.Connections[selector] = connection
-		// Each facade uses a fixed real mTLS connection. HTTP credentials remain untouched.
-		registration := func(register facade.Registration) facade.Registration {
-			return func(ctx context.Context, mux *runtime.ServeMux, target string, options []grpc.DialOption) error {
-				return register(ctx, mux, target, append(options, grpc.WithTransportCredentials(transport)))
-			}
-		}
-		handler, err := facade.NewHandler(t.Context(), address, 0, registration(action_servicepb.RegisterActionServiceHandlerFromEndpoint), registration(operator_action_servicepb.RegisterOperatorActionServiceHandlerFromEndpoint))
-		if err != nil {
-			t.Fatal(err)
-		}
-		listener := listenertest.Loopback(t)
-		server := &http.Server{Handler: handler, ReadHeaderTimeout: callDeadline}
-		go func() { _ = server.Serve(listener) }()
-		t.Cleanup(func() { server.Close() })
-		s.certificateURLs[selector] = "http://" + listener.Addr().String()
 	}
-	s.url = s.certificateURLs[""]
-}
-
-func (s *served) facadeURL(selector string) string {
-	if strings.HasPrefix(selector, certificatePrefix) {
-		return s.certificateURLs[selector]
-	}
-	return s.url
 }
 
 func (s *served) revokeCertificate(t *testing.T, selector string) {

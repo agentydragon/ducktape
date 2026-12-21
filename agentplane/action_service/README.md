@@ -7,10 +7,9 @@ external harnesses remain clients rather than state owners.
 Agent entry point: `agentplane guide /actions/index.md` ([source](docs/agents/index.md)), with lifecycle,
 recovery and Kubernetes/grant workflows. The Action, operator decision, and linkage APIs are
 defined by their [protobuf contracts](api/contracts/README.md); the Web Push schema remains in
-[web_push_service.proto](api/web_push/web_push_service.proto). The integration app exposes its own generated
-HTTP/JSON facade for browser clients.
-The `/v1/` HTTP examples below describe that facade (mounted under `/upstream/actions` in the app),
-not routes on the Action Service listener.
+[web_push_service.proto](api/web_push/web_push_service.proto). The integration app forwards browser
+calls through its Connect transport at `/upstream/actions`. `ActionService` and
+`OperatorActionService` are native gRPC APIs; their protobuf contracts do not define REST bindings.
 
 All Action, operator, linkage, Web Push and health RPCs use one listener on 8080.
 The TLS listener accepts verified workload and exact service SVIDs. A workload certificate resolves
@@ -64,9 +63,9 @@ The executable contract is deliberately small:
   [`../docs/executor_liveness.md`](../docs/executor_liveness.md);
 - MCP adapters to reviewed upstream servers, with test-only injected executors in unit tests; and
 - a durable, restart-surviving Action event sequence as the result-delivery surface: a caller polls
-  `GET /v1/action-requests/{id}/events?after_sequence=<n>` from `decision_pending` to a terminal
-  state, and every submit/Decision/dispatch/terminal/`execution_unknown` transition appends exactly
-  one ordered event.
+  `ListActionRequestEvents` with `after_sequence` from `decision_pending` to a terminal state, and
+  every submit/Decision/dispatch/terminal/`execution_unknown` transition appends exactly one ordered
+  event.
 
 Notes are not a secret channel: do not put credentials in them.
 
@@ -180,11 +179,11 @@ grant. Withdraw those rules before rolling back to a version that ignores the se
 
 ## Cancellation
 
-`POST /v1/action-requests/{id}/cancel` takes no body or expected version and returns
-`CancellationResult`: an `outcome` and the current caller-safe `request` receipt. Only the
+`CancelActionRequest` takes a request ID and returns a `CancelActionRequestResponse`: an `outcome`
+and the current caller-safe `request` receipt. Only the
 authenticated owning principal may cancel; operator-all read/decision authority grants no override.
 Workload ownership is the Sandbox principal, not a Thread or caller-supplied provenance. Unknown and
-non-owned requests both return 404.
+non-owned requests both fail `NOT_FOUND`.
 
 | Request state                                 | Outcome             | Effect                                                         |
 | --------------------------------------------- | ------------------- | -------------------------------------------------------------- |
@@ -217,7 +216,7 @@ Actions publishes this sequence to Dispatcher for [Action subscriptions](../noti
 
 `ActionService.GetActionRequest` reads a receipt once; `WatchActionRequest` sends its current
 receipt and follows committed changes until the requested Decision or terminal state, or the client
-deadline. MCP tools expose bounded waits through the Go MCP frontend. The Go watch subscribes to
+deadline. The app forwards these RPCs over Connect. MCP tools expose bounded waits through the Go MCP frontend. The Go watch subscribes to
 store notifications before reading, so a commit racing setup is observed; a reconnected listener
 wakes the watch to reread durable state. See [receipt reads and waits](SPEC.md#receipt-reads-and-waits).
 
@@ -331,14 +330,14 @@ failure must not prompt a new Action. Workload authorization is revalidated afte
 before returning data. The generic MCP tool schemas never expand the dynamic Action catalog, and no
 Action output-schema metadata is added.
 
-`GET /v1/action-requests/{id}` reads one current receipt; it has no wait query parameters.
-`GET /v1/action-requests/{id}:watch` is the generated server stream, beginning with the current
-receipt and continuing on committed changes until the `until` condition holds or the client deadline
-ends. The MCP wait options above remain available to MCP callers. `GET /v1/action-requests` takes
-`limit` (1 through 128; 50 when absent) and one of two continuations: `cursor`,
-the previous page's `next_cursor` (absent on the last page), or `after_id`, the last request the
-caller already has. The page starts after that position in newest-first order, whatever `state` or
-`idempotency_key` filter applies, and an `after_id` the caller does not own is HTTP 404.
+`GetActionRequest` reads one current receipt; it has no wait options. `WatchActionRequest` is the
+generated server stream, beginning with the current receipt and continuing on committed changes
+until the `until` condition holds or the client deadline ends. The MCP wait options above remain
+available to MCP callers. `ListActionRequests` takes `limit` (1 through 128; 50 when absent) and one
+of two continuations: `cursor`, the previous page's `next_cursor` (absent on the last page), or
+`after_id`, the last request the caller already has. The page starts after that position in
+newest-first order, whatever `state` or `idempotency_key` filter applies. An `after_id` the caller
+does not own fails `NOT_FOUND`.
 
 Workflow: list identifiers, fetch one input schema if needed, submit once, then wait/read the
 request ID or resume events. Discovery/read failures cannot submit anything; a wrong caller sees
@@ -384,10 +383,10 @@ intentional.
 
 `catalog.Catalog` is the Agent-facing discovery seam: an `ActionGroup` (e.g. `github`) is the
 executor/backend ownership unit, and each child `Action` (e.g. `get_file`) is namespaced under it as
-the pair `(github, get_file)`. `GET /v1/action-groups` lists every configured group with its Actions'
-descriptions and input schemas; `GET /v1/action-groups/{group}/actions/{action}` looks up one Action
-directly and 404s clearly on an unknown group or action. Both are workload-authenticated reads with
-no owner-scoping, since the catalog is the same for every caller.
+the pair `(github, get_file)`. `ListActionGroups` lists every configured group with its Actions'
+descriptions and input schemas; `GetAction` looks up one Action directly and fails `NOT_FOUND` for
+an unknown group or action. Both are workload-authenticated reads with no owner-scoping, since the
+catalog is the same for every caller.
 
 Group bindings are reviewed runtime configuration, not a dynamic registry: each Action Service
 replica reads `action_groups` from the settings file when it starts ([configuration](cmd/config.go)).
@@ -397,9 +396,8 @@ The catalog is also the admission and routing authority: `ActionService` resolve
 structured `action: {group, name}`, rejects unknown or unavailable groups/Actions and unbound groups before persistence,
 and validates arguments against the advertised JSON Schema before persistence or provider
 evaluation. Invalid arguments fail `INVALID_ARGUMENT` without reserving the idempotency key. An accepted
-key is reserved for its caller: `POST /v1/action-requests` refuses a repeat with HTTP 409, and
-`GET /v1/action-requests?idempotency_key=<key>` (operator: `/v1/operator/action-requests`)
-returns the request it named, combinable with `state`.
+key is reserved for its caller: `SubmitActionRequest` refuses a repeat with `ALREADY_EXISTS`, and
+`ListActionRequests` with `idempotency_key` returns the request it named, combinable with `state`.
 Dispatch uses the executor bound to that group. `store.Store` owns persistence and lifecycle,
 not a second admission registry. Built-in executors supply their typed contracts' definitions at
 startup; the catalog owns admission and routing thereafter.
@@ -435,7 +433,7 @@ Authorized pending dispatches stay unclaimed while their group is unavailable; t
 to health wakes the dispatch coordinator to retry eligibility. Canonical grant checks precede the availability gate under
 the claim's row locks, so revocation still fails unstarted work. Removed groups/Actions and
 incompatible schemas remain terminal. New requests to known unavailable groups return an explicit
-unavailable error (HTTP 503), not unknown-action. Replica-local health is never stored in Postgres.
+`UNAVAILABLE` error, not unknown-action. Replica-local health is never stored in Postgres.
 
 ### Authoring built-in inputs
 
@@ -490,14 +488,13 @@ tools. If availability changes after the claim, execution can fail with
 and lifecycle diagnostics for the cause. No request timings are attached to a local refusal.
 A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
-Operators follow linkage through the app's generated HTTP/JSON facade at
-`GET /v1/operator/mcp-servers:watch`: newline-delimited ProtoJSON frames contain bounded snapshot
-chunks, `snapshot_complete`, later `upsert` frames, or `reconnect_required`. They manage it with
-`POST /v1/operator/mcp-servers/{server_id}/linkage/start` and `POST .../linkage/disconnect`; the
-provider returns to the app's unauthenticated `GET /mcp-linkage/callback?state&code`, which calls
-`LinkageService.CompleteCallback` with the single-use state. Operators also read `GET /v1/action-groups`
-through the app's facade
-(it accepts either bearer scheme): the same group diagnostics above (lifecycle, reason, last
+Operators follow linkage with the `OperatorActionService.WatchMcpServers` stream, which sends bounded
+snapshot chunks, `snapshot_complete`, later `upsert` frames, or `reconnect_required`. They manage it
+with `StartMcpServerLinkage` and `DisconnectMcpServer`; the provider returns to the app's
+unauthenticated `/mcp-linkage/callback?state&code` endpoint, which calls
+`LinkageService.CompleteCallback` with the single-use state. Operators also call
+`ActionService.ListActionGroups` through the app's Connect transport: the same group diagnostics
+above (lifecycle, reason, last
 discovery, failures, retry time), for every mcp-kind group regardless of auth mechanism, so a
 static-bearer group's connectivity is visible to operators too, not only OAuth-linked ones. Startup
 unwinds already-opened adapters, including a partially started adapter. Drain fences claims and
@@ -576,8 +573,8 @@ an empty list and should be omitted in service-only mode. The retired
 a pre-cutover image must use its matching legacy settings with that selector set to `true` and retain
 the Actions PolicyService namespace grant; do not pair a direct-reader image with the current Role.
 
-Operator/BFF calls use the separate `/v1/operator/...` surface, gated by the configured OIDC
-verifier. Without `operator_oidc`, operator requests are refused.
+Operator/BFF calls use `OperatorActionService`, gated by the configured OIDC verifier. Without
+`operator_oidc`, operator requests are refused.
 
 The service image runs Goose migrations before opening listeners or starting workers. Its
 `--migrate-only` mode uses the same code path for fixture checks. Each deployed environment gives
@@ -649,20 +646,20 @@ targets the Authentik `agentplane-staging-actions` provider. See
 
 ## Action live updates and approval Web Push
 
-The operator SSE endpoint `/v1/operator/action-requests/stream` subscribes before reading a
-snapshot, then wakes on PostgreSQL Action commit notifications. Each replica has its own LISTEN
-connection; none depends on the process which accepted the write. Notification loss terminates
-streams explicitly. Reconnection obtains an authoritative snapshot rather than treating NOTIFY
-as a durable log. Operator bearer authorization is rechecked on updates and keepalives.
+`ActionService.WatchActionRequests` subscribes before reading a snapshot, then wakes on PostgreSQL
+Action commit notifications. Each replica has its own LISTEN connection; none depends on the process
+which accepted the write. Notification loss terminates streams explicitly. Reconnection obtains an
+authoritative snapshot rather than treating NOTIFY as a durable log. Operator bearer authorization
+is rechecked on updates and keepalives. The app forwards this stream over Connect.
 
-The operator-only `/v1/operator/mcp-servers:watch` follows committed linkage/token-state changes on
-every replica, and sends an `upsert` when a linked token expires without a write. The watch starts
+`OperatorActionService.WatchMcpServers` follows committed linkage/token-state changes on every
+replica, and sends an `upsert` when a linked token expires without a write. The watch starts
 with bounded `snapshot` chunks and `snapshot_complete`, then sends `upsert` frames as rows change.
 The service rechecks authorization before every frame and ends at bearer expiry or with
 `reconnect_required`.
 
-`WatchActionGroups` includes every executor kind by default. The MCP tab selects
-`/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP` for replica-local health.
+`WatchActionGroups` includes every executor kind by default. The MCP tab selects the MCP executor
+kind in its request for replica-local health.
 An optional field mask selects fields relative to each group. The key always survives.
 Only changes to the authorized projection trigger upserts. `WatchExecutionProfiles`
 sends a complete snapshot on connect and renews on drain. Profile configuration is static
@@ -682,16 +679,16 @@ Staging enables it (`cluster/cdk8s/agentplane/staging.py`): the VAPID key comes
 from the SOPS Secret `agentplane-staging-web-push-vapid` through
 `AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM`, `public_base_url` is the staging app origin, and
 the allowed hosts are FCM and Mozilla's push service. Testing configures no `web_push`; its
-registration route answers 503. Browser subscriptions are registered through operator-authenticated
-`POST /v1/operator/push/subscriptions`, listed by `GET`, and removed by `DELETE ...?endpoint=`
-(404 when the caller holds no such subscription); the integration app forwards its browser
-management requests through federation, so Authentik controls access at registration and on later
-operator API requests. Stored subscriptions are notification-only and do not confer decision
-authority. Background delivery has no operator bearer with which to recheck Authentik policy, so
-revoking an account does not retroactively delete an existing subscription; remove it on the next
-authenticated management request or through the subscription store. The sender rejects other endpoint
-hosts, credentials in URLs, non-HTTPS ports, and redirects; deployed network policy must also
-constrain push-service access. VAPID rotation requires browser resubscription.
+`CreatePushSubscription` call answers `FAILED_PRECONDITION`. Browser subscriptions are registered,
+listed, watched and removed through the operator-authenticated native gRPC `WebPushService`; the
+integration app forwards its browser management requests through federation, so Authentik controls
+access at registration and on later operator API requests. A registration stores the existing
+`grpcgateway-user-agent` metadata value, if supplied, truncated to 300 characters. Stored
+subscriptions are notification-only and do not confer decision authority. Background delivery has no
+operator bearer with which to recheck Authentik policy, so revoking an account does not retroactively
+delete an existing subscription; remove it on the next authenticated management request or through the subscription store. The sender
+rejects other endpoint hosts, credentials in URLs, non-HTTPS ports, and redirects; deployed network
+policy must also constrain push-service access. VAPID rotation requires browser resubscription.
 
 Delivery uses committed Action state, PostgreSQL NOTIFY wakeups, and per-browser delivery records.
 A short subscription-row lock serializes network sends from different replicas without holding an

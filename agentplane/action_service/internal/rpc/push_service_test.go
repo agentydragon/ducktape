@@ -5,12 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -18,27 +14,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
-	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
-	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/grpc/metadata"
 )
 
 // otherOperatorSubject is a second operator of the same issuer.
 const otherOperatorSubject = "test-other-operator"
 
-// pushServed is WebPushService over the served API's database and gate, on a gRPC server with its HTTP facade, as
-// main serves it.
+// pushServed is WebPushService over the served API's database and gate.
 type pushServed struct {
 	*served
 	push web_push_servicepb.WebPushServiceClient
-	// pushURL is the base URL of the HTTP facade.
-	pushURL string
 	// applicationServerKey is the configured VAPID key's; empty while Web Push is not configured.
 	applicationServerKey string
 	otherOperatorToken   string
@@ -70,17 +61,8 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, NewPushService(push.NewSubscriptions(s.db), identity, updates, s.gate))
 	grpcAddr := grpcserver.Serve(t, grpcServer)
-	httpListener := listenertest.Loopback(t)
-	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, web_push_servicepb.RegisterWebPushServiceHandlerFromEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
-	go func() { _ = server.Serve(httpListener) }()
-	t.Cleanup(func() { server.Close() })
 	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	p.push = web_push_servicepb.NewWebPushServiceClient(connection)
-	p.pushURL = "http://" + httpListener.Addr().String()
 	return p
 }
 
@@ -151,60 +133,22 @@ func TestAnOperatorHoldsOnlyThePushSubscriptionsItRegistered(t *testing.T) {
 	wantCode(t, "deleting a subscription again", err, codes.NotFound)
 }
 
-// call is the HTTP facade's answer to the operator's call of method on path, with the body as JSON when it is not nil.
-func (p *pushServed) call(t *testing.T, method, path string, body any, header http.Header) (int, []byte) {
-	t.Helper()
-	var content io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		content = strings.NewReader(string(encoded))
-	}
-	request, err := http.NewRequestWithContext(as(t, p.operatorToken), method, p.pushURL+path, content)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, values := range header {
-		request.Header[name] = values
-	}
-	request.Header.Set("Authorization", "Bearer "+p.operatorToken)
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	answer, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response.StatusCode, answer
-}
-
-func TestTheHTTPFacadeKeepsTheBrowsersUserAgentAndDeletesByQuery(t *testing.T) {
+func TestAnOperatorCanRegisterTheBrowsersUserAgentAndDeleteByEndpoint(t *testing.T) {
 	p := servePush(t, serve(t), true)
-	code, body := p.call(t, http.MethodGet, "/v1/operator/push/config", nil, nil)
-	config := &web_push_servicepb.GetPushConfigResponse{}
-	if err := protojson.Unmarshal(body, config); code != http.StatusOK || err != nil || config.GetApplicationServerKey() != p.applicationServerKey {
-		t.Errorf("config: %d %s, %v; want key %s", code, body, err, p.applicationServerKey)
-	}
-
 	endpoint := "https://push.test/test-browser?test-query=1"
 	agent := strings.Repeat("test-agent/", 30)
-	code, body = p.call(t, http.MethodPost, "/v1/operator/push/subscriptions",
-		map[string]string{"endpoint": endpoint, "p256dh": "test-p256dh", "auth": "test-auth"},
-		http.Header{"User-Agent": {agent}})
-	if code != http.StatusOK {
-		t.Fatalf("create: %d %s", code, body)
+	ctx := metadata.AppendToOutgoingContext(as(t, p.operatorToken), userAgentMetadata, agent)
+	if _, err := p.push.CreatePushSubscription(ctx, &web_push_servicepb.CreatePushSubscriptionRequest{
+		Endpoint: endpoint, P256Dh: "test-p256dh", Auth: "test-auth",
+	}); err != nil {
+		t.Fatalf("create: %v", err)
 	}
 	if got := p.list(t, p.operatorToken); len(got) != 1 || got[0].GetUserAgent() != agent[:userAgentLimit] {
 		t.Errorf("subscriptions %v, want the user agent cut to %d characters", got, userAgentLimit)
 	}
 
-	code, body = p.call(t, http.MethodDelete, "/v1/operator/push/subscriptions?endpoint="+url.QueryEscape(endpoint), nil, nil)
-	if code != http.StatusOK {
-		t.Fatalf("delete: %d %s", code, body)
+	if _, err := p.push.DeletePushSubscription(as(t, p.operatorToken), &web_push_servicepb.DeletePushSubscriptionRequest{Endpoint: endpoint}); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
 	if got := p.list(t, p.operatorToken); len(got) != 0 {
 		t.Errorf("subscriptions %v after the delete", got)

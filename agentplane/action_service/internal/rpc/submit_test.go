@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -452,36 +450,34 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	grpcstream.WantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
 }
 
-func TestTheHTTPFacadeSubmits(t *testing.T) {
+func TestNativeActionServiceSubmits(t *testing.T) {
 	s := serve(t)
-	// body submits test-action under key with the target, a JSON value.
-	body := func(key, target string) string {
-		return `{"idempotency_key": "` + key + `", "action": {"group": "test-group", "name": "test-action"},
-			"arguments": {"target": ` + target + `}, "title": "test title"}`
-	}
-
-	code, answer := s.post(t, "/v1/action-requests", callerCertificate, body("test-http", `"test-target"`))
-	submitted := &action_servicepb.SubmitActionRequestResponse{}
-	if code != http.StatusOK || protojson.Unmarshal(answer, submitted) != nil || submitted.GetActionRequest().GetState() != pending {
-		t.Fatalf("submission: %d %s", code, answer)
+	request := envelope(t, "test-native", "test-group", "test-action", map[string]any{"target": "test-target"})
+	request.Title = "test title"
+	submitted, err := s.client.SubmitActionRequest(as(t, callerCertificate), request)
+	if err != nil || submitted.GetActionRequest().GetState() != pending {
+		t.Fatalf("submission: %v, %v", submitted, err)
 	}
 	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: submitted.GetActionRequest().GetId()})
 	if err != nil || !proto.Equal(read.GetActionRequest(), submitted.GetActionRequest()) {
-		t.Errorf("the stored request %v, %v differs from the HTTP receipt", read, err)
+		t.Errorf("the stored request %v, %v differs from the submission receipt", read, err)
 	}
 	for name, tc := range map[string]struct {
-		token, body string
-		code        int
+		token   string
+		request *action_servicepb.SubmitActionRequestRequest
+		code    codes.Code
 	}{
-		"the key again":                   {callerCertificate, body("test-http", `"test-target"`), http.StatusConflict},
-		"arguments the schema refuses":    {callerCertificate, body("test-http-invalid", `5`), http.StatusBadRequest},
-		"an operator":                     {s.operatorToken, body("test-http-operator", `"test-target"`), http.StatusForbidden},
-		"a Kubernetes bearer":             {validKubernetesToken, body("test-http-kubernetes", `"test-target"`), http.StatusUnauthorized},
-		"a body that is not a submission": {callerCertificate, `[]`, http.StatusBadRequest},
+		"the key again": {callerCertificate, request, codes.AlreadyExists},
+		"arguments the schema refuses": {
+			callerCertificate,
+			envelope(t, "test-native-invalid", "test-group", "test-action", map[string]any{"unexpected": "test"}), codes.InvalidArgument,
+		},
+		"an operator":         {s.operatorToken, envelope(t, "test-native-operator", "test-group", "test-action", map[string]any{"target": "test"}), codes.PermissionDenied},
+		"a Kubernetes bearer": {validKubernetesToken, envelope(t, "test-native-kubernetes", "test-group", "test-action", map[string]any{"target": "test"}), codes.Unauthenticated},
+		"an empty submission": {callerCertificate, &action_servicepb.SubmitActionRequestRequest{}, codes.InvalidArgument},
 	} {
-		if code, answer := s.post(t, "/v1/action-requests", tc.token, tc.body); code != tc.code {
-			t.Errorf("%s: %d %s, want %d", name, code, answer, tc.code)
-		}
+		_, err := s.client.SubmitActionRequest(as(t, tc.token), tc.request)
+		wantCode(t, name, err, tc.code)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -73,7 +72,7 @@ func useAPIServer(server *kubeapiserver.Server) error {
 	return err
 }
 
-// served is the API over a database of its own, on a gRPC server with its HTTP facade, as main serves it.
+// served is the API over a database of its own, on a gRPC server, as main serves it.
 type served struct {
 	store  *store.Store
 	db     *sql.DB
@@ -90,12 +89,9 @@ type served struct {
 	databaseURL string
 	client      action_servicepb.ActionServiceClient
 	// operators is the OperatorActionService client.
-	operators  operator_action_servicepb.OperatorActionServiceClient
-	linkageRPC linkage_servicepb.LinkageServiceClient
-	health     healthpb.HealthClient
-	// url is the base URL of the HTTP facade.
-	url                 string
-	certificateURLs     map[string]string
+	operators           operator_action_servicepb.OperatorActionServiceClient
+	linkageRPC          linkage_servicepb.LinkageServiceClient
+	health              healthpb.HealthClient
 	connections         *certificateConnections
 	caller, otherCaller store.IdentityPrincipal
 	// operatorToken is a token the issuer signed for the operator.
@@ -309,39 +305,6 @@ func as(t *testing.T, token string) context.Context {
 		return grpcmethods.Caller(ctx, token)
 	}
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
-}
-
-// callFacade is the HTTP facade's answer to a call of method on path with the body and the bearer, or with none when
-// token is empty.
-func (s *served) callFacade(t *testing.T, method, path, token, body string) (int, []byte) {
-	t.Helper()
-	call, err := http.NewRequestWithContext(t.Context(), method, s.facadeURL(token)+path, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if token != "" && !strings.HasPrefix(token, certificatePrefix) {
-		call.Header.Set("Authorization", "Bearer "+token)
-	}
-	response, err := http.DefaultClient.Do(call)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	answer, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response.StatusCode, answer
-}
-
-func (s *served) get(t *testing.T, path, token string) (int, []byte) {
-	t.Helper()
-	return s.callFacade(t, http.MethodGet, path, token, "")
-}
-
-func (s *served) post(t *testing.T, path, token, body string) (int, []byte) {
-	t.Helper()
-	return s.callFacade(t, http.MethodPost, path, token, body)
 }
 
 // submit stores a pending request of the owner, as admission would.
