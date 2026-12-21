@@ -1083,7 +1083,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         chart,
         "policy-controller",
         env,
-        accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
         workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
