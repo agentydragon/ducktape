@@ -164,7 +164,7 @@ ts_library(
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
         "electric_fixtures.ts",
-        "mailbox_fixtures.ts",
+        "notification_fixtures.ts",
         "sandbox_fixtures.ts",
         "switch_probe.ts",
         "visual_entry.tsx",

@@ -1,4 +1,7 @@
 import { create, enumFromJson, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { liveRpcWatch, rpcWatch } from "./network";
+import { rpcRoute, UNANSWERED, type Route } from "./fetch_mock";
 import { HOUR, timestampAgo } from "./clock";
 import {
   ACTION_REQUEST_ID,
@@ -66,7 +69,7 @@ export function setRetainedMailbox(sessionId: string, state: string, reason: str
 
 // The Dispatcher's mailbox status for each thread that shows a badge: the same notice states
 // the Notification Service fixtures below describe.
-export function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusInit | undefined {
+function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusInit | undefined {
   const showExtra = extra && session === IDLE_THREAD;
   const admitted = { throughCursor: 7n, state: DeliveryState.RUNNER_ADMITTED };
   const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
@@ -118,7 +121,7 @@ export function mailboxStatusFixture(session: string, extra: boolean): MailboxSt
   return retainedMailboxes.get(session)?.status ?? statusBySession[session];
 }
 
-export function mailboxStatusFrames(
+function mailboxStatusFrames(
   session: string,
   extra: boolean
 ): MessageInitShape<typeof SessionDispatcher.method.watchMailboxStatus.output>[] {
@@ -130,7 +133,7 @@ export function mailboxStatusFrames(
 }
 
 // Mailbox entry contents are opaque bytes; the page prints them as text.
-export function mailboxEntryFrames(
+function mailboxEntryFrames(
   session: string,
   afterCursor: bigint,
   extra: boolean
@@ -235,7 +238,7 @@ function subscriptionExamples() {
   ];
 }
 
-export function dispatcherSubscriptionFrames(
+function dispatcherSubscriptionFrames(
   session: string
 ): MessageInitShape<typeof SessionDispatcher.method.watchSubscriptions.output>[] | undefined {
   if (session !== IDLE_THREAD) return undefined;
@@ -305,4 +308,60 @@ function acceptedStatus(): MessageInitShape<typeof SubscriptionSchema> {
       ],
     },
   };
+}
+
+type NotificationFixtureFlag = "notificationStatusUnavailable" | "notificationStreamDropped" | "notificationExtraEntry";
+
+/** Dispatcher routes and their outage/retry state for notification fixtures. */
+export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => boolean): Route[] {
+  // Fail each Notification status watch once, then leave retries unanswered until the outage ends.
+  const droppedNotificationStreams = new Set<string>();
+  const noMailbox = (message: string): never => {
+    throw new ConnectError(message, Code.FailedPrecondition);
+  };
+
+  return [
+    rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
+      const session = input.sessionId;
+      if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
+        return noMailbox("session has no mailbox");
+      const unavailable = hasFlag("notificationStatusUnavailable");
+      const drop = unavailable || hasFlag("notificationStreamDropped");
+      if (!drop) droppedNotificationStreams.delete(session);
+      else if (droppedNotificationStreams.has(session)) return UNANSWERED;
+      else droppedNotificationStreams.add(session);
+      return liveRpcWatch(
+        SessionDispatcher.method.watchMailboxStatus,
+        unavailable ? [] : mailboxStatusFrames(session, hasFlag("notificationExtraEntry")),
+        () => mailboxStatusFrames(session, hasFlag("notificationExtraEntry")),
+        signal,
+        drop
+      );
+    }),
+    rpcRoute(SessionDispatcher.method.watchMailbox, (input, signal) => {
+      const session = input.sessionId;
+      if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
+        return noMailbox("session has no mailbox");
+      const unavailable = hasFlag("notificationStatusUnavailable");
+      const after = input.afterCursor;
+      return liveRpcWatch(
+        SessionDispatcher.method.watchMailbox,
+        unavailable ? [] : mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
+        () => mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
+        signal,
+        unavailable
+      );
+    }),
+    rpcRoute(SessionDispatcher.method.watchSubscriptions, (input, signal) => {
+      const frames = dispatcherSubscriptionFrames(input.sessionId);
+      if (frames === undefined) return noMailbox("No mailbox");
+      // Every fixture row has a version, so a resumed watch has caught up.
+      return rpcWatch(
+        input.afterVersion === 0n
+          ? frames
+          : [create(SessionDispatcher.method.watchSubscriptions.output, { frame: { case: "caughtUp", value: {} } })],
+        signal
+      );
+    }),
+  ];
 }
