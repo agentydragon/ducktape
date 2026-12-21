@@ -360,6 +360,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:session_pb",
         "//util/frontend:react_test_utils",
     ],
