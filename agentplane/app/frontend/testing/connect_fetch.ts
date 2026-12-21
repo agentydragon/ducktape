@@ -23,16 +23,28 @@ export class RpcStream<T> {
   constructor(readonly frames: ReadableStream<T>) {}
 }
 
+interface FixtureObserver {
+  unanswered(): void;
+  failed(error: unknown): void;
+}
+
 export interface RpcRoute {
   path: string;
-  handle: (request: Request, onUnanswered?: () => void) => Promise<Response>;
+  handle: (request: Request, observer?: FixtureObserver) => Promise<Response>;
 }
 
 /** Leave the RPC pending until the caller aborts it. */
 export const UNANSWERED: unique symbol = Symbol("unanswered");
 
-// A scene may deliberately show an unadmitted command. Only that request can stop blocking capture.
-const onUnansweredKey = createContextKey<(() => void) | undefined>(undefined);
+const observerKey = createContextKey<FixtureObserver | undefined>(undefined);
+
+// Connect translates handler exceptions into RPC responses before fetch can see them.
+function reportFailure(context: HandlerContext, error: unknown): never {
+  if (!(error instanceof ConnectError) && !(context.signal.aborted && error === context.signal.reason)) {
+    context.values.get(observerKey)?.failed(error);
+  }
+  throw error;
+}
 
 type Reply<M extends DescMethod> =
   | (M["methodKind"] extends "server_streaming"
@@ -70,7 +82,7 @@ export function rpcRoute<M extends DescMethod>(
   const respond = async (message: Message, context: HandlerContext) => {
     const response = await answer(message as MessageShape<M["input"]>, context.signal);
     if (response === UNANSWERED) {
-      context.values.get(onUnansweredKey)?.();
+      context.values.get(observerKey)?.unanswered();
       return new Promise<never>((_, reject) => {
         context.signal.throwIfAborted();
         context.signal.addEventListener("abort", () => reject(context.signal.reason), { once: true });
@@ -81,31 +93,39 @@ export function rpcRoute<M extends DescMethod>(
   };
   if (method.methodKind === "unary") {
     router.rpc(method as DescMethodUnary, async (request: Message, context: HandlerContext) => {
-      const response = await respond(request, context);
-      return create(method.output, response as Message);
+      try {
+        const response = await respond(request, context);
+        return create(method.output, response as Message);
+      } catch (error) {
+        reportFailure(context, error);
+      }
     });
   } else if (method.methodKind === "server_streaming") {
     router.rpc(method as DescMethodServerStreaming, async function* (request: Message, context: HandlerContext) {
-      const response = await respond(request, context);
-      if (!(response instanceof RpcStream)) throw new Error("Expected RpcStream for " + method.name);
-      const reader = response.frames.getReader();
       try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) return;
-          yield create(method.output, value);
+        const response = await respond(request, context);
+        if (!(response instanceof RpcStream)) throw new Error("Expected RpcStream for " + method.name);
+        const reader = response.frames.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return;
+            yield create(method.output, value);
+          }
+        } finally {
+          await reader.cancel();
         }
-      } finally {
-        await reader.cancel();
+      } catch (error) {
+        reportFailure(context, error);
       }
     });
   } else throw new Error("Unsupported fixture " + method.name);
   const handler = router.handlers[0]!;
   return {
     path: `/upstream/${backendFor(method)}/${method.parent.typeName}/${method.name}`,
-    handle: async (request, onUnanswered) => {
+    handle: async (request, observer) => {
       const response = createFetchHandler((req) => {
-        if (onUnanswered) req.contextValues = createContextValues().set(onUnansweredKey, onUnanswered);
+        if (observer) req.contextValues = createContextValues().set(observerKey, observer);
         return handler(req);
       })(request);
       if (method.methodKind === "unary") return response;
@@ -132,16 +152,16 @@ export function fixtureRequest(
 ): {
   url: URL;
   method: string;
-  dispatch: (route: RpcRoute, onUnanswered?: () => void) => Promise<Response> | undefined;
+  dispatch: (route: RpcRoute, observer?: FixtureObserver) => Promise<Response> | undefined;
 } {
   const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   return {
     url,
     method,
-    dispatch(route, onUnanswered) {
+    dispatch(route, observer) {
       if (method !== "POST" || route.path !== url.pathname) return undefined;
-      return route.handle(new Request(input instanceof Request ? input : url, init), onUnanswered);
+      return route.handle(new Request(input instanceof Request ? input : url, init), observer);
     },
   };
 }
