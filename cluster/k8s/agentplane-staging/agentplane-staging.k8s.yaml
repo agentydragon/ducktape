@@ -19037,9 +19037,6 @@ data:
         namespaces:
           - agentplane-staging
     kubernetes:
-      subject_namespaces:
-        - agentplane-staging
-      accounts_namespace: agentplane-staging-k8s-accounts
       environment_service:
         target: sessions.agentplane-staging.svc.cluster.local:8080
         tls:

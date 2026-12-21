@@ -29,8 +29,6 @@ with the service identities admitted to your PolicyService.
 ```yaml
 policy_namespace: agentplane-staging
 kubernetes:
-  subject_namespaces: [agentplane-staging]
-  accounts_namespace: agentplane-staging-k8s-accounts
   environment_service: { ... } # see EnvironmentServicePeer in config.proto
 rpc:
   listen_address: "0.0.0.0:8083"

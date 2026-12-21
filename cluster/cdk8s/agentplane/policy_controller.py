@@ -76,7 +76,6 @@ class PolicyController(Construct):
         id: str,
         env: Environment,
         *,
-        accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
         policy_manager_services: Set[str],
@@ -97,8 +96,6 @@ class PolicyController(Construct):
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
-                subject_namespaces=[namespace],
-                accounts_namespace=accounts_namespace,
                 environment_service=config_pb2.EnvironmentServicePeer(
                     target=environment_service.peer(namespace, embedded=env.embed_environment_controller).authority,
                     request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,

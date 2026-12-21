@@ -1318,7 +1318,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "policy-controller",
         env,
-        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},

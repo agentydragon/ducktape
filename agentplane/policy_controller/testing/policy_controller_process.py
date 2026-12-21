@@ -268,8 +268,6 @@ async def policy_controller(
         settings = config_pb2.Settings(
             policy_namespace=policy_namespace,
             kubernetes=config_pb2.Kubernetes(
-                subject_namespaces=[policy_namespace],
-                accounts_namespace=f"{policy_namespace}-accounts",
                 environment_service=environments[0] if environments is not None else None,
                 workload_issuance=config_pb2.WorkloadIssuance(issuer=workload_issuer, namespaces=workload_namespaces)
                 if workload_issuer is not None
