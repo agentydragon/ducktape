@@ -34,7 +34,13 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	if sandbox.Status.Volumes != nil {
 		binding = sandbox.Status.Volumes.State
 	}
+	// A stop uses the recorded volume and rendered workload. The template
+	// may have changed or disappeared since launch.
+	stopping := binding != nil && sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
 	if sandbox.Spec.HarnessStoreUID != "" {
+		if stopping {
+			return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
+		}
 		if binding == nil {
 			return layoutMismatch("independent harness store has no binding"), nil
 		}
@@ -80,13 +86,15 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 			(recorded.Layout.Type == templatespec.RawDiskImage && recorded.Layout.Filesystem == "ext4")) {
 		return layoutMismatch(fmt.Sprintf("PVC %s has no supported state layout record", pvc.Name)), nil
 	}
-	// Never reinterpret retained contents when a template changes backend.
-	template, blocked, err := r.template(ctx, sandbox)
-	if err != nil || blocked != nil {
-		return blocked, err
-	}
-	if !equality.Semantic.DeepEqual(recorded.Layout, template.Spec.StateVolume.Layout) {
-		return layoutMismatch("state PVC layout differs from the current template"), nil
+	if !stopping {
+		// Never reinterpret retained contents when a template changes backend.
+		template, blocked, err := r.template(ctx, sandbox)
+		if err != nil || blocked != nil {
+			return blocked, err
+		}
+		if !equality.Semantic.DeepEqual(recorded.Layout, template.Spec.StateVolume.Layout) {
+			return layoutMismatch("state PVC layout differs from the current template"), nil
+		}
 	}
 	if pvc.UID == "" {
 		return layoutMismatch("state claim has no UID"), nil

@@ -252,13 +252,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 }
 
 func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) (workload, error) {
-	var reader client.Reader = r.client
-	// Suspension and finalization can authorize an Identity change or release a
-	// volume reservation. A lagging informer cannot establish workload absence.
-	if !sandbox.DeletionTimestamp.IsZero() || !sandboxRunning(sandbox) {
-		reader = r.uncached
-	}
-	observed, err := kubeobserve.Read(ctx, reader, sandbox, r.kubeVirt)
+	// A cache miss can reset the credential of a healthy incarnation just
+	// as it can authorize teardown. Use the live workload for both decisions.
+	observed, err := kubeobserve.Read(ctx, r.uncached, sandbox, r.kubeVirt)
 	return workload{pod: observed.Pod, vm: observed.VM, vmi: observed.VMI, launcher: observed.Launcher}, err
 }
 

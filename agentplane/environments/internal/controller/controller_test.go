@@ -702,6 +702,49 @@ func TestResumeDoesNotUseASameNameTemplateSuccessor(t *testing.T) {
 	}
 }
 
+func TestCachedPodMissDoesNotReplaceRunningPod(t *testing.T) {
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	reconcileOnce(t, r)
+	original := getPod(t, c)
+	if original == nil {
+		t.Fatal("expected Pod")
+	}
+	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Get: func(ctx context.Context, api client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if _, pod := obj.(*corev1.Pod); pod {
+			return apierrors.NewNotFound(corev1.Resource("pods"), key.Name)
+		}
+		return api.Get(ctx, key, obj, opts...)
+	}})
+	if _, err := r.Reconcile(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	r.Kube.client = c
+	reconcileOnce(t, r)
+	if pod := getPod(t, c); pod == nil || pod.UID != original.UID {
+		t.Fatalf("cache miss caused replacement of %s", original.UID)
+	}
+}
+
+func TestSuspendAfterTemplateDeletion(t *testing.T) {
+	r, c := runningWithRuntime(t)
+	delete(r.Templates.(testTemplates), templateName)
+	setRunning(t, r, false)
+	reconcileOnce(t, r)
+	if getPod(t, c) == nil || r.Quiescer.(*fakeQuiescer).calls == 0 {
+		t.Fatalf("expected quiescence before suspension: %s", runningReason(t, r))
+	}
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil {
+		t.Fatal("sealed Pod did not stop")
+	}
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil || runningReason(t, r) != "TemplateNotFound" {
+		t.Fatal("resumed without the template")
+	}
+}
+
 func TestPodGoneOnItsOwnIsReplaced(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
