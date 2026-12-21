@@ -2595,6 +2595,7 @@ it("moves a local control into chronological history once projected and retains 
     })
   );
   const { container, rerender } = await mountWithTopbar(page());
+  await settleOutbox();
   const local = pendingRow(container, "inline-model");
   expect(local.closest('[aria-label="Thread history"]')).not.toBeNull();
   expect(local.querySelector('[data-stage="local"]')).not.toBeNull();
@@ -2612,6 +2613,7 @@ it("moves a local control into chronological history once projected and retains 
   projected.entityId = "inline-model";
   projected.cursor = 2n;
   await rerender(page(threadState({ rows: [viewState(), projected] })));
+  await settleOutbox();
   expect(container.querySelectorAll('[data-command-id="inline-model"]')).toHaveLength(1);
   const settled = pendingRow(container, "inline-model");
   expect(settled).not.toBeNull();
