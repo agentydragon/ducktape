@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // runtimeCredentialRequests loads the Identity view's answer and the current registration. The
@@ -18,7 +19,19 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *san
 	}
 	requests := runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}
 	requests.Record, err = r.Credentials.Inspect(ctx, runtimecredentials.Owner(sandbox))
-	return requests, err
+	if err != nil {
+		return requests, err
+	}
+	// A surviving pass can inspect its successor's registration after
+	// losing the advisory lock. Validate the Sandbox after the inspection.
+	current, err := r.Rows.Get(ctx, client.ObjectKeyFromObject(sandbox))
+	if err != nil {
+		return requests, err
+	}
+	if current.UID != sandbox.UID || current.ResourceVersion != sandbox.ResourceVersion {
+		return requests, recordstore.ErrChanged
+	}
+	return requests, nil
 }
 
 func credentialGate(gate *runtimecredentials.Gate) *unready {
@@ -46,12 +59,12 @@ func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, sandbox *sandb
 	if err != nil {
 		return w, nil, err
 	}
-	return r.applyRuntimeCredential(ctx, sandbox, w, outcome)
+	return r.applyRuntimeCredential(ctx, sandbox, w, outcome, requests)
 }
 
 // applyRuntimeCredential handles every variant of runtimecredentials.Outcome. Child writes precede
 // the binding staged for updateStatus; a failed status write is recovered from the child next time.
-func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, outcome runtimecredentials.Outcome) (workload, *unready, error) {
+func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, outcome runtimecredentials.Outcome, requests runtimecredentials.Requests) (workload, *unready, error) {
 	switch outcome := outcome.(type) {
 	case runtimecredentials.KeepPublished:
 		w.runtimeIncarnationPublished = previouslyPublishedRuntimeIncarnation(sandbox, w)
@@ -64,8 +77,9 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 		bound.LastVMIUID = w.vm.Annotations[runtimecredentials.LastVMIUIDAnnotation]
 		w.credentialBinding = &bound
 		return w, nil, nil
+
 	case runtimecredentials.Revoke:
-		return w, nil, r.Credentials.Revoke(ctx, runtimecredentials.Owner(sandbox))
+		return w, nil, requests.Revoke(ctx, sandbox)
 	case runtimecredentials.RecordStart:
 		if w.vm != nil {
 			if err := r.Kube.recordVMStartCredential(ctx, w.vm, outcome.Issued); err != nil {

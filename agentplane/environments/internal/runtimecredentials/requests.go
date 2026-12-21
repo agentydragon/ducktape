@@ -58,6 +58,23 @@ func Owner(sandbox *sandboxapi.Sandbox) requester.Owner {
 	return requester.ForSandbox(sandbox.Namespace, sandbox.Name, sandbox.UID)
 }
 
+func (r Requests) observedOwner(sandbox *sandboxapi.Sandbox) requester.Owner {
+	owner := Owner(sandbox)
+	if r.Record != nil {
+		owner.ExpectedUID = r.Record.UID
+		owner.ExpectedVersion = r.Record.ResourceVersion
+	}
+	return owner
+}
+
+// Revoke never targets a registration created or changed after Inspect.
+func (r Requests) Revoke(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	if r.Record == nil {
+		return nil
+	}
+	return r.Requester.Revoke(ctx, r.observedOwner(sandbox))
+}
+
 // RequestStart asks for the unbound credential the Sandbox's next incarnation starts
 // with. A record naming another subject is revoked first, since a record's subject changes only
 // with a new binding.
@@ -68,7 +85,7 @@ func (r Requests) RequestStart(ctx context.Context, sandbox *sandboxapi.Sandbox)
 	}
 	if changed {
 		return requester.Issued{}, credentialPending("IdentityChanged", "the WorkloadCredential subject differs from the Sandbox's Identity and is being revoked"),
-			r.Requester.Revoke(ctx, Owner(sandbox))
+			r.Revoke(ctx, sandbox)
 	}
 	return r.requestCredential(ctx, sandbox, subject, nil)
 }
@@ -97,7 +114,7 @@ func (r Requests) RequestIncarnation(ctx context.Context, sandbox *sandboxapi.Sa
 // it accepts, or nil before one exists.
 func (r Requests) requestCredential(ctx context.Context, sandbox *sandboxapi.Sandbox, subject requester.Identity, binding requester.Binding) (requester.Issued, *Gate, error) {
 	credential, err := r.Requester.Ensure(ctx, requester.Request{
-		Owner: Owner(sandbox), Subject: subject, Binding: binding,
+		Owner: r.observedOwner(sandbox), RequireAbsent: r.Record == nil, Subject: subject, Binding: binding,
 	})
 	if err != nil {
 		return requester.Issued{}, nil, err

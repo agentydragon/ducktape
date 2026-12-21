@@ -1088,6 +1088,29 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
 		t.Fatalf("register existing Sandbox = %v, %v", response, err)
 	}
+	// An old pass must not unbind or revoke an in-place successor.
+	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: spec.Owner}
+	seen, err := provisioner.InspectWorkloadRegistration(ctx, inspect)
+	if err != nil || seen.GetResourceVersion() == "" {
+		t.Fatalf("inspect registration: %v %v", seen, err)
+	}
+	bind := proto.CloneOf(spec)
+	bind.ExpectedRecordUid, bind.ExpectedResourceVersion = seen.RecordUid, seen.ResourceVersion
+	bind.PodName = sandbox.name
+	bind.Binding = &policypb.EnsureWorkloadRegistrationRequest_PodUid{PodUid: newUID}
+	if _, err := provisioner.EnsureWorkloadRegistration(ctx, bind); err != nil {
+		t.Fatal(err)
+	}
+	stale := proto.CloneOf(spec)
+	stale.ExpectedRecordUid, stale.ExpectedResourceVersion = seen.RecordUid, seen.ResourceVersion
+	if _, err := provisioner.EnsureWorkloadRegistration(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	_, err = provisioner.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{Owner: spec.Owner, RecordUid: seen.RecordUid, ExpectedResourceVersion: seen.ResourceVersion})
+	wantCode(t, "stale Sandbox revoke", err, codes.Aborted)
+	if current, err := provisioner.InspectWorkloadRegistration(ctx, inspect); err != nil || current.GetRequestedPodUid() != newUID {
+		t.Fatalf("lost new binding: %v %v", current, err)
+	}
 	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
 	// controller still registers until teardown.
 	state.environments.requestDeletion(sandbox)

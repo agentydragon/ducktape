@@ -33,6 +33,7 @@ type Requester interface {
 
 // Snapshot is the owner-visible lifecycle state, not evidence that a peer was authenticated.
 type Snapshot struct {
+	ResourceVersion string
 	UID             types.UID
 	Subject         Identity
 	CredentialID    string
@@ -55,7 +56,7 @@ func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapsho
 	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
 		return nil
 	}
-	result := &Snapshot{UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
+	result := &Snapshot{ResourceVersion: record.ResourceVersion, UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
 	if subject := record.Spec.Subject.Identity; subject != nil {
 		result.Subject = Identity{Name: subject.Name, UID: subject.UID}
 	}
@@ -99,6 +100,8 @@ type Owner struct {
 	Holder          Holder
 	// ExpectedUID pins operations on a record already observed by its owner.
 	ExpectedUID types.UID
+	// ExpectedVersion also fences changes to an existing registration.
+	ExpectedVersion string
 	// ExpectedPodUID and ExpectedCredentialID pin an Action box revocation to the Pod and
 	// credential it started with. They are checked against the same record snapshot that is
 	// conditionally deleted. Both are empty for other workload owners.
@@ -162,6 +165,7 @@ func ForSandbox(namespace, name string, uid types.UID) Owner {
 var ErrRecordChanged = errors.New("workload credential changed")
 
 type Request struct {
+	RequireAbsent bool
 	// ExpectedCredentialID optionally fences acceptance to the ID delivered to the workload.
 	ExpectedCredentialID string
 	// RequireExisting forbids creating an already-bound registration. WaitForGC never deletes
@@ -246,6 +250,9 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	if err != nil {
 		return nil, fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
+	if request.RequireAbsent || (owner.ExpectedVersion != "" && (record.ResourceVersion != owner.ExpectedVersion || record.UID != owner.ExpectedUID)) {
+		return Pending{Reason: "RecordUpdating", Message: "registration changed after inspection"}, nil
+	}
 	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) ||
 		(request.ExpectedCredentialID != "" && record.Status.CredentialID != request.ExpectedCredentialID) {
 		return nil, ErrRecordChanged
@@ -289,6 +296,9 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
+	}
+	if owner.ExpectedVersion != "" && (record.ResourceVersion != owner.ExpectedVersion || record.UID != owner.ExpectedUID) {
+		return ErrRecordChanged
 	}
 	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
 		if owner.ExpectedPodUID != "" {

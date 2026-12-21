@@ -341,7 +341,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	}
 	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller
 	// collects its Certificates and their Secrets.
-	if err := r.Credentials.Revoke(ctx, runtimecredentials.Owner(sandbox)); err != nil {
+	requests, err := r.runtimeCredentialRequests(ctx, sandbox)
+	if err != nil {
+		return w, nil, err
+	}
+	if err := requests.Revoke(ctx, sandbox); err != nil {
 		return w, nil, err
 	}
 	return w, nil, r.Rows.Remove(ctx, sandbox)
