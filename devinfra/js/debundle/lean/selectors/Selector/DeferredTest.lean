@@ -32,6 +32,21 @@ def main : IO Unit := do
     else if entityIndex == 1 && bindings == [("A", "source-a")] then
       .ok #[oneRow 11 "source-b"]
     else .error "replay received unexpected bindings"
+  -- Non-contiguous dependents of a replay must see the fresh binding.
+  -- The middle entity has no dependency and a separate invalid reference.
+  let reader : Entity := {
+    exports := #["C"]
+    references := #[⟨"via", .projected 2 0⟩]
+    rows := #[{ oneRow 12 "c" with free := [("via", "a")] },
+      { oneRow 13 "d" with free := [("via", "b")] }] }
+  let disjoint := { reader with references := #[⟨"via", .projected 10 0⟩] }
+  let (updated, changed) ← IO.ofExcept (Selector.Deferred.settleWithEntities
+    #[reader, disjoint, placeholders[0]!] #[⟨2, #["Pinned"]⟩] resolveAnchor
+    (fun _ _ => .ok #[oneRow 10 "b"]))
+  check (Selector.Resolution.settled changed 0 0 == some "d") "stale projected dependent"
+  check (changed.toList.zip (Selector.Resolution.settle updated).toList |>.all
+    fun (a,b) => sameResult a b) "incremental replay differs from a full solve"
+
   let settled ← IO.ofExcept (Selector.Deferred.settle placeholders deferred resolveAnchor replay)
   check (Selector.Resolution.settled settled 0 0 == some "source-a")
     "first deferred entity did not settle from its fixed pin anchor"

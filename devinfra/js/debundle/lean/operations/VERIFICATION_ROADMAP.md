@@ -489,6 +489,9 @@ for the remaining intrinsic capture proofs.
 `corpus_bindings_test` checks helper closure. Pair it with `selector_resolution_test`
 and `selector_readback_axioms_test` for the receipt from the prepared chunk.
 
+Compare replay with full settlement in `//devinfra/js/debundle/lean/selectors:deferred_test`,
+including nonconsecutive dependents and a disjoint invalid reference.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,
