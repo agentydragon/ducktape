@@ -555,7 +555,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
         ":operations_machine_private_reset",
@@ -564,7 +564,6 @@ executable_test(
         ":operations_registration_readback",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -3463,6 +3462,19 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_test_staging",
+    testonly = True,
+    srcs = ["Operations/Graph/Test/Staging.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_library(
     name = "operations_graph_realization",
     testonly = False,
     srcs = ["Operations/Graph/Realization.lean"],
@@ -6194,11 +6206,9 @@ lean_proof_test(
     modules = ["Operations.RotationObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.firstArgument",
-        "EsmSplit.Approaches.Operations.HostRotation.argumentWindow?",
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
         "EsmSplit.Approaches.Operations.HostRotation.group?",
-        "EsmSplit.Approaches.Operations.HostRotation.computed?",
         "EsmSplit.Approaches.Operations.HostRotation.pathLiteral?",
         "EsmSplit.Approaches.Operations.HostRotation.method?",
         "EsmSplit.Approaches.Operations.HostRotation.captured?",
@@ -7061,7 +7071,7 @@ test_runner(
     src = "Operations/Ordered/Test/MachineTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_machine_startup",
         ":operations_ordered_machine",
         ":operations_reference",
@@ -7069,7 +7079,6 @@ test_runner(
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
-        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -9178,11 +9187,10 @@ executable_test(
         ":operations_graph_readback_rejection",
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
-        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -9512,7 +9520,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_callback_queue",
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -10065,7 +10073,7 @@ executable_test(
     src = "Operations/Interactive/Test/CallTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_interactive_call",
         ":operations_interactive_pair",
         ":operations_machine_call_boundary",
@@ -10309,7 +10317,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_callback_simulation",
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
         ":operations_reentry_confirm",
@@ -10386,7 +10394,7 @@ executable_test(
     src = "Operations/Graph/Test/ExchangeRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_graph_trace",
         ":operations_linked_exchange",
         ":operations_machine_exchange",
@@ -10395,9 +10403,7 @@ executable_test(
         ":operations_retained_delivery",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_checked_link",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -10408,7 +10414,7 @@ executable_test(
     src = "Operations/Test/RetainedAliasTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_realization",
+        ":operations_graph_test_staging",
         ":operations_machine_exchange",
         ":operations_retained_alias",
         ":operations_retained_delivery",
@@ -10436,40 +10442,30 @@ lean_proof_test(
     deps = [":operations_machine_reply_prefix"],
 )
 
+_RETAINED_REPLY_TEST_DEPS = [
+    ":operations_graph_retained_reply_readback",
+    ":operations_graph_test_staging",
+    ":operations_normal_export",
+    ":operations_startup_transfer",
+    "//devinfra/js/debundle/lean:corejs_checked_link",
+    "//devinfra/js/debundle/lean:corejs_constructed_output",
+    "//devinfra/js/debundle/lean:corejs_run",
+    "//devinfra/js/debundle/lean:module_files",
+    "//devinfra/js/debundle/lean/native_js:input",
+]
+
 executable_test(
     name = "operations_graph_retained_reply_test",
     src = "Operations/Graph/RetainedReply/Test/BasicTest.lean",
     module_system = True,
-    deps = [
-        ":operations_graph_realization",
-        ":operations_graph_retained_reply_readback",
-        ":operations_normal_export",
-        ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_checked_link",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:module_files",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
+    deps = _RETAINED_REPLY_TEST_DEPS,
 )
 
 test_runner(
     name = "operations_graph_retained_reply_evidence",
     src = "Operations/Graph/RetainedReply/Test/BasicTest.lean",
     module_system = True,
-    deps = [
-        ":operations_graph_realization",
-        ":operations_graph_retained_reply_readback",
-        ":operations_normal_export",
-        ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_checked_link",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:module_files",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
+    deps = _RETAINED_REPLY_TEST_DEPS,
 )
 
 js_test(

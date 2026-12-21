@@ -4,7 +4,7 @@ import Operations.Interactive.Call
 import Operations.Interactive.Pair
 import Operations.Machine.CallBoundary
 import Operations.Startup.Transfer
-import Operations.Graph.Realization
+import Operations.Graph.Test.Staging
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -139,29 +139,13 @@ private def readback : IO Unit := do
     throw (IO.userError "second call missed the denial write")
   let ⟨_⟩ ← IO.ofExcept (checkReply (denied.call.dispatch denied.call.state)
     (answer (.error (.str "offline")) denied.call.state))
-  let checked := state.checked
-  let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
-  for part in checked.parts do
-    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      checked.nodes part.file.source (some part.file.name) part.renames.display)
-    parts := parts ++ [{
-      programs
-      source := part.file.source
-      sourceNodes := part.file.nodes
-      constructorOffsets := part.file.constructorOffsets
-      writtenImports := part.file.writtenImports
-      standIn := part.standIn
-      renames := part.renames
-    }]
+  let parts ← reprintParts state
   IO.FS.withTempDir fun root => do
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts (root / "out") (root / "work")
       fun printed => do
         unless (printed.files.get? "choice.mjs").isSome do
           throw (IO.userError "missing moved file")
-        IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
-        let actual := GraphRealization.decode input state printed
-        let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-        let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+        let ⟨actual, decoded, installed⟩ ← stagedReadback input state printed
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
         have _matched := cert.installed files.certified
         match rebuilt : reinstall actual state.templates with
