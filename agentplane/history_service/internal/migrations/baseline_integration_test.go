@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -98,5 +99,30 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM history_service_goose_version WHERE version_id=37 AND is_applied`) != 1 {
 		t.Fatal("baseline recorded more than once")
+	}
+}
+
+func TestBinaryAttachments(t *testing.T) {
+	db := baselineDB(t)
+	previous := schema
+	previous.GoMigrations = nil
+	if err := previous.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	postgres.Exec(t, db, `INSERT INTO thread_history_summary(thread_id,attached) VALUES ($1,'{"lastCursor":"123"}'),($2,NULL),($3,'{}')`, id, uuid.New(), uuid.New())
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := db.QueryRowContext(t.Context(), "SELECT attached FROM thread_history_summary WHERE thread_id=$1", id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var got sessionpb.Attached
+	if err := proto.Unmarshal(raw, &got); err != nil || got.GetLastCursor() != 123 {
+		t.Fatalf("attachment %v: %v", &got, err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM thread_history_summary WHERE attached IS NULL") != 1 {
+		t.Fatal("lost presence")
 	}
 }
