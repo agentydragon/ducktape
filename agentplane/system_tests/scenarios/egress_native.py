@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import json
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -190,25 +190,41 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
             )
 
         await policies.revoke_binding(revoked)
-        with tracer.start_as_current_span(
-            "system_test.egress.account.revoke", record_exception=False, set_status_on_exception=False
-        ):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
+
+        async def check_access_lost() -> None:
+            with tracer.start_as_current_span(
+                "system_test.egress.account.denied", record_exception=False, set_status_on_exception=False
             ):
-                with attempt:
-                    after = datetime.now(UTC)
-                    try:
-                        still = await _whoami(cluster, first, credential)
-                    except RuntimeError:
-                        still = None
-                    assert still is None, f"{first.name} still acts as {still} after losing its rule"
-        refused = await decision_for(
-            cluster, first, KUBERNETES_HOST, reader_svid_secret=reader_svid_secret, after=after
+                async for attempt in AsyncRetrying(
+                    stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
+                ):
+                    with attempt:
+                        after = datetime.now(UTC)
+                        try:
+                            still = await _whoami(cluster, first, credential)
+                        except RuntimeError:
+                            still = None
+                        assert still is None, f"{first.name} still acts as {still} after losing its rule"
+            refused = await decision_for(
+                cluster, first, KUBERNETES_HOST, reader_svid_secret=reader_svid_secret, after=after
+            )
+            assert refused.outcome == Decision.OUTCOME_DENY, f"{refused!r}"
+            assert refused.reason == Decision.REASON_NO_RULE, f"{refused!r}"
+            assert await _whoami(cluster, second, credential) == username
+
+        await check_access_lost()
+
+        # Restore the first caller for a real, bounded interval. No revoke or sweeper trigger.
+        deadline = datetime.now(UTC) + timedelta(seconds=BINDING_SECONDS)
+        await policies.create_identity_binding(
+            f"{credential}-temporary", identity_name=first.identity_name, policy_sets=[credential], expires_at=deadline
         )
-        assert refused.outcome == Decision.OUTCOME_DENY, f"{refused!r}"
-        assert refused.reason == Decision.REASON_NO_RULE, f"{refused!r}"
-        assert await _whoami(cluster, second, credential) == username
+        async for attempt in AsyncRetrying(stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True):
+            with attempt:
+                assert await _whoami(cluster, first, credential) == username
+        assert datetime.now(UTC) < deadline
+        await asyncio.sleep((deadline - datetime.now(UTC)).total_seconds())
+        await check_access_lost()
 
 
 async def a_command_box_presents_its_own_svid(
