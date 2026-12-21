@@ -141,8 +141,7 @@ structure Prepared (p q : Program) where
   initial : Option (PLift (pair.before.ready = pair.after.ready))
   suffix : Thunk (Except String (PLift (Schedule pair count)))
   sameOrder : Bool
-  -- Several joint rules can miss before the machine tries the same rows.
-  -- The pivot filter may need just the source prefix.
+  -- Share the two slices between the comparison and its diagnostics.
   leftSlice : Thunk {us // us = rows.before.units.take count}
   rightSlice : Thunk {vs // vs = rows.after.units.take count}
 

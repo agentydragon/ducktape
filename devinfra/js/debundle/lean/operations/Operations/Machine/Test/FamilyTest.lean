@@ -150,6 +150,11 @@ private def checkPlacement : IO Unit := do
     throw (IO.userError "accepted a spread without native iteration")
   let .exchanged _ _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
     | throw (IO.userError "missing exact spread proof")
+  let transfer := fun steps => MachineRoute.before? [.nativeArrayIteration] dense.before dense.after 0
+    (some (.script work (.supplied steps)))
+  unless (transfer (some [1])).isSome do throw (IO.userError "missed a checked spread transfer")
+  for stale in [none, some [], some [0], some [1,0,0]] do
+    if (transfer stale).isSome then throw (IO.userError "spread bypassed supplied positions")
 
 /-- Changing the unused declaration prevents a proof from the full
 schedule. Only the active rows can justify the reversed writes. -/

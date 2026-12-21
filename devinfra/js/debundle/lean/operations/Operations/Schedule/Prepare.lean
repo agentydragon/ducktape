@@ -9,7 +9,7 @@ namespace EsmSplit.Approaches.Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- Each recognizer sees the same links. Ordered checks need only the
+/-- Both proofs use the same links. Ordered checks need only the
 initial state; exchanges share one cut, one script and one expansion. -/
 structure Preparation {p q : Program} (pair : CheckedProbePair p q) where
   initial : Thunk (Option (PLift (pair.before.ready = pair.after.ready)))
@@ -24,7 +24,7 @@ def prepare {p q : Program} (pair : CheckedProbePair p q) (rows : OrderedMachine
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
-  -- When exchanges are allowed, one scan selects the route and finds
+  -- When exchanges are allowed, one scan finds
   -- the cut. Ordered moves never force the suffix or exchange script.
   let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
   -- A checked suffix contributes no positions (Prepared.window_script).
@@ -32,7 +32,7 @@ def prepare {p q : Program} (pair : CheckedProbePair p q) (rows : OrderedMachine
   let compact := Thunk.mk fun _ =>
     if work.get.suffix.get.isOk then ExchangeScript.planFor work.get.left work.get.right
     else ExchangeScript.planFor rows.before.units rows.after.units
-  -- List-based fallbacks share a single expansion if one actually asks.
+  -- Delay position expansion until a caller needs the actual exchanges.
   let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
   -- A projected exchange can hide a redirected receiver. Only the dense
   -- proof compares the two actual spread operands independently.

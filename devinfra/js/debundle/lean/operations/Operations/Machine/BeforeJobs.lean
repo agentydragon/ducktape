@@ -126,6 +126,11 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   let pair := work.pair
   let rows := work.rows
   let ⟨ready⟩ ← work.initial
+  -- Check explicit positions before any comparison, including when
+  -- the entire machine result can be derived without swaps.
+  if let some (.script _ (.supplied positions)) := route then
+    let actual ← positions
+    guard (ExchangeScript.scriptFor rows.before.units rows.after.units == some actual)
   if work.count == 0 then
     -- A bare pair has no saved ordered witness.
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
@@ -142,8 +147,8 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
         checked.before (n := n) (by rw [← work.left_active, ← work.right_active]; exact runs) w d
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
           MachineDenseSpread.closedSpread rows.after.units then
-        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready work.left work.right then
-          return ⟨finish (fun w d => same w d (n+8))⟩
+        if let some ⟨_,⟨same⟩⟩ := Compose.compareOrders? [] pair.before.ready work.left work.right true then
+          return ⟨finish (fun w d => same w (fun _ => Compose.noPromises w trivial) d (n+8))⟩
       if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan then
         return ⟨finish runs⟩
     if let some ⟨same⟩ := reachedFrom pair rows ready l r n (Thunk.mk fun _ => plan.materialize) contract then

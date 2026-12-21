@@ -1668,8 +1668,8 @@ construct the list of untested pairs.
 
 [LinkedExchange.step?](Operations/LinkedExchange.lean) checks each pair on
 the supplied script. A call initializing a binding needs a private reset
-or a retained-call proof. Discarded binding reads keep the seed pivot's
-original refusal and budget evidence (`linked_class_pivot_test` and
+or a retained-call proof. The prefix scan checks discarded binding
+reads against their actual suppliers (`linked_class_pivot_test` and
 `linked_pivot_placement_test`). Other pairs can use live bindings, distinct
 regions or lexical effects. When those laws do not apply, compare both
 prefixes through the pair at every machine budget. The thresholds and
@@ -2412,34 +2412,29 @@ preserves the earlier state through construction.
 
 ## Design updates
 
-[Schedule](Operations/Schedule.lean) shares the checked empty-schedule and
-entry-export boundary across exact exchange, dense placement and preview.
-An exact refusal retains its diagnostic. A failed boundary rules out the
-rotation and insertion proofs that depend on it. `checkUnder` tries an
-insertion once on the prepared rows. Its fallback reuses the same
-[`checkedLift`](Operations/Machine/Schedule.lean): a changed initial state
-already prevents that proof, and a successful insertion with a lift
-already returned. The [literal script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
-checks the saved refusal and the weaker script-only route.
+[Schedule](Operations/Schedule.lean) checks both linked orders and
+their entry exports. [Composition](Operations/Machine/Compose.lean)
+scans from the linked state. If only one order completes an occurrence,
+hold that occurrence in both orders and scan again. Each further pass
+must grow the held set. IDs select occurrences; the proofs check the
+statements, captures and actual machine states.
 
-For a rotation,
-[onRows?](Operations/RotationObservation.lean) validates both proposed row
-lists, including captured scopes. A call or a block can then cross successive
-declarations with the same `rotate?` induction. Each step must supply the
-next state, a budget threshold, and agreement after the crossing. This is
-an up-to-stop observation; strict startup still needs its machine family.
+For exact agreement the two prefixes must have equal exhaustion thresholds
+and successor states. Check the remaining crossings at that successor.
+A static segment certifies independent writes together. Other crossings
+need a proof at every state reachable through their preceding actions.
+The [lift](Operations/Machine/Schedule.lean) checks the suffix, first tick
+and empty schedules before saving an all-budget proof.
 
-For each direction, `blocks?` splits off the common prefix and locates
-the first displaced row. A singleton insertion, a reader retained at
-the front and a group rotation now share this cut. An ID match only
-proposes a split: `onRows?` checks both linked orders before applying
-the law. Path literals use the same prefix scan and restore the suffix
-through `finish?`. A reader that also crosses the call still needs a
-composition of moves. Only the forward
-direction allows the computed-key proof. Recheck `computed_keys_test`
-for a changed key and `machine_read_argument_test` for captured arguments.
-Recheck `rotation_observation_axioms_test`, `host_exchange_test`,
-`dense_redirect_test` and `ordered_alias_test`.
+For a preview, the [same alignment](Operations/RotationObservation.lean)
+can also advance past a pending action with a frame proof. The
+[remaining moves](Operations/Machine/Batch.lean) start from the jointly
+reached state. A call can use a supplier that already ran, or one whose
+completion and independence are certified in its pending prefix.
+Two terminal runs may instead agree on the observable exit, including
+queued callbacks. Keep the exact refusal with this weaker observation.
+The [script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
+checks that a list of moves alone cannot supply preview evidence.
 
 [Graph replay](Operations/Graph.lean) composes one transition invariant per
 successful operation. [Publication](Operations/Application/PublishGraph.lean)

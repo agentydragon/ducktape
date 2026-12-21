@@ -273,10 +273,10 @@ def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e
       simp only [CoreJS.inRegion_result,LinkedUnit.id,LinkedUnit.env,LinkedUnit.stmt,same,M.bind_apply,done]⟩
 
 def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) : (u : LinkedUnit) → Option (PlanOn keep s u)
-  | (id,.decl kind x (.arr es),env) => do
+  | (id,.decl kind x e,env) => do
     let .isTrue diff := (inferInstance : Decidable (keep (id+1))) | none
-    let some ⟨v,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
-      {s with region := id+1} rfl (.arr es) | none
+    let some ⟨_,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
+      {s with region := id+1} rfl e | none
     publish? kind x tree
   | _ => none
 

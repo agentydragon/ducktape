@@ -17,20 +17,27 @@ abbrev Agreement (ps : List HostPromise) (work : MachineFamily.Prepared p q) :=
   (used : Bool) × PLift (MachineFamily.PrefixRuns (Compose.Domain ps used)
     work.pair.before.ready work.left work.right)
 
-/-- A residual must be independent for arbitrary incoming states.
-In particular an opaque operation can keep its position; it cannot
-be passed over on the strength of its unchanged ID. -/
-private def frame? (aligned : Bool) : ∀ xs ys,
-    Option (PLift (∀ w n, (Machine.runUnits (n+2) xs : M w Unit) = Machine.runUnits (n+2) ys))
-  | [], [] => some ⟨fun _ _ => rfl⟩
-  | left, right => do
-    guard aligned
-    let ⟨frame⟩ ← MachineExchange.segment? left right
-    return ⟨frame.machine⟩
+/-- Close exactly the remaining occurrences at their shared input.
+A segment certifies all its crossings at once. Otherwise each crossing
+must hold after the intermediate prefix, including its opaque actions. -/
+private def frame (changed : Option LinkedUnit) (s : State World.probe) (pre xs ys : List LinkedUnit) :
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w d n,
+      Machine.runUnits (n+2) (pre ++ xs) (linkState w d s) = Machine.runUnits (n+2) (pre ++ ys) (linkState w d s))) := do
+  if h : xs = [] ∧ ys = [] then
+    return ⟨by rw [h.1,h.2]; exact fun _ _ _ => rfl⟩
+  if let some row := changed then
+    throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
+  if let some ⟨cert⟩ := MachineExchange.segment? xs ys then
+    return ⟨by
+      intro w d n
+      rw [MachineExchange.append _ pre, MachineExchange.append _ pre, cert.machine w n]⟩
+  -- Positions come only from the residual. Keep the completed prefix
+  -- in the premises: it can exclude low fuel or establish a live cell.
+  let plan := (ExchangeScript.scriptFor xs ys).map (List.map (pre.length + ·))
+  let ⟨runs⟩ ← MachineExchange.checkStepsFor (LinkedExchange.step? s) (pre ++ xs) (pre ++ ys) plan
+  return ⟨fun w d n => runs w n (linkState w d s) ⟨d,rfl⟩⟩
 
-/-- Compose from the shared state to the first opaque action. A frame
-can close the remaining obligation uniformly. Otherwise each crossing
-has to preserve behavior at its actual incoming state. -/
+/-- Check the inventory before composing the two linked orders. -/
 def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Schedule.Preparation pair) :
     Except ExactProjectedSwap.ExchangeRefusal (Agreement ps prepared.work.get) := do
   let work := prepared.work.get
@@ -39,15 +46,8 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let native := ps.contains .nativeArrayIteration &&
     MachineDenseSpread.closedSpread work.rows.before.units && MachineDenseSpread.closedSpread work.rows.after.units
-  let ready := work.pair.before.ready
-  if work.suffix.get.isOk && prepared.compact.get.isSome then
-    if let some proof := Compose.compareAt? ps ready work.left work.right native 2
-        (frame? prepared.changed.get.isNone) then
-      return proof
-  if let some row := prepared.changed.get then
-    throw { reason := s!"unit {row.id} redirected a spread without an equal machine result", units := [row.id] }
-  let ⟨runs⟩ ← MachineExchange.checkStepsFor (LinkedExchange.step? ready) work.left work.right prepared.plan.get
-  return ⟨false, ⟨fun w _ d n => runs w n (linkState w d ready) ⟨d,rfl⟩⟩⟩
+  unless prepared.compact.get.isSome do throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
+  Compose.compareAt ps work.pair.before.ready work.left work.right native 2 (frame prepared.changed.get work.pair.before.ready)
 
 /-- One lift checks both full schedules, including exports, the first
 machine transition and the entire suffix. The evidence, rather than

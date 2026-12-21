@@ -97,19 +97,10 @@ private def hiddenMove? (s : State World.probe) (root : s.region = 0)
     rw [List.append_assoc (units pre ++ units peers),List.singleton_append] at moved
     exact moved⟩
 
-private def tree? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) :
-    (row : LinkedUnit) → Option (MachinePathArray.PlanOn keep s row)
-  | (id,.decl kind x e,env) => do
-    let .isTrue own := (inferInstance : Decidable (keep (id+1))) | none
-    let some ⟨_,tree⟩ := MachineNestedArray.element? keep (id+1) env ⟨Nat.succ_ne_zero _,own⟩
-      {s with region := id+1} rfl e | none
-    MachineNestedArray.publish? kind x tree
-  | _ => none
-
 private def replay? (ps : List HostPromise) (s : State World.probe) (pre peers : List PreparedUnit)
     (row : LinkedUnit) (keep : Nat → Prop) [DecidablePred keep] :
     Option (Move ps s pre peers row) := do
-  let plan ← tree? keep s row
+  let plan ← MachineNestedArray.planOn? keep s row
   let a ← planWindow? ps s (units pre ++ units peers) row plan (by simp) (by simp)
   let b ← planWindow? ps s (units pre) row plan (by simp) (by simp)
   return ⟨max a.ticks b.ticks,by
@@ -126,6 +117,11 @@ private def move? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     Option (Move ps s pre peers row) := do
   if fixed : peers = [] then
     return ⟨0,by subst peers; simp [units,SameAt.refl]⟩
+  if let some ⟨cost,⟨proof⟩⟩ := frameLaw? work ps s (units pre) (units peers) row then
+    return ⟨cost,by
+      intro w hw d n enough tail
+      have h := (proof w hw d n enough).append tail
+      simpa only [List.append_assoc,List.cons_append,List.nil_append] using h⟩
   let some h := declaration? work ps s row | replay? ps s pre peers row (· = row.id+1)
   let some ⟨outside⟩ := outsideAccess? s incoming (row.id+1) | hiddenMove? s root pre peers row h
   let .isTrue ok := (inferInstance : Decidable ((pre ++ peers).all (unitEnvOk (row.id+1)) = true)) | none
@@ -341,7 +337,8 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     let direct : One ps s := fun pre peers row h =>
       move? work ps s root incoming pre peers row.unit (fun u mem => h u (List.mem_append_left _ mem))
     let usingInputs : One ps s := fun a b x h => direct a b x h <|> inputs? direct a b x h
-    let checked ← eitherSide (checkMove usingInputs 7) pre move.crossed move.pivot (by
+    -- Each postponement removes one observer from the current context.
+    let checked ← eitherSide (checkMove usingInputs (pre.length + move.crossed.length)) pre move.crossed move.pivot (by
       intro u mem
       apply scope
       rw [move.split]
@@ -357,16 +354,26 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
         List.cons_append,List.nil_append] at more one ⊢
       exact one.trans more⟩
 
+/-- Only the residual obligations reach this fold. Start from the
+state certified by both scans, never from a replay of the original links. -/
 private def gatherRows? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
-    (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
-    Option (Rotation ps work.pair.before.ready work.left work.right) := do
-  let rows := PreparedUnit.ofUnits work.left
+    (incoming : Thunk (Option (IncomingRegions work.pair.before.ready)))
+    (s : State World.probe) (xs ys : List LinkedUnit) : Option (Rotation ps s xs ys) := do
+  if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered xs ys then
+    return ⟨0,⟨by
+      intro w hw d n _
+      rw [ordered.runs w n]
+      exact .refl _⟩⟩
+  let rows := PreparedUnit.ofUnits xs
   let .isTrue scope := (inferInstance : Decidable (rows.all fun u =>
     MachineScope.supported u.unit.stmt)) | none
-  let ⟨sched⟩ ← work.suffix.get.toOption
-  let result ← gather work ps work.pair.before.ready sched.root incoming [] rows
-    (List.all_eq_true.mp scope) (work.right.map (·.id))
-  let ⟨ordered⟩ ← (MachineExchange.checkOrdered result.final work.right).toOption
+  let .isTrue root := decEq s.region 0 | none
+  let reached : Thunk (Option (IncomingRegions s)) := Thunk.mk fun _ =>
+    match StateMatch.probe work.pair.before.ready s with
+    | some ⟨same⟩ => same ▸ incoming.get
+    | none => IncomingRegions.prepare? s
+  let result ← gather work ps s root reached [] rows (List.all_eq_true.mp scope) (ys.map (·.id))
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered result.final ys).toOption
   return ⟨result.ticks, ⟨by
     intro w hw d n enough
     have same := result.runs w hw d n enough
@@ -376,7 +383,7 @@ private def gatherRows? (work : MachineFamily.Prepared p q) (ps : List HostPromi
 def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
-  finish? work ps (frameLaw? work ps <|> gatherRows? work ps incoming)
+  finish? work ps (reordered? work ps (gatherRows? work ps incoming))
 
 end EsmSplit.Approaches.Operations.HostRotation
 end

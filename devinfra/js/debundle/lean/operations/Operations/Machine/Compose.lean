@@ -124,12 +124,35 @@ def Laws.scan {row proof} (laws : Laws row proof) (s : State World.probe) :
       let tail := laws.scan (laws.next head) us
       ⟨u :: tail.done, tail.rest, congrArg (u :: ·) tail.split, laws.prepend head tail.budget⟩
 
+/-- A row can be evaluated on only one side if its inputs are reached
+in a different order. Hold it on both sides and repeat until the two
+remainders refer to the same occurrences. Each pass that continues must
+add an occurrence. Only a pair of proven exits can ignore the inventory
+of an unreachable tail. -/
+def align {α β : Type} (left : Std.HashSet Nat → α) (right : Std.HashSet Nat → β)
+    (pendingL : α → List LinkedUnit) (pendingR : β → List LinkedUnit)
+    (exit : List LinkedUnit → Bool) (held : Std.HashSet Nat) : Nat → Option (α × β)
+  | 0 => none
+  | fuel+1 => do
+    let l := left held
+    let r := right held
+    let xs := pendingL l
+    let ys := pendingR r
+    if (xs.isEmpty && ys.isEmpty) || (exit xs && exit ys) then return (l,r)
+    let ids := fun (us : List LinkedUnit) => us.foldl (fun m u => m.insert u.id) ({} : Std.HashSet Nat)
+    let a := ids xs
+    let b := ids ys
+    if a.size == b.size && xs.all (fun u => b.contains u.id) then return (l,r)
+    let next := (xs ++ ys).foldl (fun m u => m.insert u.id) held
+    guard (next.size > held.size)
+    align left right pendingL pendingR exit next fuel
+
 private abbrev Budget (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) :=
   (used : Bool) × MachinePrefix.PrefixBudgetFor (Domain ps used) s us
 
-private def exactLaws (ps : List HostPromise) (native : Bool) :
+private def exactLaws (ps : List HostPromise) (native : Bool) (held : Std.HashSet Nat := {}) :
     Laws (fun s u => (used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) (Budget ps) where
-  check := step? native ps
+  check := fun s u => if held.contains u.id then none else step? native ps s u
   next := fun b => b.2.next
   empty := fun s => ⟨false, .empty s⟩
   prepend := fun ⟨a, head⟩ ⟨b, tail⟩ =>
@@ -158,46 +181,60 @@ private def sharedCut (us vs : List LinkedUnit) :
         OrderedMachine.runUnits_from_two ok.1 (fun m => congrFun (ordered.runs w m) t) n (fun _ => ok.2)⟩
   return ⟨0, fun _ _ => rfl⟩
 
-/-- Discharge a residual without needing to know the result of any
-opaque statement. The continuation must be valid from *every* state.
-The two computed prefixes share an exhaustion threshold and a whole
-post-state before the residual relation can be used. -/
-def compareAt? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
+private def shared (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
+    (k : Nat) × Budget ps s (us.take k) × PLift (∀ w n, (Machine.runUnits n (us.take k) : M w Unit) =
+      Machine.runUnits n (vs.take k)) := Id.run do
+  let ⟨k,same⟩ := sharedCut us vs
+  if let some start := prefix? ps s (us.take k) native then return ⟨k,start,⟨same⟩⟩
+  return ⟨0,⟨false,.empty s⟩,⟨fun _ _ => rfl⟩⟩
+
+/-- Both budgets must give the same result at every fuel. Discharge
+the still pending occurrences from that common successor. Exhaustion
+of the prefix on either side never invokes a continuation. -/
+def compareAt (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
     (native : Bool) (offset : Nat)
-    (frame : ∀ xs ys, Option (PLift (∀ w n, (Machine.runUnits (n+offset) xs : M w Unit) =
-      Machine.runUnits (n+offset) ys))) :
-    Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d n,
+    (frame : ∀ pre xs ys, Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w d n,
+      Machine.runUnits (n+offset) (pre ++ xs) (linkState w d s) =
+        Machine.runUnits (n+offset) (pre ++ ys) (linkState w d s)))) :
+    Except ExactProjectedSwap.ExchangeRefusal ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d n,
       Machine.runUnits (n+offset) us (linkState w d s) = Machine.runUnits (n+offset) vs (linkState w d s))) := do
-  let ⟨k, same⟩ := sharedCut us vs
-  let some ⟨base, start⟩ := prefix? ps s (us.take k) native | do
-    -- A shared opaque action has no concrete successor. The frame must
-    -- cover the entire obligation, including that action.
-    let ⟨rest⟩ ← frame us vs
-    return ⟨false, ⟨fun w _ d n => congrFun (rest w n) (linkState w d s)⟩⟩
-  let l := (exactLaws ps native).scan start.next (us.drop k)
-  let r := (exactLaws ps native).scan start.next (vs.drop k)
-  let ⟨rest⟩ ← frame l.rest r.rest
+  let ⟨k,⟨base,start⟩,⟨same⟩⟩ := shared ps s us vs native
+  let scan := fun held => (exactLaws ps native held).scan start.next
+  let some (l,r) := align (fun held => scan held (us.drop k)) (fun held => scan held (vs.drop k))
+      (·.rest) (·.rest) (fun _ => false) {} (us.length+1)
+    | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
   let used := base || l.budget.1 || r.budget.1
-  let pre := restrictPrefix (b := used) start (fun h => by simp [used, h])
-  let left := pre.extend (restrictPrefix (b := used) l.budget.2 (fun h => by simp [used, h]))
-  let right := pre.extend (restrictPrefix (b := used) r.budget.2 (fun h => by simp [used, h]))
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
+  let pre := restrictPrefix (b := used) start (fun h => by simp [used,h])
+  let left := pre.extend (restrictPrefix (b := used) l.budget.2 (fun h => by simp [used,h]))
+  let right := pre.extend (restrictPrefix (b := used) r.budget.2 (fun h => by simp [used,h]))
+  let some ⟨_,runs⟩ := MachinePrefix.compareBudgets? left right
+    | do
+      let why := "different machine thresholds or states after completed statements"
+      if let some [index] := ExchangeScript.scriptFor l.done r.done then
+        if let some ⟨_, a, b, _, _⟩ := ExchangeScript.position? l.done index then
+          throw { reason := s!"cannot exchange units {a.id} and {b.id}: {why}", units := [a.id,b.id],
+                  exchange := some ⟨(a.id,b.id), Thunk.mk fun _ => some #[]⟩ }
+      throw (why : ExactProjectedSwap.ExchangeRefusal)
+  let ⟨rest⟩ ← frame (us.take k ++ l.done) l.rest r.rest
   return ⟨used, ⟨by
     intro w hw d n
     rw [← List.take_append_drop k us, ← List.take_append_drop k vs]
     conv => rhs; rw [MachineExchange.append, ← same w _, ← MachineExchange.append]
-    rw [l.split, r.split,
-      ← List.append_assoc, ← List.append_assoc, MachineExchange.append _ (_ ++ l.done),
-      MachineExchange.append _ (_ ++ r.done), M.bind_apply, M.bind_apply,
-      runs w hw d (n+offset), rest w n]⟩⟩
+    rw [l.split, r.split, ← List.append_assoc, ← List.append_assoc,
+      MachineExchange.append _ (_ ++ l.done), MachineExchange.append _ (_ ++ r.done),
+      M.bind_apply, M.bind_apply, ← runs w hw d (n+offset)]
+    have close := rest w d n
+    rw [MachineExchange.append _ (_ ++ l.done), MachineExchange.append _ (_ ++ l.done),
+      M.bind_apply, M.bind_apply] at close
+    exact close⟩⟩
 
 def compareOrders? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit)
     (nativeSpread := false) :
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) :=
-  compareAt? ps s us vs nativeSpread 0 fun
-    | [], [] => some ⟨fun _ _ => rfl⟩
-    | _, _ => none
+  (compareAt ps s us vs nativeSpread 0 fun
+    | _, [], [] => .ok ⟨fun _ _ _ => rfl⟩
+    | _, _, _ => .error "incomplete machine prefix").toOption
 
 /-- Standalone callers supply raw rows, so check captures and multiplicities
 here. The layout checker has already prepared both checks. -/

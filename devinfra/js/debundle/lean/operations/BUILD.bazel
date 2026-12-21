@@ -2495,7 +2495,9 @@ lean_proof_test(
     name = "joint_decision_axioms_test",
     modules = ["Operations.JointDecision"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.Compose.compareAt?",
+        "EsmSplit.Approaches.Operations.Compose.Laws.scan",
+        "EsmSplit.Approaches.Operations.Compose.align",
+        "EsmSplit.Approaches.Operations.Compose.compareAt",
         "EsmSplit.Approaches.Operations.Compose.sequence",
         "EsmSplit.Approaches.Operations.Compose.compareOrders?",
         "EsmSplit.Approaches.Operations.Compose.checkFor?",
