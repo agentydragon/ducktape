@@ -36,9 +36,9 @@ where
   /-- The configured JS list's single source text. Lines are `path` or
   `path<TAB>source path`; blank and `#` lines are skipped. -/
   capture (inputRoot list : System.FilePath) : IO String := do
-    let entries ← ((← IO.FS.readFile list).splitOn "\n").map String.trim
-      |>.filter (fun l => !l.isEmpty && !l.startsWith "#")
-      |>.mapM fun l => match l.splitOn "\t" with
+    let lines : List String := ((← IO.FS.readFile list).splitOn "\n").map (·.trimAscii.toString)
+    let entries ← (lines.filter fun l => !l.isEmpty && !l.startsWith "#").mapM fun l =>
+      match l.splitOn "\t" with
         | [p] => pure (p, p)
         | [p, s] => pure (p, s)
         | _ => throw (IO.userError "JS list entry must have at most two tab-separated paths")
