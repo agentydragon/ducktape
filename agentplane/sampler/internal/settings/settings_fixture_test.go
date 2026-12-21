@@ -1,58 +1,23 @@
 package settings
 
 import (
-	"time"
-
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-// fixtureConfig is a valid settings file: one Responses route on a bearer connection, plus an unused Anthropic
-// connection that Anthropic route cases can name.
+// Include a second connection for the Anthropic route cases.
 func fixtureConfig() *samplerconfig.Settings {
-	return &samplerconfig.Settings{
-		EnvironmentNamespace: proto.String("fixture"),
-		Models:               map[string]*samplerconfig.Model{"test-model": responsesModel()},
-		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential")},
-			"anthropic": {
-				BaseUrl: proto.String("https://anthropic.invalid"),
-				Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),
-			},
-		},
-		Rpc:                  rpcListener(),
-		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
-		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
-		Executor: &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
-			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
-		},
-		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
-		JournalCodeModeFrames: proto.Bool(false),
+	config := testsupport.Settings()
+	config.Connections["anthropic"] = &samplerconfig.Connection{
+		BaseUrl: proto.String("https://anthropic.invalid"),
+		Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),
 	}
-}
-
-func rpcListener() *listenerconfig.Listener {
-	return &listenerconfig.Listener{
-		ListenAddress: proto.String("127.0.0.1:8083"),
-		Tls:           &listenerconfig.TLS{CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key")},
-		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String("/fixture/ca.crt")},
-	}
+	return config
 }
 
 func fixtureSettings() Settings {
 	return Settings{fixtureConfig()}
-}
-
-func responsesModel() *samplerconfig.Model {
-	return &samplerconfig.Model{
-		Connection: proto.String("provider"), ProviderModel: proto.String("test-model"), Api: proto.String("responses"),
-		Responses:        &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
-		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
-		ReasoningEfforts: []string{"", "high"},
-	}
 }
 
 func anthropicModel() *samplerconfig.Model {
