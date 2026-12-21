@@ -17,11 +17,11 @@ func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) err
 		_, err := tx.ExecContext(ctx, `
 			WITH expired AS (
 				SELECT position FROM github_delivery
-				WHERE received_at < $1 AND payload IS NOT NULL
+				WHERE received_at < $1 AND (payload IS NOT NULL OR raw_body IS NOT NULL)
 				ORDER BY received_at, position LIMIT $2
 				FOR UPDATE SKIP LOCKED
 			)
-			UPDATE github_delivery d SET payload = NULL FROM expired e WHERE d.position = e.position`, cutoff, retentionPageSize)
+			UPDATE github_delivery d SET payload = NULL, raw_body = NULL FROM expired e WHERE d.position = e.position`, cutoff, retentionPageSize)
 		return err
 	})
 }

@@ -101,14 +101,15 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if ingest.Repository != nil {
 		repositoryID = &ingest.Repository.ID
 	}
-	var rawPayload *string
+	var rawPayload []byte
 	if len(ingest.Payload) != 0 {
-		rawPayload = new(string(ingest.Payload))
+		rawPayload = ingest.Payload
 	}
 
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
-	// Cast through jsonb to reject values native event rows cannot store (e.g. escaped NUL).
+	// Only validate the projection and fact against downstream JSONB constraints.
+	// Keep the signed body opaque, including fields outside the projection.
 	var position int64
 	var receivedAt time.Time
 	var priorDigest []byte
@@ -116,8 +117,8 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 		WITH prior AS (
 			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
 		), inserted AS (
-			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9::text::jsonb
+			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::text::jsonb
 			WHERE NOT EXISTS (SELECT FROM prior)
 			RETURNING position, received_at
 		), queued AS (

@@ -43,7 +43,7 @@ func (g githubFixture) storedDelivery(t *testing.T, app int64, deliveryID uuid.U
 	var stored storedDelivery
 	var position int64
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT position, installation_id, repository_id, event, action, head_sha, encode(digest, 'hex'), payload
+		SELECT position, installation_id, repository_id, event, action, head_sha, encode(digest, 'hex'), COALESCE(raw_body, convert_to(payload::text, 'UTF8'))
 		FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`, app, deliveryID).
 		Scan(&position, &stored.installation, &stored.repository, &stored.event, &stored.action, &stored.headSHA, &stored.digest, &stored.payload); err != nil {
 		t.Fatal(err)
@@ -79,6 +79,29 @@ func (g githubFixture) links(t *testing.T, position int64) []string {
 func (g githubFixture) deliveries(t *testing.T) int {
 	t.Helper()
 	return postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery WHERE app_id = $1`, g.app)
+}
+
+func TestSignedBodyRetainsOpaqueBytesUntilExpiry(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	d.Payload = []byte(`{ "unused": "a\u0000b\ud800" }`)
+	d.Fact = []byte("{}")
+	if !g.ingest(t, d) || g.ingest(t, d) {
+		t.Fatal("expected one receipt across redelivery")
+	}
+	var got []byte
+	if err := g.db.QueryRowContext(t.Context(), "SELECT raw_body FROM github_delivery WHERE delivery_id=$1", d.DeliveryID).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, d.Payload) {
+		t.Fatalf("retained body = %q, want %q", got, d.Payload)
+	}
+	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE delivery_id=$1 AND raw_body IS NULL AND fact IS NOT NULL", d.DeliveryID) != 1 || g.ingest(t, d) {
+		t.Fatal("expiry must remove the body while preserving the receipt and fact")
+	}
 }
 
 func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
@@ -198,7 +221,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = NULL, payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte
@@ -831,7 +854,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND payload IS NULL", g.app); got != 2 {
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND payload IS NULL AND raw_body IS NULL", g.app); got != 2 {
 		t.Fatalf("pending receipts with expired bodies = %d, want both", got)
 	}
 	// Both receipts are past the same cutoff. Each publication releases just
@@ -874,7 +897,7 @@ func TestQueuedPRCommentMarkersUseCompactFacts(t *testing.T) {
 		if err != nil || !created {
 			t.Fatalf("receipt: %v, %v", created, err)
 		}
-		postgres.Exec(t, g.db, `UPDATE github_delivery SET payload=NULL`)
+		postgres.Exec(t, g.db, `UPDATE github_delivery SET payload=NULL, raw_body=NULL`)
 		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
 			t.Fatalf("apply: %v, %v", applied, err)
 		}
