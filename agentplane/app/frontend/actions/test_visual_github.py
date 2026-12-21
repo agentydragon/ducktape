@@ -691,11 +691,12 @@ class TestActionPresentations(ActionPresentationCases):
 @DESKTOP_AND_MOBILE
 async def test_github_push_compact_diff(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     sha = "0123456789abcdef0123456789abcdef01234567"
+    message = "docs: update the deployment guide"
     args: dict[str, object] = {
         "owner": "example",
         "repo": "service",
         "branch": "docs",
-        "message": "docs: update the deployment guide",
+        "message": message,
         "files": [
             {"path": "docs/deploy.md", "content": "# Deploy\n\nCheck readiness.\nKeep rollback ready.\n"},
             {"path": "docs/verify.md", "content": "# Verify\n\nCheck the logs.\n"},
@@ -741,6 +742,7 @@ async def test_github_push_compact_diff(view: VisualPage, app: AgentplaneFixture
     await unverified_frame.scroll_into_view_if_needed()
     await expect(changed_file).to_be_in_viewport(ratio=0.95)
     await expect(unverified_file).to_be_in_viewport(ratio=0.95)
+    await expect(sidebar.get_by_text(message, exact=True)).to_be_visible()
     await view.capture("files", target=sidebar)
 
     await changed_file.click()
