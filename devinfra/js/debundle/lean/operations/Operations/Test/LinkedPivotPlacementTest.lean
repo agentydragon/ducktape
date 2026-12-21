@@ -33,7 +33,7 @@ public def main : IO Unit := do
   unless raw.units == [1,2] do
     throw (IO.userError "raw replay lost the crossed read and allocation")
   unless i == 1 do throw (IO.userError "wrong script position")
-  unless (plan.checkedFor? pair).isSome do throw (IO.userError "lost the all-budget checkpoint")
+  unless plan.checkedFor?.isSome do throw (IO.userError "lost the all-budget checkpoint")
   let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (atBound (some (.script work (some [i])))).isSome do
     throw (IO.userError "saved placement did not transfer the eight-tick checkpoint")

@@ -37,7 +37,7 @@ public def main : IO Unit := do
   for route in [some (.script work (.supplied none)), some (.script work (some [0]))] do
     if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
       throw (IO.userError "accepted a missing or stale class script")
-  unless plan.strength == .allOutcomes && steps == some [1] && (plan.checkedFor? pair).isSome do
+  unless plan.strength == .allOutcomes && steps == some [1] && plan.checkedFor?.isSome do
     throw (IO.userError "unexpected class script or guarantee")
   for n in [0,2] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do

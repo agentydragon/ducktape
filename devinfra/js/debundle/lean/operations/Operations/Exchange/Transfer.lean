@@ -29,11 +29,22 @@ def MachineRoute.checkedFor? (route : MachineRoute p q) (promises : List HostPro
   | .initial same => MachineFamily.initialFor? promises pair same
   | .linked _ | .script .. => none
 
-def ExchangePlan.checkedFor? (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) :
+/-- Exact exchanges carry a family for every admitted world. The observation
+case only promises agreement through the first stop. -/
+theorem ExchangePlan.family (plan : ExchangePlan ps p q) (level : plan.strength = .allOutcomes) :
+    MachineFamily.CheckedFor (HostPromise.Worlds ps) p q := by
+  cases plan with
+  | machine checked => exact ⟨checked.sameExports, fun w _ => checked.before w⟩
+  | conditional proof _ _ => exact proof
+  | observation _ _ _ _ => contradiction
+
+def ExchangePlan.checkedFor? (plan : ExchangePlan ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
-  match plan with
-  | .conditional proof .. => some ⟨proof⟩
-  | _ => plan.machineRoute.checkedFor? ps pair
+  if h : plan.strength = .allOutcomes then some ⟨plan.family h⟩ else none
+
+theorem ExchangePlan.checkedFor?_iff (plan : ExchangePlan ps p q) :
+    plan.checkedFor?.isSome = true ↔ plan.strength = .allOutcomes := by
+  by_cases h : plan.strength = .allOutcomes <;> simp [checkedFor?, h]
 
 end EsmSplit.Approaches.Operations
 
