@@ -2610,6 +2610,15 @@ maximum of those bounds. There is no lift from preview evidence to exact
 equality. A stop at one budget can discharge only that budget's remaining
 work, and only after agreement of the linked scopes.
 
+For an unresolved interval the [planner](Operations/Schedule/Prepare.lean)
+visits the target slots in reverse. Count already visited slots to the left
+of the current source slot. Those are precisely the rows this occurrence
+must cross on its way to the target. Prepend that descending run to the
+plan. A Fenwick tree gives O(n log n) planning time and O(n) storage for
+n rows even for a reversal. Replay requests one position at a time. Its
+cost still depends on the crossings actually checked and their prefixes.
+A caller requesting all remaining pairs can force a quadratic report.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

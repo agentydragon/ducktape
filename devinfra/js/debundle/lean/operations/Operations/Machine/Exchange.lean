@@ -653,23 +653,29 @@ def foldPositions {R : List LinkedUnit → List LinkedUnit → Type}
     (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail)))
-    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (R us vs) :=
+    (us vs : List LinkedUnit) (script : ExchangeScript.Plan) : Except ExactProjectedSwap.ExchangeRefusal (R us vs) :=
   go us script
 where
-  go (current : List LinkedUnit) : List Nat → Except ExactProjectedSwap.ExchangeRefusal (R current vs)
-    | [] => do
+  go (current : List LinkedUnit) (plan : ExchangeScript.Plan) :
+      Except ExactProjectedSwap.ExchangeRefusal (R current vs) :=
+    match hit : plan.uncons with
+    | none => do
       let ⟨ordered⟩ ← (checkOrdered current vs).mapError fun reason => {reason}
       return done ordered
-    | index :: rest => do
+    | some (index,rest) => do
       let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? current index |
         throw ("exchange index outside linked schedule" : ExactProjectedSwap.ExchangeRefusal)
       let some swap := step pre a b tail |
         throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                 units := [a.id, b.id]
                 exchange := some ⟨(a.id, b.id), Thunk.mk fun _ =>
-                  ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest⟩ }
+                  ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest.toList⟩ }
       let more ← go (pre ++ b :: a :: tail) rest
       return cut ▸ next swap more
+  termination_by plan.length
+  decreasing_by
+    have := ExchangeScript.Plan.uncons_length hit
+    omega
 
 def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
     {S : List LinkedUnit → List LinkedUnit → Prop}
@@ -679,7 +685,7 @@ def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
       Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
     (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (R us vs)) :=
   foldPositions (R := fun a b => PLift (R a b)) (S := fun a b => PLift (S a b))
-    (fun h => ⟨done h⟩) (fun a b => ⟨next a.down b.down⟩) step us vs script
+    (fun h => ⟨done h⟩) (fun a b => ⟨next a.down b.down⟩) step us vs (.ofList script)
 
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/

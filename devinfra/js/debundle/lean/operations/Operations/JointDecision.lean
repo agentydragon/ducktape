@@ -76,15 +76,15 @@ private def remaining (xs ys : List LinkedUnit) (err : ExactProjectedSwap.Exchan
   {err with exchange := err.exchange.map fun e =>
     ⟨e.pair, Thunk.mk fun _ => do
       let here ← e.untested.get
-      let suffix ← ExchangeScript.scriptFor xs ys
-      let later ← ExchangeScript.requestedPairs (xs.map (·.id)) suffix
+      let suffix ← Schedule.plan? xs ys
+      let later ← ExchangeScript.requestedPairs (xs.map (·.id)) suffix.toList
       return here ++ later⟩}
 
 open MachineLiveBindings
 
 /-- Supplied words are consumed as written. Only the interval driver
 chooses positions when there was no supplied word. -/
-def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : List Nat) :=
+def replay (laws : Laws s R) (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
   MachineExchange.foldPositions (R := R) (S := R)
     (fun ordered => laws.lift fun w d n => congrFun (ordered.runs w n) (linkState w d s))
     laws.trans laws.pair xs ys steps
@@ -95,8 +95,7 @@ private def certify (laws : Laws s R) (index : Schedule.Inventory)
     (path : Analysis facts a) : Except ExactProjectedSwap.ExchangeRefusal (R (pre.get ++ a) (pre.get ++ b)) := do
   if let some ⟨cert⟩ := MachineExchange.segment? a b facts (some index) path then
     return laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _ fun t h => cert.run t (valid w d n t h) n
-  let some script := ExchangeScript.scriptFor a b | throw ("missing interval positions" : ExactProjectedSwap.ExchangeRefusal)
-  replay laws (pre.get ++ a) (pre.get ++ b) (script.map (pre.get.length + ·))
+  replay laws (pre.get ++ a) (pre.get ++ b) (index.plan pre.get.length)
 
 private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List LinkedUnit)) →
     (xs ys : List LinkedUnit) → (facts : Facts) →
