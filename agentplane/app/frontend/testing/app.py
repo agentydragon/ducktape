@@ -22,7 +22,7 @@ BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
 
 class Flag(StrEnum):
-    """A switch on the harness's mock services; the value is its name in harness.tsx's `Flag`."""
+    """A switch on the harness's mock services; the value is its name in visual_entry.tsx's `Flag`."""
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
