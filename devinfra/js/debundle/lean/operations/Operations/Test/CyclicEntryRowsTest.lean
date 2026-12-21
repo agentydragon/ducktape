@@ -26,7 +26,7 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) (block
   let actual := targetRows pair
   let common := (target pair).map (row pair)
   let changed := (actual.zip common).filter fun (a,b) =>
-    !(a.env == b.env || OrderedMachine.supported a.stmt)
+    !(a.env == b.env || MachineScope.supported a.stmt)
   unless changed.map (·.1.id) == [2,3] && changed.all (·.1.stmt.inert) do
     throw "expected only lazy and read to need inert scope transport"
 

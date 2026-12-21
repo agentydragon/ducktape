@@ -175,6 +175,10 @@ including the first successful execution at 13.
 **Ownership refusals.** [Selector resolution](selector_resolution_test.mjs)
 checks the first owner, repeated claim and declaration in the CLI result.
 
+**Ordered calls.** `MachineScope.statement` transfers checked statements
+across agreeing scopes. `direct_same` specializes `SameExpr.call` with no
+arguments, requiring only the destination and callee lookups.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
