@@ -1,10 +1,8 @@
 package projection
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,7 +23,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -308,7 +305,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	}
 	commandEntity := entities(t, f.db, sessionID)["command/"+commandID]
 	command := &historypb.ThreadCommand{}
-	if err := protojson.Unmarshal(commandEntity.state, command); err != nil {
+	if err := proto.Unmarshal(commandEntity.state, command); err != nil {
 		t.Fatal(err)
 	}
 	if command.GetOutcome() != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED || command.GetOutcomeCursor() != 3 || command.OutcomeReason != nil {
@@ -316,7 +313,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	}
 	turnEntity := entities(t, f.db, sessionID)["lifecycle/6"]
 	turn := &historypb.ThreadLifecycle{}
-	if err := protojson.Unmarshal(turnEntity.state, turn); err != nil {
+	if err := proto.Unmarshal(turnEntity.state, turn); err != nil {
 		t.Fatal(err)
 	}
 	if completed := turn.GetEvent().GetTurnCompleted(); completed == nil || completed.GetTurnId() != commandID || completed.GetStatus() != eventpb.TurnStatus_TURN_STATUS_FAILED {
@@ -521,7 +518,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 // generation is the cursor that last wrote it, which a settled item's chunks no longer are.
 func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state::text
+	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state
 		FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2 ORDER BY entity_index`, sessionID, testEpoch)
 	if err != nil {
 		t.Fatal(err)
@@ -538,7 +535,7 @@ func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 		body := ""
 		if kind == "item" {
 			item := &historypb.ThreadItem{}
-			if err := protojson.Unmarshal([]byte(state), item); err != nil {
+			if err := proto.Unmarshal([]byte(state), item); err != nil {
 				t.Fatal(err)
 			}
 			if item.TextRef != nil {
@@ -546,15 +543,11 @@ func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 			}
 			// Settled history may use different payload generations while representing the same body.
 			item.TextRef = nil
-			encoded, err := protojson.Marshal(item)
+			encoded, err := proto.Marshal(item)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, encoded); err != nil {
-				t.Fatal(err)
-			}
-			state = compact.String()
+			state = string(encoded)
 		}
 		folded = append(folded, fmt.Sprintf("%s/%s cursor=%d revision=%d pending=%t state=%s body=%q", kind, id, cursor, revision, pending, state, body))
 	}

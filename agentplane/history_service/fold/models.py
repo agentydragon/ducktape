@@ -98,8 +98,8 @@ class ThreadEntity(Base):
     cursor: Mapped[int] = mapped_column(BigInteger)
     revision_cursor: Mapped[int] = mapped_column(BigInteger)
     pending: Mapped[bool] = mapped_column(Boolean)
-    # ProtoJSON for the matching ThreadEntity oneof submessage.
-    state: Mapped[dict[str, object]] = mapped_column(JSON)
+    # Binary protobuf for the matching ThreadEntity oneof submessage.
+    state: Mapped[bytes]
     # A dense position in the thread, assigned once and never revised, over every kind rather than
     # only the rendered ones -- so a range of it is every row in that stretch of the thread,
     # whatever it is. A cursor cannot stand in: how many rows a cursor range covers

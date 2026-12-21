@@ -560,7 +560,7 @@ ascending order and a caller that reconnects after the last position it handled 
 view state, item, confirmed input, lifecycle Event, or command. Payload references keep their
 64-bit positions as `uint64`. Electric remains the row and payload synchronization source for the
 browser. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
-The entity table has indexed identity, ordering and pending columns; `state` is ProtoJSON of
+The entity table has indexed identity, ordering and pending columns; `state` is binary protobuf of
 that entity's oneof variant, including its payload references.
 `ReadEntityEvidence` pages the observation cursors an entity was folded from, and
 `ReadNativeFrames` the native harness frames linked to one of them, read from the raw log.

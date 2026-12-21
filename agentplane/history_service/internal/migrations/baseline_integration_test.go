@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -124,5 +125,31 @@ func TestBinaryAttachments(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM thread_history_summary WHERE attached IS NULL") != 1 {
 		t.Fatal("lost presence")
+	}
+}
+
+func TestBinaryEntities(t *testing.T) {
+	db := baselineDB(t)
+	previous := schema
+	previous.GoMigrations = previous.GoMigrations[:1]
+	if err := previous.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `INSERT INTO thread_entity(thread_id,projection_epoch,entity_kind,entity_id,cursor,revision_cursor,pending,entity_index,state)
+ SELECT $1,'epoch',kind,'one',1,2,false,n,CASE WHEN kind='item' THEN '{"turnId":"retained"}'::json ELSE '{}'::json END
+ FROM unnest(ARRAY['item','command','lifecycle','confirmed_input','view_state']) WITH ORDINALITY AS variants(kind,n)`, uuid.New())
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := db.QueryRowContext(t.Context(), "SELECT state FROM thread_entity WHERE entity_kind='item'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var item historypb.ThreadItem
+	if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != "retained" {
+		t.Fatalf("converted item %v: %v", &item, err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE octet_length(state)=0") != 4 {
+		t.Fatal("lost empty messages")
 	}
 }

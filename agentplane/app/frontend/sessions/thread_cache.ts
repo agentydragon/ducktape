@@ -1,8 +1,7 @@
-import type { JsonValue } from "@bufbuild/protobuf";
 import type { Offset } from "@electric-sql/client";
 
 export interface SavedWindow {
-  rows: [string, JsonValue][];
+  rows: [string, Uint8Array][];
   lowest: string | null;
   /** Highest row in the paged range; other subsets can add rows beyond it. */
   highest: string | null;
@@ -51,30 +50,18 @@ async function openHistoryDatabase(): Promise<IDBDatabase> {
   if (!buckets) throw new Error("Named storage buckets unavailable");
   const { indexedDB } = await buckets.open("agentplane-history");
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
+    const request = indexedDB.open(DATABASE, 3);
     request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
-      if (oldVersion === 0) {
-        db.createObjectStore("entries", { keyPath: "id" });
-        db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", ["priority", "used"]);
+      // Older windows pair ProtoJSON rows with offsets for the retired Electric shape.
+      if (oldVersion > 0) {
+        db.deleteObjectStore("entries");
+        db.deleteObjectStore("usage");
+        if (oldVersion >= 2) db.deleteObjectStore("totals");
       }
-      const totals = db.createObjectStore("totals");
-      const total = emptyUsage();
-      if (oldVersion === 0) totals.put(total, "history");
-      else {
-        // Backfill existing caches once. Subsequent writes and evictions maintain this record.
-        const metadata = request.transaction!.objectStore("usage").openCursor();
-        metadata.onsuccess = () => {
-          const row = metadata.result;
-          if (!row) {
-            totals.put(total, "history");
-            return;
-          }
-          const meta = row.value as UsageRow;
-          accountFor(total, meta.priority, 1, meta.bytes);
-          row.continue();
-        };
-      }
+      db.createObjectStore("entries", { keyPath: "id" });
+      db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", ["priority", "used"]);
+      db.createObjectStore("totals").put(emptyUsage(), "history");
     };
     request.onblocked = () => reject(new Error("Cache upgrade blocked"));
     request.onerror = () => reject(request.error);
@@ -206,7 +193,13 @@ export class ThreadCache {
 
   private async write(name: string, value: unknown): Promise<void> {
     const id = this.prefix + name;
-    const bytes = new Blob([JSON.stringify(value)]).size;
+    let payloadBytes = 0;
+    const metadata = JSON.stringify(value, (_key, part: unknown) => {
+      if (!(part instanceof Uint8Array)) return part;
+      payloadBytes += part.byteLength;
+      return null;
+    });
+    const bytes = new Blob([metadata]).size + payloadBytes;
     const version = crypto.randomUUID();
     const commit = async () => {
       const tx = this.db.transaction(["entries", "usage", "totals"], "readwrite");

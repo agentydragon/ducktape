@@ -13,7 +13,6 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -47,7 +46,7 @@ func harnessStarted(cursor uint64) *eventlogpb.EventEntry {
 func completionOf(t *testing.T, entity storedEntity) *string {
 	t.Helper()
 	state := &historypb.ThreadItem{}
-	if err := protojson.Unmarshal(entity.state, state); err != nil {
+	if err := proto.Unmarshal(entity.state, state); err != nil {
 		t.Fatal(err)
 	}
 	switch state.Completion.(type) {
