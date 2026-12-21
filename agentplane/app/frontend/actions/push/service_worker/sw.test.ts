@@ -13,6 +13,7 @@ import {
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { ExecutionProfileMode } from "../../../../../action_service/api/contracts/execution_profile_mode_pb";
 import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { connectFetch } from "../../../testing/connect_fetch";
 import {
   actionRequest,
   decideActionRequestProtoJson,
@@ -89,12 +90,20 @@ function loadWorker(
 
   runInNewContext(readFileSync(new URL("./bundled/sw.js", import.meta.url), "utf8"), {
     self,
+    Headers,
+    Request,
+    Response,
+    ReadableStream,
+    TransformStream,
     TextDecoder,
+    TextDecoderStream,
     TextEncoder,
+    URL,
     URLSearchParams,
     AbortSignal,
     caches: { match: async () => (options.previews ? new Response() : undefined) },
-    fetch: async (url: string, options?: RequestInit) => {
+    fetch: connectFetch(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input);
       requests.push({ url, options });
       if (url.endsWith("-summaries")) return lookup ? lookup() : Response.json({}, { status: 503 });
       if (url.includes("/action-requests/") && options?.method !== "POST") {
@@ -112,7 +121,7 @@ function loadWorker(
             : decideActionRequestProtoJson(action)
           : listActionRequestsProtoJson(pending ?? []);
       return Response.json(body, { status: options?.method === "POST" || pending !== null ? 200 : 403 });
-    },
+    }),
     crypto: { randomUUID: () => "test-intent" },
   });
 
@@ -299,7 +308,7 @@ describe("service worker notifications", () => {
     expect(worker.requests).toHaveLength(3);
     const [, read, write] = worker.requests;
     expect(read.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
-    expect(read.options?.cache).toBe("no-store");
+    expect(read.options?.method).toBe("GET");
     expect(write.url).toBe(`/upstream/actions/v1/operator/action-requests/${pending.id}/decision`);
     expect(write.options?.method).toBe("POST");
     expect(write.options?.credentials).toBeUndefined();

@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
 import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
+import { connectFetch } from "../../testing/connect_fetch";
 
 import { createAppQueryClient } from "../../transport/query";
 import {
@@ -378,32 +379,35 @@ function installActionFetch(): void {
   if (actionFetchInstalled) return;
   actionFetchInstalled = true;
   originalFetch = globalThis.fetch.bind(globalThis);
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
-    const url = new URL(rawUrl, "https://app.invalid");
-    if (!url.pathname.startsWith("/upstream/actions/")) return originalFetch(input, init);
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    if (url.pathname.endsWith(":watch")) {
-      const watch = new TestNdjsonWatch(`${url.pathname}${url.search}`, init?.signal);
-      return watch.response;
-    }
-    const requestBody =
-      typeof init?.body === "string"
-        ? init.body
-        : input instanceof Request && input.body !== null
-          ? await input.clone().text()
-          : undefined;
-    const sent: Sent = {
-      method,
-      path: url.pathname,
-      query: url.searchParams,
-      body: requestBody ? (JSON.parse(requestBody) as unknown) : undefined,
-    };
-    const answer = await actionAnswer(sent);
-    if (answer === undefined) throw new Error(`unexpected ${method} ${url.pathname}`);
-    if (answer instanceof Response) return answer;
-    return Response.json(actionResponse(url.pathname, answer));
-  });
+  vi.stubGlobal(
+    "fetch",
+    connectFetch(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
+      const url = new URL(rawUrl, "https://app.invalid");
+      if (!url.pathname.startsWith("/upstream/actions/")) return originalFetch(input, init);
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      if (url.pathname.endsWith(":watch")) {
+        const watch = new TestNdjsonWatch(`${url.pathname}${url.search}`, init?.signal);
+        return watch.response;
+      }
+      const requestBody =
+        typeof init?.body === "string"
+          ? init.body
+          : input instanceof Request && input.body !== null
+            ? await input.clone().text()
+            : undefined;
+      const sent: Sent = {
+        method,
+        path: url.pathname,
+        query: url.searchParams,
+        body: requestBody ? (JSON.parse(requestBody) as unknown) : undefined,
+      };
+      const answer = await actionAnswer(sent);
+      if (answer === undefined) throw new Error(`unexpected ${method} ${url.pathname}`);
+      if (answer instanceof Response) return answer;
+      return Response.json(actionResponse(url.pathname, answer));
+    })
+  );
 }
 
 /** Mounts `node` in the app's Mantine provider, until the test ends. */

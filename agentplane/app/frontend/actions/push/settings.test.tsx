@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../../util/frontend/testing/react";
 
+import { connectFetch } from "../../testing/connect_fetch";
 import { ServedWatch } from "../../testing/watch";
 import { PushSettings } from "./settings";
 
@@ -26,6 +27,10 @@ function mountPushSettings(): Promise<HTMLDivElement> {
   return renderWithMantine(<PushSettings />);
 }
 
+function stubLegacyFetch(fetcher: (url: string, options?: RequestInit) => Promise<Response>): void {
+  vi.stubGlobal("fetch", connectFetch(fetcher as typeof fetch));
+}
+
 function watch(url: string, options?: RequestInit, subscriptions: unknown[] = []): ServedWatch {
   const served = new ServedWatch(url, options?.signal ?? undefined);
   served.send({ snapshot: { pushSubscriptions: subscriptions } });
@@ -35,8 +40,7 @@ function watch(url: string, options?: RequestInit, subscriptions: unknown[] = []
 
 it("updates registered browsers from the stream without a refresh button", async () => {
   let stream: ServedWatch | undefined;
-  vi.stubGlobal(
-    "fetch",
+  stubLegacyFetch(
     vi.fn(async (url: string, options?: RequestInit) => {
       if (url.endsWith(":watch")) {
         stream = watch(url, options);
@@ -92,7 +96,7 @@ it("lists registered browsers, identifies this browser, and unregisters it local
           }
     );
   });
-  vi.stubGlobal("fetch", transport);
+  stubLegacyFetch(transport);
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Test browser");
   expect(container.textContent).toContain("(this browser)");
@@ -111,10 +115,9 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   );
 });
 
-it.each(["Forbidden", ""])("shows failed configuration HTTP status and body (status text: %s)", async (statusText) => {
+it.each(["Forbidden", ""])("shows which configuration read failed (status text: %s)", async (statusText) => {
   const body = { detail: { code: "operator_federation_exchange_failed" } };
-  vi.stubGlobal(
-    "fetch",
+  stubLegacyFetch(
     vi.fn(async (url: string, options?: RequestInit) =>
       url.endsWith(":watch")
         ? watch(url, options).response
@@ -124,9 +127,8 @@ it.each(["Forbidden", ""])("shows failed configuration HTTP status and body (sta
     )
   );
   const container = await mountPushSettings();
-  expect(container.textContent).toContain(
-    `GET ${PUSH_PATH}/config: HTTP 403${statusText ? ` ${statusText}` : ""}: ${JSON.stringify(body)}`
-  );
+  expect(container.textContent).toContain("Could not load notification configuration:");
+  expect(container.textContent).not.toContain(`${PUSH_PATH}/config`);
 });
 
 it("explains pending settings and a failed load without claiming the server is unconfigured", async () => {
@@ -134,10 +136,7 @@ it("explains pending settings and a failed load without claiming the server is u
   const response = new Promise<Response>((_resolve, reject) => {
     rejectResponse = reject;
   });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => response)
-  );
+  stubLegacyFetch(vi.fn(() => response));
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Loading notification settings");
   expect(container.textContent).not.toContain("not configured on this server");
@@ -163,8 +162,7 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
     createdAt: "2026-01-01T00:00:00Z",
   };
   const streams: ServedWatch[] = [];
-  vi.stubGlobal(
-    "fetch",
+  stubLegacyFetch(
     vi.fn(async (url: string, options?: RequestInit) => {
       if (url.endsWith(":watch")) {
         const stream =

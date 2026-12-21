@@ -34,6 +34,7 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:stream_reader",
     ],

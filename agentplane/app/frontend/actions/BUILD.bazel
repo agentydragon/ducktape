@@ -176,6 +176,7 @@ agentplane_vitest_test(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/proto:identity_pb",
@@ -374,11 +375,12 @@ agentplane_vitest_test(
     deps = [
         ":policy",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//util/frontend:react_test_utils",
     ],
 )

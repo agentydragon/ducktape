@@ -17,7 +17,6 @@ import { binaryClient, followConnect } from "../../transport/connect";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
-const PUSH_PATH = "/upstream/actions/v1/operator/push";
 const pushService = binaryClient(WebPushService, "/upstream/actions");
 
 function keyBytes(value: string): Uint8Array {
@@ -26,12 +25,11 @@ function keyBytes(value: string): Uint8Array {
 }
 
 /** Name the request in the error because this page loads config and subscriptions together. */
-async function pushCall<T>(method: string, path: string, call: () => Promise<T>): Promise<T> {
+async function pushCall<T>(operation: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    if (error instanceof ConnectError)
-      throw new Error(`${method} ${new URL(path, window.location.href).pathname}: ${error.message}`, { cause: error });
+    if (error instanceof ConnectError) throw new Error(`${operation}: ${error.message}`, { cause: error });
     throw error;
   }
 }
@@ -85,8 +83,8 @@ export function PushSettings(): JSX.Element {
     setLoading(true);
     try {
       const [config, registered] = await Promise.all([
-        pushCall("GET", `${PUSH_PATH}/config`, () => pushService.getPushConfig({})),
-        pushCall("GET", `${PUSH_PATH}/subscriptions`, () => pushService.listPushSubscriptions({})),
+        pushCall("Could not load notification configuration", () => pushService.getPushConfig({})),
+        pushCall("Could not load registered browsers", () => pushService.listPushSubscriptions({})),
       ]);
       setKey(config.applicationServerKey ?? null);
       setDevices(registered.pushSubscriptions);
@@ -129,7 +127,7 @@ export function PushSettings(): JSX.Element {
       const body = subscription.toJSON();
       if (!body.endpoint || !body.keys?.p256dh || !body.keys.auth)
         throw new Error("Browser returned an incomplete push subscription.");
-      await pushCall("POST", `${PUSH_PATH}/subscriptions`, () =>
+      await pushCall("Could not register this browser", () =>
         pushService.createPushSubscription({
           endpoint: body.endpoint!,
           p256dh: body.keys!.p256dh!,
@@ -147,9 +145,7 @@ export function PushSettings(): JSX.Element {
   async function forget(endpoint: string): Promise<void> {
     setBusy(true);
     try {
-      await pushCall("DELETE", `${PUSH_PATH}/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, () =>
-        pushService.deletePushSubscription({ endpoint })
-      );
+      await pushCall("Could not forget this browser", () => pushService.deletePushSubscription({ endpoint }));
       if (endpoint === current) {
         const registration = await navigator.serviceWorker.getRegistration("/sw.js");
         await (await registration?.pushManager.getSubscription())?.unsubscribe();
