@@ -26,6 +26,39 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func TestSessionAndDispatchRowMappings(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	cmd := input("command-id", "hello")
+	if _, err := enqueueWithSession(t, store, ctx, "session-id", "sandbox-name", sandboxUID, cmd); err != nil {
+		t.Fatal(err)
+	}
+	// Distinct values expose swapped scan destinations even when their SQL types agree.
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session SET reason='session reason', traceparent='session trace' WHERE session_id=$1`, "session-id"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(ctx, `UPDATE dispatch SET reason='dispatch reason', traceparent='dispatch trace' WHERE command_id=$1`, cmd.GetCommandId()); err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.GetSession(ctx, "session-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.SessionID != "session-id" || session.SandboxName != "sandbox-name" || session.SandboxUID != sandboxUID ||
+		session.Reason != "session reason" || session.Traceparent != "session trace" || !SameIdentity(session.ExecutionIdentity, testExecutionIdentity()) {
+		t.Fatalf("session readback: %+v", session)
+	}
+	dispatch, err := store.GetDispatch(ctx, cmd.GetCommandId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dispatch.CommandID != cmd.GetCommandId() || dispatch.SessionID != session.SessionID ||
+		dispatch.SandboxName != session.SandboxName || dispatch.SandboxUID != session.SandboxUID ||
+		dispatch.Reason != "dispatch reason" || dispatch.Traceparent != "dispatch trace" || !proto.Equal(dispatch.Command, cmd) {
+		t.Fatalf("dispatch readback: %+v", dispatch)
+	}
+}
+
 func TestAdmissionIsDurableAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t, 3)
