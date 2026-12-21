@@ -172,7 +172,6 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":connect_proto",
         ":egress",
         ":fetch_mock",
         ":identities",
@@ -265,7 +264,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
-        ":connect_proto",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
     ],
 )
@@ -274,8 +273,13 @@ agentplane_vitest_test(
     name = "network_test",
     srcs = ["network.test.ts"],
     deps = [
+        ":connect_fetch",
         ":network",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
         "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
     ],
 )
 
@@ -285,7 +289,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
-        "//:node_modules/@bufbuild/protobuf",
     ],
 )
 

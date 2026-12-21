@@ -18,7 +18,7 @@ import { sandboxPresentationGroup } from "../rendering/sandbox";
 import { sshPresentationGroup } from "../rendering/ssh/index";
 import { PendingActionCard } from "../requests";
 import {
-  actionIntegrationSummaryRoute,
+  actionIntegrationSummaryRoutes,
   actionReceipt,
   SSH_COMPLETED_ACTION,
   SSH_PENDING_ACTION,
@@ -27,7 +27,7 @@ import {
 } from "./visual_fixtures";
 
 // These cases exercise recorded calls without supplemental server previews.
-routes.push(actionIntegrationSummaryRoute(() => null));
+routes.push(...actionIntegrationSummaryRoutes(() => null));
 
 const registry: ActionRegistry = new Map([
   gmailPresentationGroup,

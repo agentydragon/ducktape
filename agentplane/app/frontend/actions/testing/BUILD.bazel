@@ -59,7 +59,8 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend/testing:fetch_mock",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 

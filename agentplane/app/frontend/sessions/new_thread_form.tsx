@@ -129,12 +129,11 @@ export function NewThreadForm({
     if (offered.length && !offered.some((option) => option.value === String(harness))) {
       setHarness(Number(offered[0].value) as Harness);
     }
-    if (modelCatalog) {
-      setModel((current) =>
-        current && models.some((option) => option.model === current) ? current : (models[0]?.model ?? null)
-      );
+    // The Sandbox can arrive after the catalog and reset the model without changing the harness.
+    if (modelCatalog && !models.some((option) => option.model === model)) {
+      setModel(models[0]?.model ?? null);
     }
-  }, [modelCatalog, harness, models]);
+  }, [modelCatalog, harness, models, model]);
 
   useEffect(() => {
     const option = models.find((entry) => entry.model === model);

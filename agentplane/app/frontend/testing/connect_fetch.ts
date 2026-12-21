@@ -1,6 +1,8 @@
-/** Serve ProtoJSON fixture data through Connect's own binary HTTP handlers. */
+/** Serve generated messages and recorded ProtoJSON through Connect’s binary HTTP handlers. */
 import {
   fromJson,
+  isMessage,
+  type MessageShape,
   toJson,
   type DescMethod,
   type DescMethodUnary,
@@ -10,7 +12,7 @@ import {
   type JsonValue,
   type Message,
 } from "@bufbuild/protobuf";
-import { ConnectError, createConnectRouter, type HandlerContext } from "@connectrpc/connect";
+import { Code, ConnectError, createConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import { createFetchHandler } from "@connectrpc/connect/protocol";
 import { codeFromHttpStatus } from "@connectrpc/connect/protocol-connect";
 import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
@@ -86,15 +88,15 @@ export class RpcStream extends Response {
   }
 }
 
+/** Adapt fetch-shaped unit test stubs that inspect JSON request bodies and HTTP responses. */
 export function connectFetch(fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
     const method = methods.get(url.pathname.split("/").slice(3).join("/"));
     // Fixture fetchers can delegate to another stub with an already decoded request.
     if (!method || typeof init?.body === "string") return fetcher(input, init);
-    const router = createConnectRouter({ grpc: false, grpcWeb: false });
-    const respond = async (message: Message, context: HandlerContext) => {
-      const response = await fetcher(url.pathname, {
+    return rpcHandler(method, (message) => {
+      return fetcher(url.pathname, {
         method: "POST",
         signal: init?.signal,
         headers: {
@@ -103,44 +105,88 @@ export function connectFetch(fetcher: typeof fetch): typeof fetch {
         },
         body: JSON.stringify(toJson(method.input, message)),
       });
-      if (!response.ok) {
-        const text = await response.text();
-        let value: unknown = text;
-        try {
-          value = JSON.parse(text);
-        } catch {
-          /* plain HTTP failure */
-        }
-        throw fixtureError(value, response.status);
+    })(new Request(url, init));
+  };
+}
+
+export interface RpcRoute {
+  path: string;
+  handle: (request: Request) => Promise<Response>;
+}
+
+/** Leave the RPC pending until the caller aborts it. */
+export const UNANSWERED: unique symbol = Symbol("unanswered");
+
+/** Visual fixtures receive generated requests and can return messages or recorded ProtoJSON. */
+export function rpcRoute<M extends DescMethod>(
+  backend: string,
+  method: M,
+  answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => unknown
+): RpcRoute {
+  return {
+    path: `/upstream/${backend}/${method.parent.typeName}/${method.name}`,
+    handle: rpcHandler(method, (message, signal) => answer(message as MessageShape<M["input"]>, signal)),
+  };
+}
+
+function rpcHandler(
+  method: DescMethod,
+  answer: (message: Message, signal: AbortSignal) => unknown
+): RpcRoute["handle"] {
+  const router = createConnectRouter({ grpc: false, grpcWeb: false });
+  const respond = async (message: Message, context: HandlerContext) => {
+    const response = await answer(message, context.signal);
+    if (response === UNANSWERED) {
+      return new Promise<never>((_, reject) => {
+        context.signal.throwIfAborted();
+        context.signal.addEventListener("abort", () => reject(context.signal.reason), { once: true });
+      });
+    }
+    if (response === undefined) throw new ConnectError("No fixture for request", Code.NotFound);
+    if (!(response instanceof Response) || response instanceof RpcStream) return response;
+    if (!response.ok) {
+      const text = await response.text();
+      let value: unknown = text;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        /* plain HTTP failure */
       }
-      const account = response.headers.get("Agentplane-Cache-Account");
-      if (account) context.responseHeader.set("Agentplane-Cache-Account", account);
-      return response;
-    };
-    const decode = (value: unknown) => fromJson(method.output, value as JsonValue, { ignoreUnknownFields: true });
-    if (method.methodKind === "unary") {
-      router.rpc(method as DescMethodUnary, async (request: Message, context: HandlerContext) => {
-        const response = await respond(request, context);
-        const text = await response.text();
-        return decode(text ? JSON.parse(text) : {});
-      });
-    } else if (method.methodKind === "server_streaming") {
-      router.rpc(method as DescMethodServerStreaming, async function* (request: Message, context: HandlerContext) {
-        const response = await respond(request, context);
-        if (!(response instanceof RpcStream)) throw new Error("Expected RpcStream for " + method.name);
-        const reader = response.frames.getReader();
-        try {
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done) return;
-            yield decode(value);
-          }
-        } finally {
-          await reader.cancel();
+      throw fixtureError(value, response.status);
+    }
+    const account = response.headers.get("Agentplane-Cache-Account");
+    if (account) context.responseHeader.set("Agentplane-Cache-Account", account);
+    const text = await response.text();
+    return text ? (JSON.parse(text) as unknown) : {};
+  };
+  const decode = (value: unknown) =>
+    isMessage(value, method.output)
+      ? value
+      : fromJson(method.output, value as JsonValue, { ignoreUnknownFields: true });
+  if (method.methodKind === "unary") {
+    router.rpc(method as DescMethodUnary, async (request: Message, context: HandlerContext) => {
+      const response = await respond(request, context);
+      return decode(response);
+    });
+  } else if (method.methodKind === "server_streaming") {
+    router.rpc(method as DescMethodServerStreaming, async function* (request: Message, context: HandlerContext) {
+      const response = await respond(request, context);
+      if (!(response instanceof RpcStream)) throw new Error("Expected RpcStream for " + method.name);
+      const reader = response.frames.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          yield decode(value);
         }
-      });
-    } else throw new Error("Unsupported fixture " + method.name);
-    const response = createFetchHandler(router.handlers[0]!)(new Request(url, init));
+      } finally {
+        await reader.cancel();
+      }
+    });
+  } else throw new Error("Unsupported fixture " + method.name);
+  const handle = createFetchHandler(router.handlers[0]!);
+  return async (request) => {
+    const response = handle(request);
     if (method.methodKind === "unary") return response;
     // A watch can open and stay idle. The in-memory router normally defers
     // headers until its first message, so expose the open body independently.

@@ -1,8 +1,8 @@
 /** Electric Shape, event stream and watch responses for the app harness. */
 
+import { Code, ConnectError } from "@connectrpc/connect";
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
 import { RpcStream } from "./connect_fetch";
-import { connectProtoFrame } from "./connect_proto";
 
 /** A real Electric HTTP shape batch: row operations followed by a completed-snapshot control. */
 export interface ElectricShapeMessage {
@@ -91,19 +91,6 @@ export function publishStreams(pathSuffix: string): void {
   for (const stream of publishedStreams) if (stream.path.endsWith(pathSuffix)) stream.publish();
 }
 
-/** Send one Connect envelope initially and another on each fixture update. */
-export function liveConnectWatch(
-  path: string,
-  update: () => Uint8Array,
-  signal: AbortSignal | undefined,
-  drop = false
-): Response {
-  const frame = () => connectProtoFrame(update());
-  return new Response(streamBody([frame()], signal, { path, updates: () => [frame()] }, drop), {
-    headers: { "content-type": "application/connect+proto" },
-  });
-}
-
 /** A live facade watch: snapshot frames first, then delta frames when a fixture publishes. */
 export function liveRpcWatch(
   path: string,
@@ -165,7 +152,7 @@ function streamBody<T>(
       dropping = false;
       setTimeout(() => {
         dispose();
-        controller.error(new TypeError("the harness dropped this stream"));
+        controller.error(new ConnectError("the harness dropped this stream", Code.Unavailable));
       }, 0);
     },
     cancel() {
