@@ -305,6 +305,8 @@ agentplane_vitest_test(
     deps = [
         ":connect_fetch",
         ":fetch_mock",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
         "//util/frontend:deferred_test_utils",
