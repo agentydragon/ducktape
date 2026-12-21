@@ -777,10 +777,12 @@ bindings after expansion.
 replaced rows by projected references. Include dependencies in both directions:
 a binding can constrain another row before itself becoming unresolved.
 
-**Mutable intrinsic reads.** For each writable descriptor, track direct and
-aliased captures on both schedules. When an effect can cross a capture, remove
-its property read from the effective premises, including grouped observations.
-Transport the remaining proof to the original world contract.
+**Mutable intrinsic reads.** Build host events in linked order, retaining possible realm
+receivers across alias copies and assignments. For a local host proof, remove
+descriptors written before that row in either schedule. Computed stores can
+invalidate every key on that receiver. For the schedule proof, remove the
+read of a displaced capture across a potential effect, including grouped
+observations. Transport the remaining proof to the original world contract.
 
 **Statement evidence.** Derive each linked binding frame at its incoming facts.
 Keep only its lazy isolation proof for the region scan. Both scans prove the

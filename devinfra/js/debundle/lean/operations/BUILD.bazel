@@ -2951,7 +2951,7 @@ lean_library(
     deps = [
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_fragment",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
     ],
 )
 
