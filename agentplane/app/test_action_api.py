@@ -171,8 +171,11 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     assert call.bearer_token != f"Bearer {review.provider.client_assertions[0]}"
 
     async with review.browser() as browser:
-        invalid = await rpc(browser, "actions", "ListActionRequests", {"state": ["ACTION_STATE_UNKNOWN"]})
+        # Connect ignores unknown ProtoJSON enum names. A scalar is invalid for a repeated field.
+        invalid = await rpc(browser, "actions", "ListActionRequests", {"state": "ACTION_STATE_DECISION_PENDING"})
     assert invalid.status_code == 400
+    assert invalid.json()["code"] == "invalid_argument"
+    assert len(review.service.calls) == 1
 
 
 async def test_action_exchange_uses_a_rotated_login_token_once(
