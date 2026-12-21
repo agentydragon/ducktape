@@ -154,15 +154,19 @@ func (r *Reconciler) withWriter(ctx context.Context, name string, work func(cont
 
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	var result ctrl.Result
+	var admitted bool
 	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
 		var err error
-		result, err = r.reconcile(ctx, req)
+		result, err = r.reconcile(ctx, req, &admitted)
 		return err
 	})
+	if admitted && err == nil {
+		lastPass.SetToCurrentTime()
+	}
 	return result, err
 }
 
-func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (result ctrl.Result, reconcileErr error) {
+func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request, admitted *bool) (result ctrl.Result, reconcileErr error) {
 	var sandbox sandboxapi.Sandbox
 	if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
 		r.idle.forget(req.NamespacedName)
@@ -178,6 +182,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (resu
 		version := sandbox.ResourceVersion
 		owned, err := r.Rows.ClaimController(ctx, &sandbox, r.Owner, r.OwnershipDuration)
 		if err != nil {
+			claimAttempts.WithLabelValues("error").Inc()
 			return ctrl.Result{}, err
 		}
 		if !owned || version != sandbox.ResourceVersion {
@@ -185,7 +190,14 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (resu
 			r.idle.forget(req.NamespacedName)
 		}
 		if !owned {
+			claimAttempts.WithLabelValues("skipped").Inc()
 			return ctrl.Result{RequeueAfter: r.OwnershipDuration / 3}, nil
+		}
+		*admitted = true
+		if version == sandbox.ResourceVersion {
+			claimAttempts.WithLabelValues("renewed").Inc()
+		} else {
+			claimAttempts.WithLabelValues("acquired").Inc()
 		}
 		defer func() {
 			if reconcileErr == nil {
