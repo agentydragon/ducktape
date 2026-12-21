@@ -32,7 +32,6 @@ def _settings() -> config_pb2.Settings:
         identity_claims=config_pb2.IdentityClaims(disabled=config_pb2.IdentityClaims.Disabled()),
         namespace="test-environments",
         lifecycle_gateway_target="runtime-gateway.test.svc:8080",
-        runner_gateway_target="runner-gateway.test.svc:8080",
         runner_gateway_tls=peertls_pb2.ClientTLS(
             ca_file="/run/test/ca.crt",
             server_uri="spiffe://agentplane/session-dispatcher",

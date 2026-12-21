@@ -382,13 +382,10 @@ use the separate [Runtime Gateway](runtimegateway/SPEC.md).
 
 ## Runtime lifecycle calls
 
-The controller uses the historically named `runner_gateway_target` to call the stable
-`sessions:8080` Service while sealing a Sandbox with `EnvironmentRuntime.Quiesce` or performing suspend
-admission. It supplies the environment UID and incarnation UID; the receiving Environments replica
-routes the request to its own Runtime connection. No per-Sandbox control Service is created.
-Every Environments replica maintains an independent Runtime watch, fenced by Sandbox UID, the
-Controller-bound workload UID and Runtime boot ID. This observer is separate from the Environments
-proxy's per-replica Runtime observation and callable connection.
+The controller uses `lifecycle_gateway_target` for Runtime observation, quiescence and checkpoint
+operations. The Runtime Gateway checks lifecycle requests against the Sandbox owner, revision,
+assignment generation, incarnation and boot ID. The controller does not replay a lost reply on
+another transport. No per-Sandbox control Service is created.
 
 ## Launch
 
