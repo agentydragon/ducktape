@@ -319,6 +319,9 @@ class AgentplaneFixture:
     async def enable_suspended_sandbox_wake_on_message(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedSandboxWakeOnMessage()")
 
+    async def record_dispatch_coverage_loss(self, thread_id: str) -> None:
+        await self.page.evaluate("threadId => window.agentplaneVisual.recordDispatchCoverageLoss(threadId)", thread_id)
+
     async def remember_dispatch(self, thread_id: str = RUNNING_THREAD) -> None:
         await self.page.evaluate("threadId => window.agentplaneVisual.rememberDispatch(threadId)", thread_id)
 

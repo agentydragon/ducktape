@@ -203,6 +203,10 @@ async function rememberDispatched(
   );
 }
 
+export function recordDispatchCoverageLoss(threadId: string): Promise<void> {
+  return new LocalCommands(threadId).recordDispatchWatchCoverageLoss();
+}
+
 export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promise<void> {
   await rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
