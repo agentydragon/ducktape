@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
@@ -26,7 +27,8 @@ let stop: () => void = () => undefined;
 
 beforeEach(() => {
   localStorage.clear();
-  vi.useFakeTimers();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   const watchFetch = stubRpcWatchFetch(SessionDispatcher.method.watchDispatches);
   const fetch = vi.fn(watchFetch.fetch);
   vi.stubGlobal("fetch", fetch);
@@ -40,13 +42,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function queued(store: LocalCommands, commandId: string): Command {
+async function queued(store: LocalCommands, commandId: string): Promise<Command> {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text: commandId } },
   });
-  store.remember(command);
-  store.acknowledgeDispatch(
+  await store.remember(command);
+  await store.acknowledgeDispatch(
     command,
     create(DispatchSchema, {
       commandId,
@@ -92,15 +94,16 @@ async function settle(): Promise<void> {
 }
 
 it("sorts and deduplicates the filter, applies its snapshot, and reuses the cursor after recreation", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
-  queued(store, "b");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
+  await queued(store, "b");
   stop = watchDispatches(store, SESSION, ["b", "a", "a"]);
   await settle();
   const [watch] = fetchMock.served;
   watch.send(dispatchFrame("a", DeliveryState.RUNNER_ADMITTED, "snapshot-row-a"));
   watch.send(dispatchFrame("b", DeliveryState.QUEUED_IN_DISPATCHER, "snapshot-row-b"));
   watch.send(caughtUp("snapshot-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a", "b"])).toBe("snapshot-checkpoint"));
   await settle();
 
   expect(watch.request.filter).toMatchObject({
@@ -115,14 +118,15 @@ it("sorts and deduplicates the filter, applies its snapshot, and reuses the curs
   await settle();
   expect(fetchMock.served[1].request.resumeToken).toBe("snapshot-checkpoint");
   fetchMock.served[1].send(caughtUp("next-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a", "b"])).toBe("next-checkpoint"));
   await settle();
   expect(stateOf(store, "b")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
 });
 
 it("marks an absent command unknown only after a complete fresh snapshot", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "kept");
-  queued(store, "deleted");
+  const store = await restoredStore(SESSION);
+  await queued(store, "kept");
+  await queued(store, "deleted");
   stop = watchDispatches(store, SESSION, ["kept", "deleted"]);
   await settle();
   const [watch] = fetchMock.served;
@@ -130,6 +134,7 @@ it("marks an absent command unknown only after a complete fresh snapshot", async
   await settle();
   expect(stateOf(store, "deleted")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
   watch.send(caughtUp("fresh-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["deleted", "kept"])).toBe("fresh-checkpoint"));
   await settle();
 
   expect(stateOf(store, "deleted")).toBe(DeliveryState.UNKNOWN);
@@ -137,14 +142,15 @@ it("marks an absent command unknown only after a complete fresh snapshot", async
 });
 
 it("does not infer deletion from a resumed or recurring CaughtUp checkpoint", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "unchanged");
-  store.saveDispatchWatchResumeToken(SESSION, ["unchanged"], "previous-checkpoint");
+  const store = await restoredStore(SESSION);
+  await queued(store, "unchanged");
+  await store.saveDispatchWatchResumeToken(SESSION, ["unchanged"], "previous-checkpoint");
   stop = watchDispatches(store, SESSION, ["unchanged"]);
   await settle();
   const [watch] = fetchMock.served;
   watch.send(caughtUp("resumed-checkpoint"));
   watch.send(caughtUp("recurring-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["unchanged"])).toBe("recurring-checkpoint"));
   await settle();
 
   expect(stateOf(store, "unchanged")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
@@ -152,13 +158,14 @@ it("does not infer deletion from a resumed or recurring CaughtUp checkpoint", as
 });
 
 it("restarts a partial fresh snapshot from the beginning instead of resuming before CaughtUp", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
-  queued(store, "b");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
+  await queued(store, "b");
   stop = watchDispatches(store, SESSION, ["a", "b"]);
   await settle();
   fetchMock.served[0].send(dispatchFrame("a", DeliveryState.RUNNER_ADMITTED, "partial-snapshot-cursor"));
   fetchMock.served[0].end();
+  await vi.waitFor(() => expect(stateOf(store, "a")).toBe(DeliveryState.RUNNER_ADMITTED));
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
 
@@ -167,14 +174,16 @@ it("restarts a partial fresh snapshot from the beginning instead of resuming bef
 });
 
 it.each([false, true])("times out before the initial checkpoint with partial rows: %s", async (partialRows) => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   const [first] = fetchMock.served;
   if (partialRows) first.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "partial-row"));
 
-  await vi.advanceTimersByTimeAsync(59_999);
+  const start = Date.now();
+  if (partialRows) await vi.waitFor(() => expect(store.getSnapshot().commands[0].dispatch?.updatedAt).toBeDefined());
+  await vi.advanceTimersByTimeAsync(59_999 - (Date.now() - start));
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
   expect(first.signal?.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
@@ -186,6 +195,7 @@ it.each([false, true])("times out before the initial checkpoint with partial row
   expect(retry.request.resumeToken).toBe("");
   retry.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "retried-row"));
   retry.send(caughtUp("retried-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("retried-checkpoint"));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(retry.signal?.aborted).toBe(false);
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
@@ -193,12 +203,13 @@ it.each([false, true])("times out before the initial checkpoint with partial row
 });
 
 it("suppresses a clean lease renewal that catches up promptly", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
-  store.saveDispatchWatchResumeToken(SESSION, ["a"], "previous-checkpoint");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
+  await store.saveDispatchWatchResumeToken(SESSION, ["a"], "previous-checkpoint");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   fetchMock.served[0].send(caughtUp("initial-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   await settle();
 
   fetchMock.served[0].end();
@@ -206,18 +217,20 @@ it("suppresses a clean lease renewal that catches up promptly", async () => {
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
   await vi.advanceTimersByTimeAsync(1_000);
   fetchMock.served[1].send(caughtUp("renewed-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("renewed-checkpoint"));
   await vi.advanceTimersByTimeAsync(3_000);
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
 });
 
 it("warns after a prolonged clean disconnect and keeps the receipt through partial catch-up", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   const [first] = fetchMock.served;
   first.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "initial-row"));
   first.send(caughtUp("initial-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   await settle();
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
 
@@ -230,26 +243,30 @@ it("warns after a prolonged clean disconnect and keeps the receipt through parti
   expect(resumed.request.resumeToken).toBe("initial-checkpoint");
 
   resumed.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "resumed-row"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-row"));
   await vi.advanceTimersByTimeAsync(2_000);
   expect(store.getSnapshot().dispatchWatchError).toBe("The Dispatcher closed the stream.");
   expect(stateOf(store, "a")).toBe(DeliveryState.DELIVERING_TO_RUNNER);
   resumed.send(caughtUp("resumed-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-checkpoint"));
   await settle();
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-checkpoint");
 });
 
 it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warning after resnapshot", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   const first = fetchMock.served[0];
   first.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "snapshot-row"));
   first.send(caughtUp("initial-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   first.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "advanced-checkpoint"));
   first.send(caughtUp("caught-up-checkpoint"));
   first.refuse(Code.OutOfRange, "dispatch deletion coverage expired");
+  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true));
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
 
@@ -260,18 +277,19 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
   fresh.send(dispatchFrame("a", DeliveryState.FAILED, "fresh-row", "2026-10-19T12:00:02Z"));
   fresh.send(caughtUp("fresh-checkpoint"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint"));
   await settle();
 
   expect(stateOf(store, "a")).toBe(DeliveryState.FAILED);
   expect(store.getSnapshot().dispatchWatchError).toBeNull();
-  expect(new LocalCommands(SESSION).getSnapshot().dispatchWatchCoverageLost).toBe(true);
+  expect((await restoredStore(SESSION)).getSnapshot().dispatchWatchCoverageLost).toBe(true);
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint");
 });
 
 it("preserves coverage and the resume token when the proxy is unavailable", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
-  store.saveDispatchWatchResumeToken(SESSION, ["a"], "saved-checkpoint");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
+  await store.saveDispatchWatchResumeToken(SESSION, ["a"], "saved-checkpoint");
   const fetch = vi.fn(fetchMock.fetch);
   fetch.mockResolvedValueOnce(new Response("test proxy unavailable", { status: 503 }));
   vi.stubGlobal("fetch", fetch);
@@ -284,15 +302,16 @@ it("preserves coverage and the resume token when the proxy is unavailable", asyn
 });
 
 it("does not advance a saved cursor when persisting a changed receipt fails", async () => {
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
-  store.saveDispatchWatchResumeToken(SESSION, ["a"], "durable-checkpoint");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
+  await store.saveDispatchWatchResumeToken(SESSION, ["a"], "durable-checkpoint");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
-  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new DOMException("storage full", "QuotaExceededError");
   });
   fetchMock.served[0].send(dispatchFrame("a", DeliveryState.FAILED, "must-not-advance"));
+  await vi.waitFor(() => expect(store.getSnapshot().error).toContain("storage full"));
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
 
@@ -304,8 +323,8 @@ it.each([
   ["state", { commandId: "a", sessionId: SESSION }],
 ])("reconnects before a receipt missing %s can advance the cursor", async (_field, dispatch) => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  const store = new LocalCommands(SESSION);
-  queued(store, "a");
+  const store = await restoredStore(SESSION);
+  await queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
   fetchMock.served[0].send({ frame: { case: "dispatch", value: dispatch }, resumeToken: "malformed-row-cursor" });
@@ -316,3 +335,9 @@ it.each([
   expect(stateOf(store, "a")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
   expect(fetchMock.served[1].request.resumeToken).toBe("");
 });
+
+async function restoredStore(session: string) {
+  const store = new LocalCommands(session);
+  await store.ready;
+  return store;
+}

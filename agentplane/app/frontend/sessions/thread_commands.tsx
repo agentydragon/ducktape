@@ -192,7 +192,10 @@ export function PendingInputMessages({
 }): JSX.Element | null {
   const inputCommands = commands.filter((value) => value.command.operation.case === "submitInput");
   const byId = new Map(localSendRows.map((row) => [row.entityId, row]));
-  useEffect(() => store.observeCommandIds(new Set(localSendRows.map((row) => row.entityId))), [localSendRows, store]);
+  useEffect(
+    () => void store.observeCommandIds(new Set(localSendRows.map((row) => row.entityId))),
+    [localSendRows, store]
+  );
   const localCommandIds = new Set(inputCommands.map((value) => value.command.commandId));
   const confirmedCommandIds = new Set(
     entities
@@ -280,7 +283,7 @@ export function PendingInputMessages({
                       label: "Retry",
                       onClick: () => void deliver(value),
                     }
-                  : { label: "Cancel", onClick: () => store.cancelUnsent(id) }
+                  : { label: "Cancel", onClick: () => void store.cancelUnsent(id) }
                 : undefined
             }
           />
@@ -334,7 +337,7 @@ function LocalControlRows({
   localNotice: LocalNotice;
 }): JSX.Element {
   useEffect(() => {
-    store.observeCommandIds(new Set(rows.map((row) => row.entityId)));
+    void store.observeCommandIds(new Set(rows.map((row) => row.entityId)));
   }, [rows, store]);
   const projectedIds = new Set([...rows, ...entities.filter(isCommandEntity)].map((row) => row.entityId));
   return (
@@ -373,7 +376,7 @@ function LocalControlRows({
                     size="compact-xs"
                     variant="subtle"
                     onClick={() =>
-                      value.attempted ? void deliver(value) : store.cancelUnsent(value.command.commandId)
+                      value.attempted ? void deliver(value) : void store.cancelUnsent(value.command.commandId)
                     }
                   >
                     {value.attempted ? "Retry" : "Cancel"}

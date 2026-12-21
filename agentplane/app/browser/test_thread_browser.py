@@ -2252,8 +2252,25 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
             assert await attempted.get() == ids[0]
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
         await page.wait_for_function(
-            """([thread, ids]) => ids.every(id => ['agentplane.pending-v2:', 'agentplane.input-echo:'].every(prefix =>
-                localStorage.getItem(prefix + encodeURIComponent(thread) + ':' + encodeURIComponent(id)) === null))""",
+            """async ([thread, ids]) => {
+                const db = await new Promise((resolve, reject) => {
+                    const open = indexedDB.open("agentplane-command-recovery");
+                    open.onsuccess = () => resolve(open.result);
+                    open.onerror = () => reject(open.error);
+                });
+                try {
+                    const tables = ["pending_commands", "input_echoes"];
+                    const tx = db.transaction(tables);
+                    const counts = await Promise.all(tables.flatMap(table => ids.map(id =>
+                        new Promise((resolve, reject) => {
+                            const req = tx.objectStore(table).count([thread, id]);
+                            req.onsuccess = () => resolve(req.result);
+                            req.onerror = () => reject(req.error);
+                        })
+                    )));
+                    return counts.every(n => n === 0);
+                } finally { db.close(); }
+            }""",
             arg=[str(thread.id), ids],
         )
         await sandbox.remove_sandbox()

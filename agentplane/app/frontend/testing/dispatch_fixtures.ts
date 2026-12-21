@@ -156,22 +156,22 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
   ];
 }
 
-export function rememberInput(text: string): void {
-  new LocalCommands(THREADS[2].metadata.threadId).remember(
+export async function rememberInput(text: string): Promise<void> {
+  await new LocalCommands(THREADS[2].metadata.threadId).remember(
     create(CommandSchema, { commandId: "locally-retained", operation: { case: "submitInput", value: { text } } })
   );
 }
 
-export function rememberSettledCommands(): void {
+export async function rememberSettledCommands(): Promise<void> {
   // A settled command shows while the browser that sent it still holds it.
   const local = new LocalCommands(THREADS[2].metadata.threadId);
-  local.remember(
+  await local.remember(
     create(CommandSchema, {
       commandId: "queued-model",
       operation: { case: "changeModel", value: { model: "next-model" } },
     })
   );
-  local.remember(
+  await local.remember(
     create(CommandSchema, {
       commandId: "queued-interrupt",
       operation: { case: "interruptTurn", value: { turnId: "t2" } },
@@ -180,16 +180,16 @@ export function rememberSettledCommands(): void {
 }
 
 /** An input command the browser sent, and the state and reason the Dispatcher reports for it. */
-function rememberDispatched(
+async function rememberDispatched(
   threadId: string,
   commandId: string,
   text: string,
   { state, reason }: { state: DeliveryState; reason: string }
-): void {
+): Promise<void> {
   const command = create(CommandSchema, { commandId, operation: { case: "submitInput", value: { text } } });
   const local = new LocalCommands(threadId);
-  local.remember(command);
-  local.acknowledgeDispatch(
+  await local.remember(command);
+  await local.acknowledgeDispatch(
     command,
     create(DispatchSchema, {
       commandId,
@@ -203,8 +203,8 @@ function rememberDispatched(
   );
 }
 
-export function rememberDispatch(threadId: string = RUNNING_THREAD): void {
-  rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
+export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promise<void> {
+  await rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
   });
@@ -382,29 +382,34 @@ export function outstandingCommandConversation(state: ThreadEntityRowsState): vo
 }
 
 /** A short message puts its wake failure indicator near the right edge. */
-export function rememberShortRefusedWake(): void {
+export async function rememberShortRefusedWake(): Promise<void> {
   const commandId = "short-wake-refused";
   const reason = "sandbox_wake_failed";
   queuedReasons.set(commandId, reason);
-  rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
+  await rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
 }
 
-export function rememberFailedAndUnknownDispatches(): void {
-  rememberDispatched(RUNNING_THREAD, "wake-deadline-dispatch", "Please start the Sandbox when capacity is available.", {
-    state: DeliveryState.FAILED,
-    reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
-  });
-  rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
+export async function rememberFailedAndUnknownDispatches(): Promise<void> {
+  await rememberDispatched(
+    RUNNING_THREAD,
+    "wake-deadline-dispatch",
+    "Please start the Sandbox when capacity is available.",
+    {
+      state: DeliveryState.FAILED,
+      reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
+    }
+  );
+  await rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
     state: DeliveryState.UNKNOWN,
     reason: "Connection to the runner closed before it returned a receipt",
   });
 }
 
-export function savedDeliveryIssueOutsideWorkset(): void {
+export async function savedDeliveryIssueOutsideWorkset(): Promise<void> {
   const commandId = "73343335-0000-4000-8000-000000000001";
   const state = DeliveryState.FAILED;
   const reason = "Dispatcher could not deliver the saved input.";
-  rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
+  await rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
   dispatchWorksets.set(RUNNING_THREAD, { moreRecentIssuesAvailable: true });
   dispatchDetails.set(commandId, {
     commandId,

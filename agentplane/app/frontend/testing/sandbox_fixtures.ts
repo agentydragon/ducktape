@@ -197,10 +197,10 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   };
 }
 
-export function autosuspendStarting(
+export async function autosuspendStarting(
   state: SandboxThreadFixtureState,
-  rememberDispatch: (threadId?: string) => void
-): void {
+  rememberDispatch: (threadId?: string) => Promise<void>
+): Promise<void> {
   autosuspendCountdown(state);
   const ready = requiredSandbox("ready-sandbox");
   SANDBOXES.push(
@@ -241,7 +241,7 @@ export function autosuspendStarting(
         }
       : mapped;
   };
-  rememberDispatch(IDLE_THREAD);
+  await rememberDispatch(IDLE_THREAD);
 }
 
 export function enableSuspendedSandboxWakeOnMessage(): void {
