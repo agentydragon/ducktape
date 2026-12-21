@@ -2974,7 +2974,6 @@ lean_library(
         ":operations_forwarded_closure",
         ":operations_machine_call_row",
         ":operations_machine_discard",
-        ":operations_machine_live_bindings",
         ":operations_machine_prefix",
         ":operations_machine_regexp",
         ":operations_machine_string_append_placement",

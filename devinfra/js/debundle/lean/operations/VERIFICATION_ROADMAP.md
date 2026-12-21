@@ -503,6 +503,12 @@ to check composition, including a prefix that prevents a later read.
 
 For comma lifting recheck `machine_literal_peer_test` at the nested threshold and one below, the throwing uninitialized left operand, and the literal, mixed-read and sequence axiom tests. `machine_regexp_dispatch_test` checks the ordinary hoisted row and compares the general checker against the oriented exchange audits, including filtered constructor reads.
 
+For checkpoint extension recheck `joint_decision_axioms_test` and
+`machine_batch_axioms_test`. Run `machine_exchange_test` and
+`operations_effect_bridge_test` with initialized reads, missing writers and
+redirected captures. Recheck resets in both orders with
+`operations_graph_var_undefined_call_test`.
+
 Recheck entry output with `math_member_test` and `reached_fields_test`;
 `property_read_test` distinguishes an initial log from a replaced logger.
 Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.

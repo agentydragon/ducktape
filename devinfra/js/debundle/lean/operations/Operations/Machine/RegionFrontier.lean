@@ -115,7 +115,7 @@ def collect (f : Facts) (size : Nat) (seen : Std.HashSet Nat) :
     (us : List LinkedUnit) → Rows us → Option (Block f size seen us)
   | [], .nil => some ⟨[],rfl,fun _ _ _ _ _ => trivial⟩
   | u :: us, .cons info more => do
-    let ⟨src,⟨law⟩⟩ ← info.region.get
+    let ⟨src,⟨law⟩⟩ ← info.get
     let ⟨live⟩ ← f.initialized? src
     if ok : u.id+1 < size ∧ (src.any fun c => seen.contains c.region) = false then
       let rest ← collect f size (seen.insert (u.id+1)) us more
