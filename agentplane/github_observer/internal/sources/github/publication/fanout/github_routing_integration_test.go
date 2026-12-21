@@ -272,10 +272,10 @@ func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
 		if event == githubmodel.EventWorkflowJob || event == githubmodel.EventWorkflowRun {
 			options = append(options, onBranch("devel"))
 		}
-		if ok, err := g.coordinator.Receive(t.Context(), g.delivery(string(event), options...), true); err != nil || !ok {
+		if ok, err := g.coordinator.Receive(t.Context(), g.delivery(string(event), options...)); err != nil || !ok {
 			t.Fatalf("receive %s: %v, %v", event, ok, err)
 		}
-		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+		if ok, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !ok {
 			t.Fatalf("apply %s: %v, %v", event, ok, err)
 		}
 		g.checkSchedule(t, true, sub)
@@ -383,10 +383,10 @@ func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
 		t.Fatalf("expected deferred, got %v", err)
 	}
 	receipt := g.delivery("push", onBranch("devel"), atCommit(commitA))
-	if ok, err := g.coordinator.Receive(ctx, receipt, true); !ok || err != nil {
+	if ok, err := g.coordinator.Receive(ctx, receipt); !ok || err != nil {
 		t.Fatalf("receive: %v %v", ok, err)
 	}
-	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+	if ok, err := g.coordinator.ApplyNextReceipt(ctx); !ok || err != nil {
 		t.Fatalf("apply: %v %v", ok, err)
 	}
 	after := g.wakeState(t, sub)

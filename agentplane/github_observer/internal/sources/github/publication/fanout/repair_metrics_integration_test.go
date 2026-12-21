@@ -32,11 +32,11 @@ func TestRepairReadsCountWhetherAWebhookHadRecordedWhatTheyFound(t *testing.T) {
 	g.ingest(t, normalizedCheckRunDelivery(g, lint))
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{unit, lint, e2e})
 	// docs's webhook is received but still queued when the read starts.
-	if created, err := g.coordinator.Receive(t.Context(), normalizedCheckRunDelivery(g, docs), true); err != nil || !created {
+	if created, err := g.coordinator.Receive(t.Context(), normalizedCheckRunDelivery(g, docs)); err != nil || !created {
 		t.Fatalf("queued receipt = %v, %v", created, err)
 	}
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{unit, lint, e2e, docs})
-	if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+	if ok, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !ok {
 		t.Fatalf("apply queued receipt = %v, %v", ok, err)
 	}
 	// The PR was reopened and its webhook never came.

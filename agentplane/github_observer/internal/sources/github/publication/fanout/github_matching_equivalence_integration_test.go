@@ -125,12 +125,28 @@ func insertMatchingNoise(t *testing.T, g githubFixture, count int) {
 	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		for range count {
 			noise := g.delivery("check_run", withAction("completed"), atCommit(commitC), labelled("unrelated commit"))
-			created, _, err := githubstate.ReceiveTx(t.Context(), tx, noise, false)
+			created, err := githubstate.ReceiveTx(t.Context(), tx, noise)
 			if err != nil {
 				return err
 			}
 			if !created {
 				return errors.New("unrelated test delivery was already stored")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The oracle compares published rows. Apply unrelated work in a single test transaction.
+	err = g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+		for range count {
+			receipt, err := githubstate.ApplyNextTx(t.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if receipt == nil {
+				return errors.New("unrelated test delivery was missing from the queue")
 			}
 		}
 		return nil

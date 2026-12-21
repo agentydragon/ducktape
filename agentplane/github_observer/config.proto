@@ -192,6 +192,8 @@ message GitHubApp {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
+  // The receiver always queues receipts. Keep this field until settings files no longer need
+  // async_receipts: true to select the queue in older rollback images.
   bool async_receipts = 2;
   // Absent means WAKE_MODE_APP.
   WakeMode wake_policy = 3 [(buf.validate.field).enum = {
