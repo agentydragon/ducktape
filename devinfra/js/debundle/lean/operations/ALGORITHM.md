@@ -1669,7 +1669,14 @@ original refusal and budget evidence (`linked_class_pivot_test` and
 `linked_pivot_placement_test`). Other pairs can use live bindings, distinct
 regions or lexical effects. When those laws do not apply, compare both
 prefixes through the pair at every machine budget. The thresholds and
-the complete stores must agree. For example, a string append can cross
+the complete stores must agree. The ordinary and lexical checks each
+evaluate the common prefix once per crossing. Both orders start from
+its successor state. The lexical check also carries the prefix's certified
+writers, never a guess based on which cells happen to be live. Each
+order's completion threshold includes the cost of the common prefix.
+Recheck `operations_effect_bridge_test` for missing and aliased writers.
+
+For example, a string append can cross
 a boolean initializer, but not one that copies the string. Likewise,
 `reached_fields_test` requires all-outcomes evidence when `FONT.code`
 crosses an independent array allocation and rejects moving `SIZES.length`

@@ -224,6 +224,11 @@ def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread :
 def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
   fold? s us (.lexical [] none)
 
+/-- Continue a lexical check using only writers certified by its prefix. -/
+def LexicalBudget.continue? {s us} (first : LexicalBudget s us) (rows : List LinkedUnit) :
+    Option (LexicalBudget first.next rows first.known) :=
+  fold? first.next rows (.lexical first.known none)
+
 /-- Static exchange prefixes must agree even below eight ticks when n is zero. -/
 def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
     Option (ExchangeBudget s us n) :=
