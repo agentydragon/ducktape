@@ -903,7 +903,7 @@ async def test_oauth_clients_update_while_settings_stays_open(view: VisualPage, 
     await _open_settings(page)
     name = page.locator(f'[data-connection-id="{BOUND_CONNECTION}"]').get_by_role("textbox", name="Client name")
     await expect(name).to_have_value("Claude desktop")
-    await app.publish(Flag.CONNECTION_RENAMED, "WatchConnections")
+    await app.publish(Flag.CONNECTION_RENAMED)
     await expect(name).to_have_value("Updated OAuth client")
     await view.capture(name="oauth_clients_live_rename")
 
@@ -1086,9 +1086,9 @@ async def test_mcp_servers_linkage_and_health_update_while_open(view: VisualPage
     page = view.page
     docs = page.locator('[data-mcp-server="linkage:example_docs"]')
     await expect(docs.get_by_text("linked", exact=True)).to_be_visible()
-    await app.publish(Flag.MCP_LINKAGE_CHANGED, "WatchMcpServers")
+    await app.publish(Flag.MCP_LINKAGE_CHANGED)
     await expect(docs.get_by_text("expired", exact=True)).to_be_visible()
-    await app.publish(Flag.MCP_HEALTH_CHANGED, "WatchActionGroups")
+    await app.publish(Flag.MCP_HEALTH_CHANGED)
     await expect(docs.get_by_text("connect_failed", exact=True)).to_be_visible()
     await view.capture(name="mcp_linkage_and_health_live")
 

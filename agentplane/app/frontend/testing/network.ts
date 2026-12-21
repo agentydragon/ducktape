@@ -1,5 +1,6 @@
 /** Electric Shape, event stream and watch responses for the app harness. */
 
+import type { DescMethodServerStreaming, MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
 import { RpcStream } from "./connect_fetch";
@@ -79,27 +80,32 @@ export function electricLive(handle: string, relation?: string, signal?: AbortSi
   return new Response(body, { headers: { ...shapeHeaders(handle, schema), "content-type": "text/event-stream" } });
 }
 
-interface PublishedStream {
-  path: string;
-  publish: () => void;
+interface StreamKey {
+  method: DescMethodServerStreaming;
+  resource?: string;
 }
 
-const publishedStreams = new Set<PublishedStream>();
+const publishedStreams = new Set<StreamKey & { publish: () => void }>();
 
-/** Publish current frames to every open stream whose path ends with the suffix. */
-export function publishStreams(pathSuffix: string): void {
-  for (const stream of publishedStreams) if (stream.path.endsWith(pathSuffix)) stream.publish();
+/** Publish to the selected RPC and, for per-resource watches, just that resource. */
+export function publishStreams(method: DescMethodServerStreaming, resource?: string): void {
+  for (const stream of publishedStreams) {
+    if (stream.method === method && stream.resource === resource) stream.publish();
+  }
 }
+
+type WatchFrame<M extends DescMethodServerStreaming> = MessageInitShape<M["output"]>;
 
 /** A live Connect watch: snapshot frames first, then delta frames when a fixture publishes. */
-export function liveRpcWatch<T, U>(
-  path: string,
-  initial: readonly T[],
-  updates: () => readonly U[],
+export function liveRpcWatch<M extends DescMethodServerStreaming>(
+  method: M,
+  initial: readonly WatchFrame<M>[],
+  updates: () => readonly WatchFrame<M>[],
   signal: AbortSignal | undefined,
-  drop = false
-): RpcStream<T | U> {
-  return new RpcStream(streamBody<T | U>(initial, signal, drop ? null : { path, updates }, drop));
+  drop = false,
+  resource?: string
+): RpcStream<WatchFrame<M>> {
+  return new RpcStream(streamBody(initial, signal, drop ? null : { method, resource, updates }, drop));
 }
 
 export function rpcWatch<T>(results: readonly T[], signal: AbortSignal | undefined): RpcStream<T> {
@@ -117,7 +123,7 @@ export function eventStream(event: string, data: unknown, signal: AbortSignal | 
 function streamBody<T>(
   initial: readonly T[],
   signal: AbortSignal | undefined,
-  publication: { path: string; updates: () => readonly T[] } | null,
+  publication: (StreamKey & { updates: () => readonly T[] }) | null,
   drop: boolean
 ): ReadableStream<T> {
   let dispose = (): void => {};
@@ -128,7 +134,9 @@ function streamBody<T>(
         for (const message of messages) controller.enqueue(message);
       };
       const stream =
-        publication === null ? null : { path: publication.path, publish: () => send(publication.updates()) };
+        publication === null
+          ? null
+          : { method: publication.method, resource: publication.resource, publish: () => send(publication.updates()) };
       const onAbort = (): void => {
         dispose();
         controller.error(new DOMException("The stream request was aborted", "AbortError"));
