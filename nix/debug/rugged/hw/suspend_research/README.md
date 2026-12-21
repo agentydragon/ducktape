@@ -6,9 +6,11 @@
 a state where only reboot recovers? Windows on the same hardware doesn't
 seem to suffer this.
 
-**Open (2026-12-16)**: Rapid re-suspends failed during modem reprobe with
-MHI `-EBUSY` and queued packets. The sleep-inhibitor/low-power ordering is a
-hypothesis, not a proven cause. See the [latest capture](captures/20261216T021407_0800/findings.md).
+**Open (2026-12-21)**: A suspend requested during post-resume modem reprobe
+fails with MHI `-EBUSY` and queued packets, leaving no modem object. Seen after
+both a 16 s and a 46 h first sleep. The sleep-inhibitor/low-power ordering is a
+hypothesis, not a proven cause. On 12-21, `systemctl restart ModemManager`
+recovered the modem without a reboot. See the [latest capture](captures/20261221T121628_0800/findings.md).
 
 Suspend/resume captures since 2026-10:
 
@@ -17,6 +19,7 @@ Suspend/resume captures since 2026-10:
 - [October 27](captures/20261027T084500_0700/findings.md): more suspend evidence and MBIM timeouts after resume.
 - [November 8](captures/20261108T191127_0700/findings.md): MHI `-EBUSY` suspend failure and upstream comparison.
 - [December 16](captures/20261216T021407_0800/findings.md): recurrence during post-resume reprobe.
+- [December 21](captures/20261221T121628_0800/findings.md): recurrence after a 46 h sleep; manual re-suspend during reprobe.
 
 ---
 
