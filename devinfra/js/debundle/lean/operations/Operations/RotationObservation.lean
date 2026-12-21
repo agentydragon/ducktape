@@ -936,7 +936,17 @@ private def commute? (work : Prepared p q) (ps : List HostPromise)
   if let some a := single pending then return a
   if let some a := across? work ps pending s row then return a
   if let some a := privateStep? work ps s pending row then return a
-  let keep := fun g => peerRegion pending g ≠ true
+  -- The protected heap consists of the destination, inputs used
+  -- by the expression and their observers. Unrelated completed rows
+  -- remain visible to opaque actions. The frame checks the entire
+  -- store, including any edges the proposed mask failed to include.
+  let .decl .. := row.stmt | none
+  let inputs := (row.env.capture row.stmt.free).nodes.map (·.addr.region)
+  let roots := ((row.id+1) :: inputs).eraseDups
+  let incoming ← IncomingRegions.prepare? s
+  let mask := roots.foldl (init := ({} : Std.HashSet Nat)) fun regions r =>
+    regions.union (incomingRegionClosure incoming.incoming r)
+  let keep := fun g => g ∈ mask
   let plan ← MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row <|>
     MachinePathArray.planOn? false keep s row
   let h ← planWindow? ps s pending row plan (by simp) (by simp)

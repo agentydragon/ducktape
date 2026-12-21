@@ -230,6 +230,10 @@ public def main : IO Unit := do
   let publish := "var saved = make; console.log(read() === make);"
   batch (alias ++ "report(1); " ++ publish) [2,4] true
   batch (alias ++ "report(read()); " ++ publish) [2,4] false
+  let earlier := "var publicValue = 1; function read() { return tree; } "
+  let tree := "var tree = [{ values: [1, 2] }]; console.log(read());"
+  batch (earlier ++ "report(publicValue); " ++ tree) [0,3] true
+  batch (earlier ++ "report(read()); " ++ tree) [0,3] false
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false

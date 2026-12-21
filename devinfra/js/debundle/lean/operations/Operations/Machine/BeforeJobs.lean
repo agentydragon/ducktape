@@ -63,6 +63,13 @@ def Compose.Cuts.atFuel? {s us vs} (cuts : Compose.Cuts [] s us vs)
   let right := cuts.right.budget.2
   let ⟨same⟩ ← StateMatch.probe left.next right.next
   let .isTrue costs := (inferInstance : Decidable (left.threshold = right.threshold)) | none
+  if short : n+8 < left.threshold then
+    guard sharePrefix
+    return ⟨by
+      conv => lhs; rw [cuts.left.split, MachineExchange.append]
+      conv => rhs; rw [cuts.right.split, MachineExchange.append]
+      rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => Compose.noPromises w trivial) d,
+        right.run (n+8) w (fun _ => Compose.noPromises w trivial) d, ← costs, ← same, ite_eq_left short]⟩
   let ⟨rest⟩ ← MachineExchange.checkAfterCommonPrefix? cuts.left.rest cuts.right.rest
     n (linkState w d left.next) contract positions cuts.left.done.length sharePrefix
   return ⟨by
