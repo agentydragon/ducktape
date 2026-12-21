@@ -17,6 +17,21 @@ package(
 )
 
 py_library(
+    name = "proof_inventory",
+    srcs = ["proof_inventory.py"],
+)
+
+py_binary(
+    name = "proof_inventory_bin",
+    data = [
+        "BUILD.bazel",
+        "//devinfra/js/debundle/lean:BUILD.bazel",
+    ] + glob(["Operations/**/*.lean"]),
+    main_module = "devinfra.js.debundle.lean.operations.proof_inventory",
+    deps = [":proof_inventory"],
+)
+
+py_library(
     name = "materialize",
     testonly = False,
     srcs = ["materialize.py"],
