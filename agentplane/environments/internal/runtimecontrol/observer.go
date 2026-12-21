@@ -20,35 +20,24 @@ import (
 
 const runtimeWatchHeartbeatTimeout = 30 * time.Second
 
-// RuntimeWatcher observes an Environment Runtime's facts directly. It is passive: reconnect and
-// incarnation-generation decisions belong to its caller.
+// RuntimeWatcher binds the boot over workload mTLS before consuming gateway facts.
 type RuntimeWatcher struct {
 	Gateway  *LifecycleGateway
 	Security peertls.Security
 }
 
-// Watch binds over controller mTLS. Only a fresh frame on the selected transport
-// reaches reconciliation. A failed handoff never falls back to the binding frame.
 func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.RuntimeTarget, receive func(*environmentruntimepb.WatchStateResponse) error) error {
-	if w.Gateway == nil {
-		return w.directWatch(ctx, pin, receive)
+	if w.Gateway == nil || receive == nil {
+		return errors.New("lifecycle gateway and state receiver are required")
 	}
-	if receive == nil {
-		return errors.New("state response receiver is required")
-	}
-	bound := errors.New("Runtime boot bound")
-	var boot string
-	err := w.directWatch(ctx, pin, func(frame *environmentruntimepb.WatchStateResponse) error {
-		boot = frame.GetEnvironmentRuntimeBootId()
-		if boot == "" {
-			return errors.New("Runtime binding lacks boot ID")
-		}
-		return bound
-	})
-	if !errors.Is(err, bound) {
-		return err
+	if pin.EnvironmentUID == "" || pin.IncarnationUID == "" || pin.Address == "" {
+		return errors.New("Environment UID, incarnation UID, and address are required")
 	}
 	peer, err := (workloadid.ID{Namespace: pin.Namespace, Name: pin.Name, CredentialID: pin.CredentialID}).URI()
+	if err != nil {
+		return fmt.Errorf("derive Environment Runtime peer identity: %w", err)
+	}
+	boot, err := w.bindBoot(ctx, pin, peer)
 	if err != nil {
 		return err
 	}
@@ -72,29 +61,12 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 		})
 }
 
-// directWatch follows one current Runtime incarnation until the stream ends, becomes unhealthy,
-// or its context is cancelled. The Controller binds the Runtime incarnation without
-// owning Gateway admission or executor lifetimes.
-func (w RuntimeWatcher) directWatch(
-	ctx context.Context,
-	pin sandboxcontroller.RuntimeTarget,
-	receive func(*environmentruntimepb.WatchStateResponse) error,
-) error {
-	if receive == nil {
-		return errors.New("state response receiver is required")
-	}
-	if pin.EnvironmentUID == "" || pin.IncarnationUID == "" || pin.Address == "" {
-		return errors.New("Environment UID, incarnation UID, and address are required")
-	}
-	peerURI, err := (workloadid.ID{
-		Namespace: pin.Namespace, Name: pin.Name, CredentialID: pin.CredentialID,
-	}).URI()
-	if err != nil {
-		return fmt.Errorf("derive Environment Runtime peer identity: %w", err)
-	}
+// bindBoot authenticates exactly one direct frame. Never publish its facts:
+// only a fresh gateway observation can establish readiness.
+func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.RuntimeTarget, peerURI string) (string, error) {
 	credentials, err := w.Security.ClientCredentials(peerURI)
 	if err != nil {
-		return fmt.Errorf("configure Environment Runtime transport: %w", err)
+		return "", fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
 	target := net.JoinHostPort(pin.Address, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
 	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
@@ -102,35 +74,29 @@ func (w RuntimeWatcher) directWatch(
 		grpc.WithDisableRetry(),
 	)...)
 	if err != nil {
-		return fmt.Errorf("create Environment Runtime connection: %w", err)
+		return "", fmt.Errorf("create Environment Runtime connection: %w", err)
 	}
 	defer conn.Close()
 
-	watchCtx, cancel := context.WithCancel(ctx)
+	watchCtx, cancel := context.WithTimeout(ctx, runtimeWatchHeartbeatTimeout)
 	defer cancel()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
 		SandboxUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, ObserveOnly: true,
 	})
 	if err != nil {
-		return fmt.Errorf("start observe-only Runtime state watch: %w", err)
+		return "", fmt.Errorf("start observe-only Runtime state watch: %w", err)
 	}
 
-	return streaming.ReceiveWithHeartbeat(watchCtx, runtimeWatchHeartbeatTimeout,
-		errors.New("Environment Runtime state heartbeat timed out"), watch.Recv,
-		func(err error) error {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return err
-		},
-		func(response *environmentruntimepb.WatchStateResponse) error {
-			if err := w.Security.AuthorizePeer(watch.Context(), peerURI); err != nil {
-				return fmt.Errorf("authenticate Runtime peer: %w", err)
-			}
-			if response == nil || response.GetSandboxUid() != pin.EnvironmentUID ||
-				response.GetIncarnationUid() != pin.IncarnationUID || response.GetFacts() == nil {
-				return errors.New("Environment Runtime state has invalid identity or facts")
-			}
-			return receive(response)
-		})
+	response, err := watch.Recv()
+	if err != nil {
+		return "", fmt.Errorf("receive Runtime binding: %w", err)
+	}
+	if err := w.Security.AuthorizePeer(watch.Context(), peerURI); err != nil {
+		return "", fmt.Errorf("authenticate Runtime peer: %w", err)
+	}
+	if response.GetSandboxUid() != pin.EnvironmentUID || response.GetIncarnationUid() != pin.IncarnationUID ||
+		response.GetFacts() == nil || response.GetEnvironmentRuntimeBootId() == "" {
+		return "", errors.New("Environment Runtime binding has invalid identity or facts")
+	}
+	return response.GetEnvironmentRuntimeBootId(), nil
 }

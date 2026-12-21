@@ -44,20 +44,18 @@ message Settings {
   string metrics_bind_address = 7 [(buf.validate.field).string.min_len = 1];
   // Where /healthz and /readyz are served; absent means `:8081`.
   string health_probe_bind_address = 8 [(buf.validate.field).string.min_len = 1];
-  // Kept for older deployed settings. Lifecycle RPCs use lifecycle_gateway_target.
-  string runner_gateway_target = 9 [(buf.validate.field).string.min_len = 1];
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
 
-  // Set only after GatewayLifecycle is deployed. Uses the controller certificate
+  // GatewayLifecycle uses the controller certificate
   // from runner_gateway_tls and pins the standalone Runtime Proxy service.
   string lifecycle_gateway_target = 12 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
 
-  reserved 10;
-  reserved runner_gateway_token_file;
+  reserved 9, 10;
+  reserved runner_gateway_target, runner_gateway_token_file;
 }
 
 // Disabled makes no claim call and takes no limits; enabled takes both.
