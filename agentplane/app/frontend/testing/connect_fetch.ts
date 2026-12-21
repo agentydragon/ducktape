@@ -202,3 +202,14 @@ function rpcHandler(
     return new Response(stream.readable, { headers: { "Content-Type": "application/connect+proto" } });
   };
 }
+
+/** Serve only the methods named by this test. Raw transport and non-RPC requests can use a fallback. */
+export function rpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
+    const route = routes.find(({ path }) => path === url.pathname);
+    if (route) return route.handle(new Request(input instanceof Request ? input : url, init));
+    if (fallback) return fallback(input, init);
+    throw new Error(`Unexpected request to ${url.pathname}`);
+  };
+}
