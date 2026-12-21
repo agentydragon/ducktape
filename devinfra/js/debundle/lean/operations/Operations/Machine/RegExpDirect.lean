@@ -1,7 +1,6 @@
 module
 
 public import Operations.Machine.Construction
-public import Operations.Machine.Exchange
 public import Operations.Machine.Prefix
 public import Operations.Machine.LiteralBudget
 public import Operations.Machine.Segments
@@ -109,18 +108,6 @@ def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State Worl
           exact constructed (read w hw) h made env k n)
   | _ => none
 
-/-- A factory can also cross an ordinary numeric or object declaration.
-Check its actual write in each order with no native spread assumption. -/
-def pivot? (ps : List HostPromise) (native : NativeRead ps) (middle : LinkedUnit)
-    (s : State World.probe) (u : LinkedUnit) : Option (Direct ps s u) := do
-  if middle.stmt matches .decl .var _ (.call ..) then
-    match h : u.stmt with
-    | .decl .var _ (.num _) | .decl .var _ (.obj _) =>
-      let b ← MachinePrefix.ordinary? false s u
-      return ⟨⟨b.threshold, b.next, fun n w _ => b.run n w trivial⟩, false, .marker b (by rw [h]; trivial)⟩
-    | _ => pure ()
-  directWith? ps native s u
-
 @[expose] def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (Direct ps s u) :=
   directWith? ps (nativeRead ps) s u
@@ -139,87 +126,5 @@ theorem direct_after_write (ps : List HostPromise) {written : List HostRef}
   · rw [nativeRead_after_write ps hit]
     rfl
 
-/-- One native constructor and one literal or marker, in either order. -/
-inductive Writes (ps : List HostPromise) (s : State World.probe) :
-    List LinkedUnit → State World.probe → Prop where
-  | pair {a b : LinkedUnit} {mid t : State World.probe} {first second : Bool}
-      (left : Write ps s a first mid) (right : Write ps mid b second t)
-      (different : first ≠ second) : Writes ps s [a,b] t
-
-structure DirectSwap (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
-  rows : ∃ t, Writes ps s us t ∧ Writes ps s vs t
-  machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
-    Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
-
-/-- Only the direct two-row exchange accepts a numeric marker. The
-other row must be a native constructor, checked in its reached state. -/
-private def directOrMarker? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
-    (u : LinkedUnit) → Option (Direct ps s u)
-  | (id, .decl .const x (.num n), env) => do
-    let r ← SharedPrefix.resolve? env x (.num n)
-    guard (s.cellAt r.dest == some ⟨none, false⟩)
-    let ⟨b, realized⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
-    return ⟨⟨b.threshold, b.next, fun fuel w _ => b.run fuel w trivial⟩, false, by
-      obtain ⟨_, v, value, post⟩ := realized
-      change Write ps s _ false b.next
-      rw [post]
-      exact .scalar r value⟩
-  | u => directWith? ps native s u
-
-private def pair? (ps : List HostPromise) (native : NativeRead ps)
-    (s : State World.probe) (a b : LinkedUnit) :
-    Option {budget : MachinePrefix.PrefixBudgetFor (HostPromise.Worlds ps) s [a,b] // Writes ps s [a,b] budget.next} := do
-  let first ← directOrMarker? ps native s a
-  let second ← directOrMarker? ps native first.budget.next b
-  if different : first.native ≠ second.native then
-    return ⟨MachinePrefix.pair first.budget second.budget, .pair first.write second.write different⟩
-  else none
-
-/-- Keep the locality and region bounds of the projected independence
-rule. The machine additionally checks each allocation and live write. -/
-def owned (s : State World.probe) : LinkedUnit → Bool
-  | (id, .decl _ x _, env) =>
-    id+1 < s.heap.size && id+1 < s.cells.size &&
-      (env.vars.lookup x).any (fun dest => dest.region == id+1)
-  | _ => false
-
-/-- Only the original adjacent exchange qualifies. A changed initializer,
-redirected capture or different proposed script stays with the fallback. -/
-def directSwap? (ps : List HostPromise) (s : State World.probe) :
-    (us vs : List LinkedUnit) → Thunk (Option (List Nat)) → Option (PLift (DirectSwap ps s us vs))
-  | [a,b], [c,d], plan => do
-    guard (a.id != b.id && owned s a && owned s b)
-    -- Only the effective host read is shared. Both orders must still
-    -- verify the descriptor, allocation and destination at each reached state.
-    let native := nativeRead ps
-    let ⟨left, before⟩ ← pair? ps native s a b
-    guard (plan.get == some [0])
-    let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
-    let ⟨right, after⟩ ← pair? ps native s c d
-    let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
-    return ⟨⟨⟨left.next, before, same.symm ▸ after⟩,
-      fun w hw display n => runs w hw display (n+2)⟩⟩
-  | _, _, _ => none
-
-/-- A valid partner cannot rescue a stale constructor by running first.
-This also covers proposals that redirect the destination in the target. -/
-theorem directSwap_after_write (ps : List HostPromise) {written : List HostRef}
-    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
-    (id : Nat) (x : Name) (text : JSString) (env : Env)
-    (other c d : LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    let ctor : LinkedUnit := (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env)
-    let check := directSwap? (HostPromise.withoutReads written ps).1 s
-    check [ctor,other] [c,d] plan = none ∧ check [other,ctor] [c,d] plan = none := by
-  have missing (r : State World.probe) :
-      directOrMarker? (HostPromise.withoutReads written ps).1
-        (nativeRead (HostPromise.withoutReads written ps).1) r
-        (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) = none :=
-    direct_after_write ps hit r id x text env
-  dsimp only
-  constructor
-  · simp [directSwap?, pair?, missing]
-  · simp [directSwap?, pair?, missing]
-
 end EsmSplit.Approaches.Operations.MachineRegExp
-
 end

@@ -1,6 +1,7 @@
 module
 
 public import Operations.Machine.ReadWindow
+public import Operations.Machine.Discard
 
 public section
 
@@ -22,13 +23,17 @@ theorem literal {e : Expr} {v : Val} (env : Env) (id : Nat) (hit : e.literalValu
   cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at hit <;>
     (match n with | 0 | 1 | 2 | 3 | _+4 => rfl)
 
-/-- The closed numeric comma expression from the refused schedule spends
-three additional ticks before its second operand. -/
-theorem comma (env : Env) (id : Nat) (a b : Float) :
-    Complete (id, .expr (.seq (.num a) (.num b)), env) 7 := by
+theorem comma {a e : Expr} {v : Val} {id cost : Nat} {env : Env}
+    (hit : a.literalValue? = some v) (enters : MachineScope.enters e = true)
+    (rhs : Complete (id, .expr e, env) cost) :
+    Complete (id, .expr (.seq a e), env) (cost+3) := by
   intro w s n
   match n with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | _+7 => rfl
+  | 0 | 1 | 2 => rfl
+  | n+3 =>
+    simp only [MachineReadWindow.step, LinkedUnit.env, LinkedUnit.stmt,
+      Discard.statement hit enters, Nat.add_lt_add_iff_right]
+    exact rhs w s n
 
 /-- The exchanged pivot can have arbitrary effects above the literal's cost.
 Below it, a throw, unknown, or violation would be visible only pivot-first.

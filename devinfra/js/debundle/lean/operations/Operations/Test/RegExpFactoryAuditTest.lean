@@ -1,7 +1,7 @@
 module
 
 import Operations.Machine.Compose
-import Operations.Machine.RegExp
+import Operations.Machine.Test.RegExpExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
