@@ -21,12 +21,14 @@ CREATE TABLE external_connection (
     version INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    bound_caller JSONB,
     binding_version INTEGER NOT NULL DEFAULT 0,
-    legacy_bound_caller JSONB,
-    bound_identity JSONB,
     identity_binding_required BOOLEAN NOT NULL DEFAULT FALSE,
-    CONSTRAINT external_connection_bound_caller_retired CHECK (bound_caller IS NULL)
+    bound_identity_name TEXT,
+    bound_identity_uid UUID,
+    CONSTRAINT bound_identity_complete CHECK (
+        (bound_identity_name IS NULL) = (bound_identity_uid IS NULL)
+        AND bound_identity_name IS DISTINCT FROM ''
+    )
 );
 
 CREATE TABLE external_connection_grant (
@@ -39,8 +41,12 @@ CREATE TABLE external_connection_grant (
     created_at TIMESTAMPTZ NOT NULL,
     activated_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
-    original_caller JSONB,
-    original_identity JSONB,
+    original_identity_name TEXT,
+    original_identity_uid UUID,
+    CONSTRAINT original_identity_complete CHECK (
+        (original_identity_name IS NULL) = (original_identity_uid IS NULL)
+        AND original_identity_name IS DISTINCT FROM ''
+    ),
     UNIQUE (connection_id, revision)
 );
 
@@ -62,8 +68,12 @@ CREATE TABLE connection_enrollment (
     exchange_claimed_at TIMESTAMPTZ,
     connection_id UUID REFERENCES external_connection (id),
     connection_version INTEGER,
-    caller JSONB,
-    caller_identity JSONB,
+    caller_identity_name TEXT,
+    caller_identity_uid UUID,
+    CONSTRAINT caller_identity_complete CHECK (
+        (caller_identity_name IS NULL) = (caller_identity_uid IS NULL)
+        AND caller_identity_name IS DISTINCT FROM ''
+    ),
     UNIQUE (client_id, redirect_uri, code_challenge)
 );
 
