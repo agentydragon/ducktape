@@ -16,36 +16,33 @@ ownership changes accounted for all 260 observed losses; the host never crashed.
 
 Run supervisors in a separate Deployment so sampler upgrades can leave live cells running.
 Keep the Session lease, PostgreSQL writes, tool authorization and dispatch in the sampler.
-Workers receive cell inputs and call back through the sampler for tools and notifications.
-They need no database credentials. Actions remains one destination for calls: cells can also
-drive the executor, and a runaway cell should not interrupt unrelated Action submissions.
+Each worker is one supervisor process serving multiple cells. It calls back through the
+sampler for tools and notifications and needs no database credentials. Cells can invoke
+Actions or drive the executor. A runaway cell should not interrupt unrelated Action submissions.
 
 An alternative is a sampler sidecar. It rolls with its Pod and shares the Pod network.
 In either layout, exhausting a supervisor's memory budget can kill multiple
-cells. Cap concurrent cells, V8 heap, external buffers, saved values and unread output. Use a
-watchdog outside the isolate to terminate stuck execution. Yield time only bounds how long
-the caller waits. The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
+cells. Cap concurrent cells, V8 heap, external buffers, saved values and unread output.
+The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
 clears the requested heap limit, so setting a protocol field alone won't enforce it.
 
-## Optional isolation between cells
+## One thread per cell
 
-Cells in one Session intentionally share saved values and may access the same workspace
-through authorized tools. Keep each cell's heap, inputs and unread output private from
-other workers, even if a bug gives JavaScript control of its worker process.
+Follow [Codex's runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L128):
+create a fresh V8 isolate on a dedicated OS thread inside the supervisor for each cell.
+Bind callbacks to the Session, cell and generation before running JS. For example, a cell
+can request `load("build")` but cannot choose which Session supplies the value. Cells in
+one Session intentionally share saved values and can access the same workspace through
+authorized tools.
 
-One option is a fresh sandboxed process per cell. Give it only its inputs and a private
-channel to a trusted supervisor. Deny direct network access, access to sibling processes
-and shared writable files. Keep credentials and the sampler socket outside the sandbox.
-The supervisor binds the channel to one Session, cell and generation before execution.
-For example, a worker can request `load("build")` but cannot choose which Session supplies
-the value. The sampler still authorizes each tool call. Close the channel and discard the
-process when the cell ends.
+Keep a termination handle outside the cell thread. On cancellation or drain deadline,
+signal the cell's pending waits and call V8's `terminate_execution()` to interrupt running
+JavaScript. A yield only wakes the observer. Test that stopping a busy loop leaves a sibling
+cell able to finish.
 
-Compare startup latency and peak memory against running multiple isolates per process.
-A pool of prestarted, unused processes can hide startup cost at the expense of idle memory.
-Test with two Sessions using the same key and distinct values. Check that a worker cannot
-select the other Session or read its pending output, while cells in the same Session can
-still exchange values through the store.
+Isolates separate JS heaps, but all cells on a worker share the same process privileges
+and fate if V8 crashes. If a thread cannot stop within the cleanup budget, retire the worker.
+The sampler must reconcile every unfinished cell on that worker from its last durable events.
 
 ## Session store
 
@@ -65,7 +62,7 @@ only after commit. Interruption after commit cannot undo it, even if A never rec
 acknowledgment. Concurrent writes to a key take effect in database order. A load followed by
 a store is not an atomic increment. Report database errors separately from missing keys.
 
-Async calls let the worker serve other cells during I/O. The same guarantees work with a
+Async calls let the cell run other callbacks during I/O. The same guarantees work with a
 blocking bridge for existing synchronous callers. Version the API if we adopt promises:
 otherwise old code could mistake a promise for a loaded value or dispatch a tool before an
 unawaited write commits. Measure per-call latency before adding a cache.
