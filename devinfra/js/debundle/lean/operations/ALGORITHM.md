@@ -2492,6 +2492,21 @@ the swap. The [alias fixture](machine_exchange_test.mjs) exercises this for a
 `var` literal and a `var` alias, and rejects a write redirected to a lexical
 destination. Reading the alias source and proving independence remain separate.
 
+The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
+positions directly into equality at a bound, on linked starts or on every
+state. Each fold reports the first failing pair and checks final captures.
+The [mixed script](Operations/Machine/Test/ExchangeTest.lean) needs both
+crossings: truncating it after the alias exchange fails the final check.
+
+For bounded startup, [`reachedFrom`](Operations/Machine/BeforeJobs.lean)
+first checks both full linked prefixes, including their scopes. `afterPrefix`
+requires a suffix proof only on normal completion. At the reached state,
+binding, writer and reset proofs may run in either order; supplying rows
+still requires the footprint check. The [async alias control](Operations/Machine/Test/ExchangeTest.lean)
+changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
+at 256 the checker reaches the change and refuses it. An incompatible
+prefix fails even at 8 steps.
+
 For `field(Bounds, key, value)`, a machine frame that protects the binding
 of `Bounds` cannot grant the call access to the whole lexical scope.
 [Save the first operand](Operations/Machine/ArgumentFrame.lean) after
