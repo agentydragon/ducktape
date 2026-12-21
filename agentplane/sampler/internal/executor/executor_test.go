@@ -677,7 +677,7 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 	if message.RemoteOutcome != sessionstore.NestedUnknown || message.AutomaticReplay || message.Method != transport.MethodProcessRead ||
 		message.IntentID != "read-intent" || message.ProcessID != "observed-process" || message.AfterSeq == nil || *message.AfterSeq != cursor ||
 		message.ObservedOutput == nil || message.ObservedOutput.Text != "stdout before failure\n" || message.ObservedOutput.Truncated ||
-		!strings.Contains(message.Message, "read reply lost") || !strings.Contains(message.Message, "mutation was not replayed") {
+		!strings.Contains(message.Message, "read reply lost") || !strings.Contains(message.Message, "command may still be running") {
 		t.Fatalf("observed read rejection=%+v", message)
 	}
 	process, err := store.Process(t.Context(), owner, "observed-process")
@@ -799,7 +799,7 @@ func TestObservedProcessFailureMarksBothOutputTruncationLayers(t *testing.T) {
 	output.Append(bytes.Repeat([]byte("a"), 32*1024))
 	cursor := uint64(12)
 	message, err := executionFailureMessage(executionFailureRecord{
-		message: "typed execution process/read grpc failed; remote effect outcome is unknown; mutation was not replayed: connection closed",
+		message: "Output interrupted. The command may still be running.",
 		method:  transport.MethodProcessRead, phase: "grpc", intentID: "read-intent", processID: "observed-process",
 		afterSequence: &cursor, output: output,
 	})

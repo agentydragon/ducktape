@@ -60,7 +60,7 @@ func recordRecoveryOperationFailure(ctx context.Context, operation samplermetric
 }
 
 const (
-	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Recreate required JavaScript state in a new exec cell before relying on it."
+	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Check files and external jobs before repeating work. Rebuild JavaScript state in a new exec cell."
 	codeHostUndispatchedCall = "The JavaScript host was lost before this call was dispatched. No JavaScript cell or executor operation was started for this call. Prior store()/load() values are unavailable; recreate required state in a new exec cell."
 )
 
@@ -115,7 +115,7 @@ func lostCellCallMessage(nested []lostIntent) string {
 		}
 		message += " Calls it dispatched whose outcome is unknown: " + strings.Join(names, ", ") + "."
 	}
-	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; recreate required state in a new exec cell."
+	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; check effects before retrying and rebuild JavaScript state in a new exec cell."
 }
 
 // Recovery has no completed cell boundary to cite. Pair the same failure with
@@ -685,7 +685,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 	return recovered, err
 }
 
-const lostExecutorSessionNotice = "The retained exec-server session was definitively lost. Its live process handles have been abandoned; their remote state is unknown unless explicitly reported, and no mutation was replayed. A fresh executor session is being opened. Recreate any required process state before continuing; old process handles cannot be reused."
+const lostExecutorSessionNotice = "The retained exec-server session was definitively lost. A fresh executor session is being opened; old process handles cannot be reused. Commands may still be running and no mutation was replayed. Check their effects before restarting them."
 
 // RetireLostExecutorSession records that a retained exec-server session was definitively absent.
 // It abandons process handles without claiming they exited, clears the stale binding, and adds a
@@ -761,7 +761,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		}); err != nil {
 			return err
 		}
-		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Persistent workspace files may remain, but verify any required process or temporary state before continuing.", previousUID, replacementUID, sandboxUID)
+		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, sandboxUID)
 		if err := s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, notice); err != nil {
 			return err
 		}
