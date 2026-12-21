@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/cosi-project/runtime/pkg/state"
 	"golang.org/x/sys/unix"
@@ -225,18 +226,7 @@ func waitSignal[T any](t *testing.T, ch <-chan T, failure string) {
 
 // Require an explicit result. A receive from a closed error channel would otherwise return nil.
 func waitResult[T any](t *testing.T, ch <-chan T, operation string) T {
-	t.Helper()
-	select {
-	case value, ok := <-ch:
-		if !ok {
-			t.Fatalf("%s closed its channel without a result", operation)
-		}
-		return value
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatalf("timed out waiting for %s", operation)
-		var zero T
-		return zero
-	}
+	return channeltest.ReceiveWithin(t, lifecycleTestTimeout, ch, operation)
 }
 
 func waitClose(t *testing.T, done <-chan error) error {
