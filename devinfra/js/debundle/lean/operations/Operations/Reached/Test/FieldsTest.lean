@@ -17,7 +17,7 @@ private def moved (source : String) : IO (Program × Program) := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError "expected a machine stop observation and saved exchange script")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
@@ -96,7 +96,7 @@ private def freshRecord : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError "missing fresh-record observation across the lookup")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
@@ -114,7 +114,7 @@ private def keyTest (fields expr : String) (ps : List HostPromise) (v : Val) : I
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError s!"missing machine observation for {expr}")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
@@ -134,7 +134,7 @@ private def strings : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let next ← IO.ofExcept ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[1,2,3],.exact []⟩) []).mapError (·.reason))
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError "missing machine observation for derived strings")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let [call,first,key,label] := OrderedMachine.active pair.before | throw (IO.userError "unexpected string schedule")
@@ -166,7 +166,7 @@ private def series : IO Unit := do
   for i in [:rows.length] do
     if (HostRotation.series? [] call pair.before.ready (rows.take (i+1))).isNone then
       throw (IO.userError s!"failed to move row {i+1}")
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError "missing observation for the full rotation")
 
 /-- The executable checks the actual chosen certificate. A legacy
@@ -178,7 +178,7 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
   let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
-  let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
+  let .behavioral (.observation ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
 private def batch (source : String) (ids : List Nat) (expected : Bool)
@@ -204,7 +204,7 @@ private def memberAcrossArray : IO Unit := do
     let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
     pure ((graph.apply (.move ⟨"entry.mjs","worker.mjs",[0,2],.exact []⟩) []).mapError (·.reason))
   let next ← IO.ofExcept (← move "FONT.code")
-  let .behavioral .allOutcomes (.machine _) (.machine _) := next.layout.proof
+  let .behavioral (.machine _) := next.layout.proof
     | throw (IO.userError "expected an all-outcomes machine proof for the independent member read")
   if (← move "SIZES.length").isOk then
     throw (IO.userError "moved an array read before the array was initialized")

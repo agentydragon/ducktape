@@ -20,7 +20,7 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
   let proved := result.toOption.any fun checked => checked.proof.strength == .allOutcomes
   unless proved == expected do
     throw (IO.userError s!"wrong dense decision on {src.map Prod.fst} to {dst.map Prod.fst}, expected {expected}")
-  if let .ok (.exchanged _ _ _ (.machine machine)) := result then
+  if let .ok (.exchanged _ _ (.machine machine)) := result then
     have _checkpoint := machine.before
     have _allBudgets := machine.run
     if let some proposed := positions then

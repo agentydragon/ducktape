@@ -43,33 +43,18 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
   | observation {level : Strength}
       (same : Machine.Suspending.Equivalent level (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
-theorem restrictFamily {worlds : World → Prop} {ps : List HostPromise} {a b : Program}
-    (checked : MachineFamily.CheckedFor worlds a b) (admit : ∀ w, HostPromise.Worlds ps w → worlds w) :
-    MachineFamily.CheckedFor (HostPromise.Worlds ps) a b :=
-  ⟨checked.sameExports, fun w hw => checked.before w (admit w hw)⟩
-
-def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
-    (evidence : BehaviorEvidence ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
-    BehaviorEvidence qs a b level :=
-  match evidence with
-  | .initial same => .initial same
-  | .machine checked => .machine (restrictFamily checked admit)
-  | .observation same => .observation (same.mono admit)
-
-structure ExchangeResult (ps : List HostPromise) (a b : Program) where
-  strength : Strength
-  exports : SameExports a b
-  evidence : BehaviorEvidence ps a b strength
-
-def ExchangeResult.mono {ps qs : List HostPromise} {a b : Program}
-    (r : ExchangeResult ps a b) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
-    ExchangeResult qs a b := ⟨r.strength, r.exports, r.evidence.mono admit⟩
+def ExchangePlan.evidence {ps : List HostPromise} {a b : Program} (plan : ExchangePlan ps a b) :
+    BehaviorEvidence ps a b plan.strength :=
+  match plan with
+  | .machine checked => .machine ⟨checked.sameExports, fun w _ => checked.before w⟩
+  | .conditional checked .. => .machine checked
+  | .observation _ same .. => .observation same
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
   | certified (family : MachineFamily.Checked source candidate)
-  | behavioral (strength : Strength) (evidence : BehaviorEvidence promises source candidate strength)
-      (plan : ExchangePlan promises source candidate)
+  | initial (same : source = candidate)
+  | behavioral (plan : ExchangePlan promises source candidate)
 
 /-- Both probe links and the decision about their order survive layout
 checking. Only standalone transfers start without a layout. -/
@@ -81,20 +66,19 @@ variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 @[expose]
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ | .certified _ => .allOutcomes
-  | .behavioral level .. => level
+  | .ordered _ | .certified _ | .initial _ => .allOutcomes
+  | .behavioral plan => plan.strength
 
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where
   | ordered (saved : OrderedPlacement source candidate)
-  | exchanged (allowed : allowInitializerSwap = true) (choice : ExchangeResult promises source candidate)
-      (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
+  | exchanged (allowed : allowInitializerSwap = true) (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
       (plan : ExchangePlan promises source candidate)
 
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered saved => .ordered saved
-  | .exchanged _ choice _ plan => .behavioral choice.strength choice.evidence plan
+  | .exchanged _ _ plan => .behavioral plan
 
 theorem Checked.ordered_strength (saved : OrderedPlacement a b) :
     (Checked.ordered saved : Checked ps a b allow).proof.strength = .allOutcomes := by
@@ -102,12 +86,12 @@ theorem Checked.ordered_strength (saved : OrderedPlacement a b) :
 
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
   | .ordered _ => none
-  | .exchanged _ _ failure _ => failure
+  | .exchanged _ failure _ => failure
 
 theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   cases checked with
   | ordered saved => exact saved.links.sameExports
-  | exchanged _ choice _ _ => exact choice.exports
+  | exchanged _ _ plan => exact plan.exports
 
 def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
   match checked with
@@ -122,8 +106,7 @@ all-budget checkpoint justify the exact level. -/
 def Checked.ofMachinePlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
     (placed : JointPlacement.Saved (fun _ => True) work) : Checked ps a b allow :=
   let family := placed.checked.unconditional
-  .exchanged swap ⟨.allOutcomes, family.sameExports, .machine (restrictFamily placed.checked (fun _ _ => trivial))⟩
-    none (.machine family)
+  .exchanged swap none (.machine family)
 
 /-- Keep the admitted-world family with its original proof domain when
 the exchange uses a host promise. -/
@@ -131,8 +114,7 @@ def Checked.ofAdmittedPlacement (swap : allow = true) {work : MachineFamily.Prep
     (placed : JointPlacement.Saved (HostPromise.Worlds ps) work)
     (steps : SuspendExchange.PrefixPlan) : Checked ps a b allow :=
   let family := placed.checked
-  .exchanged swap ⟨.allOutcomes, family.sameExports, .machine family⟩
-    none (.conditional family work steps)
+  .exchanged swap none (.conditional family work steps)
 
 /-- A refused boundary keeps its original diagnostic for the exact rule.
 Force the check at most once across the decision and its report. -/
@@ -290,8 +272,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
         if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
-          return .exchanged allowed ⟨.upToStop, saved.down.exported, .observation same⟩
-            (some firstFailure) (.script work.get ⟨compact⟩)
+          return .exchanged allowed (some firstFailure)
+            (.observation saved.down.exported same work.get ⟨compact⟩)
     if !exportsMatchFrom pair.before pair.after then
       if let .ok a := EntryExports.resolve source.entry pair.before.linked then
         if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
@@ -321,8 +303,8 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
   match checked with
   | .ordered saved => return .ordered saved
-  | .exchanged allowed result failure plan =>
-    return .exchanged allowed (result.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)) failure
+  | .exchanged allowed failure plan =>
+    return .exchanged allowed failure
         (plan.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1))
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
@@ -333,7 +315,7 @@ def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
 /-- Clients requiring an unconditional checkpoint use the same move
 judgment. Neither an observation nor a script is a machine family. -/
 def MachineFamily.require {p q} (pair : CheckedProbePair p q) : Except String (MachineFamily.Checked p q) := do
-  let .exchanged _ _ none (.machine family) ← checkLinkedMove [] pair true
+  let .exchanged _ none (.machine family) ← checkLinkedMove [] pair true
     | throw "expected an unconditional exchange"
   return family
 

@@ -14,7 +14,7 @@ public def main : IO Unit := do
   let p := program [seed,read,pivot]
   let q := program [seed,pivot,read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict failure (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ failure verdict@(.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
   let .machine checked := verdict.evidence
     | throw (IO.userError "missing composed machine evidence")

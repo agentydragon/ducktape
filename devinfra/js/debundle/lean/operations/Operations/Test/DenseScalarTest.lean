@@ -15,7 +15,7 @@ private def compare (a b : Program) (positions : List Nat := [1]) : IO Unit := d
   let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some positions do throw (IO.userError "unexpected scalar exchange")
   let published := checkLinkedMove ps pair true
-  let .ok (.exchanged _ verdict none (.machine family)) := published
+  let .ok (.exchanged _ none verdict@(.machine family)) := published
     | throw (IO.userError "missing unconditional composed exchange")
   unless verdict.strength == .allOutcomes do throw (IO.userError "lost exact scalar proof")
   have _ := family.before World.probe [] 0

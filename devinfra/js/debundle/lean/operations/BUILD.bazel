@@ -6580,7 +6580,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Machine/ExchangePlan.lean"],
     module_system = True,
-    deps = [":operations_machine_schedule"],
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
 )
 
 lean_library(

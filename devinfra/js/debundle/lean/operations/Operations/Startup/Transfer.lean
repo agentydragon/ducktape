@@ -17,16 +17,16 @@ def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRout
   match layout.proof with
   | .ordered saved => .ordered layout.pair saved
   | .certified family => .certified family
-  | .behavioral _ _ plan => plan.machineRoute
+  | .initial same => .initial same
+  | .behavioral plan => plan.machineRoute
 
 /-- Reuse a saved schedule at every fuel in admitted worlds. A script
 only checks a particular bound and cannot supply this certificate. -/
 def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match layout.proof with
-  | .ordered saved => MachineFamily.orderedFor? ps layout.pair saved
-  | .certified family => some ⟨family.sameExports, fun w _ => family.before w⟩
-  | .behavioral _ _ plan => plan.checkedFor? layout.pair
+  | .behavioral plan => plan.checkedFor? layout.pair
+  | _ => layout.machineRoute.checkedFor? ps layout.pair
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
@@ -48,7 +48,7 @@ def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : 
     (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
     (probe : Option (CheckedProbePair p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  if let some ⟨_, .behavioral _ _ (.conditional proof _ _)⟩ := layout then
+  if let some ⟨_, .behavioral (.conditional proof _ _)⟩ := layout then
     return ⟨proof.before w hw d (n+8)⟩
   let result := match layout, probe with
     | none, some pair => MachineRoute.before? ps l r n (some (.linked pair)) (.admitted hw)
@@ -100,17 +100,18 @@ def CheckedSchedule.prepareStartup (layout : CheckedSchedule ps p q)
   | .certified family =>
     ⟨.ok ⟨completed.transfer (family.before w d referenceFuel)⟩,
       fun _ => .ok ⟨family.sameExports, fun w _ => family.before w⟩⟩
-  | .behavioral _ _ plan =>
+  | .initial same =>
+    match MachineFamily.initialFor? ps layout.pair same with
+    | some ⟨family⟩ =>
+      ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
+    | none =>
+      ⟨.error "unresolved entry exports", fun _ => .error "unresolved entry exports"⟩
+  | .behavioral plan =>
     match plan.checkedFor? layout.pair with
     | some ⟨family⟩ =>
       ⟨.ok ⟨completed.transfer (family.before w completed.1 d referenceFuel)⟩, fun _ => .ok ⟨family⟩⟩
     | none =>
-      ⟨(do
-          let l := layout.pair.before.forWorld w d
-          let r := layout.pair.after.forWorld w d
-          let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
-          return ⟨completed.transfer same⟩), fun _ =>
-        .error "cannot publish behavioral layout: machine agreement not certified at every fuel"⟩
+      ⟨.error "exchange has no all-budget family", fun _ => .error "exchange has no all-budget family"⟩
 
 def checkStartupAt (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q) (level : layout.proof.strength = .allOutcomes) :=
@@ -133,10 +134,10 @@ theorem publicationFamily_ordered_iff (completed : StartupCompletes ps p d w ref
 /-- A successful reference transfer cannot upgrade a bounded exchange
 script to a publication proof. The saved evidence must cover all budgets. -/
 theorem publicationFamily_behavioral_iff (completed : StartupCompletes ps p d w referenceFuel)
-    (pair : CheckedProbePair p q) (evidence : BehaviorEvidence ps p q .allOutcomes)
-    (plan : ExchangePlan ps p q)
-    (accepted : (checkStartupAt completed ⟨pair, .behavioral .allOutcomes evidence plan⟩ rfl).isOk = true) :
-    ((CheckedSchedule.prepareStartup ⟨pair, .behavioral .allOutcomes evidence plan⟩ completed rfl).publicationFamily
+    (pair : CheckedProbePair p q)
+    (plan : ExchangePlan ps p q) (exactLevel : plan.strength = .allOutcomes)
+    (accepted : (checkStartupAt completed ⟨pair, .behavioral plan⟩ exactLevel).isOk = true) :
+    ((CheckedSchedule.prepareStartup ⟨pair, .behavioral plan⟩ completed exactLevel).publicationFamily
       accepted).isOk ↔ (plan.checkedFor? pair).isSome := by
   cases h : plan.checkedFor? pair <;>
     simp [CheckedSchedule.prepareStartup, h, Except.isOk, Except.toBool]

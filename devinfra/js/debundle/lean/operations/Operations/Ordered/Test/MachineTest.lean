@@ -172,7 +172,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               if alias then
                 let us := OrderedMachine.active src.linked
                 let vs := OrderedMachine.active staged.target.linked
-                let .behavioral _ _ (.machine _) := next.layout.proof
+                let .behavioral (.machine _) := next.layout.proof
                   | throw (IO.userError "missing all-budget proof after the seed write")
                 let pair := CheckedProbePair.mk probe (← IO.ofExcept next.layout.link)
                 let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)

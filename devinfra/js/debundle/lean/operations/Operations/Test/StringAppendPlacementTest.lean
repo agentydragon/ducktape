@@ -62,7 +62,7 @@ public def main : IO Unit := do
     throw (IO.userError "append placement lost its checked boundary")
   -- This placement already received an unconditional machine plan at the
   -- production decision. Preserve that guarantee when selecting the new producer.
-  let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
+  let .ok (.exchanged _ _ (.machine _)) := checkLinkedMove [] pair true
     | throw (IO.userError "the projected capture lost its original machine plan")
   let some ⟨comparison⟩ := Compose.compare? pair.before.ready work.left work.right
     | throw (IO.userError "expected the checked append placement")
@@ -106,7 +106,7 @@ public def main : IO Unit := do
   unless accepts hoistedPair.before.ready do throw (IO.userError "refused a writable var initializer")
   let _ :: initVarRow :: _ := hw.left | throw (IO.userError "missing var initializer")
   let some varAddr := initVarRow.env.vars.lookup "trace" | throw (IO.userError "missing var binding")
-  let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] hoistedPair true
+  let .ok (.exchanged _ _ (.machine _)) := checkLinkedMove [] hoistedPair true
     | throw (IO.userError "hoisted string seed lost its original machine plan")
   let ready := hoistedPair.before.ready
   let locked := {ready with cells := ready.cells.modify varAddr.region (·.modify varAddr.index fun b => {b with mutable := false})}
@@ -116,7 +116,7 @@ public def main : IO Unit := do
   let op ← IO.ofExcept (checkProbePair (graph [stash, seed, append, helper, twin])
     (split [stash, helper] [seed, append, twin]))
   let checked ← IO.ofExcept (checkLinkedMove [] op true)
-  let .exchanged _ _ _ (.machine _) := checked | throw (IO.userError "lost retained-prefix machine proof")
+  let .exchanged _ _ (.machine _) := checked | throw (IO.userError "lost retained-prefix machine proof")
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
   unless layout.checkedFor?.isSome do throw (IO.userError "lost retained-prefix machine family")
   IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"

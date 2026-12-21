@@ -62,8 +62,9 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
     match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
     | .error why => throw (IO.userError (toString why))
     | .ok final =>
-      let .behavioral .allOutcomes .. := final.layout.proof |
+      let .behavioral plan := final.layout.proof |
         throw (IO.userError "expected an all-outcomes exchange")
+      unless plan.strength == .allOutcomes do throw (IO.userError "exchange had only an observation")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       have _installed := (checked.down.strict start accepted).installed
       let decoded ← IO.ofExcept (decode input final tree)
@@ -330,7 +331,7 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
             Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=
           MachineCheckpoint.transfer (onDisk.before w hw d n)
         pure ()
-      | .certified _ | .behavioral .. => throw (IO.userError "expected an ordered placement")
+      | .initial _ | .certified _ | .behavioral .. => throw (IO.userError "expected an ordered placement")
       let world := (ReferenceRun.select links.before final.promises base).1
       for p in [final.installed, output.val] do
         let .fuel := Machine.runProgram world display 1 p |

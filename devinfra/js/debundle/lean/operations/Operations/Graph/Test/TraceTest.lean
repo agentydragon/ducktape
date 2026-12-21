@@ -143,7 +143,7 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
 private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
-  unless checked matches .exchanged _ _ none _ do throw (IO.userError "expected an exact exchange")
+  unless checked matches .exchanged _ none _ do throw (IO.userError "expected an exact exchange")
   checkedTrace pair checked World.probe [] n
 
 /-- The same two providers can keep executable order, exchange independent

@@ -18,7 +18,7 @@ public def main : IO Unit := do
   let p := program [scope, plain, comma, decl, suffix]
   let q := program [scope, decl, plain, comma, suffix]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict none route ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ none route ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "schedule was not admitted")
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
@@ -29,18 +29,16 @@ public def main : IO Unit := do
   for wrong in [none, some [], some [2], some [1, 2], some [2, 0], some [2, 2], some [2, 1, 0, 0]] do
     if (Compose.compareScript? ready work.left work.right wrong).isSome then
       throw (IO.userError "accepted a missing or stale script")
-  unless verdict.strength == .allOutcomes do throw (IO.userError "missing all-budget result")
+  unless route.strength == .allOutcomes do throw (IO.userError "missing all-budget result")
   let .machine _ := route | throw (IO.userError "missing saved literal family")
-  let proofFor := fun (plan : ExchangePlan [] p q) =>
-    MoveProof.behavioral verdict.strength verdict.evidence plan
-  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script work ⟨Thunk.mk fun _ => plan.get.map .ofList⟩)⟩
-  if scriptOnly.checkedFor?.isSome || scriptOnly.preview?.isSome then
+  let scriptOnly : MachineRoute p q := .script work ⟨Thunk.mk fun _ => plan.get.map .ofList⟩
+  if (scriptOnly.checkedFor? [] pair).isSome then
     throw (IO.userError "script alone supplied preview evidence")
-  let saved : CheckedSchedule [] p q := ⟨pair, proofFor route⟩
+  let saved : CheckedSchedule [] p q := ⟨pair, .behavioral route⟩
   let some preview := saved.preview? | throw (IO.userError "lost the certified preview")
   let some ⟨checked⟩ := preview.family? | throw (IO.userError "lost deployment checkpoints")
-  have _reported : Machine.Suspending.Equivalent verdict.strength (HostPromise.Worlds []) p q :=
-    checked.preview verdict.strength
+  have _reported : Machine.Suspending.Equivalent route.strength (HostPromise.Worlds []) p q :=
+    checked.preview route.strength
   let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]
   let changedPair ← IO.ofExcept (checkProbePair p changedQ)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
@@ -86,7 +84,7 @@ public def main : IO Unit := do
     throw (IO.userError "schedule checker admitted the TDZ declaration")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
-  let .exchanged _ reverseVerdict none (.machine reverse) ← IO.ofExcept (checkLinkedMove [] reversePair true)
+  let .exchanged _ none reverseVerdict@(.machine reverse) ← IO.ofExcept (checkLinkedMove [] reversePair true)
     | throw (IO.userError "missing saved rightward family")
   unless reverseVerdict.strength == .allOutcomes do throw (IO.userError "weak rightward proof")
   have _fullReverse := reverse.run

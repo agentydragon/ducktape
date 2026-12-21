@@ -120,17 +120,17 @@ def CheckContext.normalStartup (context : CheckContext) : Json :=
 does not establish either a normal startup or an all-budget checkpoint. -/
 private def proofEvidence {ps p q} : MoveProof ps p q → String
   | .ordered _ => "ordered-links"
-  | .certified _ | .behavioral _ (.machine _) _ => "checkpoint-family"
-  | .behavioral _ (.initial _) _ => "identity"
-  | .behavioral _ (.observation _) _ => "observation"
+  | .certified _ | .behavioral (.machine _) | .behavioral (.conditional ..) => "checkpoint-family"
+  | .initial _ => "identity"
+  | .behavioral (.observation ..) => "observation"
 
 private def proofRoute {ps p q} : MoveProof ps p q → String
   | .ordered _ => "ordered"
   | .certified _ => "machine"
-  | .behavioral _ _ (.machine _) => "exchange-machine"
-  | .behavioral _ _ (.conditional ..) => "conditional-exchange"
-  | .behavioral _ _ (.script ..) => "exchange-script"
-  | .behavioral _ _ (.initial _) => "initial"
+  | .behavioral (.machine _) => "exchange-machine"
+  | .behavioral (.conditional ..) => "conditional-exchange"
+  | .behavioral (.observation ..) => "exchange-script"
+  | .initial _ => "initial"
 
 /-- AST-only clients need just the reference result. Retain the original
 probe links for the one remaining check at physical publication. -/
