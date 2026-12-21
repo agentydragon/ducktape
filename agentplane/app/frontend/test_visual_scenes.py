@@ -459,6 +459,22 @@ async def test_central_sampler_launch(view: VisualPage, app: AgentplaneFixture) 
 
 
 @DESKTOP_AND_MOBILE
+async def test_provider_retry_status(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
+    await app.central_sampler_on_sandbox(
+        IDLE_THREAD,
+        "ready-sandbox",
+        retry={"failedAttempt": 2, "notBefore": "2026-12-21T01:00:00Z", "reason": "Provider overloaded"},
+    )
+    await app.mount_thread(IDLE_THREAD)
+    label = "Provider attempt 2 failed · retry from 01:00:00 UTC · Provider overloaded"
+    mark = view.page.locator(".agentplane-topbar-title").get_by_role("img", name=label, exact=True)
+    await mark.hover()
+    await expect(view.page.get_by_role("tooltip").filter(has_text=label)).to_be_visible()
+    await view.capture()
+
+
+@DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("sandbox", ["suspended-sandbox", "pending-sandbox"])
 async def test_central_sampler_unavailable_executor(view: VisualPage, app: AgentplaneFixture, sandbox: str) -> None:
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
