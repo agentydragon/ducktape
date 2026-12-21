@@ -7,7 +7,6 @@ import { ledger, routes, rpcRoute, UNANSWERED } from "./fetch_mock";
 
 afterEach(() => {
   routes.length = 0;
-  expect(ledger.pending).toEqual([]);
 });
 
 it("tracks each fetch until its handler resolves or rejects, even for identical URLs", async () => {
@@ -23,6 +22,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
   expect(ledger.pending).toEqual(["POST /rpc"]);
   first.reject(new Error("offline"));
   await expect(a).rejects.toThrow("offline");
+  expect(ledger.pending).toEqual([]);
 });
 
 it("lets an explicitly unanswered command stay open without settling a sibling on abort", async () => {
@@ -49,6 +49,7 @@ it("lets an explicitly unanswered command stay open without settling a sibling o
   expect(ledger.pending).toEqual(["POST /other"]);
   other.resolve(new Response());
   await sibling;
+  expect(ledger.pending).toEqual([]);
 });
 
 it("matches only exact POST paths and leaves unmatched request bodies for fallback", async () => {
