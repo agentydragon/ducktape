@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
@@ -322,7 +324,7 @@ func loadDecisions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 
 func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Execution, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT request_id, id, state, result, error, created_at, started_at, completed_at, reconciled_at
+		SELECT request_id, id, state, result, result_proto, result_field, error, created_at, started_at, completed_at, reconciled_at
 		FROM action_execution WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
 		return nil, err
@@ -333,8 +335,9 @@ func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.U
 		var requestID uuid.UUID
 		var execution Execution
 		var state string
-		var result, failure []byte
-		if err := rows.Scan(&requestID, &execution.ID, &state, &result, &failure, &execution.CreatedAt,
+		var result, failure, encoded []byte
+		var field sql.NullString
+		if err := rows.Scan(&requestID, &execution.ID, &state, &result, &encoded, &field, &failure, &execution.CreatedAt,
 			&execution.StartedAt, &execution.CompletedAt, &execution.ReconciledAt); err != nil {
 			return nil, err
 		}
@@ -343,6 +346,12 @@ func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.U
 			return nil, fmt.Errorf("execution %s has unknown state %q", execution.ID, state)
 		}
 		execution.Result = jsonValue(result)
+		if encoded != nil {
+			execution.Result, err = actionresult.RenderRPCResult(encoded, field.String)
+			if err != nil {
+				return nil, fmt.Errorf("execution %s result: %w", execution.ID, err)
+			}
+		}
 		if execution.Error, err = decodeExecutionError(failure); err != nil {
 			return nil, fmt.Errorf("execution %s: %w", execution.ID, err)
 		}
