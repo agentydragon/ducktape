@@ -264,6 +264,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
     ],
 )

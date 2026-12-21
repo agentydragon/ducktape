@@ -199,6 +199,7 @@ import { type ThreadView, dispatchFromJson } from "../sessions/client";
 import {
   AppService,
   CommandNoticeRevisionSchema,
+  ListModelsResponseSchema,
   ListThreadMetadataResponseSchema,
   WatchThreadMetadataResponseSchema,
 } from "../../app_service_pb";
@@ -1624,39 +1625,41 @@ routes.push(
       },
     },
   })),
-  rpcRoute("app", AppService.method.listModels, () => ({
-    grouping: flags.has("routeGroups")
-      ? {
-          groups: [
-            { id: "sub", displayName: "Subscription", models: ["harness-claude-model", "harness-codex-model"] },
-            { id: "api", displayName: "API", models: ["next-model"] },
-          ],
-        }
-      : undefined,
-    models: [
-      {
-        model: "harness-claude-model",
-        displayName: "Harness Claude Model",
-        reasoningEfforts: TEST_REASONING_EFFORTS,
-      },
-      { model: "next-model", displayName: "Next Model", reasoningEfforts: TEST_REASONING_EFFORTS },
-      {
-        model: "harness-codex-model",
-        displayName: "Harness Codex Model",
-        reasoningEfforts: TEST_REASONING_EFFORTS,
-      },
-    ],
-    harnesses: [
-      {
-        harness: "HARNESS_CLAUDE",
-        models: flags.has("claudePaused") ? [] : ["harness-claude-model", "next-model"],
-      },
-      { harness: "HARNESS_CODEX", models: ["harness-codex-model"] },
-      ...(flags.has("centralSamplerEnabled")
-        ? [{ harness: "HARNESS_CENTRAL_SAMPLER", models: ["harness-codex-model"] }]
-        : []),
-    ],
-  })),
+  rpcRoute("app", AppService.method.listModels, () =>
+    create(ListModelsResponseSchema, {
+      grouping: flags.has("routeGroups")
+        ? {
+            groups: [
+              { id: "sub", displayName: "Subscription", models: ["harness-claude-model", "harness-codex-model"] },
+              { id: "api", displayName: "API", models: ["next-model"] },
+            ],
+          }
+        : undefined,
+      models: [
+        {
+          model: "harness-claude-model",
+          displayName: "Harness Claude Model",
+          reasoningEfforts: TEST_REASONING_EFFORTS,
+        },
+        { model: "next-model", displayName: "Next Model", reasoningEfforts: TEST_REASONING_EFFORTS },
+        {
+          model: "harness-codex-model",
+          displayName: "Harness Codex Model",
+          reasoningEfforts: TEST_REASONING_EFFORTS,
+        },
+      ],
+      harnesses: [
+        {
+          harness: Harness.CLAUDE,
+          models: flags.has("claudePaused") ? [] : ["harness-claude-model", "next-model"],
+        },
+        { harness: Harness.CODEX, models: ["harness-codex-model"] },
+        ...(flags.has("centralSamplerEnabled")
+          ? [{ harness: Harness.CENTRAL_SAMPLER, models: ["harness-codex-model"] }]
+          : []),
+      ],
+    })
+  ),
   rpcRoute("app", AppService.method.getJournalStats, () => ({
     sampler: {
       measuredAt: ago(60000),

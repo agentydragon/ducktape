@@ -1,5 +1,6 @@
 /** Electric Shape, event stream and watch responses for the app harness. */
 
+import { Code, ConnectError } from "@connectrpc/connect";
 import { ELECTRIC_SCHEMAS } from "../sessions/testing/electric_entity";
 import { RpcStream } from "./connect_fetch";
 
@@ -151,7 +152,7 @@ function streamBody<T>(
       dropping = false;
       setTimeout(() => {
         dispose();
-        controller.error(new TypeError("the harness dropped this stream"));
+        controller.error(new ConnectError("the harness dropped this stream", Code.Unavailable));
       }, 0);
     },
     cancel() {
