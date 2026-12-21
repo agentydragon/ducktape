@@ -38,6 +38,14 @@ Acknowledgement may already have advanced and entries newer than the coverage sn
    payload SHA and current repository/PR state. A mergeability event reports an observed transition;
    confirm the current PR head and state before acting. Record what remains pending or failed.
 
+## Thread edits and inbox cursors
+
+For a `threads` event, read the current Thread using its Thread ID. A message may have been
+edited again since the event. Use `after_change` with the last **Thread change** you read to
+catch revisions. For example, if inbox entry 7 points to Thread change 22, handle the current
+request and acknowledge through **7** (assuming all earlier entries were handled). Passing 22
+to inbox ack could silently acknowledge unrelated entries.
+
 ## Acknowledge only handled entries
 
 Run `agentplane notifications inbox ack SESSION_ID --through CURSOR` after handling the contiguous prefix.
