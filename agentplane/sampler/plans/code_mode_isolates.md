@@ -14,14 +14,14 @@ cell should be able to load the ID. Neither operation should need the old V8 iso
 ties saved values and live cells to one replica. In the [staging investigation](../debug/code_mode_host_loss/README.md),
 ownership changes accounted for all 260 observed losses; the host never crashed.
 
-Start with a sampler sidecar. Keep the Session lease, PostgreSQL writes, tool authorization
-and dispatch in the sampler. Give the sidecar a local socket and disposable worker processes.
+Run supervisors in a separate Deployment so sampler upgrades can leave live cells running.
+Keep the Session lease, PostgreSQL writes, tool authorization and dispatch in the sampler.
 Workers receive cell inputs and call back through the sampler for tools and notifications.
 They need no database credentials. Actions remains one destination for calls: cells can also
 drive the executor, and a runaway cell should not interrupt unrelated Action submissions.
 
-The sidecar rolls with its Pod. Its own CPU and memory limits separate the worker budget from
-the sampler's. It still shares the Pod network, and exhausting that budget can kill multiple
+An alternative is a sampler sidecar. It rolls with its Pod and shares the Pod network.
+In either layout, exhausting a supervisor's memory budget can kill multiple
 cells. Cap concurrent cells, V8 heap, external buffers, saved values and unread output. Use a
 watchdog outside the isolate to terminate stuck execution. Yield time only bounds how long
 the caller waits. The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
@@ -64,6 +64,30 @@ blocking bridge for existing synchronous callers. Version the API if we adopt pr
 otherwise old code could mistake a promise for a loaded value or dispatch a tool before an
 unawaited write commits. Measure per-call latency before adding a cache.
 
+## Sampler to supervisor protocol
+
+The sampler opens one bidirectional [Run stream](../../code_mode/v1/supervisor.proto) per
+cell over authenticated gRPC. Record the placement before sending `Start`. Deduplicate starts
+by Session, cell and supervisor incarnation. Reject conflicting starts and retain a tombstone
+for retired IDs through the retry window. A catalog cache miss must reject the start before
+execution so the sampler can supply the full catalog. A disconnected stream leaves JS running;
+only explicit `Cancel` asks the supervisor to stop it. Model-facing `wait` stays in the sampler.
+
+After handoff, `Attach` must find the original cell. Verify the sampler's lease authority
+before replacing the old stream. Reject a stale owner or a different supervisor incarnation.
+Replay events after the sampler's committed cursor. While detached, bound the buffer and
+apply backpressure. Release the cell once the sampler acknowledges `Finished`.
+
+An `Ack` advances the durable cursor. A [Reply](../../code_mode/v1/calls.proto) settles a
+particular JS request. For example:
+
+1. Event 12 carries call 3, `store("build", 42)`. The sampler commits the value, result for
+   call 3 and cursor 12 together, then dies before replying.
+2. The new owner sends `Attach(committed_through=12)`. The supervisor returns
+   `Attached(pending_call_ids=[3])`. Event 12 needs no replay.
+3. The sampler returns the recorded `Committed` reply for call 3. Repeating the write could
+   overwrite a newer value from another cell.
+
 ## What crosses a handoff
 
 - **Before tool dispatch**, record the tool intent separately from saved values. A saved build request
@@ -79,13 +103,15 @@ unawaited write commits. Measure per-call latency before adding a cache.
 
 ## Drain and recovery
 
-Use the [existing shutdown budget](../SPEC.md) (40 seconds of drain by default). Stop starting
-cells locally, renew ownership and continue serving waits and callbacks for existing cells.
-Include background cells even after their turn ends, a change from today's immediate release.
-Keep the sidecar alive through sampler cleanup. At the deadline, cancel remaining cells and
-record interruptions before releasing ownership. If the worker or Pod dies first, the next
-owner settles unfinished cells from durable evidence and rejects late writes from the old owner.
-Recovery never needs a serialized JS stack, promise or timer.
+When just the sampler drains, commit pending events and release ownership. The new owner
+reattaches to live cells, including background cells whose turn has ended. A sampler rollout
+does not require those cells to finish.
+
+When the supervisor drains, allow a bounded grace period for cells to finish. For a sidecar,
+use the [existing sampler shutdown budget](../SPEC.md) (40 seconds of drain by default) and
+keep the sidecar alive through sampler cleanup. At the deadline, cancel remaining cells and
+report interruptions. If the worker dies first, the sampler settles unfinished cells from
+durable evidence and rejects late writes from the old generation.
 
 ## Draining a separate Deployment
 
