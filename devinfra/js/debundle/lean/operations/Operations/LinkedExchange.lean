@@ -70,8 +70,8 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
       exact pair w d n mid ran⟩
   | .decl _ _ (.call ..), _
   | _, .decl _ _ (.call ..) => KeptCrossing.step? ready pre a b
-  -- A discarded binding read belongs to the seed-pivot check. Keep
-  -- its original crossing for the diagnostic and the saved budget proof.
+  -- Discarded reads require the value and budget from the prefix
+  -- scan. A residual read has no such evidence.
   | .expr (.var _), _ | _, .expr (.var _) => none
   | _, _ =>
     MachineLiveBindings.linkedStep? ready pre a b <|>

@@ -7,8 +7,8 @@ for (const entry of ["entry.mjs", "several.mjs"]) {
     const { verdict, importOutput } = runSpec("record_read_window", {
       entry,
       ecmascript: true,
-      preview: { level: "up-to-stop" },
     });
+    assert.equal(verdict.agreement, "all-budget-checkpoints");
     assert.deepEqual(verdict.modules.sort(), [entry, "main/values.mjs"].sort());
     assert.deepEqual((await importOutput()).marker, { tag: 1 });
   });

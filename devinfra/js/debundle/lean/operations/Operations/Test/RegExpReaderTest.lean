@@ -3,6 +3,7 @@ module
 import Operations.Graph
 import Operations.Machine.RegExpReader
 import Operations.Startup.Transfer
+import Operations.Machine.Compose
 import Operations.Machine.RegExp
 import Operations.Machine.Exchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -32,7 +33,7 @@ public def main : IO Unit := do
     throw (IO.userError "unexpected reader exchange")
   let s := original.link.ready
   let ps := moved.promises
-  unless (MachineRegExp.compare? ps s work.left work.right).isSome do
+  unless (Compose.compareFor? (worlds := HostPromise.Worlds ps) ps (fun _ hw => hw) s work.left work.right).isSome do
     throw (IO.userError "lost the conditional machine placement")
   let w := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨hw⟩ ← IO.ofExcept (HostPromise.admitObservations

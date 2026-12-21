@@ -1,5 +1,6 @@
 module
 
+import Operations.Machine.Compose
 import Operations.Machine.RegExp
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
@@ -56,7 +57,7 @@ public def main : IO Unit := do
     let vs := us.reverse
     let script := ExchangeScript.scriptFor (us ++ [tail]) (vs ++ [tail])
     unless script == some [0] do throw (IO.userError "suffix changed the adjacent swap script")
-    unless (MachineRegExp.compare? ps s (us ++ [tail]) (vs ++ [tail])).isSome do
+    unless (Compose.compareFor? (worlds := HostPromise.Worlds ps) ps (fun _ hw => hw) s (us ++ [tail]) (vs ++ [tail])).isSome do
       throw (IO.userError "lost the unchanged suffix")
     let some ⟨swap⟩ := MachineRegExp.directSwap? ps s us vs (Thunk.mk fun _ => script)
       | throw (IO.userError "lost the direct RegExp exchange")

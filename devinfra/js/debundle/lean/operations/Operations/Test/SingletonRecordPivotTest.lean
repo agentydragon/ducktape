@@ -40,17 +40,17 @@ public def main : IO Unit := do
     | throw (IO.userError "lost composed record proof")
   have _ := runs World.probe trivial [] 0
   let stale := some [0]
+  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do throw (IO.userError "bare pair lost its proof")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
-      (MachineRoute.before? [] pair.before pair.after 0 none).isSome then
+      (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (.supplied none)))).isSome then
     throw (IO.userError "accepted an absent or stale singleton record script")
   let early := (1,Stmt.expr (.var "box"))
   let bad ← IO.ofExcept (checkProbePair (program [init,early,obj]) (program [init,obj,early]))
   if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized box")
-  -- Two literal fields are outside this checked family even though both are numeric.
+  -- Two fields use the same composition as one.
   let longer := (2,Stmt.decl .const "box" (.obj [.init (.str "tag") (.num 1), .init (.str "extra") (.num 2)]))
   let other ← IO.ofExcept (checkProbePair (program [init,read,longer]) (program [init,longer,read]))
-  let w := MachineFamily.prepare other (OrderedMachine.scheduleRows other)
-  if (SeedReadPivot.check? w steps (Thunk.mk fun _ => IncomingRegions.prepare? other.before.ready)).isSome then
-    throw (IO.userError "saved singleton evidence accepted an unrelated record shape")
+  let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] other true)
+    | throw (IO.userError "missing proof for two fields")
   checkBox p World.probe []
   checkBox q World.probe []

@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { movedLeaf, certifyMove, refuseMove, refuseStagedSchedule, stageMove } from "./check_move.mjs";
+import {
+  movedLeaf,
+  certifyMove,
+  previewAfterRefusal,
+  refuseMove,
+  refuseStagedSchedule,
+  stageMove,
+} from "./check_move.mjs";
 
 async function checkCapture(source, index) {
   const { entry, operation, out } = stageMove(source, [index], movedLeaf);
@@ -71,7 +78,9 @@ test("a literal RegExp construction cannot invoke a stored reader", async () => 
     assert.equal(item.source, "tag");
     assert.equal(aux.source, "x");
   }
-  refuseMove(source, [2], movedLeaf);
+  // With no host promise a private write can cross a stopped lookup,
+  // but the constructor cannot supply a normal startup certificate.
+  previewAfterRefusal([entry, operation, out + "-probe"], { level: "up-to-stop", stop: "RegExp" });
 });
 
 test("evaluating a constructor argument can read the previous value", async () => {
@@ -112,7 +121,8 @@ test("a closed factory can cross independent initializers without invoking a sto
       assert.equal(aux.source, "x");
     }
   }
-  refuseMove(factory + reader + invoke + marker, [3], movedLeaf);
+  const { entry, operation, out } = stageMove(factory + reader + invoke + marker, [3], movedLeaf);
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "RegExp" });
 });
 
 test("factory arguments, side effects and changes to the callee can observe an early write", async () => {

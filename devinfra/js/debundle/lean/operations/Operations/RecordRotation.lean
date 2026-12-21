@@ -288,12 +288,19 @@ private def methodRead? (ps : List HostPromise) (s : State World.probe) (u : Lin
       exact Machine.Evaluates.intrinsic (HostPromise.intrinsics_worlds hw _ member) direct⟩
   | _ => none
 
+private def receiver? (s : State World.probe) (a : Option Addr) (env : Env) (root : Name) :
+    Option Addr := do
+  if let some addr := a then return addr
+  let cell ← env.vars.lookup root
+  let some ⟨some (.obj addr), _⟩ := s.cellAt cell | none
+  return addr
+
 def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (u : LinkedUnit) (env : Env) :
     (e : Expr) → Option (DependentRead ps s u env e)
   | .hasProp (.str (.text key)) (.var root) => do
-    membership? ps s (← a) u env root key
+    membership? ps s (← receiver? s a env root) u env root key
   | .cond (.hasProp (.str (.text key)) (.var root)) yes no => do
-    let test ← membership? ps s (← a) u env root key
+    let test ← membership? ps s (← receiver? s a env root) u env root key
     let ⟨.bool chosen,eq⟩ := (⟨test.value,rfl⟩ : {v // test.value = v}) | none
     let ⟨v,hit⟩ ← (if chosen then yes else no).literalValue?.attach
     return ⟨v,test.cost+1+2,
@@ -301,12 +308,7 @@ def dependentRead? (ps : List HostPromise) (s : State World.probe) (a : Option A
       fun w hw d n f t ran id => Reads.conditional (test.after w hw d n f t ran id)
         (by rw [eq]; rfl) (Reads.literal hit)⟩
   | .get (.var root) (.str (.text key)) => do
-    let addr ← match a with
-      | some a => some a
-      | none => do
-        let cell ← env.vars.lookup root
-        let some ⟨some (.obj a),_⟩ := s.cellAt cell | none
-        pure a
+    let addr ← receiver? s a env root
     let some f := ReachedRecord.field? s addr env root key |
       return (← missing? ps s addr u env root key).1
     guard f.value.primitive?.isSome

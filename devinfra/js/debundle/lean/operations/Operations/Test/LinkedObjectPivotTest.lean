@@ -1,11 +1,10 @@
 module
 
-import Operations.LinkedExchange
 import NativeJs.Input
 import Operations.Graph
 import Operations.Deployment.Startup
 import Operations.Exchange.Transfer
-import Operations.LinkedPivotPlacement
+import Operations.Machine.Compose
 import Operations.PivotObservation
 import Operations.Schedule
 
@@ -67,10 +66,11 @@ private def sequence : IO Unit := do
   for n in [0,4] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
       throw (IO.userError "missing the bounded two-read object transfer")
-  if (MachineRoute.before? [] pair.before pair.after 4 none).isSome ||
+  unless (MachineRoute.before? [] pair.before pair.after 4 none).isSome do throw (IO.userError "bare pair lost its proof")
+  if (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (.supplied none)))).isSome ||
       (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (some [2])))).isSome then
     throw (IO.userError "bounded route accepted a missing or stale script")
-  let compare := LinkedPivotPlacement.compare? pair.before.ready work.left work.right
+  let compare := Compose.compareScript? pair.before.ready work.left work.right
   if (compare (some [2])).isSome || (compare (some [1,2])).isSome || (compare (some [2,2])).isSome then
     throw (IO.userError "accepted a stale or malformed two-read insertion")
   let [seed, r1, (id, .expr (.var x), reader), pivot] := work.left
@@ -80,7 +80,7 @@ private def sequence : IO Unit := do
   let r3 : LinkedUnit := (4, r1.stmt, r1.env)
   let left := [seed, r1, interior, r3, pivot]
   let right := [seed, pivot, r1, interior, r3]
-  if (LinkedPivotPlacement.compare? pair.before.ready left right (some [3,2,1])).isSome then
+  if (Compose.compareScript? pair.before.ready left right (some [3,2,1])).isSome then
     throw (IO.userError "accepted an interior read captured by the moved declaration")
   let .throw (.error .reference _) _ := Machine.runUnits 12 left pair.before.ready
     | throw (IO.userError "expected the interior read to throw in the source")
@@ -111,7 +111,7 @@ public def main : IO Unit := do
   let [first, peer, (id, .decl .const name _, env)] := work.left
     | throw (IO.userError "unexpected linked object fixture")
   let cyclic : LinkedUnit := (id, .decl .const name (.obj [.init (.str "tag") (.var name)]), env)
-  if (LinkedPivotPlacement.compare? pair.before.ready [first, peer, cyclic]
+  if (Compose.compareScript? pair.before.ready [first, peer, cyclic]
         [first, cyclic, peer] steps).isSome then
     throw (IO.userError "certified an object initializer that reads its own TDZ cell")
   for fuel in [0,3,4,8,11,12] do

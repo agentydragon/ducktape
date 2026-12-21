@@ -794,7 +794,7 @@ When no such exchange applies, an allocation-only declaration can still
 serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
-([machine allocation budgets](Operations/LinkedPivotPlacement.lean)): its
+([machine allocation budgets](Operations/Machine/Compose.lean)): its
 initializer is made of primitives, binding reads, functions, regular
 expressions, literal arithmetic, local unary operators, arrays, object
 literals with string keys and classes whose static fields read no binding,
@@ -1955,7 +1955,7 @@ A subclass or enum IIFE can run ahead of several independent declarations
 when the checker proves the reverse move of each declaration. Each check
 uses the prefix left by the preceding exchange. Enum assignments can still
 invoke inherited setters or throw. An initializer that reads one of the
-crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](Operations/LinkedPivotPlacement.lean)
+crossed declarations can observe its TDZ and fails the reverse check. [Completion proof](Operations/Machine/Compose.lean)
 and [adjacent exchange tests](adjacent_exchange_test.mjs).
 
 An ordinary string enum such as `var Kind = (r => (r.first = "one", r.second = "two", r))(Kind || {})`

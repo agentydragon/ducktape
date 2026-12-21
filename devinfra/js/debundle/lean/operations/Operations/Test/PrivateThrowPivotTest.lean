@@ -1,7 +1,6 @@
 module
 
 import Operations.Schedule
-import Operations.PrivateThrow
 import Operations.PreviewReceipt
 import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
@@ -41,7 +40,7 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script _ steps) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
-  let .observation _ := result.result.evidence | throw (IO.userError "missing saved throw observation")
+  let .observation _ := result.evidence | throw (IO.userError "missing saved throw observation")
   let steps := steps.materialize
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
@@ -52,10 +51,6 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   have _preview : Equivalent .upToStop (HostPromise.Worlds []) p q := by
     rw [← level]
     exact proof.agreement
-  let some ⟨cert⟩ := PrivateThrow.entry? pair steps | throw (IO.userError "missing private throw certificate")
-  have _observations : Equivalent .upToStop (HostPromise.Worlds []) p q := cert.equivalent []
-  if (PrivateThrow.entry? pair none).isSome || (PrivateThrow.entry? pair (some [1])).isSome then
-    throw (IO.userError "accepted an absent or stale swap script")
   let some inventory := refusal.get.exchangeInventory.get | throw (IO.userError "lost exchange diagnostics")
   unless inventory.checked == 1 && inventory.refusals == #[(0,1)] do
     throw (IO.userError "changed refused exchange identities")
@@ -101,25 +96,23 @@ private def queued : IO Unit := do
   let start := {s with cells := #[#[], #[], #[⟨none,false⟩]], heap := s.heap.set! 2 #[closure]}
   let stop : LinkedUnit := (0, .throw (.num 17), env)
   let init : LinkedUnit := (1, .decl .const "hidden" (.bool true), env)
-  let reported := {start with microtaskErrors := #[.obj hidden]}
-  if (PrivateThrow.rows? reported [stop, init] [init, stop]).isSome then
-    throw (IO.userError "a reported callback error exposed the private closure")
-  for (callback, safe) in [(globalObject, true), (hidden, false)] do
-    let jobs := #[Job.microtask (.obj callback)]
-    let start := {start with jobs}
-    match PrivateThrow.rows? start [stop, init] [init, stop] with
-    | some ⟨rows⟩ =>
-      have _reached := rows.machineFrom 0
-      unless safe do throw (IO.userError "certified a queued observer of the changed cell")
-    | none => if safe then throw (IO.userError "refused unrelated queued work")
+  for (jobs,errors,safe) in [(#[Job.microtask (.obj globalObject)], #[], true),
+      (#[Job.microtask (.obj hidden)], #[], false), (#[], #[Val.obj hidden], false)] do
+    let start := {start with jobs, microtaskErrors := errors}
     match Machine.runUnits 4 [stop, init] start, Machine.runUnits 4 [init, stop] start with
     | .throw v left, .throw u right =>
       unless v == .num 17 && u == v && left.jobs == jobs && right.jobs == jobs &&
           left.cellAt hidden != right.cellAt hidden do
         throw (IO.userError "expected a synchronous throw with its queued job and private difference")
       let allowed := fun (n : HeapNode) => n.addr.region == globalObject.region
-      unless (VisibleFrame.check allowed [] [v] left right).isOk == safe do
-        throw (IO.userError "incorrect frame for reached queued roots")
+      match VisibleFrame.check allowed [] [v] left right with
+      | .ok ⟨frame⟩ =>
+        unless safe do throw (IO.userError "certified an observer of the changed cell")
+        have seen : HostRotation.ExitFrame v left right :=
+          ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
+        have _same : HostRotation.SameAt (.throw v left) (.throw v right) :=
+          HostRotation.Stopped.compare (value := some v) (s := left) (t := right) rfl rfl seen
+      | .error why => if safe then throw (IO.userError why)
       if !safe && (VisibleFrame.check (fun n => n != .cell hidden) [] [v] left right).isOk then
         throw (IO.userError "ignored the queued closure's edge to the changed cell")
     | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
@@ -140,7 +133,7 @@ private def arrayBoundary : IO Unit := do
   unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
   let script := steps.materialize
   unless script == some [0] do throw (IO.userError "expected a single array exchange")
-  let .observation _ := choice.result.evidence | throw (IO.userError "missing array observation")
+  let .observation _ := choice.evidence | throw (IO.userError "missing array observation")
   let some proof := (CheckedSchedule.mk pair checked.proof).preview? |
     throw (IO.userError "missing sufficient-budget comparison")
   if proof.family?.isSome then throw (IO.userError "unequal budgets supplied deployment checkpoints")
@@ -156,7 +149,26 @@ private def arrayBoundary : IO Unit := do
     let .throw (.bool true) _ := Machine.runProgram World.probe [] 128 prog |
       throw (IO.userError "expected both sufficient-budget throws")
 
+/-- A terminal action may occur after a prefix and cross several rows.
+The unreachable part must still be the submitted permutation. -/
+private def terminalWindow : IO Unit := do
+  let mk := fun rows => Program.mk "entry" [⟨"entry", [], rows, []⟩]
+  let seed := (0, Stmt.decl .const "seed" (.num 7))
+  let a := (2, Stmt.decl .const "a" (.bool true))
+  let b := (3, Stmt.decl .const "b" (.arr [.null]))
+  let tail := (4, Stmt.expr (.str "unreachable"))
+  for endStmt in [Stmt.throw (.num 17), .expr (.prim (.unresolvedImport none "pkg") [])] do
+    let stop := (1, endStmt)
+    let src := mk [seed, stop, a, b, tail]
+    let pair ← IO.ofExcept (checkProbePair src (mk [seed, a, b, stop, tail]))
+    let .exchanged _ ⟨.upToStop, _, .observation _⟩ (some _) _ ← IO.ofExcept (checkLinkedMove [] pair true)
+      | throw (IO.userError "missing terminal preview")
+    let stale ← IO.ofExcept (checkProbePair src (mk [seed, a, b, stop, (4, .expr (.num 42))]))
+    if (checkLinkedMove [] stale true).isOk then
+      throw (IO.userError "accepted a change after an abrupt exit")
+
 public def main : IO Unit := do
+  terminalWindow
   primitive (.str "interrupted") (.str "interrupted")
   primitive (.num 17) (.num 17) (alias := true)
   queued
@@ -166,8 +178,6 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
-  if (PrivateThrow.entry? pair (some [0])).isSome then
-    throw (IO.userError "accepted a throw rooted in the moved declaration")
   if (checkLinkedMove [] pair true).isOk then
     throw (IO.userError "accepted a throw that reads the moved declaration")
   for n in [:4] do

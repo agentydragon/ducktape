@@ -107,7 +107,7 @@ private def checkPlacement : IO Unit := do
   let source := program [idle, text, flag, empty, missing, number, ending]
   let target := program [number, idle, text, flag, empty, missing, ending]
   let pair ← IO.ofExcept (checkProbePair source target)
-  let checked ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  let checked ← IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8] do
     have _same := small checked World.probe [] fuel
     match beforeJobs World.probe [] fuel target with
@@ -116,7 +116,7 @@ private def checkPlacement : IO Unit := do
     | _ => throw (IO.userError "unexpected scalar placement result")
   let changed := program [number, idle, text, flag, empty, missing, (6, .throw (.str "changed"))]
   let bad ← IO.ofExcept (checkProbePair source changed)
-  if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
+  if (MachineFamily.require bad).isOk then
     throw (IO.userError "accepted a changed suffix")
   -- A changed suffix rules out the static route. The shared throw still
   -- settles the full schedules before any displaced row can run.
@@ -134,9 +134,9 @@ private def checkPlacement : IO Unit := do
   let publish := fun body name => Program.mk "main" [⟨"main", [], body, [("result", name)]⟩]
   let original := publish [a, b] "a"
   let swapped ← IO.ofExcept (checkProbePair original (publish [b, a] "a"))
-  discard <| IO.ofExcept (checkPair (prepare swapped (OrderedMachine.scheduleRows swapped)) [])
+  discard <| IO.ofExcept (MachineFamily.require swapped)
   let redirected ← IO.ofExcept (checkProbePair original (publish [b, a] "b"))
-  let .error "changed public cells" := checkPair (prepare redirected (OrderedMachine.scheduleRows redirected)) []
+  let .error _ := MachineFamily.require redirected
     | throw (IO.userError "missed a redirected public cell")
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
@@ -146,9 +146,15 @@ private def checkPlacement : IO Unit := do
   -- An explicit cut after the shared table misses the exchange.
   let .error "expected an exchange" := MachineFamily.schedule dense 1 rows
     | throw (IO.userError "accepted a cut before the displaced units")
-  if (checkPair work []).isOk then
+  if (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted a spread without native iteration")
-  discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
+  let .exchanged _ _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
+    | throw (IO.userError "missing exact spread proof")
+  let transfer := fun steps => MachineRoute.before? [.nativeArrayIteration] dense.before dense.after 0
+    (some (.script work (.supplied steps)))
+  unless (transfer (some [1])).isSome do throw (IO.userError "missed a checked spread transfer")
+  for stale in [none, some [], some [0], some [1,0,0]] do
+    if (transfer stale).isSome then throw (IO.userError "spread bypassed supplied positions")
 
 /-- Changing the unused declaration prevents a proof from the full
 schedule. Only the active rows can justify the reversed writes. -/
@@ -170,11 +176,6 @@ private def checkReversal : IO Unit := do
   unless (before (.script work (some steps))).isSome do throw (IO.userError "refused the saved reversal")
   for bad in [none, some [], some steps.tail] do
     if (before (.script work bad)).isSome then throw (IO.userError "replaced an invalid saved script")
-  let some ⟨ready⟩ := work.initial | throw (IO.userError "changed initial state")
-  let reached := fun plan => reachedFrom work.pair work.rows ready pair.before pair.after 0
-    (Thunk.mk fun _ => plan) .empty
-  unless (reached (some steps)).isSome && (reached none).isNone do
-    throw (IO.userError "active-row fallback ignored its script")
 
 private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
@@ -185,7 +186,7 @@ private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let target := program [seed, marker, alias]
   let family ← IO.ofExcept (MachineFamily.check source target)
   let pair ← IO.ofExcept (checkProbePair source target)
-  discard <| IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  discard <| IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8, 12] do
     have _same := small family World.probe [] fuel
 
@@ -216,7 +217,7 @@ private def checkDiscardedRead : IO Unit := do
   let source := program [init, read, marker]
   let target := program [init, marker, read]
   let pair ← IO.ofExcept (checkProbePair source target)
-  let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  let family ← IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4] do
     have _same := small family World.probe [] fuel
     match beforeJobs World.probe [] fuel target with
@@ -227,7 +228,7 @@ private def checkDiscardedRead : IO Unit := do
   let work := prepare tdz (OrderedMachine.scheduleRows tdz)
   if (MachineRoute.before? [] tdz.before tdz.after 0 (some (.linked tdz))).isSome ||
       (MachineRoute.before? [] tdz.before tdz.after 0 (some (.script work (some [0])))).isSome ||
-      (checkPair work []).isOk then
+      (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted the read before initialization")
 
 /-- A marker may cross a name assignment; a consumer may not see
@@ -243,7 +244,7 @@ private def checkAssignment : IO Unit := do
     let source := program [init, seed, write, marker]
     let target := program [init, seed, marker, write]
     let pair ← IO.ofExcept (checkProbePair source target)
-    let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+    let family ← IO.ofExcept (MachineFamily.require pair)
     let [row, _, _, _] := unitsOf pair.after.linked | throw (IO.userError "missing assignment rows")
     let some dest := row.env.vars.lookup "x" | throw (IO.userError "missing assignment destination")
     for fuel in [:9] do
@@ -256,18 +257,43 @@ private def checkAssignment : IO Unit := do
       | _ => throw (IO.userError "unexpected assignment outcome")
     let stale ← IO.ofExcept (checkProbePair (program [init, seed, write, consumer])
       (program [init, seed, consumer, write]))
-    if (checkPair (prepare stale (OrderedMachine.scheduleRows stale)) []).isOk then
+    if (MachineFamily.require stale).isOk then
       throw (IO.userError "moved an assignment past its consumer")
     let frozen := (0, Stmt.decl .const "x" (.num 0))
     let invalid ← IO.ofExcept (checkProbePair (program [frozen, seed, write, marker])
       (program [frozen, seed, marker, write]))
-    if (checkPair (prepare invalid (OrderedMachine.scheduleRows invalid)) []).isOk then
+    if (MachineFamily.require invalid).isOk then
       throw (IO.userError "accepted a write to a constant")
     let early ← IO.ofExcept (checkProbePair source (program [write, seed, init, marker]))
-    if (checkPair (prepare early (OrderedMachine.scheduleRows early)) []).isOk then
+    if (MachineFamily.require early).isOk then
       throw (IO.userError "accepted a write before initialization")
 
+/-- Both shortest words for reversal are valid. Script provenance
+cannot excuse an unrelated swap or a redundant round trip. -/
+private def checkPlanBoundary : IO Unit := do
+  let prog := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let a := (0, Stmt.decl .var "a" (.num 7))
+  let b := (1, Stmt.decl .const "b" (.var "a"))
+  let t := (2, Stmt.throw (.bool true))
+  let c := (3, Stmt.decl .const "c" (.num 1))
+  let d := (4, Stmt.decl .const "d" (.num 2))
+  let x := (5, Stmt.decl .const "x" (.num 3))
+  let rev ← IO.ofExcept (checkProbePair (prog [c,d,x]) (prog [x,d,c]))
+  let work := prepare rev (OrderedMachine.scheduleRows rev)
+  for (steps,valid) in [(some [0,1,0],true), (some [1,0,1],true), (none,false), (some [],false),
+      (some [0,0,1],false), (some [0,1,2],false), (some [1,0,1,0,0],false)] do
+    for plan in [SuspendExchange.PrefixPlan.supplied steps, .generated (Thunk.mk fun _ => steps)] do
+      unless (MachineRoute.before? [] rev.before rev.after 0 (some (.script work plan))).isSome == valid do
+        throw (IO.userError s!"wrong script verdict for {repr steps}")
+  let both ← IO.ofExcept (checkProbePair (prog [a,b,t,c,d]) (prog [b,a,t,d,c]))
+  let .exchanged _ _ (some refusal) _ ← IO.ofExcept (checkLinkedMove [] both true)
+    | throw (IO.userError "expected an observable throw with an exact refusal")
+  let some inv := refusal.get.exchangeInventory.get | throw (IO.userError "missing refusal inventory")
+  unless inv.checked == 1 && inv.refusals == #[(0,1)] && inv.untested == #[(3,4)] do
+    throw (IO.userError "counted an exchange after the failed prefix")
+
 public def main (args : List String) : IO Unit := do
+  checkPlanBoundary
   checkPlacement
   checkReversal
   checkVarSeed .const

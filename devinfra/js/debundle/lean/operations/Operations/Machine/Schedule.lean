@@ -37,32 +37,6 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
   ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
     Machine.runUnits (n+8) vs (linkState w d ready)
 
-/-- One leftward insertion on the submitted rows. The source split and
-target captures are shared by the literal and linked-read proofs. -/
-structure Insertion (us vs : List LinkedUnit) where
-  pre : List LinkedUnit
-  rows : List LinkedUnit
-  pivot : LinkedUnit
-  tail : List LinkedUnit
-  split : us = pre ++ (rows ++ pivot :: tail)
-  ordered : MachineExchange.Ordered (pre ++ pivot :: (rows ++ tail)) vs
-
-def insertion? (us vs : List LinkedUnit) (script : Option (List Nat)) :
-    Option (Insertion us vs) := do
-  let some (i :: steps) := script | none
-  let start ← steps.foldlM (fun prev next => do
-    guard (prev == next+1)
-    return next) i
-  let ⟨before, last, pivot, tail, cut⟩ ← ExchangeScript.position? us i
-  let pre := before.take start
-  let rows := before.drop start ++ [last]
-  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: (rows ++ tail)) vs).toOption
-  return ⟨pre, rows, pivot, tail, by
-    rw [cut]
-    change before ++ last :: pivot :: tail = before.take start ++ ((before.drop start ++ [last]) ++ pivot :: tail)
-    rw [List.append_assoc, ← List.append_assoc, List.take_append_drop]
-    rfl, ordered⟩
-
 /-- Extra units do not move the cut, but still rule out identical order. -/
 structure Alignment where
   count : Nat
@@ -167,8 +141,7 @@ structure Prepared (p q : Program) where
   initial : Option (PLift (pair.before.ready = pair.after.ready))
   suffix : Thunk (Except String (PLift (Schedule pair count)))
   sameOrder : Bool
-  -- Several joint rules can miss before the machine tries the same rows.
-  -- The pivot filter may need just the source prefix.
+  -- Share the two slices between the comparison and its diagnostics.
   leftSlice : Thunk {us // us = rows.before.units.take count}
   rightSlice : Thunk {vs // vs = rows.after.units.take count}
 
@@ -325,46 +298,8 @@ def checkedLift (work : Prepared p q) (saved : Option (PLift (Boundary work.pair
         rw [← work.left_active, ← work.right_active]
         exact runs w hw d)⟩⟩
 
-/-- Try several prefix rules on the same slices and checked boundary. -/
-def checkWithFor {α : Type} (work : Prepared p q)
-    (verify : ∀ us vs : List LinkedUnit,
-      (∀ worlds, PrefixRuns worlds work.pair.before.ready us vs → CheckedFor worlds p q) →
-        Except String α)
-    (saved : Option (PLift (Boundary work.pair)) := none) :
-    Except String α := do
-  let ⟨proof⟩ ← checkedLift work saved
-  verify work.left work.right proof.lift
-
 def CheckedFor.unconditional (checked : CheckedFor (fun _ => True) p q) : Checked p q :=
   ⟨checked.sameExports, fun w => checked.before w trivial⟩
-
-def checkWith (work : Prepared p q)
-    (verify : ∀ us vs : List LinkedUnit, Except String (PLift (∀ w d n,
-      Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
-      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready))))
-    (saved : Option (PLift (Boundary work.pair)) := none) :
-    Except String (Checked p q) := do
-  checkWithFor work (saved := saved) fun us vs lift => do
-    let ⟨runs⟩ ← verify us vs
-    return (lift (fun _ => True) (fun w _ => runs w)).unconditional
-
-/-- Only spreads need native iteration. The prefix check itself
-validates each lexical read and allocation in the reached state. -/
-def comparePrefix (work : Prepared p q) (ps : List HostPromise) (us vs : List LinkedUnit) :
-    Except String (PLift (∀ w d n,
-      Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
-      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready))) := do
-  let rows := work.rows
-  let nativeSpread := ps.contains .nativeArrayIteration &&
-    MachineDenseSpread.closedSpread rows.before.units && MachineDenseSpread.closedSpread rows.after.units
-  let some ⟨same⟩ := MachinePrefix.compare? work.pair.before.ready us vs nativeSpread
-    | throw "incompatible machine prefix budgets"
-  return ⟨fun w d n => same w d (n+2)⟩
-
-def checkPair (work : Prepared p q) (ps : List HostPromise)
-    (saved : Option (PLift (Boundary work.pair)) := none) :
-    Except String (Checked p q) :=
-  checkWith work (comparePrefix work ps) saved
 
 end EsmSplit.Approaches.Operations.MachineFamily
 

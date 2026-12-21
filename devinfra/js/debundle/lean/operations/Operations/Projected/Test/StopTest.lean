@@ -13,7 +13,7 @@ private def program (moved : Bool) (publicName : Name := "tag") : Program :=
 
 public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program false) (program true))
-  let .exchanged _ (.ordinary verdict) (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
   let .observation _ := verdict.evidence | throw (IO.userError "missing saved stop observation")
   let .script _ steps := plan | throw (IO.userError "expected unproved script")
@@ -50,7 +50,7 @@ public def main : IO Unit := do
     let other ← IO.ofExcept (checkProbePair p q)
     let .isTrue _ := (inferInstance : Decidable (exportsMatchFrom other.before other.after = true))
       | throw (IO.userError "normal control changed the exported cell")
-    if (stoppedPreview? other []).isSome then
+    if (checkLinkedMove [] other true).isOk then
       throw (IO.userError "accepted a normally completing side as an unresolved import stop")
   let changed ← IO.ofExcept (checkProbePair (program false) (program true "other"))
   if exportsMatchFrom changed.before changed.after || (checkLinkedMove [] changed true).isOk then

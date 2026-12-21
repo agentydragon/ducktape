@@ -1,5 +1,6 @@
 module
 
+import Operations.Machine.Compose
 import Operations.Machine.RegExp
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
@@ -26,7 +27,7 @@ public def main : IO Unit := do
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) ps)
   let .ok () reached := Machine.runUnits 27 [box] s | throw (IO.userError "reader failed")
   for start in [s, reached] do
-    unless (MachineRegExp.compare? ps start (us ++ [tail]) (vs ++ [tail])).isSome do
+    unless (Compose.compareFor? (worlds := HostPromise.Worlds ps) ps (fun _ hw => hw) start (us ++ [tail]) (vs ++ [tail])).isSome do
       throw (IO.userError "factory exchange changed the suffix run")
     let some ⟨swap⟩ := MachineRegExp.factorySwap? ps start us vs plan
       | throw (IO.userError "lost factory exchange")
@@ -56,7 +57,7 @@ public def main : IO Unit := do
     {call.env with vars := ("aux", fresh) :: call.env.vars.filter (·.1 != "aux")})
   let before := [redirected,lit]
   let after := [lit,redirected]
-  unless (MachineRegExp.compare? ps s before after).isSome do
+  unless (Compose.compareFor? (worlds := HostPromise.Worlds ps) ps (fun _ hw => hw) s before after).isSome do
     throw (IO.userError "expected matching machine budgets for the aliased parameter")
   if (MachineRegExp.factorySwap? ps s before after plan).isSome then
     throw (IO.userError "used the parameter allocation to initialize the destination")

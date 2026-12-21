@@ -2,7 +2,6 @@ module
 
 public import Operations.CheckpointSelection
 public import Operations.Machine.Schedule
-public import Operations.SuspendedPrefix
 
 @[expose] public section
 
@@ -16,12 +15,6 @@ namespace EsmSplit.Approaches.Operations.MachineFamily
 open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {p q : Program} {w : World} {d : Display} {fuel : Nat}
-
-def check (p q : Program) : Except String (Checked p q) := do
-  let pair ← checkProbePair p q
-  checkWith (prepare pair (scheduleRows pair)) fun us vs => do
-    let ⟨runs⟩ ← SuspendExchange.budgetPrefix pair.before.ready 0 us vs
-    return ⟨fun w d k => runs w d k (.inr rfl)⟩
 
 /-- A throw returns the synchronous state, even when a later host
 checkpoint drains jobs. Normal startup includes that drain. -/

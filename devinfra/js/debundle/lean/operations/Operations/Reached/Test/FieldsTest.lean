@@ -160,7 +160,7 @@ private def series : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","early.mjs",[1,2,3,4,5,6,7,8,9,10],.exact []⟩
-  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
   let call :: rows := OrderedMachine.active pair.before | throw (IO.userError "missing report")
   for i in [:rows.length] do
@@ -177,7 +177,7 @@ private def insertion (source : String) (ids : List Nat) (ps : List HostPromise 
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
-  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
   let .behavioral .upToStop (.observation _) (.script ..) := next.layout.proof
     | throw (IO.userError s!"expected a saved machine observation for {source}")
 
@@ -190,8 +190,8 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   let moves : List MoveOperation := [⟨"entry.mjs","worker.mjs",ids,.declared imports⟩]
   let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
   let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
-  let incoming := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
-  if (HostRotation.batch? work [] incoming).isSome != expected then
+  let cuts := Compose.scanPair [] work.pair.before.ready work.left work.right false
+  if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
 private def memberAcrossArray : IO Unit := do
@@ -230,6 +230,10 @@ public def main : IO Unit := do
   let publish := "var saved = make; console.log(read() === make);"
   batch (alias ++ "report(1); " ++ publish) [2,4] true
   batch (alias ++ "report(read()); " ++ publish) [2,4] false
+  let earlier := "var publicValue = 1; function read() { return tree; } "
+  let tree := "var tree = [{ values: [1, 2] }]; console.log(read());"
+  batch (earlier ++ "report(publicValue); " ++ tree) [0,3] true
+  batch (earlier ++ "report(read()); " ++ tree) [0,3] false
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false

@@ -1,10 +1,13 @@
 module
 
 public import Operations.Host.Rotation
+public import Operations.Projected.Stop
 public import Operations.Machine.ArgumentFrame
 public import Operations.Machine.ArrayArgument
 public import Operations.Machine.BaseClass
 public import Operations.Machine.Collection
+public import Operations.Machine.Compose
+public import Operations.WeakMapMachine
 public import Operations.Machine.Derived
 public import Operations.Machine.Division
 public import Operations.Machine.EnumDeclaration
@@ -29,25 +32,6 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
 open CoreJS.Machine.Suspending OrderedMachine MachineFamily
 
 variable {w : World} {p q : Program} {a b : Res w Unit}
-
-/-- Compare every visible exit, retaining the complete state when a
-continuation can run. This makes no demand on exhausted budgets. -/
-structure SameAt (a b : Res w Unit) : Prop where
-  normal : ∀ t, a = .ok () t ↔ b = .ok () t
-  visible : ∀ exit obs, Observes a exit obs ↔ Observes b exit obs
-
-theorem SameAt.refl (a : Res w Unit) : SameAt a a :=
-  ⟨fun _ => Iff.rfl,fun _ _ => Iff.rfl⟩
-
-theorem SameAt.bind (h : SameAt a b) (k : Unit → M w Unit) : SameAt (a.bindM k) (b.bindM k) := by
-  cases a with
-  | ok _ t =>
-    rw [(h.normal t).mp rfl]
-    exact .refl _
-  | _ =>
-    cases b with
-    | ok _ t => cases (h.normal t).mpr rfl
-    | _ => exact h
 
 /-- Every actual ending occurs again above the cut. Only there do we
 compare the two executions, including any effects of the FIFO drain. -/
@@ -768,12 +752,9 @@ private def across? (work : Prepared p q) (ps : List HostPromise) (peers : List 
     exact ⟨⟨fun eq => ok.1 (eq ▸ inside),inside⟩,
       peerFrame away (List.all_eq_true.mp ok.2.2.2 u mem) n w⟩⟩
 
-private def block? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit) :=
-  rotate? ps peers (across? work ps peers)
-
 /-- All rotation laws cover active rows. Restore the common suffix and
 transfer the budget to the installed programs at this single boundary. -/
-private def finish? (work : Prepared p q) (ps : List HostPromise)
+def finish? (work : Prepared p q) (ps : List HostPromise)
     (proof : Option (Rotation ps work.pair.before.ready work.left work.right)) :
     Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   let ⟨ticks,⟨runs⟩⟩ ← proof
@@ -784,54 +765,6 @@ private def finish? (work : Prepared p q) (ps : List HostPromise)
     apply scheduleSame sched
     rw [← work.left_active, ← work.right_active]
     exact runs w hw d n (by omega)⟩
-
-/-- Validate the proposed decomposition against both submitted schedules
-before evaluating its law. Row IDs alone do not determine linked scopes. -/
-private def onRows? {ps s} (xs ys left right : List LinkedUnit)
-    (check : Unit → Option (Rotation ps s left right)) : Option (Rotation ps s xs ys) := do
-  let ⟨before⟩ ← (MachineExchange.checkOrdered left xs).toOption
-  let ⟨after⟩ ← (MachineExchange.checkOrdered right ys).toOption
-  let ⟨ticks,⟨runs⟩⟩ ← check ()
-  return ⟨ticks,⟨by
-    intro w hw d n enough
-    rw [← before.runs w n, ← after.runs w n]
-    exact runs w hw d n enough⟩⟩
-
-/-- The local declaration may be advanced or delayed. Keep the original
-link pair, write filter and suffix in either direction. The flag is true
-when checking the submitted order, false for the reverse proof. -/
-private def eitherWay? (work : Prepared p q) (ps : List HostPromise)
-    (check : Bool → ∀ xs ys, Option (Rotation ps work.pair.before.ready xs ys)) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let proof : Option (Rotation ps work.pair.before.ready work.left work.right) := do
-    if let some h := check true work.left work.right then return h
-    let ⟨ticks,⟨back⟩⟩ ← check false work.right work.left
-    return ⟨ticks,⟨fun w hw d n enough => (back w hw d n enough).symm⟩⟩
-  finish? work ps proof
-
-/-- An early reader closes over one of the moved bindings. Run that
-reader first in both orders and isolate the remaining peers from it. -/
-private def retained? (work : Prepared p q) (ps : List HostPromise) (rows : List LinkedUnit) :
-    (peers : List LinkedUnit) → Option (Rotation ps work.pair.before.ready (peers ++ rows) (rows ++ peers))
-  | [] => none
-  | a :: tail => do
-    guard (!tail.isEmpty)
-    let ⟨one,⟨front⟩⟩ ← block? work ps rows work.pair.before.ready [a]
-    let setup ← MachinePrefix.prefixBudget? work.pair.before.ready [a]
-    let ⟨two,⟨move⟩⟩ ← block? work ps tail setup.next rows
-    return ⟨max one (max setup.threshold two),⟨by
-      intro w hw d n enough
-      have back := (front w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) tail)
-      change SameAt
-        ((Machine.runUnits (n+2) (rows ++ [a]) >>= fun _ => Machine.runUnits (n+2) tail) _)
-        ((Machine.runUnits (n+2) ([a] ++ rows) >>= fun _ => Machine.runUnits (n+2) tail) _) at back
-      rw [← MachineExchange.append,← MachineExchange.append,List.append_assoc,List.append_assoc [a]] at back
-      apply SameAt.trans _ back.symm
-      change SameAt (Machine.runUnits (n+2) ([a] ++ (tail ++ rows)) _) _
-      rw [MachineExchange.append _ [a],MachineExchange.append _ [a]]
-      have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-      simp only [M.bind_apply, start]
-      exact move w hw d n (by omega)⟩⟩
 
 open MachinePrivateReset in
 private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
@@ -847,11 +780,11 @@ private def reader? (call : LinkedUnit) : (u : LinkedUnit) →
 open MachinePrivateReset in
 /-- The shared prefix supplies computed keys. The call can only reach
 its own region and roots, and the table reads neither. -/
-private def computed? (work : Prepared p q) (ps : List HostPromise) (pre : List LinkedUnit)
+private def computed? (ready : State World.probe) (ps : List HostPromise) (pre : List LinkedUnit)
     (call row : LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready (pre ++ [call,row]) (pre ++ [row,call])) := do
+    Option (Rotation ps ready (pre ++ [call,row]) (pre ++ [row,call])) := do
   guard (row.stmt matches .decl _ _ (.obj _))
-  let setup ← MachinePrefix.prefixBudget? work.pair.before.ready pre
+  let setup ← MachinePrefix.prefixBudget? ready pre
   let h ← MachineObject.check? setup.next row
   let ⟨loc⟩ ← reader? call row
   let .isTrue ok := (inferInstance : Decidable (call.id+1 ≠ row.id+1 ∧ setup.next.region = 0 ∧
@@ -872,181 +805,236 @@ private def computed? (work : Prepared p q) (ps : List HostPromise) (pre : List 
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨⟨ok.1,Or.inr rfl⟩,privateFrameWith away ok.2.2.2.1 ok.2.2.2.2 n⟩⟩⟩
 
-/-- First move the whole series across the call. Then commute the
-intervening private declarations back past the reader and the call. -/
-private def spaced? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun _ xs ys => do
-  let call :: _ := xs | none
-  let moved := ys.takeWhile (·.id != call.id)
-  let some reader := moved.getLast? | none
-  guard (reader.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _))
-  let suppliers := moved.dropLast
-  let gap := ys.drop (moved.length+1)
-  guard (!gap.isEmpty)
-  onRows? xs ys (call :: (suppliers ++ gap ++ [reader])) (suppliers ++ ([reader,call] ++ gap)) fun _ => do
-    let ⟨ticks,⟨runs⟩⟩ ← series? ps call work.pair.before.ready (suppliers ++ gap ++ [reader])
-    let setup ← MachinePrefix.prefixBudget? work.pair.before.ready suppliers
-    let ⟨more,⟨back⟩⟩ ← block? work ps [reader,call] setup.next gap
-    return ⟨max ticks (max setup.threshold more),⟨by
-      intro w hw d n enough
-      apply (runs w hw d n (by omega)).trans
-      simp only [List.append_assoc, List.singleton_append]
-      conv => lhs; rw [MachineExchange.append]
-      conv => rhs; rw [MachineExchange.append]
-      have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-      simp only [M.bind_apply, start]
-      exact (back w hw d n (by omega)).symm⟩⟩
-
 /-- Evaluate a short declaration sequence above its threshold. A
 nested literal needs a replay budget but has no crossed peer here. -/
-structure Completed (s : State World.probe) (us : List LinkedUnit) where
+structure Completed (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) where
   threshold : Nat
   next : State World.probe
-  run : ∀ w d n, threshold ≤ n+2 →
+  run : ∀ w, HostPromise.Worlds ps w → ∀ d n, threshold ≤ n+2 →
     Machine.runUnits (n+2) us (linkState w d s) = .ok () (linkState w d next)
 
-def complete? (s : State World.probe) : (us : List LinkedUnit) → Option (Completed s us)
-  | [] => some ⟨0,s,fun _ _ _ _ => rfl⟩
-  | u :: us => do
-    if let some b := MachinePrefix.ordinary? false s u then
-      let tail ← complete? b.next us
-      return ⟨max b.threshold tail.threshold,tail.next,by
-        intro w d n enough
-        have run := (b.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-        change step (n+2) u _ = _ at run
-        rw [cons, M.bind_apply, run]
-        exact tail.run w d n (by omega)⟩
-    let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u <|>
-      MachineDerived.plan? (u.id+1) s u
-    let tail ← complete? b.next us
-    return ⟨max b.ticks tail.threshold,tail.next,by
-      intro w d n enough
-      obtain ⟨_,_,start,replay⟩ := b.proof w
-      have run := (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) (by omega)).symm.trans (start d)
-      change step (n+2) u _ = _ at run
-      rw [cons,M.bind_apply,run]
-      exact tail.run w d n (by omega)⟩
+private structure CompletionStep (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) where
+  threshold : Nat
+  next : State World.probe
+  run : ∀ w, HostPromise.Worlds ps w → ∀ d n, threshold ≤ n+2 →
+    step (n+2) u (linkState w d s) = .ok .normal (linkState w d next)
 
-private def reordered? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (Rotation ps s us vs) := do
-  let left ← complete? s us
-  let right ← complete? s vs
-  let ⟨same⟩ ← StateMatch.probe left.next right.next
-  return ⟨max left.threshold right.threshold,⟨by
-    intro w _ d n enough
-    rw [left.run w d n (by omega),right.run w d n (by omega),same]
-    exact .refl _⟩⟩
-
-private def pull? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit)
-    (call : LinkedUnit) (middle tail : List LinkedUnit) :
-    Option (Rotation ps s (pre ++ ((call :: middle) ++ tail)) ((pre ++ middle) ++ (call :: tail))) := do
-  let setup ← complete? s pre
-  let ⟨cost,⟨cross⟩⟩ ← series? ps call setup.next middle
-  return ⟨max setup.threshold cost,⟨by
+/-- A sufficient bound admits every exact row, plus laws that only
+certify completion above the supplied bound. -/
+private def completionStep? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option (CompletionStep ps s u) := do
+  let native := ps.contains .nativeArrayIteration && (nativeArrayIteration? s).isSome
+  if let some ⟨_, b⟩ := Compose.step? native ps s u then
+    return ⟨b.threshold, b.next, fun w hw d n enough =>
+      (b.run (n+2) w (fun _ => hw) d).trans (ite_eq_right (by omega))⟩
+  if let some ⟨mid, ⟨first⟩⟩ := WeakMapMachine.row? ps s u then
+    return ⟨24, mid, fun w hw d n enough => first w hw d (n+2) enough⟩
+  let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u <|>
+    MachineDerived.plan? (u.id+1) s u
+  return ⟨b.ticks, b.next, by
     intro w hw d n enough
-    rw [List.append_assoc pre middle,MachineExchange.append _ pre,MachineExchange.append _ pre]
-    have run := setup.run w d n (by omega)
-    simp only [M.bind_apply,run]
-    have step := (cross w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) tail)
-    rw [MachineExchange.append _ (call :: middle)]
-    rw [show middle ++ call :: tail = (middle ++ [call]) ++ tail by simp,
-      MachineExchange.append _ (middle ++ [call])]
-    exact step⟩⟩
+    obtain ⟨_,_,start,replay⟩ := b.proof w
+    exact (replay _ ⟨fun _ _ => ⟨rfl,rfl⟩⟩ (by simp) (n+2) enough).symm.trans (start d)⟩
 
-/-- Normalize both orders around the first report. A derived class can
-only be pulled forward if the parent's prototype remains an own data
-property. Compare the remaining read across both reports together. -/
-private def between? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := eitherWay? work ps fun _ xs ys => do
-  let some row := xs.getLast? | none
-  guard (row.stmt matches .decl _ _ (.arr _))
-  let front := xs.takeWhile fun u => !(u.stmt matches .expr _)
-  let other := ys.take (front.length+1)
-  let call :: rest := xs.drop front.length | none
-  let middle := rest.takeWhile fun u => u.stmt matches .decl _ _ (.derived ..)
-  guard (!middle.isEmpty)
-  let last :: [_] := rest.drop middle.length | none
-  let calls := [call,last]
-  onRows? xs ys (front ++ ((call :: middle) ++ [last,row])) (other ++ ((call :: middle) ++ [last])) fun _ => do
-    let s := work.pair.before.ready
-    let ⟨a,⟨first⟩⟩ ← pull? ps s front call middle [last,row]
-    let ⟨b,⟨second⟩⟩ ← pull? ps s other call middle [last]
-    let early ← complete? s (front ++ middle)
-    let late ← complete? s (other ++ middle)
-    let plan ← MachineNestedArray.planOn? (fun g => peerRegion calls g ≠ true) early.next row
-    let moved ← planWindow? ps early.next calls row plan (by simp) (by simp)
-    let ⟨same⟩ ← StateMatch.probe moved.next late.next
-    return ⟨max (max a b) (max early.threshold (max late.threshold moved.ticks)),⟨by
-      intro w hw d n enough
-      apply (first w hw d n (by omega)).trans
-      refine SameAt.trans ?_ (second w hw d n (by omega)).symm
-      rw [MachineExchange.append _ (front ++ middle),MachineExchange.append _ (other ++ middle)]
-      have one := early.run w d n (by omega)
-      have two := late.run w d n (by omega)
-      have step := moved.rows w hw d n (by omega)
-      have run := moved.run w d n (by omega)
-      rw [cons _ row,M.bind_apply,run,same] at step
-      simp only [M.bind_apply,one,two]
-      exact step⟩⟩
+private def completionLaws (ps : List HostPromise) : Compose.Laws (CompletionStep ps) (Completed ps) where
+  check := completionStep? ps
+  next := fun b => b.next
+  empty := fun s => ⟨0,s,fun _ _ _ _ _ => rfl⟩
+  prepend := fun head tail => ⟨max head.threshold tail.threshold,tail.next,by
+    intro w hw d n enough
+    rw [cons, M.bind_apply, head.run w hw d n (by omega)]
+    exact tail.run w hw d n (by omega)⟩
 
-/-- Run a retained declaration before the call. Once the reader has
-crossed the call, delay this declaration past the reader. -/
-private def retainedPath? (work : Prepared p q) (ps : List HostPromise) (pre : List LinkedUnit) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let keep :: call :: rows := work.left.drop pre.length | none
-  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _)))
-  finish? work ps <| onRows? work.left work.right ((pre ++ [keep]) ++ (call :: rows))
-      (pre ++ ((rows ++ [keep]) ++ [call])) fun _ => do
-    let start ← MachinePrefix.prefixBudget? work.pair.before.ready pre
-    let full ← complete? work.pair.before.ready (pre ++ [keep])
-    let ⟨first,⟨across⟩⟩ ← series? ps call full.next rows
-    let ⟨second,⟨back⟩⟩ ← block? work ps rows start.next [keep] <|>
-      reordered? ps start.next (rows ++ [keep]) ([keep] ++ rows)
-    return ⟨max (max start.threshold full.threshold) (max first second),⟨by
-      intro w hw d n enough
-      have one : SameAt
-          (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (call :: rows)) (linkState w d work.pair.before.ready))
-          (Machine.runUnits (n+2) ((pre ++ [keep]) ++ (rows ++ [call])) (linkState w d work.pair.before.ready)) := by
-        rw [MachineExchange.append _ (pre ++ [keep]), MachineExchange.append _ (pre ++ [keep])]
-        have run := full.run w d n (by omega)
-        simp only [M.bind_apply, run]
-        exact across w hw d n (by omega)
-      apply one.trans
-      rw [List.append_assoc pre [keep], MachineExchange.append _ pre, MachineExchange.append _ pre]
-      have run := (start.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-      simp only [M.bind_apply, run]
-      rw [← List.append_assoc [keep],MachineExchange.append _ ([keep] ++ rows),MachineExchange.append _ (rows ++ [keep])]
-      exact (back w hw d n (by omega)).symm.bind _⟩⟩
+def complete? (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) :
+    Option (Completed ps s us) := do
+  let f := (completionLaws ps).scan s us
+  if h : f.rest = [] then
+    have same : f.done = us := by simpa only [h, List.append_nil] using f.split.symm
+    return cast (congrArg (Completed ps s) same) f.budget
+  else none
 
-/-- Initialize the common prefix once. A path literal may then cross a
-call alone or with its private suppliers. Recheck the call at each store. -/
-def pathLiteral? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  if let some h := between? work ps then return h
-  if let some h := spaced? work ps then return h
-  let pre := work.left.take (MachineExchange.commonPrefixLength work.left work.right)
-  if let some hit := retainedPath? work ps pre then return hit
-  let call :: rows := work.left.drop pre.length | none
-  guard (rows.any (fun row => row.stmt matches .decl _ _ (.arr _) | .decl _ _ (.obj _)
-    | .decl _ _ (.assign (.member (.obj [.proto .null]) _) _) | .decl .var _ (.call (.func _) [_])))
-  finish? work ps <| onRows? work.left work.right (pre ++ (call :: rows))
-      (pre ++ (rows ++ [call])) fun _ => do
-    let setup ← MachinePrefix.prefixBudget? work.pair.before.ready pre
-    let ⟨cost,⟨runs⟩⟩ ← series? ps call setup.next rows
-    return ⟨max setup.threshold cost,⟨by
-      intro w hw d n enough
-      rw [MachineExchange.append, MachineExchange.append]
-      have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-      simp only [M.bind_apply, start]
-      exact runs w hw d n (by omega)⟩⟩
+/-- Keep the pivot and any closures that can reach it out of the
+peer envelope. The candidate list is checked against the actual store. -/
+def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
+  decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
+
+def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
+  decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
+    MachineScope.supported u.stmt
+
+open CoreJS.Machine in
+private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 ∉ hidden)
+    (ok : respects hidden b u) (n : Nat) (w : World) :
+    let A := fun node => outsideMask hidden b node = true
+    let G := fun g => g ∉ hidden
+    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
+      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
+  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
+  let A := fun node => outsideMask hidden b node = true
+  let G := fun g => g ∉ hidden
+  have away : Away (b.id+1) (fun _ => False) A := by
+    refine ⟨?_,fun _ _ h => h⟩
+    intro node allowed
+    simp only [A,outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+    exact allowed.2
+  have frames := machineFrames (W := w) (G := G) (n+2) away
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
+    (by intro i; simp [A,outsideMask,HeapNode.addr,nonroot])
+  let e := u.env.capture u.stmt.free
+  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
+  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
+    fun _ safe => safe.flow_frame
+  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
+  unfold e at frame
+  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
+  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
+
+theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
+    (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
+    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
+    (init : step (n+2) first s = .ok .normal t)
+    (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
+    (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
+    SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
+  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_ (accessOk_sound closed)
+    roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
+  refine ⟨?_,fun _ _ impossible => impossible⟩
+  intro node allowed
+  simp only [outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
+  exact allowed.2
+
+/-- Hide every region whose contents can reach the destination, checking
+the transitive closure against the current store and every delayed action.
+This also covers closures held through an arbitrary chain of aliases. -/
+private def privateStep? (work : Prepared p q) (ps : List HostPromise)
+    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit) :
+    Option (Across ps s pending row) := do
+  let init ← declaration? work ps s row
+  let hidden ← observerClosure? s (row.id+1)
+  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk s [] (outsideMask hidden row) ∧
+    pending.all (respects hidden row) ∧ s.region = 0)) | none
+  return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
+    intro w hw d n enough
+    exact maskedWindow (hidden := hidden) ok.1 pending (init.localStep w hw _)
+      (init.step w hw d _ enough) ok.2.1 ok.2.2.1 (by constructor <;> simp [linkState]) ok.2.2.2⟩
+
+/-- A delayed action stays in the residual word. A later action can
+advance only if it commutes with the entire word at the reached state. -/
+private def commute? (work : Prepared p q) (ps : List HostPromise)
+    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit) :
+    Option (Across ps s pending row) := do
+  let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
+    | [call] => do
+      if let some move := acrossCall? ps call s row then return move
+      let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
+      let h ← methodWrite? kept s call row
+      return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
+        fun w hw d n enough => h.step w (admit w hw) d n enough,
+        fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
+    | _ => none
+  if let some a := single pending then return a
+  if let some a := across? work ps pending s row then return a
+  if let some a := privateStep? work ps s pending row then return a
+  -- The protected heap consists of the destination, inputs used
+  -- by the expression and their observers. Unrelated completed rows
+  -- remain visible to opaque actions. The frame checks the entire
+  -- store, including any edges the proposed mask failed to include.
+  let .decl .. := row.stmt | none
+  let inputs := (row.env.capture row.stmt.free).nodes.map (·.addr.region)
+  let roots := ((row.id+1) :: inputs).eraseDups
+  let incoming ← IncomingRegions.prepare? s
+  let mask := roots.foldl (init := ({} : Std.HashSet Nat)) fun regions r =>
+    regions.union (incomingRegionClosure incoming.incoming r)
+  let keep := fun g => g ∈ mask
+  let plan ← MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row <|>
+    MachinePathArray.planOn? false keep s row
+  let h ← planWindow? ps s pending row plan (by simp) (by simp)
+  return ⟨h.ticks, h.next, fun w _ => h.run w, by
+    intro w hw d n enough
+    have move := h.rows w hw d n enough
+    rw [cons _ row, M.bind_apply, h.run w d n enough] at move
+    exact move⟩
+
+private structure Residual (ps : List HostPromise) (s : State World.probe) (xs : List LinkedUnit) where
+  ticks : Nat
+  next : State World.probe
+  pending : List LinkedUnit
+  run : ∀ w, HostPromise.Worlds ps w → ∀ d n, ticks ≤ n+2 →
+    SameAt (Machine.runUnits (n+2) xs (linkState w d s))
+      (Machine.runUnits (n+2) pending (linkState w d next))
+
+/-- A sufficient-bound cursor carries earlier opaque effects verbatim.
+Only a proof against every one of them can advance the current row. -/
+private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise) :
+    Compose.Driver (State World.probe × List LinkedUnit) (fun c xs => Residual ps c.1 (c.2 ++ xs)) where
+  stop := fun c xs => ⟨0,c.1,c.2 ++ xs,fun _ _ _ _ _ => .refl _⟩
+  step := fun (s,pending) row => do
+    if pending.isEmpty && (terminal? [row]).isSome then none
+    let step? : Option (Across ps s pending row) := do
+      guard (!held.contains row.id)
+      if empty : pending = [] then
+        let b ← completionStep? ps s row
+        return ⟨b.threshold,b.next,b.run,by
+          intro w hw d n enough
+          rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
+          exact .refl _⟩
+      commute? work ps s pending row
+    match step? with
+    | none => return ⟨(s,pending ++ [row]),fun xs tail => by
+        simpa only [List.append_assoc,List.singleton_append] using tail⟩
+    | some h =>
+      return ⟨(h.next,pending),fun xs tail =>
+        ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
+          intro w hw d n enough
+          have one := (h.move w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) xs)
+          change SameAt
+            ((Machine.runUnits (n+2) (pending ++ [row]) >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d s))
+            ((Machine.runUnits (n+2) pending >>= fun _ => Machine.runUnits (n+2) xs) (linkState w d h.next)) at one
+          rw [← MachineExchange.append, ← MachineExchange.append, List.append_assoc, List.singleton_append] at one
+          exact one.trans (tail.run w hw d n (by omega))⟩⟩
+
+/-- Weaken a completed exact budget without executing its rows again.
+Only the pending word can acquire further sufficient-bound evidence. -/
+private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List HostPromise)
+    {s xs} (cut : Compose.Front (Compose.Budget ps) s xs) : Residual ps s xs :=
+  let start := cut.budget.2
+  let tail : Residual ps start.next cut.rest := (observationLaws held work ps).scan (start.next,[]) cut.rest
+  ⟨max start.threshold tail.ticks,tail.next,tail.pending,by
+    intro w hw d n enough
+    conv => lhs; rw [cut.split, MachineExchange.append, M.bind_apply,
+      start.run (n+2) w (fun _ => hw) d, ite_eq_right (by omega)]
+    exact tail.run w hw d n (by omega)⟩
+
+/-- One join for the two scans. The continuation must agree at the
+shared state; an actual terminal pair instead compares visible exits. -/
+def reordered? (work : Prepared p q) (ps : List HostPromise)
+    (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right)
+    (frame : ∀ s xs ys, Option (Rotation ps s xs ys)) :
+    Option (Rotation ps work.pair.before.ready work.left work.right) := do
+  let (l,r) ← Compose.align (fun held => continueAt held work ps cuts.left)
+    (fun held => continueAt held work ps cuts.right) (·.pending) (·.pending)
+    (fun xs => (terminal? xs).isSome) {} (work.left.length+1)
+  let close : Option ((bound : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n+2 →
+      SameAt (Machine.runUnits (n+2) l.pending (linkState w d l.next))
+        (Machine.runUnits (n+2) r.pending (linkState w d r.next)))) := do
+    if let some ⟨exit⟩ := compareTerminal? l.next r.next l.pending r.pending then
+      return ⟨4, ⟨fun w _ d n => exit w d (n+2)⟩⟩
+    let ⟨same⟩ ← StateMatch.probe l.next r.next
+    let ⟨cost,⟨proof⟩⟩ ← frame l.next l.pending r.pending
+    return ⟨cost,⟨by rw [← same]; exact proof⟩⟩
+  let ⟨bound,⟨same⟩⟩ ← close
+  return ⟨max bound (max l.ticks r.ticks),⟨by
+    intro w hw d n enough
+    exact (l.run w hw d n (by omega)).trans
+      ((same w hw d n (by omega)).trans (r.run w hw d n (by omega)).symm)⟩⟩
 
 open MachinePrivateReset MachineEnumDeclaration in
 /-- An enum can cross several calls. Track the uninitialized var and
 the absence of each inherited descriptor separately on every return. -/
-private def enumWindow? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
+private def enumWindow? (ready : State World.probe) (ps : List HostPromise) (peers : List LinkedUnit)
     (site : OrdinaryEnum.Site) :
-    Option (Rotation ps work.pair.before.ready (peers ++ [site.unit]) (site.unit :: peers)) := do
-  let ready := work.pair.before.ready
+    Option (Rotation ps ready (peers ++ [site.unit]) (site.unit :: peers)) := do
   let ⟨rows⟩ ← site.rows? ready
   let ⟨roots⟩ ← site.roots? ready
   let .isTrue ok := (inferInstance : Decidable (accessOk ready [] (outsideRegion (site.id+1)) ∧
@@ -1105,83 +1093,10 @@ private def enumWindow? (work : Prepared p q) (ps : List HostPromise) (peers : L
     simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
     exact ⟨safe.1.1,trivial⟩⟩⟩
 
-/-- Keep the pivot and any closures that can reach it out of the
-peer envelope. The candidate list is checked against the actual store. -/
-def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
-  decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
-
-def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
-  decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
-    MachineScope.supported u.stmt
-
-open CoreJS.Machine in
-private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 ∉ hidden)
-    (ok : respects hidden b u) (n : Nat) (w : World) :
-    let A := fun node => outsideMask hidden b node = true
-    let G := fun g => g ∉ hidden
-    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
-  let A := fun node => outsideMask hidden b node = true
-  let G := fun g => g ∉ hidden
-  have away : Away (b.id+1) (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro node allowed
-    simp only [A,outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
-    exact allowed.2
-  have frames := machineFrames (W := w) (G := G) (n+2) away
-    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
-    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
-    (by intro i; simp [A,outsideMask,HeapNode.addr,nonroot])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
-  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
-
-theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
-    (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
-    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
-    (init : step (n+2) first s = .ok .normal t)
-    (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
-    (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
-    SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
-  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_ (accessOk_sound closed)
-    roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
-  refine ⟨?_,fun _ _ impossible => impossible⟩
-  intro node allowed
-  simp only [outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
-  exact allowed.2
-
-private def isolated? (work : Prepared p q) (ps : List HostPromise) (pre peers : List LinkedUnit)
-    (first : LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready (pre ++ (peers ++ [first])) (pre ++ first :: peers)) := do
-  let ready := work.pair.before.ready
-  let h ← declaration? work ps ready first
-  let hidden ← if accessOk ready [] (outsideRegion (first.id+1)) then some []
-    else observerClosure? ready (first.id+1)
-  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ accessOk ready [] (outsideMask hidden first) ∧
-    (pre ++ peers).all (respects hidden first))) | none
-  let ⟨sched⟩ ← work.suffix.get.toOption
-  return ⟨h.ticks,⟨by
-    intro w hw d n enough
-    have init := h.step w hw d (n+2) enough
-    have loc := h.localStep w hw (n+2)
-    have all := ok.2.2
-    simp only [List.all_append,Bool.and_eq_true] at all
-    rw [← List.append_assoc]
-    exact insertion pre peers
-      (maskedWindow ok.1 _ loc init ok.2.1 ok.2.2 (by constructor <;> simp [linkState]) sched.root)
-      (maskedWindow ok.1 _ loc init ok.2.1 all.1 (by constructor <;> simp [linkState]) sched.root)⟩⟩
-
-/-- The declaration producing the value runs first on both sides of
-the comparison. Its own isolation from the prologue is checked separately. -/
-private def aliasCall? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
-    (owner : LinkedUnit) (init : MachineCollection.Declaration ps ready owner) : (call save : LinkedUnit) →
-    Option (Rotation ps ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call]))
+/-- Check the read of a live alias in the actual input state. The
+binding can come from any previously completed statement. -/
+private def aliasAt? (ps : List HostPromise) (s : State World.probe) (pre : List LinkedUnit) :
+    (call save : LinkedUnit) → Option (Rotation ps s (pre ++ [call,save]) (pre ++ [save,call]))
   | (j,.expr (.call (.var fn) (.var x :: tail)),env), (i,.decl .var name (.var y),other) => do
     let row ← argumentAlias? (i+1) other name y
     let some a := env.vars.lookup fn | none
@@ -1191,32 +1106,16 @@ private def aliasCall? (ps : List HostPromise) (ready : State World.probe) (pre 
       allowed (.cell a) ∧ env.vars.lookup x = some row.source ∧
       (env.capture (freeExprs tail)).nodes.all allowed ∧ row.source.region ≠ i+1 ∧
       j+1 ≠ i+1 ∧ j+1 ≠ row.source.region ∧ pre.all (unrelated (i+1) row.source))) | none
-    let .isTrue base := (inferInstance : Decidable (accessOk ready [] (outsideRegion (owner.id+1)) ∧
-      ready.region = 0 ∧ pre.all (MachinePrivateReset.safe (owner.id+1)))) | none
-    let s := init.next
     match cell : s.cellAt row.source with
     | some ⟨some v, flag⟩ =>
       let .isTrue reached := (inferInstance : Decidable (s.region = 0 ∧ accessOk s [] allowed ∧
         writableAt s row.dest ∧ v.nodes.all allowed)) | none
-      return ⟨max init.ticks 8,⟨by
+      return ⟨8,⟨by
         intro w hw d n enough
-        have stepOwner := init.step w hw d (n+2) (by omega)
-        have moved := window (first := owner) (n := n) pre (init.localStep w hw _) stepOwner
-          (accessOk_outsideRegion base.1) (by constructor <;> simp [linkState]) base.2.1 base.2.2
-        let call : LinkedUnit := (j,.expr (.call (.var fn) (.var x :: tail)),env)
-        let save : LinkedUnit := (i,.decl .var name (.var y),other)
-        have l := moved.bind (fun _ => Machine.runUnits (n+2) [call,save])
-        have r := moved.bind (fun _ => Machine.runUnits (n+2) [save,call])
-        change SameAt (Machine.runUnits _ (pre ++ [owner,call,save]) _)
-          (Machine.runUnits _ (pre ++ [owner,save,call]) _)
-        rw [show pre ++ [owner,call,save] = (pre ++ [owner]) ++ [call,save] by simp,
-          show pre ++ [owner,save,call] = (pre ++ [owner]) ++ [save,call] by simp,
-          MachineExchange.append _ (pre ++ [owner]),MachineExchange.append _ (pre ++ [owner])]
-        apply l.trans
-        apply SameAt.trans _ r.symm
+        rw [MachineExchange.append _ pre, MachineExchange.append _ pre, M.bind_apply, M.bind_apply]
         cases ran : Machine.runUnits (n+2) pre (linkState w d s) with
-        | ok unit t =>
-          cases unit
+        | ok result t =>
+          cases result
           obtain ⟨found,fa,receiver,scope,outside,ne,otherRegion,okPre⟩ := ok
           obtain ⟨zero,access,writable,safe⟩ := reached
           obtain ⟨graph,roots,root,same⟩ := beforeAlias (s := linkState w d s) (Nat.succ_ne_zero _) okPre
@@ -1230,6 +1129,27 @@ private def aliasCall? (ps : List HostPromise) (ready : State World.probe) (pre 
     | _ => none
   | _,_ => none
 
+/-- A supplier independent of the prefix can itself be discharged first. -/
+private def aliasCall? (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit)
+    (owner : LinkedUnit) (init : MachineCollection.Declaration ps ready owner) (call save : LinkedUnit) :
+    Option (Rotation ps ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
+  let .isTrue base := (inferInstance : Decidable (accessOk ready [] (outsideRegion (owner.id+1)) ∧
+    ready.region = 0 ∧ pre.all (MachinePrivateReset.safe (owner.id+1)))) | none
+  let ⟨cost,⟨run⟩⟩ ← aliasAt? ps init.next pre call save
+  return ⟨max init.ticks cost,⟨by
+    intro w hw d n enough
+    have stepOwner := init.step w hw d (n+2) (by omega)
+    have moved := window (first := owner) (n := n) pre (init.localStep w hw _) stepOwner
+      (accessOk_outsideRegion base.1) (by constructor <;> simp [linkState]) base.2.1 base.2.2
+    have l := moved.bind (fun _ => Machine.runUnits (n+2) [call,save])
+    have r := moved.bind (fun _ => Machine.runUnits (n+2) [save,call])
+    rw [show pre ++ [owner,call,save] = (pre ++ [owner]) ++ [call,save] by simp,
+      show pre ++ [owner,save,call] = (pre ++ [owner]) ++ [save,call] by simp,
+      MachineExchange.append _ (pre ++ [owner]),MachineExchange.append _ (pre ++ [owner])]
+    have step := run w hw d n (by omega)
+    rw [MachineExchange.append _ pre, MachineExchange.append _ pre] at step
+    exact l.trans (step.trans r.symm)⟩⟩
+
 /-- Check a single class and its alias without assuming any host facts. -/
 def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call save : LinkedUnit) :
     Option (Rotation [] ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
@@ -1237,200 +1157,79 @@ def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call 
   aliasCall? [] ready pre owner init call save
 
 /-- Only the last supplier before a single crossed call can supply an alias. -/
-private def argumentWindow? (work : Prepared p q) (ps : List HostPromise)
+private def argumentWindow? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (pre : List LinkedUnit) (call save : LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready (pre ++ [call,save]) (pre ++ [save,call])) := do
+    Option (Rotation ps ready (pre ++ [call,save]) (pre ++ [save,call])) := do
   guard (save.stmt matches .decl .var _ (.var _))
+  if let some proof := aliasAt? ps ready pre call save then return proof
   match split : pre.reverse with
   | [] => none
   | owner :: rev =>
-    let init ← declaration? work ps work.pair.before.ready owner
-    let h ← aliasCall? ps work.pair.before.ready rev.reverse owner init call save
+    let init ← declaration? work ps ready owner
+    let h ← aliasCall? ps ready rev.reverse owner init call save
     return by
       have same := congrArg List.reverse split
       simp only [List.reverse_reverse, List.reverse_cons] at same
       rw [same, List.append_assoc, List.append_assoc]
       exact h
 
-private def singlePeer? (work : Prepared p q) (ps : List HostPromise) (forward : Bool)
-    (pre : List LinkedUnit) (row : LinkedUnit) : (peers : List LinkedUnit) →
-    Option (Rotation ps work.pair.before.ready (pre ++ (peers ++ [row])) (pre ++ row :: peers))
-  | [call] => argumentWindow? work ps pre call row <|> (if forward then computed? work ps pre call row else none)
-  | _ => none
+theorem SameAt.append {n : Nat} {a b : List LinkedUnit} {start : State w}
+    (h : SameAt (Machine.runUnits n a start) (Machine.runUnits n b start)) (tail : List LinkedUnit) :
+    SameAt (Machine.runUnits n (a ++ tail) start) (Machine.runUnits n (b ++ tail) start) := by
+  rw [MachineExchange.append, MachineExchange.append]
+  exact h.bind _
 
-/-- Execute a shared declaration that closes over the pivot. A peer
-cannot observe the pivot indirectly through this captured binding. -/
-private def held? (work : Prepared p q) (ps : List HostPromise) (a b : LinkedUnit)
-    (peers : List LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready (a :: (peers ++ [b])) (a :: b :: peers)) := do
-  let first ← declaration? work ps work.pair.before.ready a
-  let second ← declaration? work ps first.next b
-  let .isTrue ok := (inferInstance : Decidable (accessOk first.next [] (outsideMask [a.id+1] b) ∧
-    peers.all (respects [a.id+1] b) ∧ first.next.region = 0)) | none
-  return ⟨max first.ticks second.ticks,⟨by
+/-- A single retained action crosses the entire intervening word.
+The prefix is part of the obligation even when it can stop. -/
+def frameLaw? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
+    (pre peers : List LinkedUnit) (row : LinkedUnit) :
+    Option (Rotation ps ready (pre ++ (peers ++ [row])) (pre ++ row :: peers)) := do
+  if let some ⟨site,eq⟩ := OrdinaryEnum.site? row then
+    let ⟨k,⟨late⟩⟩ ← enumWindow? ready ps (pre ++ peers) site
+    let ⟨j,⟨early⟩⟩ ← enumWindow? ready ps pre site
+    return ⟨max k j,⟨by
+      intro w hw d n enough
+      have a := late w hw d n (by omega)
+      have b := (early w hw d n (by omega)).append peers
+      rw [← eq]
+      simp only [List.append_assoc,List.cons_append,List.nil_append] at a b
+      exact a.trans b.symm⟩⟩
+  match hit : peers with
+  | [call] =>
+    if let some law := argumentWindow? work ps ready pre call row <|> computed? ready ps pre call row then
+      return by rw [hit]; exact law
+  | _ => pure ()
+  -- An opaque prefix need not terminate. In that case check the same
+  -- operation on each side of this crossing against its complete frame.
+  if let some late := commute? work ps ready (pre ++ peers) row then
+    if let some early := commute? work ps ready pre row then
+      if let some ⟨same⟩ := StateMatch.probe early.next late.next then
+        return ⟨max late.ticks early.ticks,⟨by
+          intro w hw d n enough
+          have a := late.move w hw d n (by omega)
+          have b := early.move w hw d n (by omega)
+          rw [same] at b
+          rw [← List.append_assoc]
+          exact insertion pre peers a b⟩⟩
+  -- A frame certified at this step also proves normal completion of
+  -- its supplier. Retain that evidence for every subsequent read.
+  let laws := completionLaws ps
+  let setupLaws := { laws with check := fun s u => do
+    if let some h := laws.check s u then return h
+    let h ← commute? work ps s peers u
+    return ⟨h.ticks,h.next,h.run⟩ }
+  let front := setupLaws.scan ready pre
+  let .isTrue done := (inferInstance : Decidable (front.rest = [])) | none
+  have reached : front.done = pre := by simpa only [done,List.append_nil] using front.split.symm
+  let setup := cast (congrArg (Completed ps ready) reached) front.budget
+  let h ← commute? work ps setup.next peers row
+  return ⟨max setup.threshold h.ticks,⟨by
     intro w hw d n enough
-    have start := first.step w hw d (n+2) (by omega)
-    have next := second.step w hw d (n+2) (by omega)
-    change step (n+2) a _ = _ at start
-    change step (n+2) b _ = _ at next
-    simp only [cons _ a, cons _ b, M.bind_apply, start, next]
-    exact maskedWindow (hidden := [a.id+1]) (by simp) peers (second.localStep w hw _) next
-      ok.1 ok.2.1 (by constructor <;> simp [linkState]) ok.2.2⟩⟩
-
-/-- Move a reader together with its aliases to the front on both
-sides, then compare the helper in the store reached by these rows. -/
-private def aliases? (work : Prepared p q) (ps : List HostPromise) (xs ys : List LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready xs ys) := do
-  let call :: a :: tail := xs | none
-  let some b := tail.getLast? | none
-  let copies := tail.takeWhile (fun row => row.stmt matches .decl _ _ (.var _))
-  guard (!copies.isEmpty)
-  let rows := a :: copies
-  let middle := tail.dropLast.drop copies.length
-  let peers := call :: middle
-  onRows? xs ys (([call] ++ rows) ++ (middle ++ [b])) (([b,call] ++ rows) ++ middle) fun _ => do
-    let ⟨one,⟨up⟩⟩ ← block? work ps [call] work.pair.before.ready rows
-    let setup ← MachinePrefix.prefixBudget? work.pair.before.ready rows
-    let ⟨two,⟨move⟩⟩ ← block? work ps peers setup.next [b]
-    let ⟨three,⟨down⟩⟩ ← block? work ps [b,call] work.pair.before.ready rows
-    return ⟨max (max one two) (max three setup.threshold),⟨by
-      intro w hw d n enough
-      have l := (up w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) (middle ++ [b]))
-      have r := (down w hw d n (by omega)).bind (fun _ => Machine.runUnits (n+2) middle)
-      rw [MachineExchange.append _ ([call] ++ rows),MachineExchange.append _ ([b,call] ++ rows)]
-      apply l.trans
-      apply SameAt.trans _ r.symm
-      change SameAt
-        ((Machine.runUnits (n+2) (rows ++ [call]) >>= fun _ => Machine.runUnits (n+2) (middle ++ [b])) _)
-        ((Machine.runUnits (n+2) (rows ++ [b,call]) >>= fun _ => Machine.runUnits (n+2) middle) _)
-      rw [← MachineExchange.append,← MachineExchange.append,List.append_assoc,List.append_assoc rows [b,call]]
-      rw [MachineExchange.append _ rows,MachineExchange.append _ rows]
-      have start := (setup.run (n+2) w trivial d).trans (ite_eq_right (by omega))
-      simp only [M.bind_apply, start]
-      exact move w hw d n (by omega)⟩⟩
-
-/-- Gather the reader across the call before moving the captured declaration.
-This is a composition of moves rather than a single block rotation. -/
-private def gather? (work : Prepared p q) (ps : List HostPromise) (xs ys : List LinkedUnit) :
-    Option (Rotation ps work.pair.before.ready xs ys) := do
-  if let some h := aliases? work ps xs ys then return h
-  let some b := xs.getLast? | none
-  let call :: tail := xs | none
-  let first :: _ := ys | none
-  guard (call.id != first.id)
-  let a :: rest := tail | none
-  let middle := rest.dropLast
-  let ⟨left⟩ ← (MachineExchange.checkOrdered ([call,a] ++ (middle ++ [b])) xs).toOption
-  let ⟨one,⟨up⟩⟩ ← block? work ps [call] work.pair.before.ready [a]
-  let ⟨two,⟨move⟩⟩ ← held? work ps a b (call :: middle)
-  let back : Option (Rotation ps work.pair.before.ready ys (a :: b :: call :: middle)) := do
-    if let some ⟨right⟩ := (MachineExchange.checkOrdered (a :: b :: call :: middle) ys).toOption then
-      return ⟨0,⟨by
-        intro w _ d n _
-        rw [← right.runs w n]
-        exact .refl _⟩⟩
-    let ⟨right⟩ ← (MachineExchange.checkOrdered ([b,call,a] ++ middle) ys).toOption
-    let ⟨cost,⟨down⟩⟩ ← block? work ps [b,call] work.pair.before.ready [a]
-    return ⟨cost,⟨by
-      intro w hw d n enough
-      rw [← right.runs w n]
-      change SameAt _ (Machine.runUnits (n+2) ([a,b,call] ++ middle) _)
-      rw [MachineExchange.append _ [b,call,a], MachineExchange.append _ [a,b,call]]
-      exact (down w hw d n enough).bind _⟩⟩
-  let ⟨three,⟨down⟩⟩ ← back
-  return ⟨max one (max two three),⟨by
-    intro w hw d n enough
-    rw [← left.runs w n]
-    apply SameAt.trans _ (down w hw d n (by omega)).symm
-    apply SameAt.trans _ (move w hw d n (by omega))
-    change SameAt _ (Machine.runUnits (n+2) ([a,call] ++ (middle ++ [b])) _)
-    rw [MachineExchange.append _ [call,a], MachineExchange.append _ [a,call]]
-    exact (up w hw d n (by omega)).bind _⟩⟩
-
-private def inserted? (work : Prepared p q) (ps : List HostPromise) (peers : List LinkedUnit)
-    (row : LinkedUnit) : (pre : List LinkedUnit) →
-    Option (Rotation ps work.pair.before.ready (pre ++ (peers ++ [row])) (pre ++ row :: peers))
-  | [a] => held? work ps a row peers
-  | [] => do
-    let ⟨site,eq⟩ ← OrdinaryEnum.site? row
-    let h ← enumWindow? work ps peers site
-    return by rw [← eq]; exact h
-  | _ => none
-
-private def blockLaw? (work : Prepared p q) (ps : List HostPromise) (forward : Bool)
-    (peers : List LinkedUnit) : (pre moved : List LinkedUnit) →
-    Option (Rotation ps work.pair.before.ready (pre ++ (peers ++ moved)) (pre ++ (moved ++ peers)))
-  | pre, [row] => isolated? work ps pre peers row <|> singlePeer? work ps forward pre row peers <|>
-      inserted? work ps peers row pre
-  | [], moved => block? work ps peers work.pair.before.ready moved <|> retained? work ps moved peers
-  | _, _ => none
-
-/-- A common prefix followed by two nonempty blocks that change places.
-Check the shape once, then choose a law on the verified blocks. -/
-private def blocks? (work : Prepared p q) (ps : List HostPromise) (forward : Bool)
-    (xs ys : List LinkedUnit) : Option (Rotation ps work.pair.before.ready xs ys) := do
-  let count := MachineExchange.commonPrefixLength xs ys
-  let pre := xs.take count
-  let rest := xs.drop count
-  let first ← ys[count]?
-  let peers := rest.takeWhile (·.id != first.id)
-  let moved := rest.drop peers.length
-  guard (!peers.isEmpty && !moved.isEmpty)
-  onRows? xs ys (pre ++ (peers ++ moved)) (pre ++ (moved ++ peers)) fun _ =>
-    blockLaw? work ps forward peers pre moved
-
-def rotation? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
-  eitherWay? work ps fun forward xs ys =>
-    blocks? work ps forward xs ys <|> gather? work ps xs ys
-
-/-- Moving the head past any number of rows has one target. Check its
-captures and scopes before attempting the semantic crossing proof. -/
-private def moveHead? (work : Prepared p q) (ps : List HostPromise)
-    (prove : ∀ head rows, Option (Rotation ps work.pair.before.ready (head :: rows) (rows ++ [head]))) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  match left : work.left with
-  | [] => none
-  | head :: rows => do
-    let ⟨right⟩ ← (MachineExchange.checkOrdered (rows ++ [head]) work.right).toOption
-    let ⟨ticks,⟨runs⟩⟩ ← prove head rows
-    finish? work ps (some ⟨ticks,⟨by
-      intro w hw d n enough
-      rw [left, ← right.runs w n]
-      exact runs w hw d n enough⟩⟩)
-
-/-- Restrict ambient method reads to promises consistent with source writes. -/
-def method? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
-  moveHead? work ps fun peer rows =>
-    match rows with
-    | [row] => do
-      guard (row.stmt matches .decl .var _ (.get (.prim (.globalRef _) []) (.str _)))
-      let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
-      let h ← methodWrite? kept work.pair.before.ready peer row
-      return ⟨h.ticks,⟨by
-        intro w hw d n enough
-        have early := h.step w (admit w hw) d n (by omega)
-        change step (n+2) row _ = _ at early
-        change SameAt _ (Machine.runUnits (n+2) [row,peer] _)
-        rw [cons _ row,M.bind_apply,early]
-        exact writeRows h w (admit w hw) d n (by omega) []⟩⟩
-    | _ => none
-
-def observation? (work : Prepared p q) (ps : List HostPromise) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
-  moveHead? work ps fun call rows =>
-    match rows with
-    | [first] => do
-      let h ← crossing? work.pair.before.ready call first
-      return ⟨h.supplier.ticks,⟨fun w _ d n enough => h.rows w d n (by omega)⟩⟩
-    | [first,read] => do
-      guard (call.stmt matches .expr (.call ..))
-      let h ← check? ps work.pair.before.ready call first read
-      return ⟨max h.supplier.ticks h.dependent.ticks,⟨fun w hw d n enough => h.rows w hw d n (by omega)⟩⟩
-    | rows => do
-      guard (call.stmt matches .expr (.call ..))
-      series? ps call work.pair.before.ready rows
+    rw [MachineExchange.append _ pre, MachineExchange.append _ pre]
+    have init := setup.run w hw d n (by omega)
+    have ran := h.run w hw d n (by omega)
+    simp only [M.bind_apply, init, cons _ row, ran]
+    exact h.move w hw d n (by omega)⟩⟩
 
 end EsmSplit.Approaches.Operations.HostRotation
 

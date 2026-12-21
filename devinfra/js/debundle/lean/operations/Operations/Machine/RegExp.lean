@@ -212,25 +212,6 @@ theorem factoryReader_after_write (ps : List HostPromise) {written : List HostRe
   intro t
   exact resolveFactory_after_write ps hit s t _ _ id x f text env
 
-/-- Other initializers still need the ordinary budget proof at the
-reached state. No array iterator assumption is introduced here. -/
-private def budget? (ps : List HostPromise) :=
-  MachinePrefix.prefixBudgetFor? (worlds := HostPromise.Worlds ps) fun s u =>
-    row? ps s u <|> (MachinePrefix.ordinary? false s u).map fun r =>
-      ⟨r.threshold, r.next, fun fuel w _ => r.run fuel w trivial⟩
-
-def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
-    Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s))) := do
-  guard (us.any fun u => match u.stmt with
-    | .decl .var _ (.call (.var _) [.str _]) => true
-    | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
-    | _ => false)
-  let left ← budget? ps s us
-  let right ← budget? ps s vs
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
-  return ⟨runs⟩
-
 end EsmSplit.Approaches.Operations.MachineRegExp
 
 end

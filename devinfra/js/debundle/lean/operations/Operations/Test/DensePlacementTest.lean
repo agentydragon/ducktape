@@ -18,23 +18,13 @@ private def copies (source : String) (second := "same") : IO GraphState := do
 private def compareCopies (a b : Program) (expected : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
-  let work := MachineFamily.prepare pair rows
   let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [2] do throw (IO.userError "unexpected copy exchange")
-  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  for (ps, offered) in [([HostPromise.ecmascript, .nativeArrayIteration], true), ([.ecmascript], false)] do
-    let ⟨effective, _⟩ := HostPromise.withoutReads [.binding "Object"] ps
-    let caller := checkDensePlacement? effective pair rows work.initial (Thunk.mk fun _ => plan)
-    let joint := DenseDecision.joint? effective work plan ⟨exported, empty⟩
+  for (effective, offered) in [([HostPromise.nativeArrayIteration], true), ([], false)] do
     let published := checkLinkedMove effective pair true
-    let ok := expected && offered
-    unless caller.isSome == ok && joint.isSome == ok do
-      throw (IO.userError "unexpected copy exchange decision")
-    unless (published.toOption.any fun result => result.proof.strength == .allOutcomes) == ok do
+    unless (published.toOption.any fun result => result.proof.strength == .allOutcomes) == (expected && offered) do
       throw (IO.userError "wrong installed copy strength")
 
-/-- The plain producer needs no iterator premise. Even with identical row IDs
-and budgets, changing a value in the extracted array must prevent the exchange. -/
 private def plainAggregates : IO Unit := do
   let record : Nat × Stmt := (0, .decl .const "r" (.obj [.init (.str "x") (.num 3)]))
   let array (v : String) : Nat × Stmt := (1, .decl .const "a" (.arr [.str v]))
@@ -68,15 +58,12 @@ public def main : IO Unit := do
     | throw (IO.userError "missing machine placement")
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
   let rows := OrderedMachine.scheduleRows pair
-  let work := MachineFamily.prepare pair rows
   let plan := ExchangeScript.scriptFor rows.before.units rows.after.units
   unless plan == some [4,3,5,4,6,5] do throw (IO.userError "unexpected installed exchange")
-  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  let check := fun ps => DenseDecision.joint? ps work plan ⟨exported, empty⟩
-  let some (checkpoint, _) := check moved.promises
+  let .exchanged _ _ none (.machine checkpoint) ← IO.ofExcept (checkLinkedMove moved.promises pair true)
     | throw (IO.userError "missed the installed dense block")
   discard <| IO.ofExcept (checkpoint.branch World.probe [] 128 none)
-  if (check []).isSome then throw (IO.userError "accepted without native iteration")
+  if (checkLinkedMove [] pair true).isOk then throw (IO.userError "accepted without native iteration")
 
   let graph ← copies "ys"
   let liftB : MoveOperation :=

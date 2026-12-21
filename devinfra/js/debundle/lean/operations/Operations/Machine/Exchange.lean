@@ -647,6 +647,30 @@ private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List
 
 /-- Fold precisely the supplied positions. The caller chooses what to keep
 from each crossing. All callers compare the final captures and scopes. -/
+def foldPositions {R : List LinkedUnit → List LinkedUnit → Type}
+    {S : List LinkedUnit → List LinkedUnit → Type}
+    (done : ∀ {us vs}, Ordered us vs → R us vs)
+    (next : ∀ {us mid vs}, S us mid → R mid vs → R us vs)
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
+      Option (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail)))
+    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (R us vs) :=
+  go us script
+where
+  go (current : List LinkedUnit) : List Nat → Except ExactProjectedSwap.ExchangeRefusal (R current vs)
+    | [] => do
+      let ⟨ordered⟩ ← (checkOrdered current vs).mapError fun reason => {reason}
+      return done ordered
+    | index :: rest => do
+      let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? current index |
+        throw ("exchange index outside linked schedule" : ExactProjectedSwap.ExchangeRefusal)
+      let some swap := step pre a b tail |
+        throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+                units := [a.id, b.id]
+                exchange := some ⟨(a.id, b.id), Thunk.mk fun _ =>
+                  ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest⟩ }
+      let more ← go (pre ++ b :: a :: tail) rest
+      return cut ▸ next swap more
+
 def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
     {S : List LinkedUnit → List LinkedUnit → Prop}
     (done : ∀ {us vs}, Ordered us vs → R us vs)
@@ -654,22 +678,8 @@ def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (S (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))))
     (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (R us vs)) :=
-  go us script
-where
-  go (current : List LinkedUnit) : List Nat → Except ExactProjectedSwap.ExchangeRefusal (PLift (R current vs))
-    | [] => do
-      let ⟨ordered⟩ ← (checkOrdered current vs).mapError fun reason => {reason}
-      return ⟨done ordered⟩
-    | index :: rest => do
-      let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? current index |
-        throw ("exchange index outside linked schedule" : ExactProjectedSwap.ExchangeRefusal)
-      let some ⟨swap⟩ := step pre a b tail |
-        throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
-                units := [a.id, b.id]
-                exchange := some ⟨(a.id, b.id), Thunk.mk fun _ =>
-                  ExchangeScript.requestedPairs ((pre ++ b :: a :: tail).map (·.id)) rest⟩ }
-      let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
-      return ⟨cut ▸ next swap more⟩
+  foldPositions (R := fun a b => PLift (R a b)) (S := fun a b => PLift (S a b))
+    (fun h => ⟨done h⟩) (fun a b => ⟨next a.down b.down⟩) step us vs script
 
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/
@@ -738,11 +748,11 @@ def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
 
 /-- Only a normal prefix result creates an obligation to check the suffix. -/
 private def checkSuffix? (contract : MachineProjection.Contract w) (n : Nat)
-    (left right : List LinkedUnit) : (result : Res w Unit) →
+    (left right : List LinkedUnit) (steps : Thunk (Option (List Nat))) : (result : Res w Unit) →
     Option (PLift (∀ mid, result = .ok () mid →
       Machine.runUnits (n+8) left mid = Machine.runUnits (n+8) right mid))
   | .ok () mid => do
-    let ⟨same⟩ ← checkSchedule? left right n mid (contract := contract)
+    let ⟨same⟩ ← checkSchedule? left right n mid steps.get contract
     return ⟨by intro state hit; cases hit; exact same⟩
   | .throw .. | .unknown .. | .fuel | .violated .. => some ⟨by intro _ hit; cases hit⟩
 
@@ -750,15 +760,21 @@ private def checkSuffix? (contract : MachineProjection.Contract w) (n : Nat)
 exchange at the state that prefix actually reaches. Full scope agreement is
 required at the split; a failed comparison cannot be repaired by unit IDs. -/
 def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (contract : MachineProjection.Contract w := .empty) :
+    (contract : MachineProjection.Contract w := .empty)
+    (positions : Option (List Nat) := none) (completed : Nat := 0) (sharePrefix := true) :
     Option (PLift (Machine.runUnits (n+8) us initial = Machine.runUnits (n+8) vs initial)) := do
-  let count := commonPrefixLength us vs
+  let count := if sharePrefix then commonPrefixLength us vs else 0
   let before := us.take count
   let candidateBefore := vs.take count
   let left := us.drop count
   let right := vs.drop count
   let some ⟨orderedPrefix⟩ := (checkOrdered before candidateBefore).toOption | none
-  let ⟨same⟩ ← checkSuffix? contract n left right (Machine.runUnits (n+8) before initial)
+  -- A shortest word has no crossings across an already matched cut.
+  -- Preserve the relative order of all remaining supplied positions.
+  let steps := Thunk.mk fun _ => match positions with
+    | some xs => some (xs.filterMap fun i => if i < completed + count then none else some (i - (completed + count)))
+    | none => ExchangeScript.scriptFor left right
+  let ⟨same⟩ ← checkSuffix? contract n left right steps (Machine.runUnits (n+8) before initial)
   return ⟨by
     have leftShape : before ++ left = us := List.take_append_drop count us
     have rightShape : candidateBefore ++ right = vs := List.take_append_drop count vs
