@@ -19,7 +19,10 @@ py_library(
     deps = [
         "//agentplane/egress:sidecar_config",
         "//agentplane/egress/sidecar:config_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/testing:connect_proxy",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
         "@pypi//protobuf",

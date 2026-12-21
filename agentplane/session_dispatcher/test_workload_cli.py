@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import ssl
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -13,18 +12,15 @@ import pytest_bazel
 from google.protobuf.json_format import MessageToDict, MessageToJson
 from python.runfiles import Runfiles
 
-from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
+from agentplane.egress.testing.sidecar_process import workload_cli_origin
+from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.testing.connect_proxy import loopback_connect
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.tls import issue_workload_leaf, server_tls_context
 from testing.postgres import DatabaseNames
 
 # gazelle:include_dep //agentplane/testing:native_gateway_fixtures
@@ -48,36 +44,17 @@ async def policy_controllers(
 
 
 @pytest.fixture
-async def sessions_url(
-    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
-) -> AsyncIterator[str]:
+async def sessions_url(gateway_service: DispatcherProcess, sandbox: SandboxCluster) -> AsyncIterator[str]:
     service = gateway_service.environment_service
-
-    def leaf(name: str, uri: str) -> tuple[Path, Path]:
-        directory = tmp_path / name
-        directory.mkdir()
-        return issue_workload_leaf(service.ca, uri, directory, dns_name="localhost")
-
-    proxy_tls = server_tls_context(*leaf("proxy", EGRESS_PROXY_URI))
-    proxy_tls.load_verify_locations(cafile=str(service.ca_file))
-    proxy_tls.verify_mode = ssl.CERT_REQUIRED
-    target = gateway_service.target
-    route = PlatformRoute(
-        service_prefixes=["/agentplane.runner_gateway.dispatcher.SessionDispatcher/"],
-        upstream=target,
-        transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=SESSION_DISPATCHER_URI)),
-    )
-    async with (
-        loopback_connect(target, port=int(target.rsplit(":", 1)[1]), proxy_tls=proxy_tls) as address,
-        sidecar_process(
-            proxy=sidecar_proxy(
-                address, ca_file=service.ca_file, certificate=leaf("workload", sandbox.environment_runtime_identity_uri)
-            ),
-            platform_routes={"sessions": route},
-        ) as sidecar,
-    ):
-        listener = sidecar.platform_route_listener
-        yield f"http://{listener.host}:{listener.port}"
+    async with workload_cli_origin(
+        ca=service.ca,
+        ca_file=service.ca_file,
+        workload_uri=sandbox.environment_runtime_identity_uri,
+        target=gateway_service.target,
+        server_uri=SESSION_DISPATCHER_URI,
+        service_prefix="/agentplane.runner_gateway.dispatcher.SessionDispatcher/",
+    ) as origin:
+        yield origin
 
 
 async def test_workload_session_binding(
@@ -149,14 +126,7 @@ async def test_workload_session_binding(
         await manager.create_policy_binding(
             "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
         )
-        async with asyncio.timeout(15):
-            while True:
-                binding = await manager.get_policy_binding("bind")
-                if binding is not None and any(
-                    c.type == "EnvironmentReady" and c.status == "True" for c in binding.status.conditions
-                ):
-                    break
-                await asyncio.sleep(0.1)
+        await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
         created = await cli(*create)
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
