@@ -1617,19 +1617,33 @@ the journal. Removing the transfer RPC alone would still leave the wait at quies
 Consider A sealing at event 500 while History has only received through 480. B has
 the retained store. Who can submit 481–500, and who can start at 501?
 
+**Design preference, 2026-12-21.** Keep journal cursors between Runtime and History.
+The control plane knows that A held placement generation 7 and B holds generation 8.
+It can authenticate A's report that local sealing finished, but it doesn't read the
+journal and cannot verify that it ends at 500. History checks event order, gaps and
+replays. The control plane still has to verify that A can no longer write the store
+before granting B access.
+
+One option is for A to leave the final cursor and a digest of the journal in a
+durable seal on the HarnessStore. The control plane could record an opaque fingerprint
+of that seal against the Session and generation. B could then present the seal and
+missing events to History. History would check the fingerprint, verify the journal
+against the seal and attribute the events to A. Whether the control plane needs to
+retain even this fingerprint remains open.
+
 1. **Keep the handshake for recorded Sessions.** Wait for 500 and change the host
    in History before B resumes. This preserves a single ordered stream and simplifies
    writer checks. An outage delays the move. Supporting unrecorded Sessions still
    requires a local completion condition for quiescence and recovery.
 2. **Check placement at ingestion.** The control plane records the Session, execution
-   Identity, host UID, placement generation and sealed cursor range for each tenure.
+   Identity, host UID and placement generation for each tenure.
    History can query that record or follow a durable feed. A lookup adds a dependency
    to ingestion; a replica must detect gaps and hold unverifiable events until caught
    up. Current placement alone cannot authorize late A events. Record who may replay
    A's sealed prefix if B uploads it, preserving A as the source.
 3. **Send proof with the events.** The control plane could issue a verifiable grant
    for a Session, generation and authenticated uploader, plus a final receipt binding
-   the retired host to its sealed range. History could check these offline. A grant
+   the retired host to its seal. History could check these offline. A grant
    issued before A stopped cannot by itself tell History where A's authority ended.
    Specify how to reject superseded grants and verify the contents of a replayed
    prefix. This adds issuance and revocation work to the control plane.
