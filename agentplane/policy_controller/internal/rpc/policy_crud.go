@@ -100,12 +100,53 @@ func bindingRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicyBi
 	return bindingMessageWithRecord(record, &binding)
 }
 
+// canonicalPolicyRules translates the API discriminator before both validation
+// and create idempotency hashing. Kubernetes and retained records use type.
+func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
+	canonical := proto.CloneOf(spec)
+	for i, rule := range canonical.GetRules() {
+		var tag string
+		switch rule.GetKind() {
+		case resourcepb.RuleKind_RULE_KIND_UNSPECIFIED:
+			continue
+		case resourcepb.RuleKind_RULE_KIND_EGRESS:
+			tag = "egress"
+		case resourcepb.RuleKind_RULE_KIND_ACTION_AUTO_APPROVE:
+			tag = policyapi.ActionAutoApproveRuleType
+		case resourcepb.RuleKind_RULE_KIND_SESSION_INBOX_ACCESS:
+			tag = "session_inbox_access"
+		case resourcepb.RuleKind_RULE_KIND_SESSION_ACCESS:
+			tag = sessionrule.RuleType
+		case resourcepb.RuleKind_RULE_KIND_ENVIRONMENT:
+			tag = "environment"
+		case resourcepb.RuleKind_RULE_KIND_GIT_SMART_HTTP:
+			tag = resources.GitSmartHTTPRuleType
+		case resourcepb.RuleKind_RULE_KIND_GITHUB_API:
+			tag = resources.GitHubAPIRuleType
+		case resourcepb.RuleKind_RULE_KIND_POSTGRES:
+			tag = resources.PostgresRuleType
+		default:
+			return nil, status.Errorf(codes.InvalidArgument, "rule %d: unknown kind %d", i, rule.GetKind())
+		}
+		if rule.Type != "" && rule.Type != tag {
+			return nil, status.Errorf(codes.InvalidArgument, "rule %d: conflicting type and kind", i)
+		}
+		rule.Type = tag
+		rule.Kind = resourcepb.RuleKind_RULE_KIND_UNSPECIFIED
+	}
+	return canonical, nil
+}
+
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
-	object, err := s.policySetSpec(request.GetName(), request.GetSpec())
+	canonical, err := canonicalPolicyRules(request.GetSpec())
 	if err != nil {
 		return nil, err
 	}
-	record, err := createPolicy(ctx, s, identitystore.Set, object, request.GetSpec(), request.GetIdempotencyKey())
+	object, err := s.policySetSpec(request.GetName(), canonical)
+	if err != nil {
+		return nil, err
+	}
+	record, err := createPolicy(ctx, s, identitystore.Set, object, canonical, request.GetIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +216,11 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 	if err != nil {
 		return nil, err
 	}
-	desired, err := s.policySetSpec(name, request.GetSpec())
+	canonical, err := canonicalPolicyRules(request.GetSpec())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.policySetSpec(name, canonical)
 	if err != nil {
 		return nil, err
 	}

@@ -57,6 +57,29 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 	}
 }
 
+func TestTypedRuleRetriesLegacyCreationAndRejectsConflicts(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	create := &policypb.CreatePolicySetRequest{Name: "typed", IdempotencyKey: "original", Spec: egressPolicySpec("example.org")}
+	first, err := f.provider.CreatePolicySet(ctx, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := create.Spec.Rules[0]
+	rule.Type, rule.Kind = "", resourcepb.RuleKind_RULE_KIND_EGRESS
+	retry, err := f.provider.CreatePolicySet(ctx, create)
+	if err != nil || retry.GetPolicySet().GetIdentity().GetUid() != first.GetPolicySet().GetIdentity().GetUid() {
+		t.Fatalf("typed retry = %v, %v", retry, err)
+	}
+	update := &policypb.UpdatePolicySetRequest{Name: create.Name, RecordUid: first.GetPolicySet().GetIdentity().GetUid(), Spec: create.Spec}
+	rule.Type = "egress"
+	for _, kind := range []resourcepb.RuleKind{resourcepb.RuleKind_RULE_KIND_ENVIRONMENT, 999} {
+		rule.Kind = kind
+		_, err := f.provider.UpdatePolicySet(ctx, update)
+		wantCode(t, "invalid kind with valid legacy type", err, codes.InvalidArgument)
+	}
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

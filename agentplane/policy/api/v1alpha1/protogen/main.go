@@ -58,6 +58,20 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/reso
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
+// Input discriminator for PolicyService. During rollout, readers still receive
+// the legacy type and writers targeting older servers must send it too.
+enum RuleKind {
+  RULE_KIND_UNSPECIFIED = 0;
+  RULE_KIND_EGRESS = 1;
+  RULE_KIND_ACTION_AUTO_APPROVE = 2;
+  RULE_KIND_SESSION_INBOX_ACCESS = 3;
+  RULE_KIND_SESSION_ACCESS = 4;
+  RULE_KIND_ENVIRONMENT = 5;
+  RULE_KIND_GIT_SMART_HTTP = 6;
+  RULE_KIND_GITHUB_API = 7;
+  RULE_KIND_POSTGRES = 8;
+}
+
 // Kubernetes condition status, including the generation this reader observed.
 message Condition {
   string type = 1;
@@ -111,6 +125,12 @@ message IdentitySpec {
 				panic(fmt.Sprintf("%s.%s: %v", name, field.Names[0].Name, err))
 			}
 			fmt.Printf("  %s %s = %d [json_name = %q];\n", typ, snake(jsonName), number, jsonName)
+		}
+		if name == "Rule" {
+			if seen[18] {
+				panic("Rule.kind field number reused")
+			}
+			fmt.Println("  RuleKind kind = 18;")
 		}
 		for _, field := range reservedFields[name] {
 			if seen[field.number] {
