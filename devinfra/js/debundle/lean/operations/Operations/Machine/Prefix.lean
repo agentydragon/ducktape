@@ -205,16 +205,22 @@ private def branch? (s : State World.probe) :
         exact first.run n w hw d⟩
   | _ => none
 
+/-- Exact row laws shared by linked prefixes and whole-order composition.
+These require neither host promises nor permission to iterate a spread. -/
+def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
+  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+    MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
+    MachineObject.check? s u <|> computed? s u <|> constantCall? s u
+
 def ordinary? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) :
     Option (MachineDeclaration.Budget s u) :=
   let ordinaryArray := match u.stmt with
     | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome || (e matches .var _ | .get .. | .binary ..)
     | _ => false
-  MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|> computed? s u <|>
-    MachineDeclaration.literalObject? s u <|> MachineLiteralBudget.check? s u <|> MachineObject.check? s u <|>
+  sharedRow? s u <|> MachineLiteralBudget.check? s u <|>
     MachineDeclaration.baseClass? s u <|> MachineDenseSpread.sparseBudget? s u <|>
     (if nativeSpread || ordinaryArray then MachineDenseSpread.arrayBudget? s u else none)
-    <|> MachineDeclaration.function? s u <|> constantCall? s u <|> branch? s u <|> MachineLocalCall.budget? s u
+    <|> branch? s u <|> MachineLocalCall.budget? s u
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=

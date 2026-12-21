@@ -2747,6 +2747,14 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
+The [prefix checker](Operations/Machine/Prefix.lean) and whole-order
+composition both call `sharedRow?` for scalar writes, functions, objects,
+computed reads and constant calls. Each receives the reached store.
+Spread iteration, certified lexical writers and host assumptions still
+belong to their respective callers. Recheck `reached_fields_test` for
+a dependent read, `dense_redirect_test` for a changed operand and
+`record_rotation_test` for a missing host premise.
+
 A field read resolves its receiver again at its actual position in each
 order. Direct host reads require the effective host promises at that step.
 Composition compares both stores without restricting displacement or
