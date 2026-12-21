@@ -7,6 +7,7 @@ go_library(
         "assignment.go",
         "behavior.go",
         "cache.go",
+        "child_create.go",
         "claim.go",
         "compute_adapter.go",
         "controller.go",

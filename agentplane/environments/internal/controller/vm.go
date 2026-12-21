@@ -102,7 +102,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.San
 		}
 		return w, nil, r.client.Update(ctx, w.vm)
 	}
-	if err := r.client.Create(ctx, vm); err != nil {
+	if err := r.createChild(ctx, sandbox, "VirtualMachine", vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Sandbox's", vm.Name)}, nil
 		}

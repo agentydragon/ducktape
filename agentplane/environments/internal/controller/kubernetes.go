@@ -16,13 +16,14 @@ import (
 // The manager client reads watched objects. Ownership checks on potentially
 // unlabelled resources must use the uncached API reader.
 type KubernetesBackend struct {
+	rows     *recordstore.Store
 	client   client.Client
 	uncached client.Reader
 	kubeVirt bool
 }
 
-func NewKubernetesBackend(managed client.Client, uncached client.Reader, kubeVirt bool) KubernetesBackend {
-	return KubernetesBackend{client: managed, uncached: uncached, kubeVirt: kubeVirt}
+func NewKubernetesBackend(managed client.Client, uncached client.Reader, kubeVirt bool, rows *recordstore.Store) KubernetesBackend {
+	return KubernetesBackend{rows: rows, client: managed, uncached: uncached, kubeVirt: kubeVirt}
 }
 
 // deleteUnscheduled must conflict if the scheduler bound the Pod after observation.
@@ -36,7 +37,7 @@ func (k *KubernetesBackend) createPod(ctx context.Context, sandbox *sandboxapi.S
 	if blocked != nil {
 		return nil, blocked, nil
 	}
-	if err := k.client.Create(ctx, pod); err != nil {
+	if err := k.createChild(ctx, sandbox, "Pod", pod); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			// A Pod this Sandbox does not control holds the name.
 			return nil, &unready{reason: "PodConflict", message: fmt.Sprintf("Pod %s exists and is not this Sandbox's", pod.Name)}, nil
