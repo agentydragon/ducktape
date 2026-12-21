@@ -24,9 +24,9 @@ private def literalSupplier (pre : List LinkedUnit) (cell : Addr) : Bool :=
 /-- For one adjacent swap, compare the declarations without the renamed
 operand. This checks the destination, receiver and all untouched rows.
 Both original traces must still read equal strings at this row. -/
-private def rename? (rotated target : List LinkedUnit) (script : List Nat) (i : Nat) :
+private def rename? (rotated target : List LinkedUnit) (single : Option Nat) (i : Nat) :
     Option Nat := do
-  let [pos] := script | none
+  let pos ← single
   guard (i == pos || i == pos+1)
   let a ← rotated[i]?
   let b ← target[i]?
@@ -42,11 +42,11 @@ private def rename? (rotated target : List LinkedUnit) (script : List Nat) (i : 
 
 /-- A changed binding uses unchanged syntax. Only a changed spread name
 requires a separate snapshot comparison, identified by the original ID. -/
-private def captures? (rotated target : List LinkedUnit) (script : List Nat) : Option (Option Nat) :=
+private def captures? (rotated target : List LinkedUnit) (single : Option Nat) : Option (Option Nat) :=
   match compareUnits rotated target with
   | .ok _ => some none
   | .error why => match why.get with
-    | .statement i _ => (rename? rotated target script i).map some
+    | .statement i _ => (rename? rotated target single i).map some
     | .scopeBinding i _ name => do
       let row ← rotated[i]?
       let peer ← target[i]?
@@ -71,11 +71,11 @@ private def captures? (rotated target : List LinkedUnit) (script : List Nat) : O
 occurrence. This is permission to compare, never evidence that the
 resulting arrays agree: both orders must still compose to equal stores. -/
 def aligned? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
-    (script : List Nat) : Option (PLift (HostPromise.nativeArrayIteration ∈ ps)) := do
+    (single : Option Nat) : Option (PLift (HostPromise.nativeArrayIteration ∈ ps)) := do
   let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   let index := work.left.foldl (init := ({} : Std.HashMap Nat LinkedUnit)) fun m u => m.insert u.id u
   let source ← work.right.mapM fun u => index[u.id]?
-  let _ ← captures? source work.right script
+  let _ ← captures? source work.right single
   return ⟨offered⟩
 
 /-- Filtering host reads can narrow observations, but cannot remove or
@@ -113,7 +113,7 @@ theorem native_after_writes (written : List HostRef) (ps : List HostPromise) :
 exchange without the original deployment promise. -/
 theorem aligned_without_native (written : List HostRef) {ps : List HostPromise}
     (missing : HostPromise.nativeArrayIteration ∉ ps) (work : MachineFamily.Prepared p q)
-    (plan : List Nat) :
+    (plan : Option Nat) :
     aligned? (HostPromise.withoutReads written ps).1 work plan = none := by
   cases aligned? (HostPromise.withoutReads written ps).1 work plan with
   | none => rfl
