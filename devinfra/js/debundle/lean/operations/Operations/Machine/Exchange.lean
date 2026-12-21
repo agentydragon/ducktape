@@ -705,7 +705,7 @@ def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option Uni
 /-- Conditional exchanges use the state reached by the current prefix.
 Supplied rows, even an empty table, require the footprint proof at every
 crossing and disable the literal, array and call shortcuts. -/
-private def reachedStep? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+def reachedStep? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (n : Nat) (initial : State w)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
       Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
@@ -745,41 +745,6 @@ still establish full linked-unit agreement for the prefix before using it. -/
 def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
   | u :: us, v :: vs => if u.id == v.id then 1 + commonPrefixLength us vs else 0
   | _, _ => 0
-
-/-- Only a normal prefix result creates an obligation to check the suffix. -/
-private def checkSuffix? (contract : MachineProjection.Contract w) (n : Nat)
-    (left right : List LinkedUnit) (steps : Thunk (Option (List Nat))) : (result : Res w Unit) →
-    Option (PLift (∀ mid, result = .ok () mid →
-      Machine.runUnits (n+8) left mid = Machine.runUnits (n+8) right mid))
-  | .ok () mid => do
-    let ⟨same⟩ ← checkSchedule? left right n mid steps.get contract
-    return ⟨by intro state hit; cases hit; exact same⟩
-  | .throw .. | .unknown .. | .fuel | .violated .. => some ⟨by intro _ hit; cases hit⟩
-
-/-- Compare an exactly shared linked prefix first, then check the remaining
-exchange at the state that prefix actually reaches. Full scope agreement is
-required at the split; a failed comparison cannot be repaired by unit IDs. -/
-def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (contract : MachineProjection.Contract w := .empty)
-    (positions : Option (List Nat) := none) (completed : Nat := 0) (sharePrefix := true) :
-    Option (PLift (Machine.runUnits (n+8) us initial = Machine.runUnits (n+8) vs initial)) := do
-  let count := if sharePrefix then commonPrefixLength us vs else 0
-  let before := us.take count
-  let candidateBefore := vs.take count
-  let left := us.drop count
-  let right := vs.drop count
-  let some ⟨orderedPrefix⟩ := (checkOrdered before candidateBefore).toOption | none
-  -- A shortest word has no crossings across an already matched cut.
-  -- Preserve the relative order of all remaining supplied positions.
-  let steps := Thunk.mk fun _ => match positions with
-    | some xs => some (xs.filterMap fun i => if i < completed + count then none else some (i - (completed + count)))
-    | none => ExchangeScript.scriptFor left right
-  let ⟨same⟩ ← checkSuffix? contract n left right steps (Machine.runUnits (n+8) before initial)
-  return ⟨by
-    have leftShape : before ++ left = us := List.take_append_drop count us
-    have rightShape : candidateBefore ++ right = vs := List.take_append_drop count vs
-    rw [← leftShape, ← rightShape, afterPrefix (n+8) initial before left right same,
-      append, append, orderedPrefix.runs w (n+6)]⟩
 
 /-- Compare the pair at every state reached by this intermediate prefix, at
 the original fuel. The caller can restrict initial states to checked links. -/

@@ -2505,6 +2505,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Compose.sequence",
         "EsmSplit.Approaches.Operations.Compose.compareOrders?",
         "EsmSplit.Approaches.Operations.Compose.checkFor?",
+        "EsmSplit.Approaches.Operations.JointDecision.close",
+        "EsmSplit.Approaches.Operations.JointDecision.replay",
         "EsmSplit.Approaches.Operations.JointDecision.exact?",
         "EsmSplit.Approaches.Operations.Compose.compare?",
         "EsmSplit.Approaches.Operations.Compose.inferRuns?",
@@ -5903,7 +5905,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
         "EsmSplit.Approaches.Operations.MachineExchange.Ordered.runs",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
-        "EsmSplit.Approaches.Operations.MachineExchange.checkAfterCommonPrefix?",
+        "EsmSplit.Approaches.Operations.MachineExchange.reachedStep?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStepsFor?",
         "EsmSplit.Approaches.Operations.LinkedExchange.step?",
@@ -6489,6 +6491,7 @@ lean_library(
     srcs = ["Operations/Machine/BeforeJobs.lean"],
     module_system = True,
     deps = [
+        ":operations_joint_decision",
         ":operations_machine_compose",
         ":operations_machine_dense_spread",
         ":operations_machine_family",
@@ -6557,6 +6560,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
+        "EsmSplit.Approaches.Operations.atBound",
+        "EsmSplit.Approaches.Operations.residualAt?",
         "EsmSplit.Approaches.Operations.MachineRoute.before?",
         "EsmSplit.Approaches.Operations.OrderedPlacement.before?",
         "EsmSplit.Approaches.Operations.OrderedPlacement.before?_isSome_iff",
@@ -12615,7 +12620,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/Machine/Batch.lean"],
     module_system = True,
-    deps = [":operations_rotation_observation"],
+    deps = [
+        ":operations_joint_decision",
+        ":operations_rotation_observation",
+    ],
 )
 
 lean_proof_test(

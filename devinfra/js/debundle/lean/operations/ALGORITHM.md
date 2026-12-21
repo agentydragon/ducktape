@@ -9,9 +9,9 @@ does the resulting execution order preserve every required dependency?
 **One machine, one layout.** Use the suspending machine for every consumer.
 Keep [later calls](#after-drain) separate from startup.
 Resolve the authored request lists once and check their binding and effect obligations.
-Compare two complete linked schedules. Derive one
-effect summary per common action. Scan the source once with target positions
-to check conflicts. Use adjacent exchanges in the proof only. Require
+Compare the complete linked schedules by occurrence. Align completed
+prefixes, then split at closed cuts in target order. Scan binding effects
+for conflicts and require local proofs for unresolved crossings. Require
 separate evidence of normal startup and of the files actually installed.
 [SPEC](../SPEC.md) sets the contract. The [migration](#migration) and
 [plan](PLAN.md) distinguish missing implementation from existing proofs.
@@ -1485,8 +1485,8 @@ at four ticks the literal finishes and the addition runs out of fuel.
 At 32 ticks both initialize the same linked export.
 
 **Graph validation.** The graph checks a single request order. The
-[selector](#request-order-at-the-two-boundaries) can still infer omitted
-rows during conversion. The [target](#representation) fixes all requests up front.
+[selector](#request-order-at-the-two-boundaries) requires explicit rows,
+including empty ones. The [target](#representation) fixes all requests up front.
 
 [GraphState.check](Operations/Graph.lean) checks one settled set of
 parts at a time. The first failing guard determines the diagnostic.
@@ -2600,6 +2600,15 @@ inversion together; only unresolved intervals need individual frame laws.
 For example, swapping two allocations after a 128-copy reversal requires
 one allocation proof. A dependency in that pair still fails. The report
 appends untested pairs from later intervals only on demand.
+
+The same `close` fold serves exact equality, [preview](Operations/Machine/Batch.lean)
+and [a fixed budget](Operations/Machine/BeforeJobs.lean). A consumer supplies
+four laws: lift an exact comparison, compose consecutive changes, extend
+both sides by the same tail and discharge one crossing. For instance, a
+preview crossing can introduce a minimum budget; composition takes the
+maximum of those bounds. There is no lift from preview evidence to exact
+equality. A stop at one budget can discharge only that budget's remaining
+work, and only after agreement of the linked scopes.
 
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every

@@ -106,6 +106,14 @@ path and its fixtures when changing schedule selection or staged verification:
   traces against the same machine. The CLI guard tolerates absent runners;
   verify their absence across dependencies and IR as well.
 
+**One decision, three proof obligations.** Audit `joint_decision_axioms_test`,
+`machine_batch_axioms_test` and `operations_startup_transfer_axioms_test`.
+Check the weak-only crossing in `projected_stop_test` and the changed
+capture after suspension in `machine_exchange_test`. The latter can be
+ignored at eight ticks only when a checked common prefix has stopped.
+Run the same schedules with enough fuel to reach the changed capture;
+require refusal. Different linked scopes must block the early stop.
+
 **Mixed intervals.** `record_prefix_test` checks the installed machine
 family for a reversal followed by two independent allocations, then makes
 one array depend on the other. Check both orientations, the exchange
