@@ -2,16 +2,14 @@ import { create, fromBinary, toBinary, toJson, type MessageInitShape } from "@bu
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, expect, it, vi } from "vitest";
-
-import { CreateSessionRequestSchema, CreateSessionResponseSchema } from "../../app_service_pb";
+import { AppService, CreateSessionRequestSchema, CreateSessionResponseSchema } from "../../app_service_pb";
 import { Harness, SessionSpecSchema } from "../../../proto/session_pb";
 import {
-  GetSessionResponseSchema,
-  ListSessionsRequestSchema,
-  ListSessionsResponseSchema,
   type SessionSchema,
+  SessionDispatcher,
   SessionStatus_Materialization,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { connectProtoResponse } from "../testing/connect_proto";
 import {
   createSession,
@@ -30,20 +28,11 @@ const placement = {
   },
 } as const;
 const createPath = "/upstream/app/agentplane.app.AppService/CreateSession";
-const getPath = "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession";
 
 afterEach(() => vi.unstubAllGlobals());
 
 function created(session?: MessageInitShape<typeof SessionSchema>): Response {
   return connectProtoResponse(toBinary(CreateSessionResponseSchema, create(CreateSessionResponseSchema, { session })));
-}
-
-function retrieved(session: MessageInitShape<typeof SessionSchema>): Response {
-  return connectProtoResponse(toBinary(GetSessionResponseSchema, create(GetSessionResponseSchema, { session })));
-}
-
-function listed(data: MessageInitShape<typeof ListSessionsResponseSchema>): Response {
-  return connectProtoResponse(toBinary(ListSessionsResponseSchema, create(ListSessionsResponseSchema, data)));
 }
 
 it.each([undefined, null, "", "setup"])(
@@ -96,23 +85,32 @@ it.each([undefined, null, "", "setup"])(
 );
 
 it("looks up the same Session identity without repeating an uncertain Create", async () => {
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ code: "deadline_exceeded", message: "uncertain" }, { status: 504 }))
-    .mockResolvedValueOnce(
-      retrieved({
-        sessionId: id,
-        status: { materialization: SessionStatus_Materialization.ACCEPTED },
-        placement,
-      })
-    );
-  vi.stubGlobal("fetch", fetchMock);
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.createSession, () => {
+        requests.push("CreateSession");
+        throw new ConnectError("uncertain", Code.DeadlineExceeded);
+      }),
+      rpcRoute("dispatcher", SessionDispatcher.method.getSession, () => {
+        requests.push("GetSession");
+        return create(SessionDispatcher.method.getSession.output, {
+          session: {
+            sessionId: id,
+            status: { materialization: SessionStatus_Materialization.ACCEPTED },
+            placement,
+          },
+        });
+      }),
+    ])
+  );
   await expect(createSession(target, "test-identity-uid", id, create(SessionSpecSchema))).rejects.toMatchObject({
     code: Code.DeadlineExceeded,
   });
   const session = await getSession(id);
   expect(session.status?.materialization).toBe(SessionStatus_Materialization.ACCEPTED);
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([createPath, getPath]);
+  expect(requests).toEqual(["CreateSession", "GetSession"]);
 });
 
 it("keeps an untyped intermediary failure uncertain", async () => {
@@ -130,13 +128,21 @@ it.each([
   { sessionId: "other-session", uid: target.uid, message: /requested Session/ },
   { sessionId: id, uid: "other-environment", message: /different Environment identity/ },
 ])("keeps a mismatched creation acknowledgement uncertain", async ({ sessionId, uid, message }) => {
-  const fetchMock = vi.fn().mockResolvedValue(
-    created({
-      sessionId,
-      placement: { kind: { case: "environmentHosted", value: { environment: { name: target.name, uid } } } },
-    })
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.createSession, () => {
+        calls += 1;
+        return create(CreateSessionResponseSchema, {
+          session: {
+            sessionId,
+            placement: { kind: { case: "environmentHosted", value: { environment: { name: target.name, uid } } } },
+          },
+        });
+      }),
+    ])
   );
-  vi.stubGlobal("fetch", fetchMock);
   const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
@@ -144,30 +150,47 @@ it.each([
   expect(error).toBeInstanceOf(Error);
   expect(error).toMatchObject({ message: expect.stringMatching(message) });
   expect(sessionCreateRejected(error)).toBe(false);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(calls).toBe(1);
 });
 
 it("keeps an empty creation acknowledgement uncertain", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(created());
-  vi.stubGlobal("fetch", fetchMock);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.createSession, () => {
+        calls += 1;
+        return create(CreateSessionResponseSchema);
+      }),
+    ])
+  );
   const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 
   expect(error).toBeInstanceOf(Error);
   expect(sessionCreateRejected(error)).toBe(false);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(calls).toBe(1);
 });
 
 it("rejects a different Session ID in the Dispatcher response", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(retrieved({ sessionId: "different-session", placement }));
-  vi.stubGlobal("fetch", fetchMock);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("dispatcher", SessionDispatcher.method.getSession, () => {
+        calls += 1;
+        return create(SessionDispatcher.method.getSession.output, {
+          session: { sessionId: "different-session", placement },
+        });
+      }),
+    ])
+  );
 
   await expect(getSession(id)).rejects.toThrow(
     `Dispatcher returned Session different-session for requested Session ${id}`
   );
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls[0]![0]).toBe(getPath);
+  expect(calls).toBe(1);
 });
 
 it.each([
@@ -199,24 +222,34 @@ it.each([Code.NotFound, Code.Unavailable])("recognizes an unobserved Session fro
 });
 
 it("reads every Session page before deciding an identity has no Session references", async () => {
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(
-      listed({
-        sessions: [{ sessionId: "first", identity: { name: "fake agent", uid: "uid-1" } }],
-        nextPageToken: "next",
-      })
-    )
-    .mockResolvedValueOnce(listed({ sessions: [{ sessionId: "second", identity: { name: "other", uid: "uid-2" } }] }));
-  vi.stubGlobal("fetch", fetch);
+  const pageTokens: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("dispatcher", SessionDispatcher.method.listSessions, ({ pageToken }) => {
+        pageTokens.push(pageToken);
+        return create(SessionDispatcher.method.listSessions.output, {
+          sessions:
+            pageTokens.length === 1
+              ? [{ sessionId: "first", identity: { name: "fake agent", uid: "uid-1" } }]
+              : [{ sessionId: "second", identity: { name: "other", uid: "uid-2" } }],
+          nextPageToken: pageTokens.length === 1 ? "next" : "",
+        });
+      }),
+    ])
+  );
   expect((await listIdentitySessions()).map((session) => session.sessionId)).toEqual(["first", "second"]);
-  expect(fromBinary(ListSessionsRequestSchema, fetch.mock.calls[1]?.[1].body)).toMatchObject({ pageToken: "next" });
+  expect(pageTokens).toEqual(["", "next"]);
 });
 
 it("refuses a repeated Session page token instead of assuming the inventory is complete", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockImplementation(async () => listed({ nextPageToken: "repeat" }))
+    rpcFetch([
+      rpcRoute("dispatcher", SessionDispatcher.method.listSessions, () =>
+        create(SessionDispatcher.method.listSessions.output, { nextPageToken: "repeat" })
+      ),
+    ])
   );
   await expect(listIdentitySessions()).rejects.toThrow("repeated a Session page token");
 });
