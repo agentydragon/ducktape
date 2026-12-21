@@ -343,7 +343,7 @@ func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.U
 			return nil, fmt.Errorf("execution %s has unknown state %q", execution.ID, state)
 		}
 		execution.Result = jsonValue(result)
-		if execution.Error, err = decodeExecutionError(jsonValue(failure)); err != nil {
+		if execution.Error, err = decodeExecutionError(failure); err != nil {
 			return nil, fmt.Errorf("execution %s: %w", execution.ID, err)
 		}
 		execution.CreatedAt = execution.CreatedAt.UTC()
