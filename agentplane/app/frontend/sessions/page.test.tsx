@@ -7,8 +7,6 @@ import {
   ThreadCommandOutcome,
   ThreadFeedStatus,
   FeedStatus,
-  SessionSummarySchema,
-  HistoryService,
   type ThreadEntity,
 } from "../../../history_service/api/history/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../../proto/environment_lifecycle_pb";
@@ -88,6 +86,7 @@ import {
 } from "./testing/state";
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
+import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
 
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
@@ -195,10 +194,10 @@ function sharedThreadView(): ThreadView {
   });
 }
 
-function dispatcherSnapshotSessions(): NonNullable<ThreadView["session"]>[] {
+function dispatcherSnapshotThreads(): ThreadView[] {
   const candidates = threadRows ?? [THREAD, sharedThreadView()];
   const unique = new Map(candidates.map((thread) => [thread.metadata.threadId, thread]));
-  return [...unique.values()].flatMap((thread) => (thread.session ? [thread.session] : []));
+  return [...unique.values()];
 }
 
 beforeEach(() => {
@@ -260,37 +259,9 @@ beforeEach(() => {
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
     if (!inventoryFresh || inventoryDrops) watch.drop();
   });
-  const sessionsRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchSessions, (watch) => {
-    for (const [index, session] of dispatcherSnapshotSessions().entries())
-      watch.send({ frame: { case: "session", value: session }, resumeToken: `test-session-${index}` });
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
-  });
-  const historicalRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (watch) => {
-    for (const row of threadRows ?? []) {
-      if (row.historical) {
-        watch.send({
-          frame: {
-            case: "thread",
-            value: { sessionId: row.metadata.threadId, archived: row.metadata.archived },
-          },
-          resumeToken: "test-historical-snapshot",
-        });
-      }
-    }
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-caught-up" });
-  });
-  const summariesRoute = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
-    const ids = watch.request.selected?.sessionIds ?? [];
-    watch.send({
-      observation: {
-        case: "snapshot",
-        value: {
-          summaries: (threadRows ?? [sharedThreadView()])
-            .filter((row) => ids.includes(row.metadata.threadId))
-            .map((row) => create(SessionSummarySchema, row.summary)),
-        },
-      },
-    });
+  const threadWatches = threadListWatchRoutes(() => threadRows ?? [sharedThreadView()], {
+    sessions: dispatcherSnapshotThreads,
+    historical: () => threadRows ?? [],
   });
   const dispatchRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchDispatches, (watch) => {
     const worksetSession = watch.request.worksetSessionId;
@@ -313,9 +284,7 @@ beforeEach(() => {
       ),
       mailboxRoute.route,
       environmentRoute.route,
-      sessionsRoute.route,
-      historicalRoute.route,
-      summariesRoute.route,
+      ...threadWatches.routes,
       dispatchRoute.route,
       rpcRoute("app", AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
       rpcRoute("app", AppService.method.listThreadDrafts, () =>
