@@ -1,0 +1,35 @@
+# OpenAI Platform API key for the alternate account.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: llm-openai-alt
+    namespace: ducktape-flux
+    annotations:
+        ducktape.allegedly.works/credential-class: external-llm
+type: Opaque
+stringData:
+    api-key: ENC[AES256_GCM,data:6JgXibpRYvDnKKdO3u29naVAfu6XMz0ZQ12REKP8GT9zs5UIuCX/4AGvHbm1qLaa9LEBBF9hvuilWg/cM0MrRjIT5WCWDYDI62eSDqY5cvQe9oQ1KeM/binkAgyA30AUkKPMUGydEFe4Te60C5SFNUToJSOKn3ivItf540OxFJVt9disSkn3lW7gAWKI0zQv4lgbkyVeViJVnFL4gYYZBUsRfXU=,iv:LPdvm9JUsVOExqsYXySIqaM7TXB0D1MvTQr5TJB75eE=,tag:wmtSc4FZSiVziXnCwplNpg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSByZGZ4ejBCMmE5NHZNTEV4
+            VUtYajIzMytVdlN4RXVFaUZYVDI0ZTBkVHdBCnhhbU04NmZib09QNU1ONEZQR05F
+            R3BLZ3VxMUwrbjhsSlFCWkFHTkFSYncKLS0tIDJkQWNPcHpaM3VtZU11U0xvUEND
+            U05sbzNoVFhhRklQRkRCU0xaMWN5L0EKiLeB1ZlwHGvGD8/KJX0Ax0Dg7AoKJrvt
+            Sl3tODVntP4K+AbNhy+pum+2tQReF4o7gyEL96U9nyTvJ9H5MAEZ8A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAvVnFoNlR1MkIxOWtsYVFT
+            bTk3ZmROZFhPZWlpYnFJS3FYSFBBMjFrdDEwCldhMkVLKzBxZjVPbjFrWVhLbmdZ
+            WWt0UENtWHVYSGpMbng3Y0EzSHcvNmcKLS0tIGtiays4U3d5WkY5WXpjc2t3eXYx
+            ZVpyYUEzbXRBNWVqeUdHZjNINEljZm8Kh5ryOcEHhmHeMdD6R18EXK1/oP4CDWun
+            342OAMUgF18RDxuJuONtnX7WvSBlIGM/4geEum7fzv4W7WoPRfFLHA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-21T05:06:51Z"
+    mac: ENC[AES256_GCM,data:cGfSAB90wQYofUJ/z0k6gulP5I99qB3A4l+DXmnB0W2cYKN5wLWjCxyxQF98MsN1neTGc09FJqMOHPO8KPgWPPb0Uz2hXfUx1U4Rl5Pkdkw5oMYtDuyQePy0orxBiS62sViKfCZpol7dNlrQkmI8nYW0sRLfA78cNKdZAZ698J8=,iv:sna+qj4T7cztLKzM+nB+/S8GERHW+jxh5flUvNV9Mnk=,tag:4IFFf64EdLXpM25ly6UF9w==,type:str]
+    version: 3.13.3
