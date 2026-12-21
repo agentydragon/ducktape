@@ -196,7 +196,9 @@ has been deleted.
 
 ## Reconciliation and handoff
 
-The leader admits independent Sandbox names concurrently. It uses half the record
+By default the elected leader admits independent Sandbox names concurrently.
+See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)
+for the opt-in mode where each Sandbox has a separate observation owner. It uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when

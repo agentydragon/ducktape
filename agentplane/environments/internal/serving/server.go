@@ -238,7 +238,7 @@ func New(
 		return nil, err
 	}
 	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
-	api := API{methods: methods, management: service, authority: &lifecycleAuthority{objects: objects, namespace: namespace, records: records}, drain: newWatchDrain()}
+	api := API{methods: methods, management: service, authority: &lifecycleAuthority{distributed: settings.GetSandboxOwnershipDuration() != nil, objects: objects, namespace: namespace, records: records}, drain: newWatchDrain()}
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	result := &Server{
@@ -395,9 +395,10 @@ func (s *Server) Start(ctx context.Context) error {
 
 type lifecycleAuthority struct {
 	environmentruntimepb.UnimplementedLifecycleAuthorityServer
-	objects   client.Reader
-	namespace string
-	records   *recordstore.Store
+	distributed bool
+	objects     client.Reader
+	namespace   string
+	records     *recordstore.Store
 }
 
 func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
@@ -436,6 +437,16 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown lifecycle operation")
+	}
+	if a.distributed {
+		ok, err := a.records.CheckController(ctx, sb, f.Holder)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "cannot verify Sandbox owner")
+		}
+		if !ok {
+			return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
+		}
+		return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
 	}
 	var lease coordinationv1.Lease
 	key.Name = "agentplane-sandbox-controller"

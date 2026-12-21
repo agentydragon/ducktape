@@ -58,9 +58,12 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
-	Workers        int
-	RepairInterval time.Duration
-	WithWriter     func(context.Context, string, func(context.Context) error) error
+	// Set together for sticky per-Sandbox observation ownership.
+	Owner             string
+	OwnershipDuration time.Duration
+	Workers           int
+	RepairInterval    time.Duration
+	WithWriter        func(context.Context, string, func(context.Context) error) error
 	// CheckLeader reads the election lease directly. Standalone reconcilers without election use the context.
 	CheckLeader func(context.Context) error
 	Kube        KubernetesBackend
@@ -161,7 +164,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	return result, err
 }
 
-func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
+func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (result ctrl.Result, reconcileErr error) {
 	var sandbox sandboxapi.Sandbox
 	if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
 		r.idle.forget(req.NamespacedName)
@@ -172,6 +175,25 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return ctrl.Result{}, r.Claims.Drop(ctx, req.NamespacedName)
 		}
 		return ctrl.Result{}, err
+	}
+	if r.Owner != "" {
+		version := sandbox.ResourceVersion
+		owned, err := r.Rows.ClaimController(ctx, &sandbox, r.Owner, r.OwnershipDuration)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !owned || version != sandbox.ResourceVersion {
+			r.States.Forget(req.NamespacedName)
+			r.idle.forget(req.NamespacedName)
+		}
+		if !owned {
+			return ctrl.Result{RequeueAfter: r.OwnershipDuration / 3}, nil
+		}
+		defer func() {
+			if reconcileErr == nil {
+				result.RequeueAfter = earliest(result.RequeueAfter, r.OwnershipDuration/3)
+			}
+		}()
 	}
 	if err := r.Kube.recoverCreate(ctx, &sandbox); err != nil {
 		if errors.Is(err, errUnconfirmed) {
@@ -253,7 +275,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	if statusBlocked == nil {
 		statusBlocked = credentialGate
 	}
-	result, err := r.updateStatus(ctx, &sandbox, w, statusBlocked, idle.suspendAt)
+	result, err = r.updateStatus(ctx, &sandbox, w, statusBlocked, idle.suspendAt)
 	result.RequeueAfter = earliest(result.RequeueAfter, idle.recheck)
 	return result, err
 }

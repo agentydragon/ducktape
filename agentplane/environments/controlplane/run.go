@@ -130,8 +130,11 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	}
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain
-	options.LeaderElection = true
-	options.LeaderElectionResourceLockInterface = lock
+	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
+	if ownership == nil {
+		options.LeaderElection = true
+		options.LeaderElectionResourceLockInterface = lock
+	}
 	options.Cache = cache.Options{
 		DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
 		ByObject:          byObject,
@@ -187,6 +190,11 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		}
 		return ctx.Err()
 	}
+	if ownership != nil {
+		// Ownership is checked against the Sandbox row at admission and by
+		// LifecycleAuthority. Claim sync still takes the namespace lock.
+		checkLeader = context.Context.Err
+	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
 	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
 	var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
@@ -212,6 +220,10 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         suspender,
 		Templates:         records, Rows: records,
+	}
+	if ownership != nil {
+		reconciler.Owner = lock.Identity()
+		reconciler.OwnershipDuration = ownership.AsDuration()
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -73,4 +74,35 @@ func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 		return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)
 	}
 	return err
+}
+
+// ClaimController admits one observer across successive passes. A takeover
+// (including re-acquisition after expiry) advances the Sandbox version so
+// delayed writes and lifecycle requests cannot use the previous observation.
+func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, holder string, duration time.Duration) (bool, error) {
+	var version string
+	err := s.db.QueryRowContext(ctx, `UPDATE sandbox_record SET
+ resource_version=CASE WHEN controller_owner=$3 AND controller_until>statement_timestamp()
+ THEN resource_version ELSE GREATEST(nextval('sandbox_record_version'),resource_version+1) END,
+ controller_owner=$3,controller_until=clock_timestamp()+$4*interval '1 microsecond'
+ WHERE uid=$1 AND resource_version=$2 AND
+ (controller_owner IS NULL OR controller_owner=$3 OR controller_until<=statement_timestamp())
+ RETURNING resource_version::text`, sb.UID, sb.ResourceVersion, holder, duration.Microseconds()).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	sb.ResourceVersion = version
+	return true, nil
+}
+
+// CheckController verifies ownership and the exact lifecycle decision at
+// the same database instant, using the database clock even on a different replica.
+func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sandbox_record
+ WHERE uid=$1 AND resource_version=$2 AND controller_owner=$3 AND controller_until>clock_timestamp())`, sb.UID, sb.ResourceVersion, holder).Scan(&ok)
+	return ok, err
 }
