@@ -242,6 +242,8 @@ spec:
                 secretKeyRef:
                   key: ATTENDANT_ALLOWED_SUBJECT
                   name: attendant-oidc
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant:unset
           imagePullPolicy: Always
           livenessProbe:
@@ -287,6 +289,9 @@ spec:
               name: pvc-profile
             - mountPath: /tmp
               name: tmp
+            - mountPath: /var/run/public-web-pki
+              name: configmap-public-web-pki
+              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -310,6 +315,9 @@ spec:
             readOnly: false
         - emptyDir: {}
           name: tmp
+        - configMap:
+            name: public-web-pki
+          name: configmap-public-web-pki
 ---
 apiVersion: v1
 kind: Service

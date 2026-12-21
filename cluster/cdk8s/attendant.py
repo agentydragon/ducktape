@@ -24,7 +24,7 @@ from cdk8s_plus_34 import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import gateway, namespaces, node_scheduling, piraeus_storage, pod_policy
+from cluster.cdk8s import gateway, namespaces, node_scheduling, piraeus_storage, pod_policy, public_web_pki
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation
@@ -61,6 +61,8 @@ def chart(app: App) -> Chart:
     for key in ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "SESSION_SECRET", "ALLOWED_SUBJECT"):
         var = f"ATTENDANT_{key}"
         env[var] = oidc.key(var).env_value(chart, f"oidc-{key.lower().replace('_', '-')}")
+    # OIDC discovery runs on httpx2, which verifies against the system trust store.
+    env["SSL_CERT_FILE"] = EnvValue.from_value(public_web_pki.CA_FILE)
 
     metadata = ApiObjectMetadata(name=NAME, namespace=NAME)
     deployment = Deployment(
@@ -104,6 +106,7 @@ def chart(app: App) -> Chart:
     )
     desktop.mount("/data", Volume.from_persistent_volume_claim(chart, "data", profile))
     desktop.mount("/tmp", Volume.from_empty_dir(chart, "tmp", "tmp"))
+    public_web_pki.mount(chart, desktop)
     pod_policy.harden(deployment)
     Service(chart, "service", metadata=metadata, selector=deployment, ports=[ServicePort(name="http", port=port)])
     owner = ServiceRef(name="owner", pods=owner_pods, port=Port(name="http", number=port))

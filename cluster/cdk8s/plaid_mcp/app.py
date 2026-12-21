@@ -12,6 +12,7 @@ from __future__ import annotations
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 
+from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
@@ -135,12 +136,16 @@ def _deployment(chart: Chart) -> None:
                                 _OIDC_CREDENTIALS.key("client_id").env_var("PLAID_MCP_OIDC_CLIENT_ID"),
                                 _OIDC_CREDENTIALS.key("client_secret").env_var("PLAID_MCP_OIDC_CLIENT_SECRET"),
                                 _OIDC_CREDENTIALS.key("session_secret").env_var("PLAID_MCP_OIDC_SESSION_SECRET"),
+                                # OIDC discovery runs on httpx2, which verifies against the system trust store.
+                                public_web_pki.SSL_CERT_FILE,
                             ],
+                            volume_mounts=[public_web_pki.VOLUME_MOUNT],
                             resources=_resources(),
                             readiness_probe=k8s.Probe(http_get=health, initial_delay_seconds=5, period_seconds=10),
                             liveness_probe=k8s.Probe(http_get=health, initial_delay_seconds=20, period_seconds=20),
                         )
                     ],
+                    volumes=[public_web_pki.VOLUME],
                 ),
             ),
         ),
