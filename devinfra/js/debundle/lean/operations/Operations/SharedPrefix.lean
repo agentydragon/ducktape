@@ -214,21 +214,4 @@ theorem Callee.step {ready : State u} {env f} (c : Callee ready env f) {s : Stat
   simp only [CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
   by_cases low : fuel < c.summary.cost+12 <;> simp only [low, ↓reduceIte] <;> rfl
 
-/-- A var initializer reads its source before updating the live mutable
-destination, even when both names refer to the same cell. -/
-def varValue? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr) :
-    Option {next // ∀ w d k, inRegion id (Machine.execStmt (k+2) env (.decl .var x e))
-      (linkState w d s) = if k < 2 then .fuel else .ok .normal (linkState w d next)} := do
-  let r ← resolve? env x e
-  let ⟨v, hv⟩ ← r.source.value? s
-  match cell : s.cellAt r.dest with
-  | some ⟨some old, true⟩ =>
-    return ⟨{s.assign r.dest v with region := 0}, by
-      intro w d k
-      let t := {linkState w d s with region := id+1}
-      have live : t.cellAt r.dest = some ⟨some old, true⟩ := cell
-      exact varWrite (s := linkState w d s) (t := t) (id := id) r.bound live k
-        (r.source.declaration hv w d id .var x k)⟩
-  | _ => none
-
 end EsmSplit.Approaches.Operations.SharedPrefix

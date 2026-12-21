@@ -125,6 +125,11 @@ alias initializer must fail. Check `operations_shared_prefix_axioms_test`
 and `operations_machine_exchange_axioms_test` for the projections to
 the prefix budget and the exchange frame.
 
+**Statement rules.** Check `joint_decision_axioms_test` for the sequence
+law and `host_rotation_axioms_test` for the isolation requirement. Check
+mutable versus immutable writes in `operations_effect_bridge_test` and
+the unselected branch and host contracts in `operations_machine_projection_test`.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved

@@ -2627,6 +2627,12 @@ to the reads. The prefix consumes the resulting budget. The exchange
 proof also checks that any copied object is reachable from a read cell.
 Replay requires agreement on those cells and on the observed heap.
 
+The [statement rules](Operations/Machine/Statement.lean) select a budget
+at the reached state before the schedule fold. They try a world-independent
+derivation first. Only a proof that used host assumptions restricts the
+domain. The observation and exact folds consume this same step. Local
+suppliers also require a proof of isolation; the budget cannot prove it.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

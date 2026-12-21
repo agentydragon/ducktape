@@ -691,9 +691,7 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
       MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
     return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
   let ⟨loc⟩ ← MachinePrivateReset.ownDeclaration? first
-  let budget ← MachineDeclaration.scalar? ready first <|> MachineDeclaration.varLiteral? ready first <|>
-    MachineDeclaration.function? ready first <|> MachineObject.check? ready first <|>
-    MachineLiteralBudget.check? ready first
+  let budget ← MachinePrefix.ordinary? false ready first
   return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
     (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
 
@@ -840,7 +838,7 @@ certify completion above the supplied bound. -/
 private def completionStep? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (CompletionStep ps s u) := do
   let native := ps.contains .nativeArrayIteration && (nativeArrayIteration? s).isSome
-  if let some ⟨_, b⟩ := Compose.step? native ps s u then
+  if let some ⟨_, b⟩ := Statement.step? native ps s u then
     return ⟨b.threshold, b.next, fun w hw d n enough =>
       (b.run (n+2) w (fun _ => hw) d).trans (ite_eq_right (by omega))⟩
   if let some ⟨mid, ⟨first⟩⟩ := WeakMapMachine.row? ps s u then

@@ -21,13 +21,6 @@ structure Supplier (s : State World.probe) (first : LinkedUnit) where
   run : ∀ w d fuel, ticks ≤ fuel → step fuel first (linkState w d s) = .ok .normal (linkState w d mid)
 
 def supplier? (s : State World.probe) : (u : LinkedUnit) → Option (Supplier s u)
-  | (id, .decl .var name (.num v), env) => do
-    let ⟨dest,bound,live⟩ ← destination? s env name .var
-    let ⟨own⟩ ← MachinePrivateReset.ownDeclaration? (id, .decl .var name (.num v), env)
-    return ⟨{s.assign dest (.num v) with region := 0},none,4,own,by
-      intro w d fuel enough
-      have read : Reads {linkState w d s with region := id+1} env (.num v) 1 (.num v) := Reads.literal rfl
-      exact (read.declarationBudget bound live.live fuel).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   | (id, .decl kind name (.func f), env) => do
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env name = true)) | none
     let budget ← MachineDeclaration.function? s (id,.decl kind name (.func f),env)

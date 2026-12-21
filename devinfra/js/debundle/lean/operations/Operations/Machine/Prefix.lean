@@ -169,8 +169,7 @@ private def branch? (s : State World.probe) :
 /-- Exact row laws shared by linked prefixes and whole-order composition.
 These require neither host promises nor permission to iterate a spread. -/
 def sharedRow? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  (MachineDeclaration.update? s u).map (·.budget) <|>
-    (if u.stmt matches .expr .. then MachineDeclaration.scalar? s u else none) <|>
+  MachineDeclaration.scalar? s u <|>
     MachineDeclaration.function? s u <|> MachineDeclaration.literalObject? s u <|>
     MachineObject.check? s u <|> constantCall? s u
 
