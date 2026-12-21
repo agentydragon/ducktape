@@ -77,12 +77,12 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact, d.received_at,
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, COALESCE(d.fact_json, d.fact::json), d.received_at,
 			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
 				THEN `+providerUpdatedAt+` END
 		FROM github_delivery d
 		WHERE d.app_id = `+args.Add(access.AppID)+`
-			AND d.fact <> 'null'::jsonb
+			AND d.fact <> 'null'
 			AND d.repository_id = `+args.Add(access.RepositoryID)+` AND d.installation_id = `+args.Add(access.InstallationID)+`
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)
@@ -191,7 +191,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	postgres.Exec(t, g.db, `UPDATE github_delivery SET pr_normalized = true, pr_normalized_action = 'opened' WHERE app_id = $1 AND delivery_id = $2`,
 		g.app, normalizedOpened.DeliveryID)
 	nullFact := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("legacy null fact"))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact = 'null', fact_json = 'null' WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
 
 	_, overlapPosition := g.storedDelivery(t, g.app, overlap.DeliveryID)
 	_, forkPosition := g.storedDelivery(t, g.app, forkCheck.DeliveryID)

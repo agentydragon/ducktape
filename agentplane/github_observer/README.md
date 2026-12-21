@@ -91,12 +91,37 @@ The startup probe waits for initialization. For migration-only startup, pass `--
 Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
-Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
-while replacements apply migrations and start, so every migration must stay compatible with both old and new
-writers (expand–migrate–contract; [migration contract](../postgres/migrate/README.md)). A migration that drops
-what the previous image reads needs the `Recreate` hold of
-[staging data preservation](../docs/staging_data_preservation.md) until serving replicas run and pass their
-checks on the new schema.
+**Rolling document migration (57–59).** Keep the normal rolling profile. Startup adds nullable
+columns with a short DDL lock timeout and installs a procedure. New replicas write the full JSON
+and a temporary JSONB projection in the same transaction. Readers prefer the new fields and
+fall back to old rows. Old readers cannot see escapes that JSONB rejects. If an old writer
+supersedes a current observation, a trigger invalidates the stale copy. New signed bodies go
+directly into `raw_body`; expiry clears both body columns. Old bodies have already lost their
+original formatting, so only their normalized text can be copied. Keep the original digest.
+
+After **all** replicas run this version, use an autocommit session against the observer database
+with permission to update the tables. Run [the backfill](migrations/notifications/00059_copy_documents.sql)
+once per database, outside Goose and outside a transaction block:
+
+```sql
+SET lock_timeout = '250ms';
+CALL github_copy_documents();
+```
+
+Allow space for the new columns and WAL. The procedure locks and copies at most 500 rows per
+transaction, rechecks for missing destinations on each table and leaves committed batches in
+place on cancellation or lock timeout. Rerun the call after an interruption or any return to
+legacy writers. Check old and new subscriptions, redelivery, expiry and snapshot reads.
+
+**Finish in two subsequent rolling releases.** Do not drop columns while this binary is deployed.
+
+1. After the copy succeeds and legacy writers are gone, build replacement expiry and matching
+   indexes concurrently, validate non-null document constraints online, and move all queries
+   (including branch matching and cleanup) to the new columns. Maintain the legacy projections
+   with temporary triggers for the duration of this rollout. Keep the new column names stable.
+2. Verify every replica uses only the new columns and the rollback window has closed. In a short
+   transaction switch typed projections to the new inputs, drop the copy procedure, compatibility
+   triggers and legacy columns. After this step roll back only to the new-column reader.
 
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.

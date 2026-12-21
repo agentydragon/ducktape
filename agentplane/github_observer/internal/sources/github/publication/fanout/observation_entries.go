@@ -174,7 +174,11 @@ func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 // Both snapshots and transitions require a current App, installation and repository grant.
 func (r *Recording) queryObservations(ctx context.Context, tx transaction.Tx, table, where string, args githubfilters.Args, limit int) ([]githubObservation, error) {
 	bound := args.Add(limit)
-	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
+	payload := "COALESCE(e.payload_json, e.payload::json)"
+	if table == "github_comment_event" {
+		payload = "e.payload"
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, `+payload+`
 		FROM `+table+` e WHERE e.app_id = $2 AND e.installation_id = $3 AND e.repository_id = $4 AND `+where+`
 		ORDER BY e.sequence LIMIT `+bound, args...)
 	if err != nil {
