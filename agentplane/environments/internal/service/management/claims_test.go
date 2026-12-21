@@ -46,6 +46,37 @@ func createRequest(identity auth.Identity) *environmentpb.CreateEnvironmentReque
 	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", ActingIdentityUid: identity.UID}
 }
 
+func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
+	winner, rows, fake, identities := claimingAccess(t, "former", "next")
+	resource := rebindable(t, rows, identities["former"])
+	desired := &identitypb.Identity{Name: "next", Uid: identities["next"].UID}
+	calls := 0
+	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+		calls++
+		if calls == 1 {
+			return winner.SetIdentity(ctx, resource.Name, string(resource.UID), desired)
+		}
+		return nil
+	}}
+	owner, err := sandboxclaims.New(fake, 5*time.Second, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loser, err := New(namespace, records, winner.identities, owner, winner.actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loser.SetIdentity(t.Context(), resource.Name, string(resource.UID), desired); err != nil {
+		t.Fatal(err)
+	}
+	if !rows.read(t, resource.Name).Spec.Identity.Matches("next", desired.GetUid()) {
+		t.Fatal("rebind failed")
+	}
+	if err := fake.DeleteIdentity(identities["next"]); err == nil {
+		t.Fatal("both requests succeeded but the newly bound identity was deletable")
+	}
+}
+
 func TestCreateClaimsTheIdentityUnderTheNewSandboxKey(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
 	target, err := access.Create(t.Context(), createRequest(identities["agent"]))
@@ -222,7 +253,7 @@ func TestSetIdentityRefusesWhenUnavailable(t *testing.T) {
 	}
 }
 
-func TestSetIdentityCompensatesAFailedWrite(t *testing.T) {
+func TestFailedRebindLeavesClaimForSync(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
 	resource := rebindable(t, rows, identities["former"])
 	recordstoretesting.RefuseWrites(t, rows.db, "true")
@@ -233,9 +264,20 @@ func TestSetIdentityCompensatesAFailedWrite(t *testing.T) {
 	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err == nil {
 		t.Fatal("the refused write succeeded")
 	}
-	got := fake.Claims()
-	if len(got) != 1 || got[0].Identity != identities["former"] {
-		t.Fatalf("claims after a rejected rebind = %+v, want only the former Identity's", got)
+	if got := fake.Claims(); len(got) != 2 {
+		t.Fatalf("expected both claims until sync: %+v", got)
+	}
+	if err := access.claims.Sync(t.Context(), func(context.Context) ([]sandboxclaims.Binding, error) {
+		current := rows.read(t, resource.Name)
+		return []sandboxclaims.Binding{{
+			Sandbox: types.NamespacedName{Namespace: namespace, Name: current.Name},
+			Key:     sandboxclaims.Key(current), Identity: identities[current.Spec.Identity.Name],
+		}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Claims(); len(got) != 1 || got[0].Identity != identities["former"] {
+		t.Fatalf("claims after sync = %+v, want only the former Identity's", got)
 	}
 }
 

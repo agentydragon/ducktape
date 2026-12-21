@@ -371,7 +371,8 @@ use the separate [Runtime Gateway](runtimegateway/SPEC.md).
   (claim key `namespace/name/uid`), for as long as it names it, whether or not it runs. PolicyService
   refuses to delete a claimed Identity. `CreateEnvironment` claims right after the Sandbox is created
   (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
-  claims before the patch, releases it if the patch fails and releases the former claim after it commits.
+  claims before the patch and releases the former claim after it commits. If the patch fails,
+  the next sync removes any unused claim. A competing request may have committed the same claim.
   The controller repairs claims for the stored incarnation, releases
   when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a

@@ -220,7 +220,7 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 }
 
 // SetIdentity writes spec.identity over the Sandbox as read, which must have stopped: an incarnation never changes
-// identity. The claim on the new Identity is registered before the write and released if it fails; the claim on the
+// identity. The claim on the new Identity is registered before the write and reconciled by sync if it fails; the claim on the
 // former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
 	if expected != nil && (expected.GetName() == "" || expected.GetUid() == "") {
@@ -271,9 +271,9 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		}
 		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid()}
 		if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = bound }); err != nil {
-			if releaseErr := a.claims.Release(ctx, expected.GetUid(), key); releaseErr != nil {
-				slog.WarnContext(ctx, "release the claim of a rejected Identity change; the next sync repairs it", "sandbox", name, "error", releaseErr)
-			}
+			// The key belongs to the Sandbox, not this request. A concurrent
+			// rebind may already have committed this exact claim, or our write
+			// may have committed despite the error. Let sync reap unused claims.
 			return err
 		}
 		a.releaseFormer(ctx, former, bound.UID)
