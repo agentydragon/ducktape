@@ -1913,28 +1913,25 @@ routes.push(
     });
   }),
   rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, (input) =>
-    fromJson(
-      EnvironmentService.method.getRuntimeDiagnostics.output,
-      runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === input.environmentUid)!.uid, {
-        environmentRuntimeBootId: "visual-runner-boot-01",
-        lifecycle: acknowledgedQuiescingLifecycleFixture({
-          generation: 3n,
-          sessionId: "ready-session",
-          journalSealUid: "visual-incarnation-01",
-          journalSealCursor: 19n,
-          acknowledgementCursor: 18n,
-        }),
-        processes: [
-          {
-            processId: "visual-claude-process-01",
-            pid: 18001n,
-            harness: Harness.CLAUDE,
-            state: ProcessState.RUNNING,
-            assignedSessionIds: ["ready-session"],
-          },
-        ],
-      })
-    )
+    runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === input.environmentUid)!.uid, {
+      environmentRuntimeBootId: "visual-runner-boot-01",
+      lifecycle: acknowledgedQuiescingLifecycleFixture({
+        generation: 3n,
+        sessionId: "ready-session",
+        journalSealUid: "visual-incarnation-01",
+        journalSealCursor: 19n,
+        acknowledgementCursor: 18n,
+      }),
+      processes: [
+        {
+          processId: "visual-claude-process-01",
+          pid: 18001n,
+          harness: Harness.CLAUDE,
+          state: ProcessState.RUNNING,
+          assignedSessionIds: ["ready-session"],
+        },
+      ],
+    })
   ),
   rpcRoute("app", AppService.method.createSession, (input) => {
     if (!queueCreateResponses) throw new Error("No queued Session Create fixture is configured");
