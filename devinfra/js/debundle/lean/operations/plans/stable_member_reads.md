@@ -1,4 +1,12 @@
-# Stable member reads: remaining work
+# Stable member reads
+
+Use [reached reads](../PLAN.md#checker-structure) and their
+[field controls](../Operations/Reached/Test/FieldsTest.lean) for current work.
+The projection and recursive evaluator below describe the earlier design.
+The [machine migration](https://github.com/agentydragon/ducktape/pull/26909)
+removed the recursive evaluator.
+
+## Historical projection design
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 

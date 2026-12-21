@@ -1,6 +1,24 @@
 # Debundle acceptance gaps
 
-## Current status
+## How to read this audit
+
+This file preserves findings at the revisions below. Use the
+[work queue](../TODO.md#remaining-dispatch-order) and
+[current proof gates](../lean/operations/VERIFICATION_ROADMAP.md)
+for dispatch. In particular:
+
+- The P2 [loader change](https://github.com/agentydragon/ducktape/pull/24682)
+  and Q1–Q3 [input checks](https://github.com/agentydragon/ducktape/pull/24683)
+  merged. This does not prove arbitrary later loads.
+- The [authored contract](../SPEC.md#placement-planning-is-out-of-scope)
+  freezes the request rows. Retrying with earlier requests is obsolete.
+- [Nine complete libraries](../lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  check certified startup. [Lodash](../lean/integration/library_splits/lodash/README.md)
+  checks strict refusal and a separate preview.
+
+<a id="current-status"></a>
+
+## Snapshot at 96d72e0f45
 
 Proof status on [devel at 96d72e0f45](https://github.com/agentydragon/ducktape/commit/96d72e0f45a21a330703d4db57b4951a10574e68). Earlier measurements and the historical inventory retain their original revisions and counts.
 

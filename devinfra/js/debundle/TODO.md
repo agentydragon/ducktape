@@ -18,32 +18,68 @@ a second priority queue.
 
 ### Remaining dispatch order
 
-1. **Check publication correctness on new inputs.** Compare source and
-   emitted modules in fresh Node processes. Start with live cells, indirect
-   writes, closures, throws and queued jobs. Reduce any accepted difference
-   to a standalone regression. The [trust boundary](lean/operations/debug/plain_trust/README.md)
-   includes parsing and scope resolution shared by both reads.
-2. **Split a previously untested library.** Acorn, Marked and Zod are
-   [existing controls](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
-   Use a complete minified entry, a handwritten layout and a public client.
-   Report source ownership separately from certification. Record the first
-   blocker on the unchanged input and reproduce it independently.
-3. **Close the gap between fixtures and publication.** Follow the
-   [Operations priorities](lean/operations/PLAN.md#current-priorities) for
-   staged verification, exchange checks and evidence for a finite caller.
-   Grow the [feature ladder](lean/operations/FEATURE_LADDER.md#safe-layouts-still-to-certify)
-   with a nearby unsafe control for each safe layout.
-4. **Explain resource limits at the failing operation.** The
-   [CLI](lean/operations/README.md#certified-startup) distinguishes an
-   export mismatch, a missing proof, a source stop and exhausted machine
-   fuel or time. Some internal limits still appear as missing semantics.
-   For example, [string replacement](lean/EsmSplit/CoreJS/Runtime/ECMAScript/String/Replace.lean)
-   reports its work limit through a model stop. Preserve the source range,
-   operation and exhausted resource through the verdict.
+Start with a fixed source, authored owners and ordered requests. A strict
+success must certify the installed files. Keep a native client and a nearby
+unsafe control for every new rule. The [architecture](lean/ARCHITECTURE.md)
+and [proof map](lean/PROOF_MAP.md) identify the checks to extend.
 
-Keep [host interaction](lean/operations/PLAN.md#deferred-work) separate.
-Use the [acceptance audit](docs/acceptance_gaps.md) as a historical
-inventory and verify each candidate against the current implementation.
+1. **Find wrong results on accepted splits.** Source and output share
+   [parsing, binding resolution and lowering](lean/operations/debug/plain_trust/README.md).
+   Compare them independently in fresh Node processes. Start with a saved
+   closure that writes through an alias, throws and leaves a queued reader.
+   Check identity, value and job order. Reduce the first difference to a
+   public regression and block the affected path until it is fixed.
+2. **Check the lifetime of host assumptions.** Exercise an intrinsic patched
+   inside a startup call. Read it before and after, directly and through
+   aliases. Trace [which assumptions the checker can still use](lean/plans/design_review.md#c-world-interface).
+   Require the actual changed lookup, a justified independent proof or
+   refusal. The current syntax filter alone cannot settle this question.
+3. **Extend the shared initializer rules.** The [four small layouts](lean/operations/debug/plain_clients/known_numeric/README.md)
+   still fail strict checking. Start with the string assignment, then the
+   primitive conversions and calls. Prove the row at its reached state,
+   reuse it across different neighbors and compare the actual exports,
+   including `-0` and `NaN`. Preserve the unsafe refusals.
+4. **Certify the full editor.** [Excalidraw](lean/integration/excalidraw/README.md#browser-smoke)
+   has two independent blockers. Check Window property membership against a
+   browser, then follow the next source stop. Separately isolate the first
+   missing all-outcomes proof for the fixed layout. Require a normal startup
+   certificate and run drawing and undo on that certified tree.
+5. **Try a new complete library.** The [nine strict examples](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+   are controls. Try a complete minified Immer entry. Call `produce` with
+   a nested update and check that the original is intact and an untouched
+   branch keeps its identity. Author the upstream layout, report source recovery
+   separately from certification and reproduce any blocker on a synthetic
+   input. [Lodash](lean/integration/library_splits/lodash/README.md) still
+   needs implementation-defined function text for strict startup.
+6. **Check a second stateful client.** The [held reader](lean/operations/PLAN.md#after-startup-a-stateful-caller)
+   already covers one sequence. Reuse its proof on a different installed
+   split with a saved callback and an intervening write. Check each result
+   and the state after a throw. Require success on the source and transfer
+   to the reinstalled output before reporting that specific claim.
+7. **Make selector failures actionable.** Start with the first conflicting
+   capture in a multi-statement template. Show its source span and the
+   competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
+   Compare the Lean result with the [resolver oracle](lean/selector_oracle/README.md)
+   and keep the interactive budget. The author chooses the fix.
+8. **Identify exhausted resources.** Carry the source site, operation and
+   limit through the [verdict](lean/operations/README.md#certified-startup).
+   Start with [string expansion and Proxy dispatch](lean/TODO.md#implementation-limits-that-can-block-a-certificate).
+   Distinguish exhaustion, unsupported semantics and a real throw.
+9. **Measure scaling on changed orders.** Vary shared prefix length, crossings
+   and live receivers independently. Include a late refusal. Count row
+   evaluations and script visits, then measure time and peak memory on
+   [complete entries](lean/integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
+   Optimize the dominant stage with identical verdicts and output.
+10. **Check later loads in the deployed app.** Start with one
+    [browser action](#browser-follow-up) that loads a locale. Compare the
+    resolved URL, loaded module and visible result on both deployments.
+    Change the referrer or remove the target in a standalone control.
+    State which [loader assumptions](lean/docs/import_guarantees.md#deployment-realization)
+    remain outside the proof.
+
+Keep arbitrary [host interaction](lean/operations/PLAN.md#deferred-work)
+as research. Recheck historical [acceptance findings](docs/acceptance_gaps.md)
+before treating them as open bugs.
 
 ### Browser follow-up
 

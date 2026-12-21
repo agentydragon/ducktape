@@ -12,9 +12,13 @@ bb run //devinfra/js/debundle/lean:operations -- \
   --chunk "main=$case_name.mjs" "$fixture/$case_name.mjs" "$out"
 ```
 
-[On f3ef8289](https://app.buildbuddy.io/invocation/0e6a7e5c-b19d-406a-8669-6c2f13a7b072),
-all four inputs ran normally in Node. Strict startup refused each layout because the final
-placement proved only `up-to-stop`.
+On [replay at 2295f783](https://app.buildbuddy.io/invocation/14bdcafd-a202-4429-abf3-fad38a1c737f),
+Node returned all four expected rows. Strict Operations wrote no files.
+Unary minus and the two calls reached the startup gate with only
+`up-to-stop`. String assignment failed earlier: the schedule checker
+could not prove the requested change in initialization order.
+[At f3ef8289](https://app.buildbuddy.io/invocation/0e6a7e5c-b19d-406a-8669-6c2f13a7b072)
+all four reached the startup gate.
 
 [The spec](config.yaml) leaves `marker` in the entry and puts both `local` and
 `moved` in [one module](modules/values.yaml). Evaluating the new module before

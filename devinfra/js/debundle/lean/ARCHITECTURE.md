@@ -38,10 +38,31 @@ and a separate [time budget](operations/Operations/ExecutionBudget.lean) per pha
    then establish which properties survive the replay. Use
    [refusal rows](operations/Operations/Diagnostics/Refusal.lean) for diagnostics;
    the proof in `CheckedLayout` refers to the installed program itself.
-5. [Graph realization](operations/Operations/Graph/Realization.lean) connects
-   output readback to the checked program. [Publication](operations/Operations/Application/Publish.lean)
-   requires evidence for that decoded program. [Guarantee reports](operations/Operations/Reporting/Guarantee.lean)
+5. [OutputLayout.stage](operations/Operations/Graph/Output.lean) checks the
+   staged tree once. [Graph realization](operations/Operations/Graph/Realization.lean)
+   accounts for written imports and returns the verified decode.
+   [Publication](operations/Operations/Application/PublishGraph.lean) ties
+   selection, reinstallation and startup to that decode before promotion.
+   The [scalar](operations/Operations/Scalar/Tree.lean) and
+   [held reader](operations/Operations/Test/Fixtures/LiveThrowFixture.lean)
+   fixtures use the same gate. [Guarantee reports](operations/Operations/Reporting/Guarantee.lean)
    classify the reference run's coverage separately from the proved strength.
+
+## Which schedule check to call
+
+[PreparedLayout.finish](operations/Operations/Graph.lean) passes its linked
+pair and delayed incoming regions to [checkMoveNaming](operations/Operations/Schedule.lean).
+It needs the structured refusal to report the crossing and source locations.
+`checkMoveSchedule` starts from two programs and builds the pair.
+`checkLinkedMove` accepts the pair but returns just the reason on failure.
+
+For a new initializer, start with the [row laws](operations/Operations/Machine/Prefix.lean).
+[Preparation](operations/Operations/Schedule/Prepare.lean) shares checks on
+the two orders. [JointDecision](operations/Operations/JointDecision.lean)
+can compare the changed rows together. A proof by individual crossings
+instead follows the positions on the evolving schedule. Preserve the first
+refusal and distinguish untested positions. [Preview](operations/Operations/PreviewReceipt.lean)
+reads the saved evidence. A list of positions alone proves nothing.
 
 ## Where to add a semantic rule
 
