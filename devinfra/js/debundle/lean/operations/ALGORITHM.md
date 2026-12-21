@@ -748,6 +748,11 @@ result stops evaluation. A right shift past the magnitude returns the
 sign extension directly. Products with a minimum width above the limit
 stop before multiplication. Powers use the same checked products.
 
+**Selector conflicts.** Each distinct group claiming the same source unit
+gets the shared witness: ordered claimants, ordinal, statement index and
+bindings. Register only noncolliding claims for duplicate ownership.
+Report duplicate pins alongside other selector errors.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,

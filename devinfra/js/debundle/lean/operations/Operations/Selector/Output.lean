@@ -189,6 +189,8 @@ private def bindingClaims (settled : SettledChunk) : Array BindingClaim := Id.ru
   let chunk := settled.candidates
   let mut claims := #[]
   for (candidate, entityIndex) in chunk.entities.zipIdx do
+    -- A conflicting distinct group has no successful claim to register.
+    if settled.table.conflicts.contains entityIndex then continue
     let decisions := settled.table.choices[entityIndex]!
     for (target, targetIndex) in candidate.identity.targets.zipIdx do
       if let some binding := decisions[targetIndex]?.bind resolvedBinding then
@@ -258,14 +260,15 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
 ordinals can still declare one `var` binding, so ownership is keyed by the
 binding name rather than its matched unit. Import pins are considered first,
 then direct pins, then source matches, matching Rust's member target order. -/
-private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option Selector.Export.OutcomeRow) := do
+private def duplicateClaims (settled : SettledChunk) : Except String (Array Selector.Export.OutcomeRow) := do
   let claims := bindingClaims settled
   let mut owners : Std.HashMap String BindingClaim := {}
+  let mut duplicates := #[]
   for claim in claims do
     if let some first := owners.get? claim.binding then
       let declaration ← declarationForBinding settled.candidates.program
         settled.candidates.sourceIndex claim.binding
-      return some {
+      duplicates := duplicates.push {
         chunk := settled.candidates.chunk
         logicalModule := claim.modulePath
         entity := claim.entity
@@ -278,13 +281,18 @@ private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option 
           entity := some (.export first.exportName)
         }
       }
-    owners := owners.insert claim.binding claim
-  return none
+    else owners := owners.insert claim.binding claim
+  return duplicates
+
+private def outcomesWith (settled : SettledChunk) (duplicates : Array Selector.Export.OutcomeRow) :
+    Except String Selector.Export.OutcomeReport := do
+  let report ← Selector.Export.outcomeReport settled.candidates.program
+    settled.candidates.sourceIndex settled.table settled.infos
+  return { outcomes := report.outcomes ++ duplicates }
 
 private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except SelectorRefusal Unit := do
-  match ← (duplicateClaimRow? settled).mapError (fun reason => { reason }) with
-  | none => pure ()
-  | some row =>
+  let duplicates ← (duplicateClaims settled).mapError (fun reason => { reason })
+  if let some row := duplicates[0]? then
     match row.outcome with
     | .duplicateClaim binding declaration claimedBy =>
       let claimedByName := match claimedBy.entity with
@@ -294,7 +302,7 @@ private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except Selec
         | .export name => name
         | _ => "<unnamed>"
       let reason := s!"duplicate_claim: binding {reprStr binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {claimedBy.logicalModule} as `{claimedByName}`; duplicate owner {row.logicalModule} as `{duplicateName}`"
-      let report : Selector.Export.OutcomeReport := ⟨#[row]⟩
+      let report ← (outcomesWith settled duplicates).mapError fun reason => { reason }
       throw { reason, selectorFailure := report.failureDiagnosticsJson? }
     | _ => throw { reason := "internal error: duplicate claim diagnostic has the wrong outcome" }
 
@@ -344,12 +352,7 @@ that need executable placement must use `resolveOutput` or `resolveChunk`,
 which reject that same report before returning placement. -/
 def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do
   let settled ← settleChunk input
-  let report ← Selector.Export.outcomeReport settled.candidates.program
-    settled.candidates.sourceIndex
-    settled.table settled.infos
-  match ← duplicateClaimRow? settled with
-  | none => pure report
-  | some duplicate => return { report with outcomes := report.outcomes.push duplicate }
+  outcomesWith settled (← duplicateClaims settled)
 
 private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
   Selector.Export.placementFrom settled.candidates.chunk settled.sourceSha256
@@ -363,8 +366,7 @@ private def exportPlacementWithDiagnostics (settled : SettledChunk) :
   match exportPlacement settled with
   | .ok placement => pure placement
   | .error reason =>
-    let report ← (Selector.Export.outcomeReport settled.candidates.program
-      settled.candidates.sourceIndex settled.table settled.infos).mapError fun reportError => { reason := reportError }
+    let report ← (outcomesWith settled #[]).mapError fun reportError => { reason := reportError }
     throw {
       reason
       selectorFailure := report.failureDiagnosticsJson?

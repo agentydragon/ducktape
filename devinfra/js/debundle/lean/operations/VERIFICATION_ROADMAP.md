@@ -468,6 +468,11 @@ entry too would change its value to 15. Reject that layout.
 and powers at the same magnitude boundary. Check both signs against Node
 and require a stop without publication when the result exceeds the limit.
 
+**Selector diagnostics.** `selector_resolution_test` covers a three-way
+anonymous collision, two named groups claiming one declaration and duplicate
+pins alongside an unmatched template. `operations_selector_output_test`
+keeps the separate case of two declarations sharing one `var` binding.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,
