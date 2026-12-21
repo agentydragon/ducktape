@@ -20,7 +20,6 @@ import { PendingActionCard } from "../requests";
 import {
   actionIntegrationSummaryRoutes,
   actionReceipt,
-  SSH_COMPLETED_ACTION,
   SSH_PENDING_ACTION,
   type ActionArguments,
   type ActionKey,
@@ -65,7 +64,7 @@ Object.assign(window, {
       );
     },
     mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {
-      const receipt = actionReceipt(SSH_COMPLETED_ACTION, action, args, result);
+      const receipt = actionReceipt(action, args, result);
       if (action.group === "sandbox") receipt.title = `Review ${action.name} result`;
       mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
     },

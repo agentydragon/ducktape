@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Mapping
 
 import pytest
 import pytest_bazel
@@ -29,23 +30,34 @@ from testing.frontend_visual.viewports import MOBILE_TOUCH, SMALL_MOBILE, Viewpo
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
+_READY_ENVIRONMENT = {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
+_ENVIRONMENT_HOSTED_PLACEMENT = {"environmentHosted": {"environment": _READY_ENVIRONMENT, "harness": "HARNESS_CLAUDE"}}
+_CENTRAL_SAMPLER_PLACEMENT = {"centralSamplerV1": {"executorEnvironment": _READY_ENVIRONMENT}}
+
+
+def _dispatcher_session(
+    session_id: str, *, placement: Mapping[str, object], materialization: str, **status_fields: object
+) -> dict[str, object]:
+    return {
+        "sessionId": session_id,
+        "createdAt": "2026-01-01T12:00:00Z",
+        "placement": placement,
+        "status": {
+            "materialization": materialization,
+            "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+            **status_fields,
+        },
+    }
+
+
 async def test_dispatcher_sessions_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
     for suffix, materialization in (("31", "WAITING"), ("32", "FAILED")):
         await app.add_session(
-            {
-                "sessionId": f"10000000-0000-4000-8000-0000000000{suffix}",
-                "createdAt": "2026-01-01T12:00:00Z",
-                "placement": {
-                    "environmentHosted": {
-                        "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
-                        "harness": "HARNESS_CLAUDE",
-                    }
-                },
-                "status": {
-                    "materialization": f"MATERIALIZATION_{materialization}",
-                    "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
-                },
-            }
+            _dispatcher_session(
+                f"10000000-0000-4000-8000-0000000000{suffix}",
+                placement=_ENVIRONMENT_HOSTED_PLACEMENT,
+                materialization=f"MATERIALIZATION_{materialization}",
+            )
         )
     await app.mount_app("/")
     navigation = view.page.get_by_role("navigation")
@@ -58,20 +70,12 @@ async def test_dispatcher_sessions_without_history(view: VisualPage, app: Agentp
 async def test_failed_materialization_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
     thread_id = "10000000-0000-4000-8000-000000000032"
     await app.add_session(
-        {
-            "sessionId": thread_id,
-            "createdAt": "2026-01-01T12:00:00Z",
-            "placement": {
-                "centralSamplerV1": {
-                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
-                }
-            },
-            "status": {
-                "materialization": "MATERIALIZATION_FAILED",
-                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
-                "reason": "invalid model",
-            },
-        }
+        _dispatcher_session(
+            thread_id,
+            placement=_CENTRAL_SAMPLER_PLACEMENT,
+            materialization="MATERIALIZATION_FAILED",
+            reason="invalid model",
+        )
     )
     await app.mount_thread(thread_id)
     await expect(view.page.get_by_role("alert").filter(has_text="invalid model")).to_be_visible()
@@ -84,20 +88,12 @@ async def test_failed_materialization_without_history(view: VisualPage, app: Age
 async def test_unknown_materialization(view: VisualPage, app: AgentplaneFixture, retained: bool) -> None:
     thread_id = IDLE_THREAD if retained else "10000000-0000-4000-8000-000000000033"
     await app.add_session(
-        {
-            "sessionId": thread_id,
-            "createdAt": "2026-01-01T12:00:00Z",
-            "placement": {
-                "centralSamplerV1": {
-                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
-                }
-            },
-            "status": {
-                "materialization": "MATERIALIZATION_UNKNOWN",
-                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
-                "reason": "reservation outcome unknown",
-            },
-        }
+        _dispatcher_session(
+            thread_id,
+            placement=_CENTRAL_SAMPLER_PLACEMENT,
+            materialization="MATERIALIZATION_UNKNOWN",
+            reason="reservation outcome unknown",
+        )
     )
     await app.mount_thread(thread_id)
     await expect(view.page.get_by_role("alert").filter(has_text="reservation outcome unknown")).to_be_visible()
@@ -143,28 +139,19 @@ async def test_dispatcher_activity_overrides_history_and_blocks_archive(
 async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture) -> None:
     thread_id = IDLE_THREAD
     await app.add_session(
-        {
-            "sessionId": thread_id,
-            "createdAt": "2026-01-01T12:00:00Z",
-            "placement": {
-                "environmentHosted": {
-                    "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
-                    "harness": "HARNESS_CLAUDE",
+        _dispatcher_session(
+            thread_id,
+            placement=_ENVIRONMENT_HOSTED_PLACEMENT,
+            materialization="MATERIALIZATION_ACCEPTED",
+            admission="ADMISSION_CLOSED",
+            activity={
+                "observed": {
+                    "sessionId": thread_id,
+                    "activeTurnId": "turn",
+                    "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
                 }
             },
-            "status": {
-                "materialization": "MATERIALIZATION_ACCEPTED",
-                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
-                "admission": "ADMISSION_CLOSED",
-                "activity": {
-                    "observed": {
-                        "sessionId": thread_id,
-                        "activeTurnId": "turn",
-                        "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
-                    }
-                },
-            },
-        }
+        )
     )
     await app.mount_thread(thread_id)
     mark = view.page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")

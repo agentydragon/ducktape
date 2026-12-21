@@ -1,4 +1,3 @@
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   EnvironmentPhase,
   EnvironmentDescriptorSchema,
@@ -10,7 +9,7 @@ import {
 import { testSandbox } from "./sandbox";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
-import { HOUR, ago } from "./clock";
+import { HOUR, ago, timestampAgo } from "./clock";
 
 function visualSandbox(
   init: MessageInitShape<typeof EnvironmentDescriptorSchema>,
@@ -48,7 +47,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       name: "ready-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
       observedState: {
-        createdAt: timestampFromDate(new Date(ago(3 * HOUR))),
+        createdAt: timestampAgo(3 * HOUR),
         operatingMode: OperatingMode.RUNNING,
         phase: EnvironmentPhase.RUNNING,
       },
@@ -100,7 +99,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         reason: "PodPending",
         detail: "Waiting for the sandbox Pod to become ready",
       },
-      createdAt: timestampFromDate(new Date(ago(2 * 60_000))),
+      createdAt: timestampAgo(2 * 60_000),
       operatingMode: OperatingMode.RUNNING,
       phase: EnvironmentPhase.RUNNING,
     },
@@ -185,7 +184,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     name: "suspended-sandbox",
     uid: "0f9c1d2e-0000-4000-8000-00000000e5f6",
     observedState: {
-      createdAt: timestampFromDate(new Date(ago(48 * HOUR))),
+      createdAt: timestampAgo(48 * HOUR),
       operatingMode: OperatingMode.SUSPENDED,
       phase: EnvironmentPhase.SUSPENDED,
       stopStage: "Stopped",
@@ -219,7 +218,7 @@ export function addSuspendedSandboxes(): void {
       name: "idle-suspended-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-00000000b7c8",
       observedState: {
-        createdAt: timestampFromDate(new Date(ago(30 * HOUR))),
+        createdAt: timestampAgo(30 * HOUR),
         operatingMode: OperatingMode.SUSPENDED,
         suspendedBy: "Idle",
         phase: EnvironmentPhase.SUSPENDED,
@@ -232,7 +231,7 @@ export function addSuspendedSandboxes(): void {
       name: "requested-suspended-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-00000000d9e0",
       observedState: {
-        createdAt: timestampFromDate(new Date(ago(26 * HOUR))),
+        createdAt: timestampAgo(26 * HOUR),
         operatingMode: OperatingMode.SUSPENDED,
         suspendedBy: "Requested",
         phase: EnvironmentPhase.SUSPENDED,
@@ -250,7 +249,7 @@ export function addProvisioningSandbox(): void {
       name: "test-provisioning",
       uid: "0f9c1d2e-0000-4000-8000-000000000007",
       observedState: {
-        createdAt: timestampFromDate(new Date(ago(30_000))),
+        createdAt: timestampAgo(30_000),
         operatingMode: OperatingMode.RUNNING,
         phase: EnvironmentPhase.CREATING,
       },

@@ -531,9 +531,6 @@ registerRoutes(
       signal
     );
   }),
-  rpcRoute(ActionService.method.listActionRequests, (input) => ({
-    actionRequests: ACTIONS.filter((request) => input.state.length === 0 || input.state.includes(request.state)),
-  })),
   rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
     const past = flags.has("gmailDraftHistory")
       ? [GMAIL_DRAFT_ACTION]

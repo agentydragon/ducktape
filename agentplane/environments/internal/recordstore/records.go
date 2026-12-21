@@ -81,13 +81,21 @@ func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 // delayed writes and lifecycle requests cannot use the previous observation.
 func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, holder string, duration time.Duration) (bool, error) {
 	var version string
-	err := s.db.QueryRowContext(ctx, `UPDATE sandbox_record SET
- resource_version=CASE WHEN controller_owner=$3 AND controller_until>statement_timestamp()
- THEN resource_version ELSE GREATEST(nextval('sandbox_record_version'),resource_version+1) END,
- controller_owner=$3,controller_until=clock_timestamp()+$4*interval '1 microsecond'
- WHERE uid=$1 AND resource_version=$2 AND
- (controller_owner IS NULL OR controller_owner=$3 OR controller_until<=statement_timestamp())
- RETURNING resource_version::text`, sb.UID, sb.ResourceVersion, holder, duration.Microseconds()).Scan(&version)
+	// Sample the clock once, after the row lock. A renewal that started
+	// before expiry may have waited past it and must fence the old revision.
+	err := s.db.QueryRowContext(ctx, `WITH locked AS (
+ SELECT uid,resource_version,controller_owner,controller_until FROM sandbox_record
+ WHERE uid=$1 AND resource_version=$2 FOR UPDATE
+ ), decision AS MATERIALIZED (
+ SELECT locked.*,clock_timestamp() AS instant FROM locked
+ )
+ UPDATE sandbox_record s SET
+ resource_version=CASE WHEN d.controller_owner=$3 AND d.controller_until>d.instant
+ THEN d.resource_version ELSE GREATEST(nextval('sandbox_record_version'),d.resource_version+1) END,
+ controller_owner=$3,controller_until=d.instant+$4*interval '1 microsecond'
+ FROM decision d WHERE s.uid=d.uid AND
+ (d.controller_owner IS NULL OR d.controller_owner=$3 OR d.controller_until<=d.instant)
+ RETURNING s.resource_version::text`, sb.UID, sb.ResourceVersion, holder, duration.Microseconds()).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
