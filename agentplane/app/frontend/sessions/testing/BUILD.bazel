@@ -59,6 +59,19 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "thread_list_watch_routes",
+    srcs = ["thread_list_watch_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+    ],
+)
+
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/app/frontend:__pkg__"],

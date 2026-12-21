@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
-import { create } from "@bufbuild/protobuf";
 import type { AppService } from "../../app_service_pb";
 import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
@@ -11,23 +10,21 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { threadMetadataRoutes } from "../testing/thread_metadata";
 import { SessionDispatcher } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { HistoryService, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { Home } from "./home";
 import { RoutedThreadsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
+import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
 import { threadView } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 let container: HTMLDivElement;
-let summaryWatch: ServedRpcWatch<typeof HistoryService.method.watchSessionSummaries> | undefined;
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  summaryWatch = undefined;
 });
 
 const SANDBOX = readySandbox("test-sandbox", "00000000-0000-4000-8000-000000000001");
@@ -56,29 +53,7 @@ async function render() {
     watch.send({ frame: { case: "snapshot", value: { environments: [SANDBOX] } } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  const sessionsRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchSessions, (watch) => {
-    for (const candidate of THREADS)
-      if (candidate.session)
-        watch.send({ frame: { case: "session", value: candidate.session }, resumeToken: "test-session" });
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
-  });
-  const historicalRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (watch) => {
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-token" });
-  });
-  const summariesRoute = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
-    summaryWatch = watch;
-    const ids = watch.request.selected?.sessionIds ?? [];
-    watch.send({
-      observation: {
-        case: "snapshot",
-        value: {
-          summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
-            create(SessionSummarySchema, row.summary)
-          ),
-        },
-      },
-    });
-  });
+  const threadWatches = threadListWatchRoutes(() => THREADS);
   const listThreads = vi.fn(() => THREADS.map((row) => row.metadata));
   const metadataOpened = vi.fn((watch: ServedRpcWatch<typeof AppService.method.watchThreadMetadata>) => {
     watch.send({ changed: {}, updatesConnected: true });
@@ -86,14 +61,7 @@ async function render() {
   const metadataRoutes = threadMetadataRoutes(listThreads, metadataOpened);
   vi.stubGlobal(
     "fetch",
-    rpcFetch([
-      ...metadataRoutes,
-      mailboxRoute.route,
-      environmentsRoute.route,
-      sessionsRoute.route,
-      historicalRoute.route,
-      summariesRoute.route,
-    ])
+    rpcFetch([...metadataRoutes, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])
   );
   container = await renderWithMantine(
     <MemoryRouter>
@@ -107,10 +75,11 @@ async function render() {
   );
   return {
     watchCounts: () => ({
-      sessions: sessionsRoute.served.length,
+      sessions: threadWatches.sessions.length,
       metadata: metadataOpened.mock.calls.length,
-      summaries: summariesRoute.served.length,
+      summaries: threadWatches.summaries.length,
     }),
+    summaryWatch: () => threadWatches.summaries.at(-1),
     listThreads,
   };
 }
@@ -142,8 +111,8 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
 }
 
 it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
-  await render();
-  const selected = summaryWatch?.request.selected;
+  const { summaryWatch } = await render();
+  const selected = summaryWatch()?.request.selected;
   const fields = selected?.fieldMask?.paths ?? [];
   expect(fields).toContain("last_event_at");
   expect(fields).not.toContain("last_model_activity_at");
@@ -157,11 +126,11 @@ it("adds each Thread's harness, model and last activity to its row, which the si
 });
 
 it("merges changed summary fields and clears absent values", async () => {
-  await render();
-  const selected = summaryWatch?.request.selected;
+  const { summaryWatch } = await render();
+  const selected = summaryWatch()?.request.selected;
   expect(selected?.fieldUpdates).toBe(true);
   await act(async () => {
-    summaryWatch?.send({
+    summaryWatch()?.send({
       observation: {
         case: "summaryUpdate",
         value: {
@@ -175,7 +144,7 @@ it("merges changed summary fields and clears absent values", async () => {
   expect(detail?.textContent).toContain("test-model");
   expect(detail?.querySelector("time")?.dateTime).toBe("2026-01-01T12:00:00.000Z");
   await act(async () => {
-    summaryWatch?.send({
+    summaryWatch()?.send({
       observation: {
         case: "summaryUpdate",
         value: { summary: { sessionId: "t-1" }, changedFields: ["last_event_at"] },

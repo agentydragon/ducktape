@@ -78,6 +78,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:thread_view_recorder",
         "//agentplane/app/frontend/sessions/testing:state",
+        "//agentplane/app/frontend/sessions/testing:thread_list_watch_routes",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/app/frontend/testing:sandbox",

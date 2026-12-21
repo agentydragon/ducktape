@@ -20,7 +20,7 @@ import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/tes
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { AppService } from "../../app_service_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { FeedStatus, HistoryService } from "../../../history_service/api/history/history_service_pb";
+import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
 import {
   SessionDispatcher,
   DeliveryState,
@@ -31,6 +31,7 @@ import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
+import { threadListWatchRoutes } from "../sessions/testing/thread_list_watch_routes";
 import { ConnectionIndicator, DEGRADED_AFTER_MS } from "../transport/stream_status";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import {
@@ -202,37 +203,15 @@ async function render(
   const metadata = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (watch) => {
     if (!metadata.served.some((previous) => previous.dropped)) watch.send({ changed: {}, updatesConnected: true });
   });
-  const sessions = rpcWatchRoute("dispatcher", dispatcher.watchSessions, (watch) => {
-    for (const [index, candidate] of listedThreads.entries()) {
-      if (candidate.session)
-        watch.send({ frame: { case: "session", value: candidate.session }, resumeToken: `test-session-${index}` });
-    }
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
-  });
-  sessionWatches = sessions.served;
-  const historical = rpcWatchRoute("dispatcher", dispatcher.watchHistoricalThreads, (watch) => {
-    watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-token" });
-  });
-  const summaries = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
-    const ids = watch.request.selected?.sessionIds ?? [];
-    watch.send({
-      observation: {
-        case: "snapshot",
-        value: {
-          summaries: listedThreads.filter((row) => ids.includes(row.metadata.threadId)).map((row) => row.summary),
-        },
-      },
-    });
-  });
+  const threadWatches = threadListWatchRoutes(() => listedThreads);
+  sessionWatches = threadWatches.sessions;
   vi.stubGlobal(
     "fetch",
     rpcFetch([
       mailboxes.route,
       inventory.route,
       metadata.route,
-      sessions.route,
-      historical.route,
-      summaries.route,
+      ...threadWatches.routes,
       rpcRoute("app", AppService.method.listThreadMetadata, () => ({
         threads: listedThreads.map((row) => row.metadata),
       })),
