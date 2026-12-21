@@ -9,7 +9,6 @@ const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivEl
 export interface Sent {
   method: string;
   path: string;
-  query: URLSearchParams;
   body: unknown;
 }
 
@@ -37,7 +36,6 @@ export function answerConnectionFacade(answer: (sent: Sent, request: Request) =>
       const entry: Sent = {
         method: request.method,
         path: url.pathname,
-        query: url.searchParams,
         body: text ? JSON.parse(text) : undefined,
       };
       sent.push(entry);

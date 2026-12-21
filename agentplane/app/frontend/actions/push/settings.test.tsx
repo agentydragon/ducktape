@@ -7,7 +7,11 @@ import { connectFetch } from "../../testing/connect_fetch";
 import { ServedWatch } from "../../testing/watch";
 import { PushSettings } from "./settings";
 
-const PUSH_PATH = "/upstream/actions/v1/operator/push";
+const PUSH_SERVICE = "/upstream/actions/agentplane.action_service.WebPushService/";
+const PUSH_CONFIG = `${PUSH_SERVICE}GetPushConfig`;
+const PUSH_SUBSCRIPTIONS = `${PUSH_SERVICE}ListPushSubscriptions`;
+const PUSH_WATCH = `${PUSH_SERVICE}WatchPushSubscriptions`;
+const PUSH_DELETE = `${PUSH_SERVICE}DeletePushSubscription`;
 let restoreServiceWorker: (() => void) | undefined;
 
 afterEach(async () => {
@@ -27,12 +31,12 @@ function mountPushSettings(): Promise<HTMLDivElement> {
   return renderWithMantine(<PushSettings />);
 }
 
-function stubLegacyFetch(fetcher: (url: string, options?: RequestInit) => Promise<Response>): void {
+function stubConnectFetch(fetcher: (url: string, options?: RequestInit) => Promise<Response>): void {
   vi.stubGlobal("fetch", connectFetch(fetcher as typeof fetch));
 }
 
 function watch(url: string, options?: RequestInit, subscriptions: unknown[] = []): ServedWatch {
-  const served = new ServedWatch(url, options?.signal ?? undefined);
+  const served = new ServedWatch(url, options?.signal ?? undefined, { request: {} });
   served.send({ snapshot: { pushSubscriptions: subscriptions } });
   served.send({ snapshotComplete: {} });
   return served;
@@ -40,13 +44,13 @@ function watch(url: string, options?: RequestInit, subscriptions: unknown[] = []
 
 it("updates registered browsers from the stream without a refresh button", async () => {
   let stream: ServedWatch | undefined;
-  stubLegacyFetch(
+  stubConnectFetch(
     vi.fn(async (url: string, options?: RequestInit) => {
-      if (url.endsWith(":watch")) {
+      if (url === PUSH_WATCH) {
         stream = watch(url, options);
         return stream.response;
       }
-      return Response.json(url === `${PUSH_PATH}/config` ? {} : { pushSubscriptions: [] });
+      return Response.json(url === PUSH_CONFIG ? {} : { pushSubscriptions: [] });
     })
   );
   const container = await mountPushSettings();
@@ -80,23 +84,25 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   });
   let registered = true;
   const transport = vi.fn(async (url: string, options?: RequestInit) => {
-    if (url.endsWith(":watch"))
+    if (url === PUSH_WATCH)
       return watch(url, options, [{ endpoint, userAgent: "Test browser", createdAt: "2026-09-09T00:00:00Z" }]).response;
-    if (options?.method === "DELETE") {
+    if (url === PUSH_DELETE) {
       registered = false;
       return Response.json({});
     }
     return Response.json(
-      url === `${PUSH_PATH}/config`
+      url === PUSH_CONFIG
         ? {}
-        : {
-            pushSubscriptions: registered
-              ? [{ endpoint, userAgent: "Test browser", createdAt: "2026-09-09T00:00:00Z" }]
-              : [],
-          }
+        : url === PUSH_SUBSCRIPTIONS
+          ? {
+              pushSubscriptions: registered
+                ? [{ endpoint, userAgent: "Test browser", createdAt: "2026-09-09T00:00:00Z" }]
+                : [],
+            }
+          : undefined
     );
   });
-  stubLegacyFetch(transport);
+  stubConnectFetch(transport);
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Test browser");
   expect(container.textContent).toContain("(this browser)");
@@ -110,40 +116,40 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain("Test browser");
   expect(transport).toHaveBeenCalledWith(
-    `${PUSH_PATH}/subscriptions?endpoint=${encodeURIComponent(endpoint)}`,
-    expect.objectContaining({ method: "DELETE" })
+    PUSH_DELETE,
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ endpoint }) })
   );
 });
 
 it.each(["Forbidden", ""])("shows which configuration read failed (status text: %s)", async (statusText) => {
   const body = { detail: { code: "operator_federation_exchange_failed" } };
-  stubLegacyFetch(
+  stubConnectFetch(
     vi.fn(async (url: string, options?: RequestInit) =>
-      url.endsWith(":watch")
+      url === PUSH_WATCH
         ? watch(url, options).response
-        : url === `${PUSH_PATH}/config`
+        : url === PUSH_CONFIG
           ? Response.json(body, { status: 403, statusText })
           : Response.json({ pushSubscriptions: [] })
     )
   );
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Could not load notification configuration:");
-  expect(container.textContent).not.toContain(`${PUSH_PATH}/config`);
+  expect(container.textContent).not.toContain(PUSH_CONFIG);
 });
 
 it("explains pending settings and a failed load without claiming the server is unconfigured", async () => {
-  let rejectResponse!: (reason: Error) => void;
-  const response = new Promise<Response>((_resolve, reject) => {
-    rejectResponse = reject;
+  let failResponse!: () => void;
+  const response = new Promise<Response>((resolve) => {
+    failResponse = () => resolve(Response.json({ detail: "Server unavailable" }, { status: 503 }));
   });
-  stubLegacyFetch(vi.fn(() => response));
+  stubConnectFetch(vi.fn(() => response));
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Loading notification settings");
   expect(container.textContent).not.toContain("not configured on this server");
   expect(
     [...container.querySelectorAll("button")].find((button) => button.textContent === "Register this browser")
   ).toBeUndefined();
-  await act(async () => rejectResponse(new Error("Server unavailable")));
+  await act(async () => failResponse());
   expect(container.textContent).toContain("Could not load notification settings");
   expect(container.textContent).toContain("Server unavailable");
   expect(container.textContent).not.toContain("Loading notification settings");
@@ -162,15 +168,17 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
     createdAt: "2026-01-01T00:00:00Z",
   };
   const streams: ServedWatch[] = [];
-  stubLegacyFetch(
+  stubConnectFetch(
     vi.fn(async (url: string, options?: RequestInit) => {
-      if (url.endsWith(":watch")) {
+      if (url === PUSH_WATCH) {
         const stream =
-          streams.length === 0 ? watch(url, options, [kept]) : new ServedWatch(url, options?.signal ?? undefined);
+          streams.length === 0
+            ? watch(url, options, [kept])
+            : new ServedWatch(url, options?.signal ?? undefined, { request: {} });
         streams.push(stream);
         return stream.response;
       }
-      return Response.json(url === `${PUSH_PATH}/config` ? {} : { pushSubscriptions: [kept] });
+      return Response.json(url === PUSH_CONFIG ? {} : { pushSubscriptions: [kept] });
     })
   );
   const container = await mountPushSettings();

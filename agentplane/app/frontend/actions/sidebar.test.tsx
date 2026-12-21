@@ -16,6 +16,8 @@ import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { answerApi, mount, request, send, unmountLast } from "./testing/harness";
 
+const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
+
 function CurrentPath(): JSX.Element {
   const location = useLocation();
   return <div data-testid="current-path">{location.pathname}</div>;
@@ -444,7 +446,7 @@ const tagArgs = { nodeId: "task-1", action: "add", tagIds: ["tag-1"] };
 const collapsedDecisionCases: {
   group: string;
   name: string;
-  endpoint: string;
+  method: string;
   args: NonNullable<ActionRequest["arguments"]>;
   unsupported?: NonNullable<ActionRequest["arguments"]>;
   response: unknown;
@@ -454,7 +456,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    endpoint: "grocy-reference-summaries",
+    method: "GetGrocyReferenceSummaries",
     args: { item_id: 52, done: true, amount: 3, clear_fields: ["note"] },
     unsupported: { item_id: 52, note: "New", clear_fields: ["note"] },
     response: { references: [shoppingTarget] },
@@ -466,7 +468,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    endpoint: "grocy-reference-summaries",
+    method: "GetGrocyReferenceSummaries",
     args: { item_id: 52, note: "" },
     unsupported: { item_id: 52, note: "line one\nline two" },
     response: { references: [shoppingTarget] },
@@ -476,7 +478,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_items_add",
-    endpoint: "grocy-reference-summaries",
+    method: "GetGrocyReferenceSummaries",
     args: shoppingAddArgs,
     unsupported: { items: [...shoppingAddArgs.items, { shopping_list: 3, note: "Check supplies" }] },
     response: {
@@ -491,7 +493,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "check_node",
-    endpoint: "tana-node-summaries",
+    method: "GetTanaNodeSummaries",
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-2", name: "Different node" }] },
@@ -500,7 +502,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "uncheck_node",
-    endpoint: "tana-node-summaries",
+    method: "GetTanaNodeSummaries",
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-1", name: " " }] },
@@ -509,7 +511,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    endpoint: "tana-node-summaries",
+    method: "GetTanaNodeSummaries",
     args: tagArgs,
     unsupported: { ...tagArgs, tagIds: ["tag-1", "tag-2"] },
     response: { nodes: [tanaTarget, tanaTag, { nodeId: "tag-2", name: "Milestone" }] },
@@ -519,7 +521,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    endpoint: "tana-node-summaries",
+    method: "GetTanaNodeSummaries",
     args: { ...tagArgs, action: "remove" },
     response: { nodes: [tanaTarget, tanaTag] },
     partial: { nodes: [tanaTag] },
@@ -554,9 +556,10 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
   const pending = new Promise<unknown>((resolve) => {
     completeLookup = resolve;
   });
-  answerApi(({ path }) => {
-    if (!path.endsWith(example.endpoint)) return undefined;
-    const index = fixtures.findIndex(({ id }) => path.includes(id));
+  answerApi(({ path, body }) => {
+    if (path !== `${OPERATOR_ACTION_SERVICE}${example.method}`) return undefined;
+    const requestId = (body as { requestId?: string }).requestId;
+    const index = fixtures.findIndex(({ id }) => id === requestId);
     return [pending, Response.json({}, { status: 503 }), example.partial, example.response][index];
   });
   await send(fixtures);
@@ -594,7 +597,7 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
 const expandedDecisionCases: {
   group: string;
   name: string;
-  endpoint: string;
+  method: string;
   args: NonNullable<ActionRequest["arguments"]>;
   bulk: NonNullable<ActionRequest["arguments"]>;
   hidden: NonNullable<ActionRequest["arguments"]>;
@@ -606,7 +609,7 @@ const expandedDecisionCases: {
   {
     group: "gmail",
     name: "threads_modify_labels",
-    endpoint: "gmail-thread-summaries",
+    method: "GetGmailThreadSummaries",
     args: { thread_ids: ["thread-123"], add: ["Reviewed"], remove: ["Needs review"] },
     bulk: { thread_ids: ["thread-123", "thread-456"], add: ["Reviewed"] },
     hidden: { thread_ids: ["thread-123"], add: ["Needs review, Reviewed"] },
@@ -623,7 +626,7 @@ const expandedDecisionCases: {
   {
     group: "grocy_sf",
     name: "products_edit",
-    endpoint: "grocy-reference-summaries",
+    method: "GetGrocyReferenceSummaries",
     args: { items: [{ product: 2, name: "Rolled oats", location: 5 }] },
     bulk: {
       items: [
@@ -678,9 +681,10 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
   const pendingLookup = new Promise<unknown>((resolve) => {
     completeLookup = resolve;
   });
-  const sent = answerApi(({ path }) => {
-    if (!path.endsWith(example.endpoint)) return undefined;
-    const fixtureIndex = fixtures.findIndex(({ id }) => path.includes(id));
+  const sent = answerApi(({ path, body }) => {
+    if (path !== `${OPERATOR_ACTION_SERVICE}${example.method}`) return undefined;
+    const requestId = (body as { requestId?: string }).requestId;
+    const fixtureIndex = fixtures.findIndex(({ id }) => id === requestId);
     return [pendingLookup, Response.json({}, { status: 503 }), partial, response, response][fixtureIndex];
   });
   await send(fixtures);
@@ -716,8 +720,8 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
   }
   await vi.waitFor(() => {
     const previewed = sent
-      .filter(({ path }) => path.endsWith(example.endpoint))
-      .map(({ path }) => path.split("/").at(-2));
+      .filter(({ path }) => path === `${OPERATOR_ACTION_SERVICE}${example.method}`)
+      .map(({ body }) => (body as { requestId?: string }).requestId);
     expect(new Set(previewed)).toEqual(new Set(fixtures.slice(0, 5).map(({ id }) => id)));
   });
   await open(incomplete);

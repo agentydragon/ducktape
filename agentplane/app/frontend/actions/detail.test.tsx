@@ -23,7 +23,20 @@ import { ExecutionProfileMode } from "../../../action_service/api/contracts/exec
 import { ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { answerApi, button, mount, request, send, TestNdjsonWatch, unmountLast, type Sent } from "./testing/harness";
+import {
+  DECIDE_ACTION_REQUEST_PATH,
+  GET_ACTION_REQUEST_PATH,
+  LIST_ACTION_GROUPS_PATH,
+  TEST_SHELL_PREVIEW_PATH,
+  answerApi,
+  button,
+  mount,
+  request,
+  send,
+  TestRpcStream,
+  unmountLast,
+  type Sent,
+} from "./testing/harness";
 import { actionRequestUpsertProtoJson } from "./testing/proto_fixtures";
 
 const ROW = request(ActionState.DECISION_PENDING, 21);
@@ -39,26 +52,30 @@ function decided(state: ActionState): ActionRequest {
 }
 /** Answers the detail page's reads: `stored` for the request itself, `decided` for a decision. */
 function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRequest | Response }): Sent[] {
-  return answerApi(({ method, path }) => {
-    if (path === "/upstream/actions/v1/action-groups") return [];
-    if (method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`) return stored;
-    if (method === "POST" && path === `/upstream/actions/v1/operator/action-requests/${ROW.id}/decision`)
-      return decided;
+  return answerApi(({ path, body }) => {
+    const requestId = (body as { requestId?: string }).requestId;
+    if (path === LIST_ACTION_GROUPS_PATH) return [];
+    if (path === GET_ACTION_REQUEST_PATH && requestId === ROW.id) return stored;
+    if (path === DECIDE_ACTION_REQUEST_PATH && requestId === ROW.id) return decided;
   });
 }
 
 /** How often the page read the request itself, apart from the command layout it also reads. */
 const detailReads = (sent: Sent[]): number =>
-  sent.filter(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`)
-    .length;
+  sent.filter(
+    ({ path, body }) => path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id
+  ).length;
 
 /** How often the page asked the service to lay the recorded command out as a script. */
 const commandLayoutReads = (sent: Sent[]): number =>
-  sent.filter(({ path }) => path === `/upstream/actions/v1/operator/action-requests/${ROW.id}/shell-command-preview`)
-    .length;
+  sent.filter(
+    ({ path, body }) => path === TEST_SHELL_PREVIEW_PATH && (body as { requestId?: string }).requestId === ROW.id
+  ).length;
 
 const fetched = (sent: Sent[]): boolean =>
-  sent.some(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`);
+  sent.some(
+    ({ path, body }) => path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id
+  );
 
 function DetailRoute(): JSX.Element {
   const { requestId } = useParams();
@@ -146,10 +163,10 @@ it("shows the recorded pod argv through the existing Raw switch", async () => {
   row.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
   row.presentationContract = "shell.pods_exec";
   row.arguments = { name: "test-pod", namespace: "test", command: ["bash", "-c", "echo one; echo two"] };
-  answerApi(({ path }) => {
-    if (path === "/upstream/actions/v1/action-groups") return [];
-    if (path === "/upstream/actions/v1/action-requests/" + row.id) return row;
-    if (path === "/upstream/actions/v1/operator/action-requests/" + row.id + "/shell-command-preview") {
+  answerApi(({ path, body }) => {
+    if (path === LIST_ACTION_GROUPS_PATH) return [];
+    if (path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === row.id) return row;
+    if (path === TEST_SHELL_PREVIEW_PATH && (body as { requestId?: string }).requestId === row.id) {
       return { preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true } };
     }
   });
@@ -362,7 +379,7 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
   });
   const initialGroups = deferred<ActionGroup[]>();
   let catalog: ActionGroup[] | Promise<ActionGroup[]> = initialGroups.promise;
-  const sent = answerApi(({ path }) => (path.endsWith("/action-groups") ? catalog : row));
+  const sent = answerApi(({ path }) => (path === LIST_ACTION_GROUPS_PATH ? catalog : row));
   const container = await mount(
     <MemoryRouter>
       <ActionRequestsProvider>
@@ -372,7 +389,7 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
       </ActionRequestsProvider>
     </MemoryRouter>
   );
-  await vi.waitFor(() => expect(sent.filter(({ path }) => path.endsWith("/action-groups"))).toHaveLength(1));
+  await vi.waitFor(() => expect(sent.filter(({ path }) => path === LIST_ACTION_GROUPS_PATH)).toHaveLength(1));
   await act(async () =>
     initialGroups.resolve([create(ActionGroupSchema, { key: "ssh", executorKind: ExecutorKind.POD })])
   );
@@ -391,20 +408,21 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
       [...container.querySelectorAll('[data-testid="action-execution-state"]')].map((node) => node.textContent)
     ).toEqual(["Tool error", "Tool error"])
   );
-  expect(sent.filter(({ path }) => path.endsWith("/action-groups"))).toHaveLength(2);
+  expect(sent.filter(({ path }) => path === LIST_ACTION_GROUPS_PATH)).toHaveLength(2);
 });
 
 async function finishOlderReadAfterWatch(newer: ActionRequest): Promise<{ container: HTMLDivElement; sent: Sent[] }> {
   const response = deferred<ActionRequest>();
-  const sent = answerApi(({ method, path }) => {
-    if (path.endsWith("/action-groups")) return [];
-    if (method === "POST") return Response.json({ detail: "decision was rejected" }, { status: 409 });
-    return response.promise;
+  const sent = answerApi(({ path, body }) => {
+    if (path === LIST_ACTION_GROUPS_PATH) return [];
+    if (path === DECIDE_ACTION_REQUEST_PATH) return Response.json({ detail: "decision was rejected" }, { status: 409 });
+    if (path === GET_ACTION_REQUEST_PATH && (body as { requestId?: string }).requestId === ROW.id)
+      return response.promise;
   });
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
   await send([]);
   await act(async () => {
-    TestNdjsonWatch.current!.sendUpsertFrames([actionRequestUpsertProtoJson(newer)]);
+    TestRpcStream.current!.sendUpsertFrames([actionRequestUpsertProtoJson(newer)]);
   });
   await act(async () => response.resolve(ROW));
   return { container, sent };
@@ -420,9 +438,9 @@ it("uses a newer watch version for a decision after an older detail read finishe
   });
   await act(async () => approve.click());
   await vi.waitFor(() => expect(container.textContent).toContain("decision was rejected"));
-  const decisions = sent.filter(({ method }) => method === "POST");
+  const decisions = sent.filter(({ path }) => path === DECIDE_ACTION_REQUEST_PATH);
   expect(decisions).toHaveLength(1);
-  expect(decisions[0]?.body).toMatchObject({ expectedVersion: "9007199254740993" });
+  expect(decisions[0]?.body).toMatchObject({ requestId: ROW.id, expectedVersion: "9007199254740993" });
 });
 
 it("keeps a newer terminal watch receipt when an older pending detail read finishes", async () => {

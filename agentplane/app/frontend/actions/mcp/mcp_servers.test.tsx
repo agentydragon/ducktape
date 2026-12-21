@@ -3,7 +3,17 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { ACTION_GROUP_WATCH, answerApi, mount, reopen, send, sendUpserts } from "../testing/harness";
+import {
+  ACTION_GROUP_WATCH,
+  DISCONNECT_MCP_SERVER_PATH,
+  MCP_LINKAGE_WATCH,
+  START_MCP_SERVER_LINKAGE_PATH,
+  answerApi,
+  mount,
+  reopen,
+  send,
+  sendUpserts,
+} from "../testing/harness";
 import { actionGroupUpsertProtoJson, actionGroupsSnapshotProtoJson } from "../testing/proto_fixtures";
 import {
   ActionGroupSchema,
@@ -22,12 +32,10 @@ import {
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { McpServers } from "./mcp_servers";
 
-const LINKAGES = "/upstream/actions/v1/operator/mcp-servers:watch";
-
 /** Mounts the page, then pushes `linkages` and `groups` down its two streams. */
 async function render(linkages: McpServerLinkage[] = [], groups: ActionGroup[] = []): Promise<HTMLDivElement> {
   const container = await mount(<McpServers />);
-  await send(linkages, LINKAGES);
+  await send(linkages, MCP_LINKAGE_WATCH);
   await send(groups, ACTION_GROUP_WATCH);
   return container;
 }
@@ -48,8 +56,8 @@ function linkage(
 
 // Each button's label, and the request it sends.
 it.each([
-  ["Reconnect", "/upstream/actions/v1/operator/mcp-servers/github/linkage/start", {}],
-  ["Disconnect", "/upstream/actions/v1/operator/mcp-servers/github/linkage/disconnect", undefined],
+  ["Reconnect", START_MCP_SERVER_LINKAGE_PATH, { serverId: "github" }],
+  ["Disconnect", DISCONNECT_MCP_SERVER_PATH, { serverId: "github" }],
 ] as const)("spins only the clicked %s button until the operation fails", async (label, path, body) => {
   const rows = [linkage("github"), linkage("second-server")];
   let fail!: () => void;
@@ -78,7 +86,7 @@ it("renders independent linkage and health snapshots, then updates either withou
   const container = await mount(<McpServers />);
   expect(container.textContent).toContain("Loading MCP servers");
   expect(container.textContent).not.toContain("No MCP servers are configured");
-  await send([linkage("example")], LINKAGES);
+  await send([linkage("example")], MCP_LINKAGE_WATCH);
   expect(container.textContent).toContain("Loading MCP servers");
   await send(
     [
@@ -268,8 +276,8 @@ it("keeps the last health snapshot through a reconnect's replay and fails an ups
   const container = await render([], [group("test-kept-group")]);
   const replay = await reopen(ACTION_GROUP_WATCH);
   await act(async () => {
-    replay.sendRaw(JSON.stringify({ result: actionGroupsSnapshotProtoJson([group("test-kept-group")]) }));
-    replay.sendRaw(JSON.stringify({ result: actionGroupUpsertProtoJson(group("test-early-group")) }));
+    replay.sendFrame(actionGroupsSnapshotProtoJson([group("test-kept-group")]));
+    replay.sendFrame(actionGroupUpsertProtoJson(group("test-early-group")));
   });
   await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
   expect(container.textContent).toContain("test-kept-group");
