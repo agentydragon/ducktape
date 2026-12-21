@@ -136,7 +136,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		recordstoretesting.Record(t, db, recorded)
 		*sandbox = *recorded
 	}
-	r := &Reconciler{Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
+	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
@@ -639,7 +639,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			}
 			allow()
 			// Fresh API objects and a new Reconciler model a leader restart after the failed write.
-			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			recovered := &Reconciler{Ownership: r.Ownership, Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

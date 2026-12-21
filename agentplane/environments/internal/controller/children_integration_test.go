@@ -186,8 +186,9 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	}
 	rows, _ := recordstoretesting.Listening(t)
 	r := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
+		Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute},
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -269,6 +270,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
+		Ownership:      Ownership{Holder: "first", Duration: 3 * time.Minute},
 		Claims:         sandboxclaims.Disabled(),
 		Kube:           NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows),
 		RepairInterval: 2 * time.Second,
