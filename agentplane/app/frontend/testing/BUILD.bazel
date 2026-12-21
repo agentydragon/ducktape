@@ -81,7 +81,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
-        ":connect_proto",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
     ],
@@ -91,7 +90,6 @@ ts_library(
     name = "connect_proto",
     srcs = ["connect_proto.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/@connectrpc/connect"],
 )
 
 ts_library(
@@ -99,7 +97,7 @@ ts_library(
     srcs = ["thread_metadata.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":connect_proto",
+        ":connect_fetch",
         ":watch",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",

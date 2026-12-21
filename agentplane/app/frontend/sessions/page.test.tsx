@@ -1,4 +1,4 @@
-import { connectFetch } from "../testing/connect_fetch";
+import { connectFetch, rpcFetch } from "../testing/connect_fetch";
 import type * as ThreadClientModule from "./client";
 // @vitest-environment happy-dom
 import { Code } from "@connectrpc/connect";
@@ -44,7 +44,7 @@ import {
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
-import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
+import { threadMetadataRoutes } from "../testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
   dispatchFromJson,
@@ -253,92 +253,89 @@ beforeEach(() => {
   const sandboxFetch = globalThis.fetch;
   vi.stubGlobal(
     "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), window.location.href);
-      if (url.pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-        const candidates = threadRows ?? [sharedThreadView()];
-        return Promise.resolve(threadMetadataListResponse(candidates.map((row) => row.metadata)));
-      }
-      if (url.pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-        const stream = threadMetadataWatch(String(input), init.signal ?? undefined);
-        stream.send({ changed: {}, updatesConnected: true });
-        return Promise.resolve(stream.response);
-      }
-      if (url.pathname === `${APP}ListDraftThreads`) {
-        return Promise.resolve(Response.json({ threadIds: [] }));
-      }
-      if (url.pathname === `${APP}ListThreadDrafts`) {
-        return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
-      }
-      if (url.pathname === `${APP}WriteThreadDraft`) return Promise.resolve(Response.json({}));
-      if (
-        url.pathname === `${APP}AcknowledgeCommandNotice` ||
-        url.pathname === `${APP}BatchGetCommandNoticeAcknowledgements` ||
-        url.pathname === `${APP}ListCommandNoticeAcknowledgements`
-      ) {
-        return Promise.resolve(deliveryRequest(url, init));
-      }
-      if (url.pathname === `${DISPATCHER}BatchGetDispatches`) {
-        const request = JSON.parse(String(init?.body)) as { commandIds?: string[]; sessionId?: string };
-        receiptBatchRequests.push(request);
-        const sessionId = request.sessionId ?? THREAD.metadata.threadId;
-        const results = (request.commandIds ?? []).map((commandId) => {
-          const found = selectedReceipts.find((row) => row.commandId === commandId);
-          if (!found) return { commandId, notFound: {} };
-          const { legacyDeletion, ...row } = found;
-          const receipt = { ...row, sessionId };
-          return legacyDeletion ? { commandId, legacyDeletionReceipt: receipt } : { commandId, dispatch: receipt };
-        });
-        return Promise.resolve(Response.json({ results }));
-      }
-      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
-        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        const worksetSession = request.worksetSessionId;
-        if (url.pathname === `${DISPATCHER}WatchDispatches` && typeof worksetSession === "string") {
-          const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-          dispatchWatches.push(stream);
-          if (sendWorksetOnOpen) stream.send({ workset: { sessionId: worksetSession }, resumeToken: "test-workset" });
-          return Promise.resolve(stream.response);
+    rpcFetch(
+      threadMetadataRoutes(
+        () => (threadRows ?? [sharedThreadView()]).map((row) => row.metadata),
+        (watch) => watch.send({ changed: {}, updatesConnected: true })
+      ),
+      connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.href);
+        if (url.pathname === `${APP}ListDraftThreads`) {
+          return Promise.resolve(Response.json({ threadIds: [] }));
         }
+        if (url.pathname === `${APP}ListThreadDrafts`) {
+          return Promise.resolve(Response.json({ accountKey: "test-operator", drafts: [] }));
+        }
+        if (url.pathname === `${APP}WriteThreadDraft`) return Promise.resolve(Response.json({}));
         if (
-          url.pathname === `${DISPATCHER}WatchSessions` ||
-          url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
-          url.pathname === `${HISTORY}WatchSessionSummaries`
+          url.pathname === `${APP}AcknowledgeCommandNotice` ||
+          url.pathname === `${APP}BatchGetCommandNoticeAcknowledgements` ||
+          url.pathname === `${APP}ListCommandNoticeAcknowledgements`
         ) {
-          const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-          if (url.pathname === `${DISPATCHER}WatchSessions`) {
-            for (const [index, session] of dispatcherSnapshotSessions().entries())
-              stream.send({ session: toJson(SessionSchema, session), resumeToken: `test-session-${index}` });
-            stream.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-          } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
-            for (const row of threadRows ?? []) {
-              if (row.historical) {
-                stream.send({
-                  thread: {
-                    sessionId: row.metadata.threadId,
-                    archived: row.metadata.archived,
-                  },
-                  resumeToken: "test-historical-snapshot",
-                });
-              }
-            }
-            stream.send({ caughtUp: {}, resumeToken: "test-historical-caught-up" });
-          } else {
-            const selected = request.selected as { sessionIds?: string[] } | undefined;
-            const ids = selected?.sessionIds ?? [];
-            stream.send({
-              snapshot: {
-                summaries: (threadRows ?? [sharedThreadView()])
-                  .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-              },
-            });
-          }
-          return Promise.resolve(stream.response);
+          return Promise.resolve(deliveryRequest(url, init));
         }
-      }
-      return sandboxFetch(input, init);
-    })
+        if (url.pathname === `${DISPATCHER}BatchGetDispatches`) {
+          const request = JSON.parse(String(init?.body)) as { commandIds?: string[]; sessionId?: string };
+          receiptBatchRequests.push(request);
+          const sessionId = request.sessionId ?? THREAD.metadata.threadId;
+          const results = (request.commandIds ?? []).map((commandId) => {
+            const found = selectedReceipts.find((row) => row.commandId === commandId);
+            if (!found) return { commandId, notFound: {} };
+            const { legacyDeletion, ...row } = found;
+            const receipt = { ...row, sessionId };
+            return legacyDeletion ? { commandId, legacyDeletionReceipt: receipt } : { commandId, dispatch: receipt };
+          });
+          return Promise.resolve(Response.json({ results }));
+        }
+        if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+          const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          const worksetSession = request.worksetSessionId;
+          if (url.pathname === `${DISPATCHER}WatchDispatches` && typeof worksetSession === "string") {
+            const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+            dispatchWatches.push(stream);
+            if (sendWorksetOnOpen) stream.send({ workset: { sessionId: worksetSession }, resumeToken: "test-workset" });
+            return Promise.resolve(stream.response);
+          }
+          if (
+            url.pathname === `${DISPATCHER}WatchSessions` ||
+            url.pathname === `${DISPATCHER}WatchHistoricalThreads` ||
+            url.pathname === `${HISTORY}WatchSessionSummaries`
+          ) {
+            const stream = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+            if (url.pathname === `${DISPATCHER}WatchSessions`) {
+              for (const [index, session] of dispatcherSnapshotSessions().entries())
+                stream.send({ session: toJson(SessionSchema, session), resumeToken: `test-session-${index}` });
+              stream.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+            } else if (url.pathname === `${DISPATCHER}WatchHistoricalThreads`) {
+              for (const row of threadRows ?? []) {
+                if (row.historical) {
+                  stream.send({
+                    thread: {
+                      sessionId: row.metadata.threadId,
+                      archived: row.metadata.archived,
+                    },
+                    resumeToken: "test-historical-snapshot",
+                  });
+                }
+              }
+              stream.send({ caughtUp: {}, resumeToken: "test-historical-caught-up" });
+            } else {
+              const selected = request.selected as { sessionIds?: string[] } | undefined;
+              const ids = selected?.sessionIds ?? [];
+              stream.send({
+                snapshot: {
+                  summaries: (threadRows ?? [sharedThreadView()])
+                    .filter((row) => ids.includes(row.metadata.threadId))
+                    .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
+                },
+              });
+            }
+            return Promise.resolve(stream.response);
+          }
+        }
+        return sandboxFetch(input, init);
+      })
+    )
   );
 });
 

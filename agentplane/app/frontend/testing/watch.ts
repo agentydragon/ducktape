@@ -1,12 +1,10 @@
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { connectFetch, RpcStream } from "./connect_fetch";
 import { type Mock, vi } from "vitest";
-import { connectProtoFrame } from "./connect_proto";
 
 interface ServedWatchOptions {
   request?: Record<string, unknown>;
-  contentType?: string;
-  encodeMessage?: (message: unknown) => Uint8Array;
+  decodeMessage?: (message: unknown) => unknown;
 }
 
 /** One streamed response, which a test writes into and ends. */
@@ -14,7 +12,7 @@ export class ServedWatch {
   signal: AbortSignal | undefined;
   readonly url: URL;
   readonly request: Record<string, unknown>;
-  private readonly encodeMessage: ((message: unknown) => Uint8Array) | undefined;
+  private readonly decodeMessage: ((message: unknown) => unknown) | undefined;
   /** Whether the test dropped it. */
   dropped = false;
   private controller: ReadableStreamDefaultController<unknown> | undefined;
@@ -23,7 +21,7 @@ export class ServedWatch {
   constructor(url: string, signal: AbortSignal | undefined, options: ServedWatchOptions = {}) {
     this.url = new URL(url, "http://test");
     this.signal = signal;
-    this.encodeMessage = options.encodeMessage;
+    this.decodeMessage = options.decodeMessage;
     this.request = options.request ?? {};
     const frames = new ReadableStream<unknown>({
       start: (controller) => {
@@ -37,11 +35,7 @@ export class ServedWatch {
         this.controller = undefined;
       },
     });
-    this.response = options.request
-      ? new RpcStream(frames)
-      : new Response(frames as ReadableStream<Uint8Array>, {
-          headers: options.contentType ? { "content-type": options.contentType } : undefined,
-        });
+    this.response = options.request ? new RpcStream(frames) : new Response(frames as ReadableStream<Uint8Array>);
     // As the browser's: an aborted request fails its body.
     signal?.addEventListener(
       "abort",
@@ -57,10 +51,9 @@ export class ServedWatch {
     this.controller?.enqueue(new TextEncoder().encode(text));
   }
 
-  /** Send a message to a raw binary or ProtoJSON fixture. */
+  /** Push the next watch frame. */
   send(result: unknown): void {
-    if (this.encodeMessage) this.controller?.enqueue(connectProtoFrame(this.encodeMessage(result)));
-    else this.controller?.enqueue(result);
+    this.controller?.enqueue(this.decodeMessage ? this.decodeMessage(result) : result);
   }
 
   refuse(code: number, message: string): void {
@@ -86,7 +79,11 @@ export class ServedWatch {
   }
 
   private fail(): void {
-    this.controller?.error(new TypeError("test stream dropped"));
+    this.controller?.error(
+      this.response instanceof RpcStream
+        ? new ConnectError("test stream dropped", Code.Unavailable)
+        : new TypeError("test stream dropped")
+    );
     this.controller = undefined;
   }
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { connectFetch } from "../testing/connect_fetch";
+import { connectFetch, rpcFetch } from "../testing/connect_fetch";
 import { create, toJson } from "@bufbuild/protobuf";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import { threadMetadataListResponse, threadMetadataWatch } from "../testing/thread_metadata";
+import { threadMetadataRoutes } from "../testing/thread_metadata";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { Home } from "./home";
@@ -76,55 +76,56 @@ async function render(): Promise<{ threadStreams: string[]; listRequests: string
   const eventFetch = globalThis.fetch;
   vi.stubGlobal(
     "fetch",
-    connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-      const pathname = new URL(String(input), window.location.href).pathname;
-      if (pathname === "/upstream/app/agentplane.app.AppService/ListThreadMetadata" && init?.method === "POST") {
-        listRequests.push(pathname);
-        return Promise.resolve(threadMetadataListResponse(THREADS.map((row) => row.metadata)));
-      }
-      if (pathname === "/upstream/app/agentplane.app.AppService/WatchThreadMetadata" && init?.method === "POST") {
-        const watch = threadMetadataWatch(String(input), init.signal ?? undefined);
-        threadStreams.push(pathname);
-        watch.send({ changed: {}, updatesConnected: true });
-        return Promise.resolve(watch.response);
-      }
-      if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
-        const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
-        const pathname = watch.url.pathname;
-        if (pathname === `${ENVIRONMENTS}WatchEnvironments` || pathname === `${DISPATCHER}WatchMailboxStatus`)
-          return eventFetch(input, init);
-        if (
-          pathname !== `${DISPATCHER}WatchSessions` &&
-          pathname !== `${DISPATCHER}WatchHistoricalThreads` &&
-          pathname !== `${HISTORY}WatchSessionSummaries`
-        ) {
-          throw new Error(`Unexpected Thread watch route: ${pathname}`);
+    rpcFetch(
+      threadMetadataRoutes(
+        (path) => {
+          listRequests.push(path);
+          return THREADS.map((row) => row.metadata);
+        },
+        (watch) => {
+          threadStreams.push(watch.url.pathname);
+          watch.send({ changed: {}, updatesConnected: true });
         }
-        threadStreams.push(pathname);
-        if (pathname === `${DISPATCHER}WatchSessions`) {
-          for (const candidate of THREADS)
-            if (candidate.session)
-              watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
-          watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-        } else if (pathname === `${DISPATCHER}WatchHistoricalThreads`) {
-          watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-        } else {
-          summaryWatch = watch;
-          const selected = watch.request.selected as { sessionIds?: string[] } | undefined;
-          const ids = selected?.sessionIds ?? [];
-          watch.send({
-            snapshot: {
-              summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
-                toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
-              ),
-            },
-          });
+      ),
+      connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
+        if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
+          const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
+          const pathname = watch.url.pathname;
+          if (pathname === `${ENVIRONMENTS}WatchEnvironments` || pathname === `${DISPATCHER}WatchMailboxStatus`)
+            return eventFetch(input, init);
+          if (
+            pathname !== `${DISPATCHER}WatchSessions` &&
+            pathname !== `${DISPATCHER}WatchHistoricalThreads` &&
+            pathname !== `${HISTORY}WatchSessionSummaries`
+          ) {
+            throw new Error(`Unexpected Thread watch route: ${pathname}`);
+          }
+          threadStreams.push(pathname);
+          if (pathname === `${DISPATCHER}WatchSessions`) {
+            for (const candidate of THREADS)
+              if (candidate.session)
+                watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
+            watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+          } else if (pathname === `${DISPATCHER}WatchHistoricalThreads`) {
+            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
+          } else {
+            summaryWatch = watch;
+            const selected = watch.request.selected as { sessionIds?: string[] } | undefined;
+            const ids = selected?.sessionIds ?? [];
+            watch.send({
+              snapshot: {
+                summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
+                  toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
+                ),
+              },
+            });
+          }
+          return Promise.resolve(watch.response);
         }
-        return Promise.resolve(watch.response);
-      }
-      return eventFetch(input, init);
-    })
+        return eventFetch(input, init);
+      })
+    )
   );
   container = await renderWithMantine(
     <MemoryRouter>

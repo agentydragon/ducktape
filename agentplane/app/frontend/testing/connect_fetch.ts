@@ -47,17 +47,6 @@ const methods = new Map<string, DescMethod>();
 for (const service of services) {
   for (const method of service.methods) methods.set(service.typeName + "/" + method.name, method);
 }
-// These fixtures already speak Connect directly.
-for (const method of [
-  AppService.method.listThreadMetadata,
-  AppService.method.watchThreadMetadata,
-  SessionDispatcher.method.listSessionDispatches,
-  EnvironmentService.method.listVolumes,
-  EnvironmentService.method.createVolume,
-  EnvironmentService.method.deleteVolume,
-]) {
-  methods.delete(method.parent.typeName + "/" + method.name);
-}
 
 function fixtureError(value: unknown, status: number): ConnectError {
   const body = value as {
@@ -213,5 +202,16 @@ function rpcHandler(
         /* Cancellation propagates through pipeTo. */
       });
     return new Response(stream.readable, { headers: { "Content-Type": "application/connect+proto" } });
+  };
+}
+
+/** Serve only the methods named by this test. Raw transport and non-RPC requests can use a fallback. */
+export function rpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
+    const route = routes.find(({ path }) => path === url.pathname);
+    if (route) return route.handle(new Request(input instanceof Request ? input : url, init));
+    if (fallback) return fallback(input, init);
+    throw new Error(`Unexpected request to ${url.pathname}`);
   };
 }

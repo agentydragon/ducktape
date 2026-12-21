@@ -104,6 +104,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/policy/v1:policy_service_pb",
+        "//google/rpc:error_details_pb",
     ],
 )
 

@@ -49,7 +49,7 @@ it("pages through retained volumes and sends mutations once over binary Connect"
     .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, first)))
     .mockResolvedValueOnce(connectProtoResponse(toBinary(ListVolumesResponseSchema, second)))
     .mockResolvedValueOnce(connectProtoResponse(new Uint8Array()));
-  vi.stubGlobal("fetch", connectFetch(fetchMock));
+  vi.stubGlobal("fetch", fetchMock);
   expect(await createVolume(volume)).toEqual(created);
   expect((await listVolumes()).map((v) => v.claimUid)).toEqual(["pinned", "second"]);
   await deleteVolume(volume.uid);
