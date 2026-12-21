@@ -41,8 +41,8 @@ it("drops stale policy on stream loss and publishes only a completed replacement
       );
       await vi.advanceTimersByTimeAsync(0);
     });
-    const bindingsPath = "/upstream/policy/v1/policy-bindings:watch";
-    const setsPath = "/upstream/policy/v1/policy-sets:watch";
+    const bindingsPath = "/upstream/policy/agentplane.policy.v1.PolicyService/WatchPolicyBindings";
+    const setsPath = "/upstream/policy/agentplane.policy.v1.PolicyService/WatchPolicySets";
     const originalBindings = latestOn(watches, bindingsPath);
     const originalSets = latestOn(watches, setsPath);
     await act(async () => {

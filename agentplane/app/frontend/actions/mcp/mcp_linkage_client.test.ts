@@ -18,6 +18,7 @@ let fetchMock: ReturnType<typeof stubWatchFetch>;
 let frames: WatchMcpServersResponse["frame"][];
 let connections: StreamConnection[];
 let stop: () => void = () => undefined;
+const MCP_LINKAGE_WATCH = "/upstream/actions/agentplane.action_service.OperatorActionService/WatchMcpServers";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -53,10 +54,10 @@ it("starts linkage through the generated facade request and returns its authoriz
     "https://provider.example/authorize?state=flow"
   );
   const [input, init] = fetcher.mock.calls[0] ?? [];
-  expect(input).toBe("/upstream/actions/v1/operator/mcp-servers/example%20docs/linkage/start");
+  expect(input).toBe("/upstream/actions/agentplane.action_service.OperatorActionService/StartMcpServerLinkage");
   expect(init?.method).toBe("POST");
   expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
-  expect(JSON.parse(String(init?.body))).toEqual({ scopes: ["openid", "read"] });
+  expect(JSON.parse(String(init?.body))).toEqual({ serverId: "example docs", scopes: ["openid", "read"] });
 });
 
 it("returns disconnect's generated linkage", async () => {
@@ -86,9 +87,9 @@ it("returns disconnect's generated linkage", async () => {
     })
   );
   const [input, init] = fetcher.mock.calls[0] ?? [];
-  expect(input).toBe("/upstream/actions/v1/operator/mcp-servers/example/linkage/disconnect");
+  expect(input).toBe("/upstream/actions/agentplane.action_service.OperatorActionService/DisconnectMcpServer");
   expect(init?.method).toBe("POST");
-  expect(init?.body).toBeUndefined();
+  expect(JSON.parse(String(init?.body))).toEqual({ serverId: "example" });
 });
 
 it("replays generated linkage snapshots and upserts", async () => {
@@ -99,7 +100,7 @@ it("replays generated linkage snapshots and upserts", async () => {
     onConnection: (connection) => connections.push(connection),
   });
   await settle();
-  expect(watch().url.pathname).toBe("/upstream/actions/v1/operator/mcp-servers:watch");
+  expect(watch().url.pathname).toBe(MCP_LINKAGE_WATCH);
 
   watch().send({
     snapshot: {

@@ -1,8 +1,10 @@
-import { connectFetch } from "./connect_fetch";
+import { ConnectError } from "@connectrpc/connect";
+import { connectFetch, RpcStream } from "./connect_fetch";
 import { type Mock, vi } from "vitest";
 import { connectProtoFrame } from "./connect_proto";
 
 interface ServedWatchOptions {
+  request?: Record<string, unknown>;
   contentType?: string;
   encodeMessage?: (message: unknown) => Uint8Array;
 }
@@ -11,31 +13,35 @@ interface ServedWatchOptions {
 export class ServedWatch {
   signal: AbortSignal | undefined;
   readonly url: URL;
+  readonly request: Record<string, unknown>;
   private readonly encodeMessage: ((message: unknown) => Uint8Array) | undefined;
   /** Whether the test dropped it. */
   dropped = false;
-  private controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  private controller: ReadableStreamDefaultController<unknown> | undefined;
   readonly response: Response;
 
   constructor(url: string, signal: AbortSignal | undefined, options: ServedWatchOptions = {}) {
     this.url = new URL(url, "http://test");
     this.signal = signal;
     this.encodeMessage = options.encodeMessage;
-    this.response = new Response(
-      new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          this.controller = controller;
-        },
-        // The reader has taken everything written so far.
-        pull: () => {
-          if (this.dropped) this.fail();
-        },
-        cancel: () => {
-          this.controller = undefined;
-        },
-      }),
-      { headers: options.contentType ? { "content-type": options.contentType } : undefined }
-    );
+    this.request = options.request ?? {};
+    const frames = new ReadableStream<unknown>({
+      start: (controller) => {
+        this.controller = controller;
+      },
+      // The reader has taken everything written so far.
+      pull: () => {
+        if (this.dropped) this.fail();
+      },
+      cancel: () => {
+        this.controller = undefined;
+      },
+    });
+    this.response = options.request
+      ? new RpcStream(frames)
+      : new Response(frames as ReadableStream<Uint8Array>, {
+          headers: options.contentType ? { "content-type": options.contentType } : undefined,
+        });
     // As the browser's: an aborted request fails its body.
     signal?.addEventListener(
       "abort",
@@ -51,10 +57,15 @@ export class ServedWatch {
     this.controller?.enqueue(new TextEncoder().encode(text));
   }
 
-  /** Send a Connect envelope or a gateway JSON line. */
+  /** Send a message to a raw binary or ProtoJSON fixture. */
   send(result: unknown): void {
     if (this.encodeMessage) this.controller?.enqueue(connectProtoFrame(this.encodeMessage(result)));
-    else this.write(`${JSON.stringify({ result })}\n`);
+    else this.controller?.enqueue(result);
+  }
+
+  refuse(code: number, message: string): void {
+    this.controller?.error(new ConnectError(message, code));
+    this.controller = undefined;
   }
 
   /** One server-sent event, its `data` as given. */
@@ -88,7 +99,9 @@ export function stubWatchFetch(): {
 } {
   const served: ServedWatch[] = [];
   const fetch = vi.fn((url: string, init: RequestInit) => {
-    const watch = new ServedWatch(url, init.signal ?? undefined);
+    const watch = new ServedWatch(url, init.signal ?? undefined, {
+      request: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+    });
     served.push(watch);
     return Promise.resolve(watch.response);
   });
@@ -104,13 +117,13 @@ function accepts(init: RequestInit | undefined, type: string): boolean {
 }
 
 /**
- * Stubs `fetch` so that each SSE or generated gateway watch request opens a stream, handed to `open` and
+ * Stubs `fetch` so that each SSE or Connect watch request opens a stream, handed to `open` and
  * collected in the returned list in the order of the requests; any other request goes to `other`.
  */
 export function serveEventStreams(
   open: (stream: ServedWatch) => void,
   other: typeof fetch = globalThis.fetch,
-  ndjsonPaths: ReadonlySet<string> | ((pathname: string) => boolean) = new Set()
+  rpcPaths: ReadonlySet<string> | ((pathname: string) => boolean) = new Set()
 ): ServedWatch[] {
   const served: ServedWatch[] = [];
   vi.stubGlobal(
@@ -120,14 +133,16 @@ export function serveEventStreams(
         typeof input !== "string" ||
         (!accepts(init, "text/event-stream") &&
           !(
-            accepts(init, "application/x-ndjson") &&
-            (typeof ndjsonPaths === "function"
-              ? ndjsonPaths(new URL(input, "http://test").pathname)
-              : ndjsonPaths.has(new URL(input, "http://test").pathname))
+            accepts(init, "application/connect+json") &&
+            (typeof rpcPaths === "function"
+              ? rpcPaths(new URL(input, "http://test").pathname)
+              : rpcPaths.has(new URL(input, "http://test").pathname))
           ))
       )
         return other(input, init);
-      const stream = new ServedWatch(input, init?.signal ?? undefined);
+      const stream = new ServedWatch(input, init?.signal ?? undefined, {
+        request: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
       served.push(stream);
       open(stream);
       return Promise.resolve(stream.response);
@@ -139,7 +154,13 @@ export function serveEventStreams(
 /** Whether an earlier stream on the same URL as `stream` was dropped: the server a test models
  * answers such a reconnection, but says nothing until the test does. */
 export function reconnected(served: readonly ServedWatch[], stream: ServedWatch): boolean {
-  return served.some((earlier) => earlier !== stream && earlier.url.href === stream.url.href && earlier.dropped);
+  return served.some(
+    (earlier) =>
+      earlier !== stream &&
+      earlier.url.href === stream.url.href &&
+      JSON.stringify(earlier.request) === JSON.stringify(stream.request) &&
+      earlier.dropped
+  );
 }
 
 /** The latest stream opened on `pathname`. */

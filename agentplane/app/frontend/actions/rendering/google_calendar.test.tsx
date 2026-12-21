@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../action_service/api/contracts/action_service_pb";
-import { answerApi, mount, toolResult } from "../testing/harness";
+import { GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH, answerApi, mount, toolResult } from "../testing/harness";
 import { eventTime, formatEventRange, formatEventTime } from "./google_calendar_time";
 import { appActionRendering } from "./index";
 
@@ -30,8 +30,8 @@ describe("Calendar Action review", () => {
       expand_recurring: true,
       max_results: 120,
     };
-    answerApi(({ path }) =>
-      path.endsWith("/request-1/google-calendar-event-preview")
+    answerApi(({ path, body }) =>
+      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );
@@ -101,8 +101,8 @@ describe("Calendar Action review", () => {
 
   it("separates the existing event schedule from changes to its time, location, and attendees", async () => {
     const scheduled = { dateTime: "2026-11-23T17:00:00Z", timeZone: "America/Los_Angeles" };
-    answerApi(({ path }) =>
-      path.endsWith("/request-1/google-calendar-event-preview")
+    answerApi(({ path, body }) =>
+      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
         ? {
             event: {
               eventId: target.event_id,
@@ -196,8 +196,8 @@ describe("Calendar Action review", () => {
   });
 
   it("shows a bounded pending lookup, identifies occurrence scope, and keeps history grounded in the request", async () => {
-    const sent = answerApi(({ path }) =>
-      path.endsWith("/request-1/google-calendar-event-preview")
+    const sent = answerApi(({ path, body }) =>
+      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
         ? {
             event: {
               eventId: target.event_id,
@@ -218,7 +218,7 @@ describe("Calendar Action review", () => {
     expect(review.textContent).not.toContain(target.event_id);
     expect(review.textContent).not.toContain(target.calendar_id);
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.query.size).toBe(0);
+    expect(sent[0]?.body).toEqual({ requestId: "request-1" });
 
     const receipt = await mount(appActionRendering.renderDetailsArguments(action, target, "request-1"));
     expect(receipt.textContent).toContain(target.event_id);
@@ -232,8 +232,8 @@ describe("Calendar Action review", () => {
     ["list_events", { query: "Office closure" }],
   ] as const)("resolves the explicit pending calendar without an event ID for %s", async (name, fields) => {
     const args = { ...fields, calendar_id: target.calendar_id };
-    const sent = answerApi(({ path }) =>
-      path.endsWith("/request-1/google-calendar-event-preview")
+    const sent = answerApi(({ path, body }) =>
+      path === GET_GOOGLE_CALENDAR_EVENT_PREVIEW_PATH && (body as { requestId?: string }).requestId === "request-1"
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );

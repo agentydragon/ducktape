@@ -1,3 +1,4 @@
+import { fromJson, type DescMethod, type MessageShape } from "@bufbuild/protobuf";
 import { connectFetch } from "./connect_fetch";
 /** Browser fetch stub and request ledger shared by the visual harnesses. */
 
@@ -14,6 +15,22 @@ export type Route = [
     binaryBody: Uint8Array | undefined
   ) => unknown,
 ];
+
+export function rpcRoute<M extends DescMethod>(
+  backend: string,
+  method: M,
+  answer: (request: MessageShape<M["input"]>, signal: AbortSignal | undefined) => unknown
+): Route {
+  const service = method.parent.typeName.replaceAll(".", "\\.");
+  return [
+    "POST",
+    new RegExp(`^/upstream/${backend}/${service}/${method.name}$`),
+    (_match, _query, signal, body) => {
+      if (body === undefined) throw new Error(`Missing ${method.name} request`);
+      return answer(fromJson<M["input"]>(method.input, JSON.parse(body)), signal);
+    },
+  ];
+}
 
 export const routes: Route[] = [];
 

@@ -33,11 +33,11 @@ function preview(): ConsentPreview {
   };
 }
 
-const ROOT = "/upstream/connections/v1/operator";
-const PREVIEW = `${ROOT}/connection-enrollments/opaque-handle/preview`;
-const DECISION = `${ROOT}/connection-enrollments/opaque-handle/decision`;
-const CALLERS = `${ROOT}/connection-identities`;
-const CONNECTIONS = `${ROOT}/connections`;
+const CONNECTION_SERVICE = "/upstream/connections/agentplane.mcp_edge.ConnectionService/";
+const PREVIEW = `${CONNECTION_SERVICE}PreviewConnectionEnrollment`;
+const DECISION = `${CONNECTION_SERVICE}DecideConnectionEnrollment`;
+const CALLERS = `${CONNECTION_SERVICE}ListConnectionIdentities`;
+const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
 
 /** Answers the preview with `previewed` and a decision with `decided`; a `Response` answers as an
  * HTTP failure. */
@@ -136,6 +136,7 @@ describe("ConnectionConsent", () => {
     await decide(container, "Authorize", sent);
     expect(decisions(sent)).toEqual([
       {
+        handle: "opaque-handle",
         expectedVersion: "1",
         allow: {
           identityUid: TEST_CODER.uid,
@@ -163,9 +164,9 @@ describe("ConnectionConsent", () => {
     expect(sent.map(({ path }) => path)).toEqual(expect.arrayContaining([PREVIEW, CALLERS, CONNECTIONS]));
     expect(sent).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ method: "POST", path: PREVIEW, body: {} }),
-        expect.objectContaining({ method: "GET", path: CALLERS }),
-        expect.objectContaining({ method: "GET", path: CONNECTIONS }),
+        expect.objectContaining({ method: "POST", path: PREVIEW, body: { handle: "opaque-handle" } }),
+        expect.objectContaining({ method: "POST", path: CALLERS, body: {} }),
+        expect.objectContaining({ method: "POST", path: CONNECTIONS, body: {} }),
       ])
     );
     expect(sent).toHaveLength(3);
@@ -178,6 +179,7 @@ describe("ConnectionConsent", () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith("https://idp.test/held-authorization"));
     expect(decisions(sent)).toEqual([
       {
+        handle: "opaque-handle",
         expectedVersion: "1",
         allow: {
           identityUid: TEST_CODER.uid,
@@ -197,7 +199,7 @@ describe("ConnectionConsent", () => {
     expect(container.textContent).toContain("No live Identities exist");
     await act(async () => button(container, "Deny").click());
     await vi.waitFor(() => expect(container.textContent).toContain("Connection denied"));
-    expect(decisions(sent)).toEqual([{ expectedVersion: "1", deny: {} }]);
+    expect(decisions(sent)).toEqual([{ handle: "opaque-handle", expectedVersion: "1", deny: {} }]);
     expect(navigate).not.toHaveBeenCalled();
   });
 

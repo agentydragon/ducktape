@@ -4,7 +4,7 @@
  * The store over Electric's real `ShapeStream`, against a fake of the sync routes behind `fetch`:
  * what these pin is which requests the store makes and what it keeps of the answers.
  */
-import { connectFetch } from "../../testing/connect_fetch";
+import { connectFetch, RpcStream } from "../../testing/connect_fetch";
 import { act, type JSX, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
@@ -36,6 +36,8 @@ import {
 } from "../../../../history_service/api/history/history_service_pb";
 
 type Json = Record<string, unknown>;
+const SESSION_SUMMARIES = "/upstream/history/agentplane.history_service.HistoryService/WatchSessionSummaries";
+const READ_THREAD_ENTITIES = "/upstream/history/agentplane.history_service.HistoryService/ReadThreadEntities";
 
 function key(relation: string, row: Json): string {
   const identity = Object.entries(ELECTRIC_SCHEMAS[relation]!)
@@ -213,7 +215,7 @@ class FakeSync {
   readonly requests: { thread: string; method: string; path: string; query: URLSearchParams; subset: Subset | null }[] =
     [];
   readonly #live = new Map<string, Connection>();
-  readonly #scopeWatchers = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  readonly #scopeWatchers = new Set<ReadableStreamDefaultController<unknown>>();
   // Handles Electric has rotated away from, each with the one its 409 names instead.
   readonly #rotated = new Map<string, string>();
   // Each subset answers from further along the log than any stream has read.
@@ -223,16 +225,16 @@ class FakeSync {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     const method = init?.method ?? "GET";
     const pathname = url.pathname;
-    if (pathname === "/upstream/history/v1/session-summaries:watch") {
+    if (pathname === SESSION_SUMMARIES) {
       this.requests.push({ thread: "", method, path: "scope-watch", query: url.searchParams, subset: null });
       return this.#scopeWatch(init?.signal ?? undefined);
     }
     const scopeMatch = pathname.match(/^\/upstream\/history\/v1\/sessions\/([^/]+)\/entities$/);
-    if (scopeMatch !== null) {
-      const thread = decodeURIComponent(scopeMatch[1]!);
-      this.requests.push({ thread, method, path: "scope", query: url.searchParams, subset: null });
+    if (pathname === READ_THREAD_ENTITIES || scopeMatch !== null) {
       if (typeof init?.body !== "string") return Response.json({ message: "missing request body" }, { status: 400 });
       const request = fromJson(ReadThreadEntitiesRequestSchema, JSON.parse(init.body) as JsonValue);
+      const thread = scopeMatch === null ? request.sessionId : decodeURIComponent(scopeMatch[1]!);
+      this.requests.push({ thread, method, path: "scope", query: url.searchParams, subset: null });
       this.scopeBodies.push(request);
       if (
         method !== "POST" ||
@@ -329,12 +331,12 @@ class FakeSync {
     for (const controller of this.#scopeWatchers) controller.enqueue(this.#scopeFrame());
   }
 
-  #scopeFrame(): Uint8Array {
-    return new TextEncoder().encode('{"result":{"changed":{}}}\n');
+  #scopeFrame(): Json {
+    return { changed: {} };
   }
 
   #scopeWatch(signal?: AbortSignal): Response {
-    const body = new ReadableStream<Uint8Array>({
+    const body = new ReadableStream<unknown>({
       start: (controller) => {
         this.#scopeWatchers.add(controller);
         controller.enqueue(this.#scopeFrame());
@@ -355,7 +357,7 @@ class FakeSync {
         // The abort callback also removes controllers; cancellation is idempotent.
       },
     });
-    return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+    return new RpcStream(body);
   }
 
   /** The offset the shape's open SSE connection reads from. */

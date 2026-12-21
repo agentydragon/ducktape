@@ -45,7 +45,7 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
       watch = stream;
     },
     undefined,
-    new Set(["/upstream/environments/v1/environments:watch"])
+    new Set(["/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments"])
   );
   const { container } = await mount(
     <SandboxesLiveProvider>
@@ -87,7 +87,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
       watches.push(stream);
     },
     undefined,
-    new Set(["/upstream/environments/v1/environments:watch"])
+    new Set(["/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironments"])
   );
   const { container } = await mount(
     <SandboxesLiveProvider>
@@ -143,7 +143,10 @@ it("watches exact target identity and clears the old descriptor before observing
   const { served } = stubWatchFetch();
   const target = { name: "test-box", uid: "old" };
   const { container, root } = await mount(<Detail target={target} />);
-  expect(served[0]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/old:watch");
+  expect(served[0]?.request.environmentUid).toBe("old");
+  expect(served[0]?.url.pathname).toBe(
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironment"
+  );
   await act(async () => {
     served[0]?.send({
       environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "old")),
@@ -154,7 +157,10 @@ it("watches exact target identity and clears the old descriptor before observing
   await act(async () => root.render(<Detail target={replacement} />));
   expect(served[0]?.signal?.aborted).toBe(true);
   expect(container.textContent).toBe("waiting");
-  expect(served[1]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/new:watch");
+  expect(served[1]?.request.environmentUid).toBe("new");
+  expect(served[1]?.url.pathname).toBe(
+    "/upstream/environments/agentplane.environments.v1.EnvironmentService/WatchEnvironment"
+  );
   await act(async () => {
     served[1]?.send({
       environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "new")),

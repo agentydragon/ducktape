@@ -12,6 +12,7 @@ import {
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { Code } from "../../../proto/google/rpc/code_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
+import { RpcStream } from "../testing/connect_fetch";
 import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
 import { Connections } from "./management";
 import { sampleConnection } from "./testing/fixture";
@@ -21,30 +22,26 @@ vi.mock("./caller_grants", () => ({
 }));
 
 const OTHER = create(IdentitySchema, { name: "other", uid: "30000000-0000-4000-8000-000000000002" });
-const ROOT = "/upstream/connections/v1/operator";
-const CONNECTIONS = `${ROOT}/connections`;
-const CALLERS = `${ROOT}/connection-identities`;
-const WATCH = `${ROOT}/connections:watch`;
+const CONNECTION_SERVICE = "/upstream/connections/agentplane.mcp_edge.ConnectionService/";
+const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
+const CALLERS = `${CONNECTION_SERVICE}ListConnectionIdentities`;
+const WATCH = `${CONNECTION_SERVICE}WatchConnections`;
+const REBIND = `${CONNECTION_SERVICE}RebindConnection`;
+const UNBIND = `${CONNECTION_SERVICE}UnbindConnection`;
+const UPDATE = `${CONNECTION_SERVICE}UpdateConnection`;
 
 function connectionJson(row: Connection): JsonObject {
   return toJson(ConnectionSchema, row) as JsonObject;
 }
 
-function watch(rows: Connection[], signal?: AbortSignal): Response {
-  const encoder = new TextEncoder();
-  const frames = [{ snapshot: { connections: rows.map(connectionJson) } }, { snapshotComplete: {} }];
-  return new Response(
-    new ReadableStream<Uint8Array>({
+function watch(rows: Connection[]): RpcStream {
+  return new RpcStream(
+    new ReadableStream<unknown>({
       start(controller) {
-        for (const result of frames) controller.enqueue(encoder.encode(`${JSON.stringify({ result })}\n`));
-        signal?.addEventListener(
-          "abort",
-          () => controller.error(new DOMException("The watch request was aborted", "AbortError")),
-          { once: true }
-        );
+        controller.enqueue({ snapshot: { connections: rows.map(connectionJson) } });
+        controller.enqueue({ snapshotComplete: {} });
       },
-    }),
-    { headers: { "content-type": "application/x-ndjson" } }
+    })
   );
 }
 
@@ -54,26 +51,27 @@ function serve(
   rows: Connection[] | Response | (() => Connection[] | Response) = [sampleConnection()],
   { unbound, renamed }: { unbound?: () => Connection | Response; renamed?: () => Connection | Response } = {}
 ): Sent[] {
-  const sent = answerConnectionFacade(({ method, path }, request) => {
-    if (method === "GET" && path === CONNECTIONS) {
+  const sent = answerConnectionFacade(({ path, body }) => {
+    const requestBody = body as { connectionId?: string };
+    if (path === CONNECTIONS) {
       const current = typeof rows === "function" ? rows() : rows;
       return current instanceof Response ? current : { connections: current.map(connectionJson) };
     }
-    if (method === "GET" && path === WATCH) {
+    if (path === WATCH) {
       const current = typeof rows === "function" ? rows() : rows;
-      return current instanceof Response ? current : watch(current, request.signal);
+      return current instanceof Response ? current : watch(current);
     }
-    if (method === "GET" && path === CALLERS) {
+    if (path === CALLERS) {
       return { identities: [toJson(IdentitySchema, OTHER)] };
     }
-    if (method === "POST" && path.endsWith("/rebind")) {
+    if (path === REBIND && requestBody.connectionId !== undefined) {
       return { connection: connectionJson(create(ConnectionSchema, { ...sampleConnection(), boundIdentity: OTHER })) };
     }
-    if (method === "POST" && path.endsWith("/unbind")) {
+    if (path === UNBIND && requestBody.connectionId !== undefined) {
       const answer = unbound?.();
       return answer instanceof Response || answer === undefined ? answer : { connection: connectionJson(answer) };
     }
-    if (method === "PATCH") {
+    if (path === UPDATE) {
       const answer = renamed?.();
       return answer instanceof Response || answer === undefined ? answer : { connection: connectionJson(answer) };
     }
@@ -82,8 +80,8 @@ function serve(
 }
 
 const reads = (sent: Sent[]): number => sent.filter(({ path }) => path === CONNECTIONS).length;
-const unbinds = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path.endsWith("/unbind"));
-const renames = (sent: Sent[]): Sent[] => sent.filter(({ method }) => method === "PATCH");
+const unbinds = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path === UNBIND);
+const renames = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path === UPDATE);
 
 async function render(): Promise<HTMLDivElement> {
   const container = await mountConnectionService(
@@ -134,9 +132,9 @@ it("renders the Client/Identity table with the immutable client ID and a missing
   const container = await render();
   expect(sent).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ method: "GET", path: CONNECTIONS }),
-      expect.objectContaining({ method: "GET", path: CALLERS }),
-      expect.objectContaining({ method: "GET", path: WATCH }),
+      expect.objectContaining({ method: "POST", path: CONNECTIONS }),
+      expect.objectContaining({ method: "POST", path: CALLERS }),
+      expect.objectContaining({ method: "POST", path: WATCH }),
     ])
   );
   expect(container.textContent).toContain("Client");
@@ -194,7 +192,7 @@ it("requires confirmation, permits cancelling, and preserves the row after unlin
   await act(async () => button(container, "Confirm unlink").click());
   await vi.waitFor(() => expect(button(container, "Unlink").disabled).toBe(true));
   expect(unbinds(sent)).toMatchObject([
-    { path: `${CONNECTIONS}/${row.id}/unbind`, body: { expectedVersion: row.version.toString() } },
+    { path: UNBIND, body: { connectionId: row.id, expectedVersion: row.version.toString() } },
   ]);
 });
 it("refreshes stale unlink state without destructive automatic retry", async () => {
@@ -228,8 +226,8 @@ it("renames with the version it read and keeps the answered row", async () => {
   await vi.waitFor(() => expect(nameField(container).value).toBe("Test renamed client"));
   expect(renames(sent)).toMatchObject([
     {
-      path: `${CONNECTIONS}/${row.id}`,
-      body: { expectedVersion: row.version.toString(), displayName: "Test renamed client" },
+      path: UPDATE,
+      body: { connectionId: row.id, expectedVersion: row.version.toString(), displayName: "Test renamed client" },
     },
   ]);
   // The next change on the row goes with the version the rename answered, not the one first read.
@@ -313,7 +311,7 @@ it.each([
   const sent = serve([row]);
   const container = await render();
   expect(container.textContent).not.toContain("View grants");
-  const rebinds = (): Sent[] => sent.filter(({ path }) => path.endsWith("/rebind"));
+  const rebinds = (): Sent[] => sent.filter(({ path }) => path === REBIND);
   await chooseIdentity(container);
   expect(rebinds()).toEqual([]);
   await act(async () => button(container, "Apply").click());
@@ -322,8 +320,8 @@ it.each([
   await vi.waitFor(() => expect(rebinds()).toHaveLength(1));
   expect(rebinds()).toMatchObject([
     {
-      path: `${CONNECTIONS}/${row.id}/rebind`,
-      body: { expectedVersion: row.version.toString(), identityUid: OTHER.uid },
+      path: REBIND,
+      body: { connectionId: row.id, expectedVersion: row.version.toString(), identityUid: OTHER.uid },
     },
   ]);
   await vi.waitFor(() => expect(container.textContent).toContain("View grants"));

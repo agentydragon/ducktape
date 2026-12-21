@@ -138,7 +138,7 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
       const request = new Request(input, init);
       requests.push(request.clone());
       const body = (await request.json()) as { afterCursor?: string };
-      if (request.url.endsWith("/native-frames")) {
+      if (request.url.endsWith("/ReadNativeFrames")) {
         rawAttempts++;
         return rawAttempts === 1
           ? Response.json({ detail: "raw unavailable" }, { status: 503 })
@@ -182,7 +182,8 @@ it("aborts an old session's read and ignores its late response after switching s
     connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       requests.push(request);
-      return request.url.includes("/old-thread/")
+      const body = JSON.parse(String(init?.body)) as { sessionId: string };
+      return body.sessionId === "old-thread"
         ? oldResponse.promise
         : Promise.resolve(Response.json({ observations: [{ observationCursor: "22", hasNative: false }] }));
     })
