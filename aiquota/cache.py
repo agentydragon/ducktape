@@ -151,10 +151,23 @@ def _instantiate(
         if config.cli_proxy_api.url
         else None
     )
+    settings = config.openai_platform
+    openai_providers: list[Provider] = []
+    if settings.enabled:
+        if settings.accounts:
+            for account_id, account in settings.accounts.items():
+                provider = OpenAIPlatformProvider(
+                    settings.model_copy(update={"url": account.url, "accounts": {}}), client_factory
+                )
+                provider.account_id = account_id
+                provider.account_label = account.label
+                openai_providers.append(provider)
+        else:
+            openai_providers.append(OpenAIPlatformProvider(settings, client_factory))
     candidates: list[tuple[Provider, bool]] = [
         (ClaudeProvider(config.claude, client_factory, management_client), config.claude.enabled),
         (CodexProvider(config.codex, client_factory, management_client), config.codex.enabled),
-        (OpenAIPlatformProvider(config.openai_platform, client_factory), config.openai_platform.enabled),
+        *((provider, True) for provider in openai_providers),
         (AnthropicPlatformProvider(config.anthropic_platform, client_factory), config.anthropic_platform.enabled),
         (ZaiProvider(config.zai, client_factory), config.zai.enabled),
     ]

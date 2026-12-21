@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 import tomllib
 from pathlib import Path
 
 from platformdirs import user_config_dir
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, model_validator
 
 CONFIG_DIR = Path(user_config_dir("aiquota"))
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.toml"
@@ -24,10 +26,28 @@ class CodexSettings(BaseModel):
     auth_path: Path = Path.home() / ".codex" / "auth.json"
 
 
+class OpenAIPlatformAccountSettings(BaseModel):
+    url: str
+    label: str | None = None
+
+
 class OpenAIPlatformSettings(BaseModel):
     enabled: bool = False
     url: str | None = None
     token_path: Path | None = None
+    # Keys identify the configured session instances, not upstream account IDs.
+    accounts: dict[str, OpenAIPlatformAccountSettings] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_accounts(self) -> OpenAIPlatformSettings:
+        if self.accounts and self.url:
+            raise ValueError("configure either the OpenAI Platform URL or accounts, not both")
+        if any(not key.strip() for key in self.accounts):
+            raise ValueError("OpenAI Platform session names must not be empty")
+        urls = [account.url.rstrip("/") for account in self.accounts.values()]
+        if len(urls) != len(set(urls)):
+            raise ValueError("OpenAI Platform accounts must use distinct proxy URLs")
+        return self
 
 
 class ZaiSettings(BaseModel):
