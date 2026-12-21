@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -215,14 +216,7 @@ func (p *testCentralProxy) close() {
 }
 
 func (p *testCentralProxy) nextRequest(t *testing.T) testProxyRequest {
-	t.Helper()
-	select {
-	case request := <-p.requests:
-		return request
-	case <-time.After(5 * time.Second):
-		t.Fatal("central proxy did not receive a request")
-		return testProxyRequest{}
-	}
+	return channeltest.ReceiveWithin(t, 5*time.Second, p.requests, "central proxy request")
 }
 
 func readTestHead(reader *bufio.Reader) ([]byte, error) {

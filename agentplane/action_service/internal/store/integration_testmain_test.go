@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -170,14 +171,7 @@ func async[T any](f func() T) <-chan T {
 }
 
 func await[T any](t *testing.T, result <-chan T) T {
-	t.Helper()
-	select {
-	case value := <-result:
-		return value
-	case <-time.After(awaitBound):
-		t.Fatal("the call never returned")
-		panic("unreachable")
-	}
+	return channeltest.ReceiveWithin(t, awaitBound, result, "the call")
 }
 
 type decided struct {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -48,9 +49,5 @@ func TestPublishedSchema(t *testing.T) {
 	if _, err := next.db.ExecContext(ctx, "NOTIFY sandbox_record_changes"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-wake:
-	case <-time.After(5 * time.Second):
-		t.Fatal("new listener")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, wake, "new listener notification")
 }
