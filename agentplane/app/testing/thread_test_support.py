@@ -3,13 +3,13 @@
 from uuid import UUID
 
 import httpx
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 # Generated protobuf type stubs import the runtime descriptors.
 # gazelle:include_dep @pypi//protobuf
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.models import ThreadMetadata
+from agentplane.app.testing.retry import assertion_attempts
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 
@@ -20,9 +20,7 @@ class ThreadHTTP:
 
     async def wait_for_history(self, thread_id: UUID) -> None:
         """Wait until History has a summary for this Session, without assuming App metadata exists."""
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-        ):
+        async for attempt in assertion_attempts(timeout=15, interval=0.05):
             with attempt:
                 summary = await rpc(
                     self.http,

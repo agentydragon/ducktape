@@ -319,6 +319,7 @@ runtime_integration_test(
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:pytest_logfile",
         "//agentplane/app/testing:replication_process",
+        "//agentplane/app/testing:retry",
         "//agentplane/env/e2e/testing:claude_transcript",
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:process",
@@ -345,7 +346,6 @@ runtime_integration_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-        "@pypi//tenacity",
     ],
 )
 
@@ -553,6 +553,7 @@ runtime_integration_test(
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
+        "//agentplane/app/testing:retry",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/harness_host:harness_host_pb2",
@@ -570,7 +571,6 @@ runtime_integration_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 
@@ -613,6 +613,7 @@ runtime_integration_test(
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:integration_fixtures",
+        "//agentplane/app/testing:retry",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:session_pb2",
@@ -623,6 +624,5 @@ runtime_integration_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
