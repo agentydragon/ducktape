@@ -813,11 +813,12 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
+	storeUID := uuid.New()
+	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2 WHERE session_id=$1", id, pin); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3 WHERE session_id=$1", id, pin, storeUID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.EndSandbox(ctx, sandboxUID); err != nil {

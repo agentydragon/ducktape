@@ -7,11 +7,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -23,6 +21,8 @@ const (
 )
 
 var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore")
+
+var ErrHarnessStoreIndexUnavailable = errors.New("Dispatcher continuation index requires verification")
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
 
@@ -404,6 +404,22 @@ FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHER
 // lock before publishing a continuation. Do not filter by current placement,
 // admission or archive status: a detached Session still needs its store.
 func checkSessionReferences(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+	// Keep the constraint in place through the reference check and the update
+	// of the Volume's deleting flag. An independently deployed reader can reach
+	// this code before Dispatcher migration 58 has applied.
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE public.session IN ACCESS SHARE MODE`); err != nil {
+		return err
+	}
+	var verified bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT FROM pg_catalog.pg_constraint WHERE conrelid='public.session'::regclass
+ AND conname='session_continuation_is_indexed' AND contype='c' AND convalidated
+ )`).Scan(&verified); err != nil {
+		return err
+	}
+	if !verified {
+		return ErrHarnessStoreIndexUnavailable
+	}
 	var retained bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT FROM public.session WHERE harness_store_uid=$1
@@ -413,25 +429,5 @@ func checkSessionReferences(ctx context.Context, tx *sql.Tx, uid uuid.UUID) erro
 	if retained {
 		return ErrRetainedStore
 	}
-	// A previous image can still write an unindexed pin during a rolling upgrade.
-	rows, err := tx.QueryContext(ctx, `SELECT native_continuation FROM public.session WHERE native_continuation IS NOT NULL AND harness_store_uid IS NULL`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		pin := new(harnesshostpb.NativeContinuation)
-		if err := proto.Unmarshal(raw, pin); err != nil {
-			return err
-		}
-		id, err := uuid.Parse(pin.GetHarnessStoreUid())
-		if err != nil || id == uuid.Nil || id == uid {
-			return ErrRetainedStore
-		}
-	}
-	return rows.Err()
+	return nil
 }
