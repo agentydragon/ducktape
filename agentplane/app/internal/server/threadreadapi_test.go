@@ -148,9 +148,7 @@ func TestThreadMetadataConnect(t *testing.T) {
 			handler := threadhttp.NewHandler(threadhttp.Dependencies{
 				Store: &threadReadStoreFake{rows: []threads.Thread{row}}, Updates: changes, DrainDone: server.DrainDone(),
 			})
-			if err := handler.RegisterRoutes(server); err != nil {
-				t.Fatal(err)
-			}
+			handler.RegisterRoutes(server)
 			httpServer := httptest.NewServer(server.Handler(fixture.Auth))
 			t.Cleanup(httpServer.Close)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -225,9 +223,7 @@ func TestThreadMutationConnect(t *testing.T) {
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	if err := threadMetadata.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	threadMetadata.RegisterRoutes(server)
 	handler := server.Handler(authentication)
 	call := func(name *string, authorized bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -313,9 +309,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	fixture := testauth.New(t)
 	server := newHTTPServer(fixture.Auth)
 	h := threadhttp.NewHandler(threadhttp.Dependencies{})
-	if err := h.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	h.RegisterRoutes(server)
 	handler := server.Handler(fixture.Auth)
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,

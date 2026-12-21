@@ -101,9 +101,7 @@ func TestHTTPServerHealthAndReadiness(t *testing.T) {
 
 func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 	server := newHTTPServer(nil)
-	if err := (&sessionhttp.Handler{}).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	(&sessionhttp.Handler{}).RegisterRoutes(server)
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{})
 	server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("non-UUID sync route reached its handler")

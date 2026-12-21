@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The test server hosts the RPCs a case exercises. Start the gateways through the same wiring as Run.
+// The test server hosts the RPCs a case exercises. Start the Connect handlers through the same wiring as Run.
 func appFacadesForTest(t *testing.T, address string, s *appconfig.Settings) streamhttp.Dependencies {
 	t.Helper()
 	origin := proto.String("http://" + address)

@@ -40,12 +40,11 @@ func NewAppConfigHandler(config settings.Config, policySetNames PolicySetNameRea
 }
 
 // RegisterRoutes mounts the generated AppService configuration routes.
-func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) error {
+func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) {
 	RegisterUnary(server, apppb.AppService_ListModels_FullMethodName, h.ListModels, false)
 	RegisterUnary(server, apppb.AppService_ListSandboxPresets_FullMethodName, h.ListSandboxPresets, false)
 	RegisterUnary(server, apppb.AppService_GetFrontendConfig_FullMethodName, h.GetFrontendConfig, false)
 	RegisterUnary(server, apppb.AppService_GetSandboxForm_FullMethodName, h.GetSandboxForm, false)
-	return nil
 }
 
 func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandboxFormRequest) (*apppb.GetSandboxFormResponse, error) {

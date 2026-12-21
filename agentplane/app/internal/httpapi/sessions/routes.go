@@ -6,7 +6,6 @@ import (
 )
 
 // RegisterRoutes mounts Session creation through the registrar's authenticated boundary.
-func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
+func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_CreateSession_FullMethodName, h.CreateSession, false)
-	return nil
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // RegisterRoutes mounts Connect handlers behind the app's authentication boundary.
-func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
+func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_GetThreadMetadata_FullMethodName, h.GetThreadMetadata, false)
 	httpapi.RegisterUnary(server, apppb.AppService_RenameThread_FullMethodName, h.RenameThread, false)
 	httpapi.RegisterUnary(server, apppb.AppService_ListThreadMetadata_FullMethodName, h.ListThreadMetadata, false)
@@ -25,7 +25,6 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
 	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
-	return nil
 }
 
 func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {

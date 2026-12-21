@@ -44,8 +44,7 @@ RUNNER_ANSWERS_SECONDS = 120.0
 
 
 def _runner_not_answering(error: BaseException) -> bool:
-    """The app's `503`, and only that: it means the runner has not answered yet. Its `409`s -- an
-    unreachable sandbox, a refused Create -- are verdicts, not delays, and must fail immediately."""
+    """Retry only a runner that has yet to answer (503). Fail immediately on a refused request."""
     return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 

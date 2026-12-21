@@ -24,10 +24,9 @@ func NewSystemStatusHandler(systemStatus *status.Checker, stats *journalcache.Ca
 }
 
 // RegisterRoutes mounts the generated AppService system-status route.
-func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) error {
+func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) {
 	RegisterUnary(server, apppb.AppService_GetSystemStatus_FullMethodName, h.GetSystemStatus, false)
 	RegisterUnary(server, apppb.AppService_GetJournalStats_FullMethodName, h.GetJournalStats, false)
-	return nil
 }
 
 func (h *SystemStatusHandler) GetJournalStats(context.Context, *apppb.GetJournalStatsRequest) (*apppb.GetJournalStatsResponse, error) {

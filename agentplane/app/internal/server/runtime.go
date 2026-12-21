@@ -199,13 +199,11 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err := configureFacades(facadeContext, config, &streams); err != nil {
 		return err
 	}
-	if err := registerRoutes(server, routeOwners{
+	registerRoutes(server, routeOwners{
 		appConfig: appConfigHandler, sessions: sessionHandlers, threads: threadMetadata,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
 		traceRelay: traceRelayHandler(), streams: streams,
-	}); err != nil {
-		return err
-	}
+	})
 	return serve(ctx, config, server, appAuth)
 }
 

@@ -73,9 +73,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{names: []string{"alpha", "zeta"}}
-	if err := apphttp.NewAppConfigHandler(config, policySets).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	apphttp.NewAppConfigHandler(config, policySets).RegisterRoutes(server)
 	handler := server.Handler(authentication)
 
 	for _, path := range []string{
@@ -154,9 +152,7 @@ func TestSandboxFormReturnsUnavailableWhenPolicyServiceFails(t *testing.T) {
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{err: errors.New("policy backend unavailable")}
-	if err := apphttp.NewAppConfigHandler(settings.Config{}, policySets).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	apphttp.NewAppConfigHandler(settings.Config{}, policySets).RegisterRoutes(server)
 	request := httptest.NewRequest(http.MethodGet, "/upstream/app-config/v1/sandbox-form", nil)
 	fixture.Authorize(request)
 	response := httptest.NewRecorder()

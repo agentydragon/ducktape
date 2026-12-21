@@ -44,9 +44,7 @@ func TestSessionRoutesRequireCallerAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newHTTPServer(authentication)
-	if err := (&sessionhttp.Handler{}).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	(&sessionhttp.Handler{}).RegisterRoutes(server)
 	handler := server.Handler(authentication)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, sessionProcedure, nil))
@@ -129,9 +127,7 @@ func sessionTestHandler(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 		}},
 		Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
 	})
-	if err := handler.RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	handler.RegisterRoutes(server)
 	return server.Handler(authentication), fixture
 }
 
