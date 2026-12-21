@@ -71,6 +71,7 @@ ts_library(
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
+        "//google/rpc:error_details_pb",
     ],
 )
 
