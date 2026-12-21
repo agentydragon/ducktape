@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -26,7 +27,13 @@ func (r *KubernetesBackend) createClaim(ctx context.Context, sandbox *sandboxapi
 		},
 		Spec: *spec.DeepCopy(),
 	}
-	return volumebacking.CreateClaim(ctx, r.uncached, r.client, pvc)
+	if err := r.createChild(ctx, sandbox, "PersistentVolumeClaim", pvc); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			return r.claim(ctx, sandbox, name)
+		}
+		return nil, err
+	}
+	return pvc, nil
 }
 
 func (r *KubernetesBackend) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {

@@ -27,7 +27,7 @@ func (r *KubernetesBackend) applyOwned(ctx context.Context, sandbox *sandboxapi.
 	err = r.uncached.Get(ctx, client.ObjectKeyFromObject(desired), current)
 	if apierrors.IsNotFound(err) {
 		// A concurrent create is retried and checked through the uncached reader.
-		return nil, r.client.Create(ctx, desired, client.FieldOwner(fieldManager))
+		return nil, r.createChild(ctx, sandbox, "ConfigMap", desired, client.FieldOwner(fieldManager))
 	}
 	if err != nil {
 		return nil, err

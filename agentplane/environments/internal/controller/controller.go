@@ -170,6 +170,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		}
 		return ctrl.Result{}, err
 	}
+	if err := r.Kube.recoverCreate(ctx, &sandbox); err != nil {
+		return ctrl.Result{}, err
+	}
 	w, err := r.Kube.workload(ctx, &sandbox)
 	if err != nil {
 		return ctrl.Result{}, err

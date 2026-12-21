@@ -147,7 +147,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true), Quiescer: &fakeQuiescer{},
+		Kube:   NewKubernetesBackend(c, c, true, rows), Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), Now: func() time.Time { return testNow },
 		Rows: rows, Namespace: namespace, Templates: testTemplates{},
@@ -1345,7 +1345,7 @@ func TestAQuiescingRuntimeIsAskedAgainOnlyAtTheDeadline(t *testing.T) {
 func restartController(r *Reconciler, c client.Client, q *fakeQuiescer) *Reconciler {
 	return &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true), Quiescer: q,
+		Kube:   NewKubernetesBackend(c, c, true, r.Rows), Quiescer: q,
 		States:      NewRuntimeStates(nil, r.Now),
 		Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
@@ -1673,7 +1673,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
 	restarted := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true), Quiescer: quiescer,
+		Kube:   NewKubernetesBackend(c, c, true, r.Rows), Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
@@ -1712,5 +1712,69 @@ func TestQuiesceLosingLeadership(t *testing.T) {
 		if calls := r.Quiescer.(*fakeQuiescer).calls; (calls == 1) != (loss == 3) {
 			t.Fatalf("lease loss at check %d: got %d calls", loss, calls)
 		}
+	}
+}
+
+func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	sb := getSandbox(t, r)
+	lost := errors.New("response lost")
+	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{
+		Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if err := api.Create(ctx, obj, opts...); err != nil {
+				return err
+			}
+			return lost
+		},
+	})
+	pod := &corev1.Pod{ObjectMeta: owned(sb)}
+	if err := r.Kube.createChild(t.Context(), sb, "Pod", pod); !errors.Is(err, lost) {
+		t.Fatalf("create: %v", err)
+	}
+	successor := restartController(r, c, &fakeQuiescer{})
+	if err := successor.Kube.recoverCreate(t.Context(), sb); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := r.Rows.PendingChildCreate(t.Context(), sb.UID); pending != nil || err != nil {
+		t.Fatalf("pending=%v: %v", pending, err)
+	}
+	if got := getPod(t, c); got == nil || got.UID != pod.UID {
+		t.Fatal("lost original Pod")
+	}
+}
+
+func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
+	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
+	sb := getSandbox(t, r)
+	op := recordstore.ChildCreate{Kind: "Pod", Name: sb.Name, Attempt: uuid.New()}
+	if err := r.Rows.BeginChildCreate(t.Context(), sb, op); err != nil {
+		t.Fatal(err)
+	}
+	deleteSandbox(t, r)
+	successor := restartController(r, c, &fakeQuiescer{})
+	if _, err := successor.Reconcile(t.Context(), request); err == nil {
+		t.Fatal("accepted missing Pod")
+	}
+	pod := &corev1.Pod{ObjectMeta: owned(sb)}
+	if err := c.Create(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := successor.Reconcile(t.Context(), request); err == nil {
+		t.Fatal("accepted different create")
+	}
+	if err := r.Rows.Remove(t.Context(), getSandbox(t, r)); err == nil {
+		t.Fatal("released outstanding reservation")
+	}
+	pod.Annotations = map[string]string{createAttempt: op.Attempt.String()}
+	if err := c.Update(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, successor)
+	if getPod(t, c) != nil {
+		t.Fatal("delayed create was not cleaned up")
+	}
+	reconcileOnce(t, successor)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("not removed: %v", err)
 	}
 }
