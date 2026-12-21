@@ -37,30 +37,6 @@ func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 	}
 }
 
-func TestGeneratedFacadeRouteAllowed(t *testing.T) {
-	for _, test := range []struct {
-		method string
-		path   string
-		want   bool
-	}{
-		{http.MethodGet, "v1/items", true},
-		{http.MethodPost, "v1/items:search", true},
-		{http.MethodPatch, "v1/items/42", true},
-		{http.MethodDelete, "v1/items/42", true},
-		{http.MethodPut, "v1/items/42", false},
-		{http.MethodPost, "v2/items", false},
-		{http.MethodPost, "v1/../admin", false},
-		{http.MethodPost, "v1//items", false},
-		{http.MethodPost, `v1/items\admin`, false},
-	} {
-		t.Run(test.method+"_"+test.path, func(t *testing.T) {
-			if got := GeneratedFacadeRouteAllowed(test.method, test.path); got != test.want {
-				t.Fatalf("GeneratedFacadeRouteAllowed(%q, %q) = %v, want %v", test.method, test.path, got, test.want)
-			}
-		})
-	}
-}
-
 func TestRelayFlushesSmallLiveUpdatesAndCancelsUpstreamOnDisconnect(t *testing.T) {
 	for _, contentType := range []string{"text/event-stream", "application/x-ndjson"} {
 		t.Run(contentType, func(t *testing.T) {

@@ -245,22 +245,6 @@ func (w relayWriter) WriteHeader(statusCode int) {
 	}
 }
 
-// GeneratedFacadeRouteAllowed keeps operator proxy calls within a versioned, read/write facade.
-func GeneratedFacadeRouteAllowed(method, path string) bool {
-	if method != http.MethodGet && method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
-		return false
-	}
-	if !strings.HasPrefix(path, "v1/") || strings.Contains(path, `\`) {
-		return false
-	}
-	for _, segment := range strings.Split(path, "/") {
-		if segment == "" || segment == "." || segment == ".." {
-			return false
-		}
-	}
-	return true
-}
-
 func proxyTransport(client *http.Client) http.RoundTripper {
 	if client == nil || client.Transport == nil {
 		return defaultProxyTransport()
