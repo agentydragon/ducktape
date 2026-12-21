@@ -48,24 +48,26 @@ private def reachedBindings : IO Unit := do
       let pre : List (Nat × Stmt) := [(0,.decl .const "flag" (.bool true))] ++
         (if branch then [barrier] else []) ++ [(2,.decl .const "seed" (.num 7))] ++
         (if addPad then [(3,.decl .const "pad" (.num 0))] else [])
-      let a := (4,Stmt.decl .const "alias" (.var "seed"))
-      let b := (5,Stmt.decl .const "spare" (.num 42))
-      let program := fun tail => Program.mk "entry" [⟨"entry",[],pre ++ tail,[("alias","alias"),("spare","spare")]⟩]
-      for reverse in [false,true] do
-        let x := program (if reverse then [b,a] else [a,b])
-        let y := program (if reverse then [a,b] else [b,a])
-        let pair ← IO.ofExcept (checkProbePair x y)
-        let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
-        let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
-        unless (StateMatch.probe left right).isSome do throw (IO.userError "state mismatch")
-        let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
-          | throw (IO.userError "missing machine proof for independent alias")
-      let late := program [b,a]
-      let early : Program := ⟨"entry",[⟨"entry",[],a :: pre ++ [b],[("alias","alias"),("spare","spare")]⟩]⟩
-      let pair ← IO.ofExcept (checkProbePair late early)
-      if (checkLinkedMove [] pair true).isOk then throw (IO.userError "crossed the alias supplier")
-      let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 early
-        | throw (IO.userError "missing TDZ failure")
+      for (rhs,peer) in [(Expr.var "seed", Expr.num 42),(.arr [.var "seed"],.arr [.var "seed"]),
+          (.arr [.var "seed"],.num 42)] do
+        let a := (4,Stmt.decl .const "alias" rhs)
+        let b := (5,Stmt.decl .const "spare" peer)
+        let program := fun tail => Program.mk "entry" [⟨"entry",[],pre ++ tail,[("alias","alias"),("spare","spare")]⟩]
+        for reverse in [false,true] do
+          let x := program (if reverse then [b,a] else [a,b])
+          let y := program (if reverse then [a,b] else [b,a])
+          let pair ← IO.ofExcept (checkProbePair x y)
+          let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
+          let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
+          unless (StateMatch.probe left right).isSome do throw (IO.userError "state mismatch")
+          let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
+            | throw (IO.userError "missing machine proof for independent reads")
+        let late := program [b,a]
+        let early : Program := ⟨"entry",[⟨"entry",[],a :: pre ++ [b],[("alias","alias"),("spare","spare")]⟩]⟩
+        let pair ← IO.ofExcept (checkProbePair late early)
+        if (checkLinkedMove [] pair true).isOk then throw (IO.userError "crossed the alias supplier")
+        let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 early
+          | throw (IO.userError "missing TDZ failure")
 
 /-- The exact fold reaches the conditional at different positions. Only
 the complete permutation of the two declarations can leave the residual. -/
