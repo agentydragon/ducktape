@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
 import { WireType } from "@bufbuild/protobuf/wire";
-import { createClient } from "@connectrpc/connect";
+import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { EnvironmentService } from "../../../environments/v1/environment_service_pb";
 import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
 import { rpcRoute } from "./connect_fetch";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
 
 it("publishes deltas only to matching live watches and removes canceled readers", async () => {
@@ -52,6 +52,47 @@ it("removes an aborted watch and honors a signal already aborted at construction
     await expect(reader.read()).rejects.toThrow("aborted");
     publishStreams(AppService.method.watchThreadMetadata);
     expect(published).toBe(false);
+  }
+});
+
+it("drains queued frames before a simulated disconnect", async () => {
+  const response = liveRpcWatch(
+    AppService.method.watchThreadMetadata,
+    [{ updatesConnected: true }, { updatesConnected: false }],
+    () => [],
+    undefined,
+    true
+  );
+  const reader = response.frames.getReader();
+  expect((await reader.read()).value).toEqual({ updatesConnected: true });
+  expect((await reader.read()).value).toEqual({ updatesConnected: false });
+  await expect(reader.read()).rejects.toMatchObject({ code: Code.Unavailable });
+});
+
+it("clears a pending disconnect timer on cancellation and abort", async () => {
+  vi.useFakeTimers();
+  try {
+    for (const stop of ["cancel", "abort"] as const) {
+      const controller = new AbortController();
+      const response = liveRpcWatch(
+        AppService.method.watchThreadMetadata,
+        [{ updatesConnected: true }],
+        () => [],
+        controller.signal,
+        true
+      );
+      const reader = response.frames.getReader();
+      await reader.read();
+      expect(vi.getTimerCount()).toBe(1);
+      if (stop === "cancel") {
+        await reader.cancel();
+      } else {
+        controller.abort();
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  } finally {
+    vi.useRealTimers();
   }
 });
 
