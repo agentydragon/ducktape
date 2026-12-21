@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -99,6 +100,9 @@ func (c Config) run(ctx context.Context, fleet string) error {
 		return err
 	}
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
+	restConfig.Wrap(func(base http.RoundTripper) http.RoundTripper {
+		return sandboxcontroller.CreateTransport{RoundTripper: base}
+	})
 	options := ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},

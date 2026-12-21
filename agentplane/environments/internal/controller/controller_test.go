@@ -1755,6 +1755,9 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 	if _, err := successor.Reconcile(t.Context(), request); err == nil {
 		t.Fatal("accepted missing Pod")
 	}
+	if reason := runningReason(t, r); reason != "ChildCreateUnconfirmed" {
+		t.Fatalf("reason = %s", reason)
+	}
 	pod := &corev1.Pod{ObjectMeta: owned(sb)}
 	if err := c.Create(t.Context(), pod); err != nil {
 		t.Fatal(err)
@@ -1776,5 +1779,81 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 	reconcileOnce(t, successor)
 	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
 		t.Fatalf("not removed: %v", err)
+	}
+}
+
+func TestLauncherReceiptSurvivesFirstStatusConflict(t *testing.T) {
+	r, c := newReconciler(t, true, firecrackerTemplate())
+	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		if err := api.Create(ctx, obj, opts...); err != nil {
+			return err
+		}
+		if _, ok := obj.(*corev1.Pod); ok {
+			changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
+		}
+		return nil
+	}})
+	conflicted := false
+	for range 5 {
+		issueCredential(t, r, sandboxKey)
+		_, err := r.Reconcile(t.Context(), request)
+		if errors.Is(err, recordstore.ErrChanged) {
+			conflicted = true
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pod := getPod(t, c)
+	if pod == nil || !conflicted {
+		t.Fatal("expected created launcher and failed write")
+	}
+	pending, err := r.Rows.PendingChildCreate(t.Context(), getSandbox(t, r).UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending == nil {
+		t.Fatal("lost create receipt before launcher UID was durable")
+	}
+	restart := restartController(r, c, &fakeQuiescer{})
+	if err := restart.Kube.recoverCreate(t.Context(), getSandbox(t, r)); err != nil {
+		t.Fatal(err)
+	}
+	bound := getSandbox(t, r).Status.RunnerCredential
+	if bound == nil || bound.PodUID != string(pod.UID) {
+		t.Fatal("recovery did not pin launcher")
+	}
+	if err := c.Delete(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, restart)
+	if getPod(t, c) != nil || runningReason(t, r) != "FirecrackerLauncherLost" {
+		t.Fatal("restarted after launcher loss")
+	}
+}
+
+func TestThrottleDoesNotStrandCreate(t *testing.T) {
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	attempts := 0
+	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		attempts++
+		if attempts == 1 {
+			return apierrors.NewTooManyRequests("request rejected before dispatch", 1)
+		}
+		return api.Create(ctx, obj, opts...)
+	}})
+	for range 5 {
+		issueCredential(t, r, sandboxKey)
+		if _, err := r.Reconcile(t.Context(), request); err != nil {
+			break
+		}
+	}
+	if attempts != 1 {
+		t.Fatal("did not inject throttle")
+	}
+	reconcileOnce(t, r)
+	if getPod(t, c) == nil {
+		t.Fatal("did not recover from 429")
 	}
 }

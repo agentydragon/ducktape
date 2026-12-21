@@ -174,6 +174,13 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	if err := r.Kube.recoverCreate(ctx, &sandbox); err != nil {
+		if errors.Is(err, errUnconfirmed) {
+			unconfirmedCreates.Inc()
+			meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
+				Type: sandboxapi.ConditionRunning, Status: metav1.ConditionUnknown, Reason: "ChildCreateUnconfirmed", Message: err.Error(), ObservedGeneration: sandbox.Generation,
+			})
+			return ctrl.Result{}, errors.Join(err, r.Rows.WriteStatus(ctx, &sandbox))
+		}
 		return ctrl.Result{}, err
 	}
 	w, err := r.Kube.workload(ctx, &sandbox)
@@ -585,14 +592,6 @@ func (r *Reconciler) startPod(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	bound := runtimecredentials.Binding(sandbox)
 	bound.Kind, bound.PodUID = sandboxapi.RunnerCredentialKindPod, string(pod.UID)
 	w.credentialBinding = &bound
-	if isFirecrackerPod(pod) {
-		// Reconcile and finalize's FirecrackerLauncherLost guards need the created Pod UID
-		// before any credential request or final status conflict can hide a lost launcher.
-		sandbox.Status.RunnerCredential = &bound
-		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
-			return w, nil, err
-		}
-	}
 	// Bind the record at once: the first binding after its fresh ID accepts that ID.
 	requests, err := r.runtimeCredentialRequests(ctx, sandbox)
 	if err != nil {
