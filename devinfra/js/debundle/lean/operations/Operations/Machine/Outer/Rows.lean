@@ -65,7 +65,7 @@ def supported : Stmt → Bool
   | .decl .const _ (.call (.var _) args) | .expr (.call (.var _) args) =>
     (MachineScope.Args.check args).isSome
   | .decl .const _ (.call ..) | .expr (.call ..) => false
-  | stmt => OrderedMachine.supported stmt
+  | stmt => MachineScope.supported stmt
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
@@ -96,9 +96,7 @@ private theorem statement {e e' : Env} {stmt : Stmt}
       · exact False.elim (noExpr _ _ rfl)
       · rfl
     rw [ordinary, ordinary]
-    rcases Bool.or_eq_true_iff.mp ok with call | other
-    · exact OrderedCall.same agree call n
-    · exact MachineScope.statement agree other n
+    exact MachineScope.statement agree ok n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :

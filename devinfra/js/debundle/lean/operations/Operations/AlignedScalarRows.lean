@@ -51,11 +51,11 @@ theorem inertScope {w : World} {stmt : Stmt} (idle : stmt.inert = true)
 /-- Compare same-occurrence scopes only. Even for inert rows the caller
 checks IDs, syntax and free cells, including the names used at hoisting. -/
 def supportedScope (a b : LinkedUnit) : Bool :=
-  decide (a.env = b.env) || OrderedMachine.supported a.stmt || a.stmt.inert
+  decide (a.env = b.env) || MachineScope.supported a.stmt || a.stmt.inert
 
 /-- Statement-only disjuncts of supportedScope. The environment alternative
 must still be checked independently for each aligned pair. -/
-def scopeShape (s : Stmt) : Bool := OrderedMachine.supported s || s.inert
+def scopeShape (s : Stmt) : Bool := MachineScope.supported s || s.inert
 
 structure PreparedScope (row : Nat → LinkedUnit) where
   shape : Nat → Bool
@@ -109,10 +109,9 @@ theorem PreparedScope.all_eq (p : PreparedScope row) (us : List LinkedUnit)
 private theorem scopeStep {a b : LinkedUnit} (ok : supportedScope a b = true)
     (agree : Agree a.stmt.free a.env b.env) (n : Nat) :
     (Machine.execStmt (n+2) a.env a.stmt : M w Flow) = Machine.execStmt (n+2) b.env a.stmt := by
-  simp only [supportedScope, Bool.or_eq_true, decide_eq_true_eq, OrderedMachine.supported] at ok
-  rcases ok with ((same | (call | scopeOK)) | idle)
+  simp only [supportedScope, Bool.or_eq_true, decide_eq_true_eq] at ok
+  rcases ok with ((same | scopeOK) | idle)
   · rw [same]
-  · exact OrderedCall.same agree call n
   · exact MachineScope.statement agree scopeOK n
   · exact inertScope idle _ _ _
 

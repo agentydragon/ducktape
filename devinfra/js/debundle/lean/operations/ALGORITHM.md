@@ -2689,6 +2689,10 @@ A duplicate binding claim carries its source declaration and first
 claimant from selector resolution into the rejected CLI verdict.
 The reason and selectorFailure both describe that same claim.
 
+For ordered rows with changed environments, use the same
+[scope checker](Operations/Machine/Scope/Check.lean) for direct calls and
+other statements. Equal environments still permit arbitrary statements.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
