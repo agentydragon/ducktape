@@ -6,9 +6,9 @@ is a `session_inbox_access` rule to an inbox tag the recipient carries, as stagi
 The recipient learns of the message only from the notice the platform delivers, and reads and
 acknowledges its inbox through the CLI, as the inbox-handling guide tells an agent to.
 
-What is checked is what the Session Dispatcher recorded, never what either agent said: the entry names
-the Sandbox and Identity that authenticated the sender, and the sender's view of its message is covered but
-unacknowledged while the recipient holds the notice, and acknowledged once the recipient acknowledged its inbox.
+The deployed check follows the CLI response through both sidecars. The Dispatcher's
+TestIdentityWorkloadMessagesASessionOnlyWithItsGrant checks the sender's view as the notice
+is prepared, read and acknowledged.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
+from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text
 
 BODY = "Test message: the change is ready for review."
 # What a notice's user message starts with, before its JSON (agentplane/session_dispatcher/internal/store/mailbox_notice.go).
@@ -77,14 +77,6 @@ def _output(request: ModelRequest[Any], call: ShellCall) -> str:
 
 def _shell(command: str) -> ShellCall:
     return ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=command)
-
-
-async def _follow(
-    agent: Agent, model: ScriptedModel[Any], message_id: str
-) -> session_dispatcher_pb2.MailboxSentMessage:
-    """The sender's own view of its message."""
-    turn = await model.run_shell(agent.run, f"agentplane --json notifications message {message_id}")
-    return _parsed(turn.tool_outputs[-1], session_dispatcher_pb2.MailboxSentMessage())
 
 
 async def an_agent_messages_another_which_reads_and_acknowledges_it(
@@ -135,13 +127,6 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
             notice_request = await recipient_model.request()
             notice = _notice(notice_request)
 
-        with tracer.start_as_current_span(
-            "system_test.agent_messaging.sender_state", record_exception=False, set_status_on_exception=False
-        ):
-            held = await _follow(sender_agent, sender_model, sent.message.message_id)
-        assert held.covered, f"the recipient holds a notice, but the sender's message is not covered: {held}"
-        assert not held.acknowledged, f"acknowledged before the recipient acknowledged anything: {held}"
-
         read = _shell(
             f"agentplane --json notifications inbox read {recipient_agent.thread_id} "
             f"--after {notice.acknowledged_at_preparation} --limit 100"
@@ -169,14 +154,11 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
             "system_test.agent_messaging.acknowledge", record_exception=False, set_status_on_exception=False
         ):
             await recipient_model.reply(read_request, acknowledge)
-            await recipient_model.reply(await recipient_model.request(), Text("Read and acknowledged."))
-
-    with tracer.start_as_current_span(
-        "system_test.agent_messaging.verify_sender_state", record_exception=False, set_status_on_exception=False
-    ):
-        followed = await _follow(sender_agent, sender_model, sent.message.message_id)
-    assert followed.covered, followed
-    assert followed.acknowledged, f"the recipient acknowledged its inbox through the message: {followed}"
+            ack_request = await recipient_model.request()
+            mailbox = _parsed(_output(ack_request, acknowledge), session_dispatcher_pb2.Mailbox())
+            assert mailbox.mailbox_id == str(notice.inbox_id)
+            assert mailbox.acknowledged == entry.cursor
+            await recipient_model.reply(ack_request, Text("Read and acknowledged."))
 
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
