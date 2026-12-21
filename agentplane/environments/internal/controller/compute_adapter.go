@@ -96,6 +96,11 @@ func (r *Reconciler) reconcileCompute(ctx context.Context, sandbox *sandboxapi.S
 }
 
 func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
+	// Unresolved references never bind by name. There is no profile to
+	// validate, but the controller may already have created a launch ConfigMap.
+	if sandbox.Spec.TemplateUID == "" {
+		return r.Kube.teardown(ctx, sandbox, w)
+	}
 	backend := &controllerCompute{reconciler: r, sandbox: sandbox, workload: w, step: computeStepWorkload}
 	_, blocked, err := backend.run(ctx, compute.GoalRemoved)
 	return blocked, err

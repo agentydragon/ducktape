@@ -956,6 +956,47 @@ func deleteSandbox(t *testing.T, r *Reconciler) {
 	}
 }
 
+func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
+	r, live := newReconciler(t, false, testTemplate("test-image:v1"))
+	reconcileOnce(t, r)
+	if getPVC(t, live) == nil || getOrNil[corev1.ConfigMap](t, live, launchKey) == nil {
+		t.Fatal("fixture: expected PVC and launch config")
+	}
+	deleteSandbox(t, r)
+	// The informer has not delivered either add. The API reader and writer
+	// still see the real objects.
+	r.Kube.client = interceptor.NewClient(live, interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return nil
+		},
+	})
+	reconcileOnce(t, r)
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
+		t.Fatalf("stop stage = %s; want Deleting until the live API confirms absence", stage)
+	}
+	if getPVC(t, live) != nil || getOrNil[corev1.ConfigMap](t, live, launchKey) != nil {
+		t.Fatal("live children survived teardown")
+	}
+	reconcileOnce(t, r)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected teardown to finish: %v", err)
+	}
+}
+
+func TestDeletionWithUnresolvedTemplate(t *testing.T) {
+	r, c := newReconciler(t, false, nil)
+	reconcileOnce(t, r)
+	deleteSandbox(t, r)
+	reconcileOnce(t, r)
+	if getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
+		t.Fatal("launch ConfigMap survived teardown")
+	}
+	reconcileOnce(t, r)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("unresolved reference prevented deletion: %v", err)
+	}
+}
+
 func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)

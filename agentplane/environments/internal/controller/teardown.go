@@ -69,7 +69,8 @@ func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sa
 func (r *KubernetesBackend) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
-		if err := r.client.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
+		// Only a live list can establish that the previous stage has drained.
+		if err := r.uncached.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
