@@ -2,6 +2,7 @@ module
 
 public import Operations.EffectBridge
 public import Operations.Machine.Construction
+public import Operations.Machine.Declaration
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Reduction
 public import Operations.Machine.Projection
@@ -139,38 +140,6 @@ theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
 
 end Scalar
 
-private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
-    (destLookup : env.vars.lookup x = some dest)
-    (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
-    (initialized : (s.cellAt src).bind Binding.value = some v)
-    (writable : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) :
-    CoreJS.inRegion id (Machine.execStmt (n+8) env (.decl kind x (.var source))) s =
-      .ok .normal {s.assign dest v with region := 0} := by
-  have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      readVar env source t = .ok v t := by
-    obtain ⟨⟨stored, mutable⟩, cell, valueLive⟩ := Option.bind_eq_some_iff.mp live
-    cases stored with
-    | none => simp at valueLive
-    | some found =>
-      have equal : found = v := by simpa [cell] using valueLive
-      subst found
-      simp [readVar, sourceLookup, M.bind_apply, getState, cell]
-      rfl
-  unfold CoreJS.inRegion
-  simp only [M.bind_apply, modifyState]
-  have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
-    simpa [State.cellAt] using initialized
-  rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
-  cases kind with
-  | var =>
-    obtain ⟨old, active⟩ := writable rfl
-    have ready : ({s with region := id + 1} : State w).cellAt dest = some ⟨some old, true⟩ := active
-    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, SharedPrefix.writeLive destLookup ready v]
-    rfl
-  | let_ | «const» =>
-    simp only [initVar, destLookup]
-    rfl
-
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
 region reset: no allocation, host action, new job or change to a saved
@@ -274,29 +243,6 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
 
 def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
-
-/-- A linked identifier initializer reads its source via
-[GetValue](https://tc39.es/ecma262/#sec-getvalue). For a hoisted var,
-[PutValue](https://tc39.es/ecma262/#sec-putvalue) also consults the
-destination binding. Require a live mutable cell and keep it in the
-footprint; lexical initialization only needs the source. -/
-private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl kind x (.var source), env) => do
-    let ⟨dest, destLookup⟩ ← (env.vars.lookup x).attach
-    let ⟨src, srcLookup⟩ ← (env.vars.lookup source).attach
-    let ⟨v, live⟩ ← ((s.cellAt src).bind Binding.value).attach
-    if lexical : kind ≠ .var then
-      return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ live⟩, fun t agree _ =>
-        aliasStep destLookup srcLookup n t v (by rw [agree src (by simp), live])
-          (fun h => (lexical h).elim)⟩
-    else
-      match ready : s.cellAt dest with
-      | some ⟨some old, true⟩ =>
-        return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ live⟩, fun t agree _ =>
-          aliasStep destLookup srcLookup n t v (by rw [agree src (by simp), live])
-            (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
-      | _ => none
-  | _ => none
 
 /-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
 on a hoisted var still requires a live, mutable destination, so keep that
@@ -428,6 +374,35 @@ theorem commuteFramedFor {worlds : World → Prop} {ready : State World.probe}
   obtain ⟨x, y, safe⟩ := rows w hw d
   exact x.commute y safe fuel
 
+/-- An object-valued update can be exchanged with a binding write
+when its result is already reachable from one of its inputs. -/
+private def source? (s : State w) (a : Addr) : (reads : List Addr) →
+    Option (PLift (∃ c ∈ reads, (s.cellAt c).bind Binding.value = some (.obj a)))
+  | [] => none
+  | c :: cs => do
+    if h : ((s.cellAt c).bind Binding.value).any (fun v => match v with
+        | .obj b => b == a
+        | _ => false) then
+      return ⟨⟨c, by simp, by
+        cases hit : (s.cellAt c).bind Binding.value with
+        | none => simp [hit] at h
+        | some v => cases v <;> simp_all⟩⟩
+    let ⟨found⟩ ← source? s a cs
+    return ⟨by obtain ⟨src,mem,val⟩ := found; exact ⟨src,List.mem_cons_of_mem _ mem,val⟩⟩
+
+def updateFrame? (x : MachineDeclaration.Update s a) : Option (Framed a s) := do
+  let ⟨escape⟩ ← (show Option (PLift (∀ addr, x.value = .obj addr →
+      ∃ c ∈ x.reads, (s.cellAt c).bind Binding.value = some (.obj addr))) from do
+    if primitive : (x.value matches .obj _) = false then
+      return ⟨by intro other eq; rw [eq] at primitive; contradiction⟩
+    match hv : x.value with
+    | .obj addr =>
+      let ⟨found⟩ ← source? s addr x.reads
+      return ⟨by intro other eq; rw [hv] at eq; cases eq; exact found⟩
+    | _ => none)
+  return ⟨x.reads,x.cell,x.value,x.threshold,escape, fun fuel t agree heap =>
+    x.replay t agree (fun _ => by simp only [State.objAt,heap]) fuel⟩
+
 /-- Produce the complete frame before specializing it to a particular
 startup budget. Check the linked destination in the reached store. -/
 def framed? (contract : MachineProjection.Contract w) (s : State w) :
@@ -468,7 +443,10 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
   else none
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  scalarEffect? n s u <|> aliasEffect? n s u <|> constantEffect? n s u
+  (do
+    let row ← updateFrame? (← MachineDeclaration.update? s u)
+    if enough : row.threshold ≤ n+8 then return row.effect enough
+    else none) <|> scalarEffect? n s u <|> constantEffect? n s u
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
