@@ -197,7 +197,10 @@ its transaction or connection ends. An external call can still finish afterward.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
-The reservation prevents finalization until confirmed. Independent volumes use
+The reservation prevents finalization until confirmed. Firecracker launcher
+confirmation also requires a durable Pod UID. A throttle rejection can retry;
+an uncertain create reports `ChildCreateUnconfirmed` when no matching object
+is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
 and checkpoint requests retain their own persisted attempts and Runtime fences.
 See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)

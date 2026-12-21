@@ -78,7 +78,9 @@ func (r *Reconciler) rowChanges() source.Source {
 
 var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_orphan_children", Help: "UID-labelled children with no corresponding Sandbox at the last completed audit."})
 
-func init() { metrics.Registry.MustRegister(orphanChildren) }
+var unconfirmedCreates = prometheus.NewCounter(prometheus.CounterOpts{Name: "agentplane_sandbox_unconfirmed_create_total", Help: "Reconciliations blocked waiting for live evidence of a child create."})
+
+func init() { metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates) }
 
 // Report drift, never infer authority to delete from a missing parent.
 func (r *Reconciler) auditChildren(ctx context.Context) error {
