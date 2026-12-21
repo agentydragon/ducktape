@@ -214,10 +214,9 @@ shown as unavailable, while suspended Sandboxes show that diagnostics are unavai
 Archiving closes Session admission, while the host process may remain live. The UI disables archive
 for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
 enforces the close even if another client submits work concurrently.
-The app's protobuf-defined `AppService` serves generated HTTP routes at
-`POST /environment-uids/{sandbox_uid}/sessions` and `GET /upstream/app/v1/system/status`. System status
+The browser calls `AppService.CreateSession` and `AppService.GetSystemStatus` over Connect. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
-ProtoJSON `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
+a `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
 It is an interface for the app's human frontend, not an API for in-cluster services. Backend callers
 use the [Session Dispatcher](../session_dispatcher/dispatcher/README.md) directly with a complete
@@ -258,11 +257,9 @@ controls available while the bound Sandbox object remains in the current invento
 
 Thread names are set, changed, or cleared explicitly by operators in the thread view.
 
-The app ConfigMap groups browser-safe links under one optional `frontend_config` key. The generated
-`GET /upstream/app-config/v1/frontend-config` response contains only the explicitly whitelisted
-settings below under `frontendConfig`; when the deployment does not supply either setting,
-ProtoJSON returns both nested message fields as `null`, which the browser adapter maps to `null`
-view-model fields.
+The app ConfigMap groups browser-safe links under one optional `frontend_config` key. The
+`AppService.GetFrontendConfig` response contains only the explicitly whitelisted settings below
+under `frontendConfig`. The browser maps absent settings to `null` in its view model.
 
 `frontend_config.trace_search` is null unless the app configures a Grafana base URL, Tempo datasource
 UID, and deployment environment. When configured, Sandbox, Session, and active Thread ellipsis menus
@@ -409,7 +406,7 @@ History values. Sessions without History appear with their materialization state
 Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
 The archived count uses the same Dispatcher membership and Sandbox UID filter.
 
-The Egress log watches `/upstream/egress/v1/decisions:watch` through the generated Egress facade.
+The Egress log follows `EgressAdmin.WatchDecisions` over Connect.
 The browser follows the exact Environment target and filters by its Identity, clearing the displayed
 window when either observation becomes stale. A Sandbox without an Identity has no egress log. An
 initial Egress snapshot and subsequent additions and removals maintain the recent window for that
@@ -482,7 +479,7 @@ upserts reselect the window. There is no list polling loop. History content cont
 its existing Electric shapes. The App metadata list and watch expose only App-held titles, keyed by
 Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
-summary updates directly from `/upstream/history/v1/session-summaries:watch`.
+summary updates from `HistoryService.WatchSessionSummaries` over Connect.
 
 The shell shares its EnvironmentService inventory watch across its Sandbox views. Thread connection
 health combines the inventory, History and App metadata watches and PostgreSQL listener state.
@@ -799,8 +796,7 @@ access through its valid sets; verify actual access through the proxy in use.
 
 ## Action live updates and browser notifications
 
-`/#/actions` follows the Action Service's gRPC `WatchActionRequests` through the app's NDJSON BFF at
-`/upstream/actions/v1/action-requests:watch`, replacing its old two-second timer poll. Watches send a
+`/#/actions` follows `ActionService.WatchActionRequests` over Connect. Watches send a
 bounded snapshot followed by upserts; reconnecting opens a new watch and replays a fresh snapshot.
 An unavailable watch is shown as disconnected rather than silently presenting stale state as live.
 Each stream is tied to the operator session and a fresh federated bearer. The browser reconnects
