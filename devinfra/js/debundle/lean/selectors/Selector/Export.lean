@@ -407,30 +407,12 @@ def collisionReference (info : EntityInfo) : Except String EntityReference := do
   | some target => pure { logicalModule := info.logicalModule, entity := some target.entity }
   | none => throw "a colliding selector entity has no exported targets"
 
-def firstResolvedPlace (decisions : Array Resolution.Decision) : Option Resolution.Place := do
-  match decisions[0]? with
-  | some (Resolution.Decision.resolved place _) => some place
-  | _ => none
-
-def collisionGroupIndex (entities : Array Resolution.Entity)
-    (decisions : Array (Array Resolution.Decision)) (entityIndex : Nat) : Nat := Id.run do
-  let some ownPlace := firstResolvedPlace (decisions[entityIndex]?.getD #[]) | return entityIndex
-  for otherIndex in [0:entityIndex] do
-    if let some otherEntity := entities[otherIndex]? then
-      if otherEntity.distinct then
-        if let some otherPlace := firstResolvedPlace (decisions[otherIndex]?.getD #[]) then
-          if otherPlace.unit == ownPlace.unit then return otherIndex
-  return entityIndex
-
-def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
-    (entities : Array Resolution.Entity)
-    (infos : Array EntityInfo) (results : Array Resolution.Result) :
+def outcomeRows (program : ESTree.Program) (source : Source.Index)
+    (table : Resolution.DecisionTable) (infos : Array EntityInfo) :
     Except String (Array OutcomeRow) := do
-  unless entities.size == infos.size && entities.size == results.size do
-    throw "selector export entity, metadata, and result counts differ"
-  let decisions := entities.mapIdx fun index entity =>
-    Resolution.decisions entity (results[index]!)
-  let collisions := Resolution.collisions entities decisions
+  let ⟨entities, decisions, collisions⟩ := table
+  unless entities.size == infos.size do
+    throw "selector export entity and metadata counts differ"
   let mut rows := #[]
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
@@ -439,9 +421,8 @@ def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
       throw s!"selector export metadata cardinality differs for entity {entityIndex}"
     let colliding := collisions.contains entityIndex
     let collisionGroup : EntityReference ←
-      if colliding then do
-        let priorIndex := collisionGroupIndex entities decisions entityIndex
-        collisionReference (infos[priorIndex]!)
+      if let some conflict := collisions[entityIndex]? then
+        collisionReference (infos[conflict.first]!)
       else
         pure { logicalModule := info.logicalModule, entity := info.targets[0]?.map (·.entity) }
     for (decision, position) in entityDecisions.zipIdx do
@@ -459,11 +440,15 @@ def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
       }
   return rows
 
+def outcomeReport (program : ESTree.Program) (source : Source.Index)
+    (table : Resolution.DecisionTable) (infos : Array EntityInfo) : Except String OutcomeReport := do
+  return { outcomes := ← outcomeRows program source table infos }
+
 def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
     (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) :
     Except String OutcomeReport := do
-  return { outcomes := ← buildOutcomeRows program source entities infos results }
+  outcomeReport program source (← Resolution.decide entities results) infos
 
 /-- Use the authored selector index, not the position after resolver filtering. -/
 def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := Id.run do
@@ -473,29 +458,22 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
   return location ++ binding.getD "" ++ exported.getD ""
 
-def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
-    (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
-    (infos : Array EntityInfo) (results : Array Resolution.Result)
+def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
+    (owners : Array Owner) (source : Source.Index) (table : Resolution.DecisionTable)
+    (infos : Array EntityInfo)
     (chunkImports : Option (Array ImportEntry) := none)
     (catchall : Option (String × Array Nat) := none) : Except String Placement := do
-  unless entities.size == infos.size && entities.size == results.size do
-    throw "selector placement entity, metadata, and result counts differ"
+  let ⟨entities, decisions, collisions⟩ := table
+  unless entities.size == infos.size do
+    throw "selector placement entity and metadata counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
-  let decisions := entities.mapIdx fun index entity =>
-    Resolution.decisions entity (results[index]!)
-  let collisions := Resolution.collisions entities decisions
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
-    if collisions.contains entityIndex then
-      -- The first member of a collision group is its own group index.
-      -- Report a different claimant on that unit, even for the first member.
-      let claimedUnit := fun index => (Resolution.firstResolved decisions index).map (·.unit)
-      let other := collisions.find? fun index =>
-        index != entityIndex && claimedUnit index == claimedUnit entityIndex
-      let peer := other.map fun index => infos[index]!.describeTarget 0
-      throw s!"{info.describeTarget 0} shares a resolved source unit with {peer.getD "another selector"}; cannot export canonical placement"
+    if let some conflict := collisions[entityIndex]? then
+      let peer := infos[conflict.peer]!.describeTarget 0
+      throw s!"{info.describeTarget 0} shares a resolved source unit with {peer}; cannot export canonical placement"
     for (decision, position) in decisions[entityIndex]!.zipIdx do
       match decision with
       | .resolved place _ =>
@@ -541,6 +519,14 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"{chunkId}::{owner.path}: cannot apply imports to a module with no claimed units"
   return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, chunkImports, units }
 
+def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
+    (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
+    (infos : Array EntityInfo) (results : Array Resolution.Result)
+    (chunkImports : Option (Array ImportEntry) := none)
+    (catchall : Option (String × Array Nat) := none) : Except String Placement := do
+  placementFrom chunkId sourceSha256 importOrder owners source (← Resolution.decide entities results)
+    infos chunkImports catchall
+
 /-- Project settled decisions into Rust-compatible source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its
 original ESTree top-level statement index. -/
@@ -548,8 +534,9 @@ def buildOutput (program : ESTree.Program) (chunkId sourceSha256 : String)
     (importOrder : Array String) (owners : Array Owner)
     (source : Source.Index) (entities : Array Resolution.Entity) (infos : Array EntityInfo)
     (results : Array Resolution.Result) : Except String Output := do
-  let outcomes ← buildOutcomeReport program source entities infos results
-  let placement ← buildPlacement chunkId sourceSha256 importOrder owners source entities infos results
+  let table ← Resolution.decide entities results
+  let outcomes ← outcomeReport program source table infos
+  let placement ← placementFrom chunkId sourceSha256 importOrder owners source table infos
   return { placement, outcomes }
 
 end Selector.Export

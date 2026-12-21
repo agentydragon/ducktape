@@ -166,12 +166,12 @@ private structure SettledChunk where
   generated : ∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some candidates
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
-  sourceInfos : Array Selector.Export.EntityInfo
   sourceResults : Array Selector.Resolution.Result
   resolved : settleWithEntities candidates = .ok (sourceEntities, sourceResults)
-  pinEntities : Array Selector.Resolution.Entity
-  pinInfos : Array Selector.Export.EntityInfo
-  pinResults : Array Selector.Resolution.Result
+  infos : Array Selector.Export.EntityInfo
+  table : Selector.Resolution.DecisionTable
+  sourceChoices : { ds : List (Array Selector.Resolution.Decision) //
+    ds = sourceEntities.toList.zipWith Selector.Resolution.decisions sourceResults.toList }
 
 private def claimBefore (left right : BindingClaim) : Bool := Id.run do
   if left.priority != right.priority then return left.priority < right.priority
@@ -185,13 +185,11 @@ private def resolvedBinding (decision : Selector.Resolution.Decision) : Option S
   | .resolved place _ => place.binding
   | .ambiguous _ | .rejected _ => none
 
-private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selector.Resolution.Entity)
-    (sourceResults : Array Selector.Resolution.Result)
-    (pinResults : Array Selector.Resolution.Result) : Array BindingClaim := Id.run do
+private def bindingClaims (settled : SettledChunk) : Array BindingClaim := Id.run do
+  let chunk := settled.candidates
   let mut claims := #[]
   for (candidate, entityIndex) in chunk.entities.zipIdx do
-    let result := sourceResults[entityIndex]!
-    let decisions := Selector.Resolution.decisions candidate.entity result
+    let decisions := settled.table.choices[entityIndex]!
     for (target, targetIndex) in candidate.identity.targets.zipIdx do
       if let some binding := decisions[targetIndex]?.bind resolvedBinding then
         claims := claims.push {
@@ -207,9 +205,7 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
           selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
         }
   for (pin, pinIndex) in chunk.pins.zipIdx do
-    let result := pinResults[pinIndex]!
-    let entity := pinEntities[pinIndex]!
-    let decision := (Selector.Resolution.decisions entity result)[0]!
+    let decision := settled.table.choices[settled.sourceEntities.size + pinIndex]![0]!
     if let some binding := resolvedBinding decision then
       claims := claims.push {
         priority := if pin.requestedKind == some .import_specifier then 0 else 1
@@ -263,8 +259,7 @@ ordinals can still declare one `var` binding, so ownership is keyed by the
 binding name rather than its matched unit. Import pins are considered first,
 then direct pins, then source matches, matching Rust's member target order. -/
 private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option Selector.Export.OutcomeRow) := do
-  let claims := bindingClaims settled.candidates settled.pinEntities
-    settled.sourceResults settled.pinResults
+  let claims := bindingClaims settled
   let mut owners : Std.HashMap String BindingClaim := {}
   for claim in claims do
     if let some first := owners.get? claim.binding then
@@ -303,15 +298,6 @@ private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except Selec
       throw { reason, selectorFailure := report.failureDiagnosticsJson? }
     | _ => throw { reason := "internal error: duplicate claim diagnostic has the wrong outcome" }
 
-private def settledEntities (settled : SettledChunk) : Array Selector.Resolution.Entity :=
-  settled.sourceEntities ++ settled.pinEntities
-
-private def settledInfos (settled : SettledChunk) : Array Selector.Export.EntityInfo :=
-  settled.sourceInfos ++ settled.pinInfos
-
-private def settledResults (settled : SettledChunk) : Array Selector.Resolution.Result :=
-  settled.sourceResults ++ settled.pinResults
-
 private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
   let ⟨chunks, generated⟩ ← (show Except String { cs // generate #[input] = .ok cs } from
     match generate #[input] with
@@ -333,18 +319,23 @@ private def settleChunk (input : ChunkProgram) : Except String SettledChunk := d
   let pinRows ← candidates.pins.mapM (pinEntity candidates)
   let pinEntities := pinRows.map (·.1)
   let pinInfos := pinRows.map (·.2)
-  let pinResults := Selector.Resolution.settle pinEntities
+  unless candidates.entities.size == sourceEntities.size && sourceEntities.size == sourceResults.size do
+    throw "structural candidates and settled decisions differ in length"
+  let sourceChoices := sourceEntities.toList.zipWith Selector.Resolution.decisions sourceResults.toList
+  let pins := pinEntities.toList.zipWith Selector.Resolution.decisions
+    (Selector.Resolution.settle pinEntities).toList
+  let table ← Selector.Resolution.indexDecisions (sourceEntities ++ pinEntities)
+    (sourceChoices.toArray ++ pins.toArray)
   return {
     candidates
     generated := ⟨input, chunks, generated, first⟩
     sourceSha256
     sourceEntities
-    sourceInfos
     sourceResults
     resolved
-    pinEntities
-    pinInfos
-    pinResults
+    infos := sourceInfos ++ pinInfos
+    table
+    sourceChoices := ⟨sourceChoices, rfl⟩
   }
 
 /-- Build selector diagnostics independently from canonical placement. A
@@ -353,18 +344,17 @@ that need executable placement must use `resolveOutput` or `resolveChunk`,
 which reject that same report before returning placement. -/
 def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do
   let settled ← settleChunk input
-  let report ← Selector.Export.buildOutcomeReport settled.candidates.program
+  let report ← Selector.Export.outcomeReport settled.candidates.program
     settled.candidates.sourceIndex
-    (settledEntities settled) (settledInfos settled) (settledResults settled)
+    settled.table settled.infos
   match ← duplicateClaimRow? settled with
   | none => pure report
   | some duplicate => return { report with outcomes := report.outcomes.push duplicate }
 
 private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
-  Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
+  Selector.Export.placementFrom settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
-    settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
-    (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
+    settled.candidates.sourceIndex settled.table settled.infos (settled.candidates.chunkImports.map (·.map exportImport))
     (settled.candidates.mode.catchall.map fun owner =>
       (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
 
@@ -373,9 +363,8 @@ private def exportPlacementWithDiagnostics (settled : SettledChunk) :
   match exportPlacement settled with
   | .ok placement => pure placement
   | .error reason =>
-    let report ← (Selector.Export.buildOutcomeReport settled.candidates.program
-      settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
-      (settledResults settled)).mapError fun reportError => { reason := reportError }
+    let report ← (Selector.Export.outcomeReport settled.candidates.program
+      settled.candidates.sourceIndex settled.table settled.infos).mapError fun reportError => { reason := reportError }
     throw {
       reason
       selectorFailure := report.failureDiagnosticsJson?
@@ -387,8 +376,8 @@ that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
   let settled ← settleChunk input
   (rejectDuplicateBindingClaims settled).mapError (·.reason)
-  let outcomes ← Selector.Export.buildOutcomeReport settled.candidates.program settled.candidates.sourceIndex
-    (settledEntities settled) (settledInfos settled) (settledResults settled)
+  let outcomes ← Selector.Export.outcomeReport settled.candidates.program settled.candidates.sourceIndex
+    settled.table settled.infos
   return { outcomes, placement := ← exportPlacement settled }
 
 /-- Target identity before the resolver assigns a source unit. Anonymous
@@ -409,10 +398,13 @@ open Selector.Resolution
 
 /-- Exact vector of places claimed by this group, preserving anonymous
 targets. Empty or unresolved projections cannot witness a successful export. -/
-def chosen (entity : Entity) (result : Result) : Option (List Place) :=
-  (decisions entity result).toList.mapM fun
+def chosenFrom (ds : Array Decision) : Option (List Place) :=
+  ds.toList.mapM fun
     | .resolved place _ => some place
     | _ => none
+
+def chosen (entity : Entity) (result : Result) : Option (List Place) :=
+  chosenFrom (decisions entity result)
 
 def project (id : Identity) (places : List Place) : List Matched :=
   id.targets.toList.zipWith (fun target place =>
@@ -434,7 +426,8 @@ structure Backed (candidate : Candidate) (entity : Entity) (result : Result)
     coordinates r.places.toList = coordinates places ∧
     hits = project candidate.identity places
 
-def projectGroup (candidate : Candidate) (entity : Entity) (result : Result) :
+def projectGroup (candidate : Candidate) (entity : Entity) (result : Result)
+    (ds : Array Decision) (saved : ds = decisions entity result) :
     Except String { hits // Backed candidate entity result hits } := do
   let id := candidate.identity
   let where_ := s!"{id.canonicalModulePath}: source_matches[{id.selectorIndex}]"
@@ -444,7 +437,7 @@ def projectGroup (candidate : Candidate) (entity : Entity) (result : Result) :
   let .isTrue exports := (inferInstance : Decidable
     (id.targets.toList.map (·.exportName) = entity.exports.toList)) |
     throw s!"{where_}: candidate export names differ"
-  match resolved : chosen entity result with
+  match resolved : chosenFrom ds with
   | none => throw s!"{where_}: unresolved decision group"
   | some places =>
   if count : places.length = id.targets.size then
@@ -454,7 +447,8 @@ def projectGroup (candidate : Candidate) (entity : Entity) (result : Result) :
       if member : entity.rows.contains r = true then
         if original : (candidate.deferred.isSome || candidate.entity.rows.contains r) = true then
           if same : coordinates r.places.toList = coordinates places then
-            return ⟨project id places, exports, narrowed, places, r, accepted, resolved, count,
+            return ⟨project id places, exports, narrowed, places, r, accepted,
+              by rw [chosen, ← saved]; exact resolved, count,
               by rw [first]; simp, member, original, same, rfl⟩
       throw s!"{where_}: decisions have no joint candidate row"
   throw s!"{where_}: decision count differs from target count"
@@ -465,14 +459,20 @@ inductive Projected : List Candidate → List Entity → List Result → List Ma
       Projected (c :: cs) (e :: es) (r :: rs) (group ++ rest)
 
 /-- Walk in lockstep. A zip would silently discard excess results or candidates. -/
-def projectAll : (cs : List Candidate) → (es : List Entity) → (rs : List Result) →
+private def projectSaved : (cs : List Candidate) → (es : List Entity) → (rs : List Result) →
+    (ds : List (Array Decision)) → ds = es.zipWith decisions rs →
     Except String { hits // Projected cs es rs hits }
-  | [], [], [] => .ok ⟨[], .nil⟩
-  | c :: cs, e :: es, r :: rs => do
-    let ⟨group, backed⟩ ← projectGroup c e r
-    let ⟨rest, checked⟩ ← projectAll cs es rs
+  | [], [], [], [], _ => .ok ⟨[], .nil⟩
+  | c :: cs, e :: es, r :: rs, d :: ds, same => do
+    have parts := List.cons.inj (show d :: ds = decisions e r :: es.zipWith decisions rs from same)
+    let ⟨group, backed⟩ ← projectGroup c e r d parts.1
+    let ⟨rest, checked⟩ ← projectSaved cs es rs ds parts.2
     return ⟨group ++ rest, .cons backed checked⟩
-  | _, _, _ => .error "structural candidates and settled decisions differ in length"
+  | _, _, _, _, _ => .error "structural candidates and settled decisions differ in length"
+
+def projectAll (cs : List Candidate) (es : List Entity) (rs : List Result) :
+    Except String { hits // Projected cs es rs hits } :=
+  projectSaved cs es rs (es.zipWith decisions rs) rfl
 
 theorem Projected.backed {cs es rs hits} (proof : Projected cs es rs hits) {hit : Matched}
     (present : hit ∈ hits) :
@@ -505,8 +505,8 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) :
   let settled ← (settleChunk input).mapError fun reason => { reason }
   rejectDuplicateBindingClaims settled
   let placement ← exportPlacementWithDiagnostics settled
-  let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
-    settled.sourceResults.toList).mapError fun reason => { reason }
+  let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
+    settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
     ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
       settled.candidates, _, _, settled.generated, rfl, rfl, rfl, settled.resolved, projected⟩)

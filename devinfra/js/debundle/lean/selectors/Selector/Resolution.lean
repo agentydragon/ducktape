@@ -238,21 +238,43 @@ def firstResolved (outcomes : Array (Array Decision)) (index : Nat) : Option Pla
   | some (Decision.resolved place _) => some place
   | _ => none
 
-/-- Collisions only use the first target of each distinct group, as that group
-claims its unit once. Name pins never participate. Return all involved entity
-indices; a collision blocks every member of each group. -/
-def collisions (entities : Array Entity) (outcomes : Array (Array Decision)) : Array Nat := Id.run do
-  let mut found : Array Nat := #[]
-  for i in [0:entities.size] do
+structure Collision where
+  first : Nat
+  peer : Nat
+  deriving BEq
+
+/-- Only distinct groups claim a unit, via their first target. The first
+claimant represents the whole group, but its diagnostic needs a different
+peer. Keep source order independent of hash table traversal. -/
+def collisions (entities : Array Entity) (outcomes : Array (Array Decision)) :
+    Std.HashMap Nat Collision := Id.run do
+  let mut first : Std.HashMap Selector.Source.SourceUnitOrdinal Nat := {}
+  let mut found : Std.HashMap Nat Collision := {}
+  for i in [:entities.size] do
     if entities[i]!.distinct then
       if let some place := firstResolved outcomes i then
-        for j in [i+1:entities.size] do
-          if entities[j]!.distinct then
-            if let some other := firstResolved outcomes j then
-              if place.unit == other.unit then
-                if !found.contains i then found := found.push i
-                if !found.contains j then found := found.push j
+        match first[place.unit]? with
+        | none => first := first.insert place.unit i
+        | some prior =>
+          if !found.contains prior then found := found.insert prior ⟨prior, i⟩
+          found := found.insert i ⟨prior, prior⟩
   return found
+
+structure DecisionTable where
+  entities : Array Entity
+  choices : Array (Array Decision)
+  conflicts : Std.HashMap Nat Collision
+
+def indexDecisions (entities : Array Entity) (choices : Array (Array Decision)) :
+    Except String DecisionTable := do
+  unless entities.size == choices.size do
+    throw "selector entity and decision counts differ"
+  return ⟨entities, choices, collisions entities choices⟩
+
+def decide (entities : Array Entity) (results : Array Result) : Except String DecisionTable := do
+  unless entities.size == results.size do
+    throw "selector entity and result counts differ"
+  indexDecisions entities (entities.mapIdx fun i entity => decisions entity results[i]!)
 
 end Selector.Resolution
 

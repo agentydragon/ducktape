@@ -56,9 +56,14 @@ def main : IO Unit := do
   | _ => throw (IO.userError "inconsistent reference did not conflict")
   let pin := { base with distinct := false }
   let other := { base with exports := #["Other"] }
-  let same := #[base, other, pin]
-  let outcomes := (settle same).mapIdx fun i result => decisions same[i]! result
-  check (collisions same outcomes == #[0, 1]) "collision included name pin or missed an entity"
+  let same := #[base, other, pin, other]
+  let table ← IO.ofExcept (decide same (settle same))
+  let found := table.conflicts
+  check (found.size == 3 && found[0]? == some ⟨0, 1⟩ && found[1]? == some ⟨0, 0⟩ &&
+    found[3]? == some ⟨0, 0⟩) "collision lost the first claimant, changed its peer or included a pin"
+  let disjoint := #[base, pin, { other with rows := #[row 1 "b"] }]
+  let clear ← IO.ofExcept (decide disjoint (settle disjoint))
+  check clear.conflicts.isEmpty "distinct units or a pin caused a collision"
   let global := { base with globals := #["console"], rows := #[row 0 "a" [("console", "other")]] }
   match narrow global with
   | .error .noMatch => pure ()

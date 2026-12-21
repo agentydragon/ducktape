@@ -16,6 +16,9 @@ machine agreement at every budget.
 
 1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Application/RunAuthored.lean)
    discover the reachable modules, bind chunks and resolve selectors.
+   [Projection](Operations/Selector/Output.lean) retains equality of the
+   saved decisions with the settled results and checks a complete candidate
+   row for every projected group, including after deferred replay.
    [Coverage](Operations/Selector/Coverage.lean) accounts for each requested owner.
    [Readback](Operations/Selector/Readback.lean) checks agreement with the
    operations actually applied. [Retention](Operations/Selector/Resolution.lean)
