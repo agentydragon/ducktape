@@ -316,6 +316,11 @@ class ControlPlane(Construct):
         sessions = runner_gateway.sessions_service(namespace)
         ingress = [
             egress.proxy(namespace).pods.admit(sessions.pod_port),
+            *(
+                [history_service.service(namespace).pods.admit(sessions.pod_port)]
+                if self.env.native_session_handoff
+                else []
+            ),
             *(pods.admit(sessions.pod_port) for pods in self.dispatcher_callers.values()),
         ]
         outbound = [

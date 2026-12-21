@@ -70,6 +70,19 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing journal acknowledgement: %v", err)
 	}
+	placed := proto.CloneOf(record)
+	placed.PlacementExport = true
+	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}} {
+		successor, proof, err := prepareSuccessor(placed, seal, progress, owner, guard, next)
+		if err != nil || proof != nil || successor.PlacementGeneration != 2 || !validExportProgress(500, proof, progress) {
+			t.Fatalf("local handoff: %v, %v, %v", successor, proof, err)
+		}
+	}
+	for _, bad := range []*retained.Acknowledgement{{Cursor: 501}, {Cursor: 480, Sealed: true}} {
+		if validExportProgress(500, nil, bad) {
+			t.Fatalf("accepted inconsistent export state: %+v", bad)
+		}
+	}
 	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
 	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
 		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||

@@ -798,6 +798,11 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 }
 
 func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { testDetachedHandoff(t, true) })
+	t.Run("local", func(t *testing.T) { testDetachedHandoff(t, false) })
+}
+
+func testDetachedHandoff(t *testing.T, legacy bool) {
 	ctx := t.Context()
 	store := testStore(t, 3)
 	id := uuid.NewString()
@@ -828,6 +833,9 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 		t.Fatal(err)
 	}
 	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: sandboxUID, Destination: &sessionpb.ExactEnvironment{Name: "replacement", Uid: uuid.NewString()}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+	if !legacy {
+		h.Seal = nil
+	}
 	if err := store.BeginHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)
 	}
@@ -839,11 +847,17 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if _, err := store.CloseSession(ctx, h.SessionID, caller); !errors.Is(err, ErrHandoff) {
 		t.Fatalf("close during restore: %v", err)
 	}
-	if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
-		t.Fatalf("premature completion: %v", err)
+	retried, err := store.ReadHandoff(ctx, id, 1)
+	if err != nil || !proto.Equal(retried.Seal, h.Seal) {
+		t.Fatalf("reserved handoff: %+v %v", retried, err)
 	}
-	if err := store.RecordHistoryTransfer(ctx, h); err != nil {
-		t.Fatal(err)
+	if legacy {
+		if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
+			t.Fatalf("premature completion: %v", err)
+		}
+		if err := store.RecordHistoryTransfer(ctx, h); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := store.CompleteHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)
