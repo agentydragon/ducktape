@@ -131,13 +131,11 @@ connect browser routes to native gRPC backends. An HTTP annotation alone exposes
   in the query (`filter.sessionId=...`, repeated fields use repeated keys), and mutation
   payloads in the body. See [Connection updates](../mcp_edge/api/connection/connection_service.proto)
   for `body: "*"`. For direct REST endpoints, add `//devinfra/go:grpc_gateway` to the proto's `go_proto_library` compilers.
-- **Remote calls.** Pass the generated `Register<Service>HandlerFromEndpoint` to
-  [the facade](../grpc/facade/facade.go). Direct facades target their own loopback listener.
-  The app supplies its service SVID or the approved request-bound credential.
-  The gateway passes `Authorization`
-  as `authorization` metadata and the backend authenticates every RPC. Transport retries
-  are disabled because calls include mutations. Set a unary timeout or leave it at zero for the service's own
-  bound. Streams follow the HTTP request lifetime.
+- **In-process service routes.** MCP Edge registers the generated Connection API routes against
+  its in-process service in [`connectionhttp.NewHandler`](../mcp_edge/internal/connectionhttp/handler.go).
+  The handler applies the same admission gate to HTTP requests as native gRPC calls; requests do not
+  make a loopback RPC. The app uses native gRPC for `WatchConnections`: the generated in-process
+  HTTP handler returns `501 Not Implemented` for that server stream.
 - **App-owned calls.** Register typed Connect-Go handlers in process, as in the
   [Thread routes](../app/internal/httpapi/threads/routes.go). Authenticate and enforce cookie
   CSRF in HTTP middleware. Preserve request cancellation for both unary and streaming calls.

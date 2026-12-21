@@ -1,4 +1,4 @@
-package main
+package connectionhttp
 
 import (
 	"context"
@@ -10,19 +10,19 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/admission"
 )
 
-type facadeConnectionService struct {
+type testService struct {
 	connection_servicepb.UnimplementedConnectionServiceServer
 	called bool
 }
 
-func (s *facadeConnectionService) ListConnections(context.Context, *connection_servicepb.ListConnectionsRequest) (*connection_servicepb.ListConnectionsResponse, error) {
+func (s *testService) ListConnections(context.Context, *connection_servicepb.ListConnectionsRequest) (*connection_servicepb.ListConnectionsResponse, error) {
 	s.called = true
 	return &connection_servicepb.ListConnectionsResponse{}, nil
 }
 
-func TestConnectionHTTPHandlerRunsAdmissionGate(t *testing.T) {
-	service := &facadeConnectionService{}
-	handler, err := connectionHTTPHandler(context.Background(), service, admission.NewGate(nil))
+func TestHandlerRunsAdmissionGate(t *testing.T) {
+	service := &testService{}
+	handler, err := NewHandler(context.Background(), service, admission.NewGate(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
