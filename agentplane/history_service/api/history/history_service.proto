@@ -42,8 +42,7 @@ service HistoryService {
   rpc ReadNativeFrames(ReadNativeFramesRequest) returns (ReadNativeFramesResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}/native-frames" body: "*"};
   }
-  // Every Session written by a Sandbox with a matching name, deleted Sandboxes included, in no
-  // particular order.
+  // Visible Sessions in ascending Session ID order, including deleted environments.
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
     option (google.api.http) = {get: "/v1/sessions:find"};
   }
@@ -280,10 +279,16 @@ message FindSessionsRequest {
     // The exact environment incarnation.
     string environment_uid = 6;
   }
+  // Request 1-200 results. Zero preserves legacy all-or-error behavior up to 200.
+  uint32 limit = 7;
+  // Exclusive Session ID from the previous page. Repeat the original environment filter.
+  string after_session_id = 8;
 }
 
 message FindSessionsResponse {
   repeated SessionEnvironment sessions = 1;
+  // Empty at the end. Each page independently applies current authorization.
+  string next_after_session_id = 2;
 }
 
 message SessionEnvironment {

@@ -295,12 +295,19 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !containsSession(found, sessionID) {
-		t.Errorf("Sessions written by %q: %v, want %s among them", testWriter.Name, found, sessionID)
+	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}, Limit: 20}
+	for {
+		found, err := server.client.FindSessions(ctx, search)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if containsSession(found, sessionID) {
+			break
+		}
+		if found.NextAfterSessionId <= search.AfterSessionId {
+			t.Fatalf("Session %s missing from search for %q", sessionID, testWriter.Name)
+		}
+		search.AfterSessionId = found.NextAfterSessionId
 	}
 }
 
