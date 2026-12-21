@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
 	notificationspb "github.com/agentydragon/ducktape/agentplane/notifications/api/notificationspb"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -39,45 +40,42 @@ func (p Provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 		return nil, notificationprovider.ErrDenied
 	}
 	thread := src.GetThreads()
-	var head, cursor int64
-	err := p.DB.QueryRowContext(ctx, `SELECT last_change, COALESCE(c.after_change,$5)
-FROM thread t LEFT JOIN delivery_cursor c ON c.subscription_id=$1 AND c.thread_id=t.thread_id
-WHERE t.thread_id=$2 AND agent_name=$3 AND agent_uid=$4 AND NOT revoked`,
-		w.SubscriptionId, thread.ThreadId, w.Identity.GetName(), w.Identity.GetUid(), thread.AfterChange).Scan(&head, &cursor)
+	q := sqlcdb.New(p.DB)
+	window, err := q.DeliveryWindow(ctx, sqlcdb.DeliveryWindowParams{
+		SubscriptionID: w.SubscriptionId, ThreadID: thread.ThreadId, AgentName: w.Identity.GetName(), AgentUID: w.Identity.GetUid(), StartChange: thread.AfterChange,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notificationprovider.ErrDenied
 	}
 	if err != nil {
 		return nil, err
 	}
+	cursor, head := window.AfterChange, window.LastChange
 	if cursor < 0 || cursor > head {
 		return nil, notificationprovider.ErrDenied
 	}
 	return func(ctx context.Context) error {
 		for cursor < head {
-			var c change
-			var self bool
 			// Recheck membership before each send, including during catch-up. Do not
 			// hold a connection over an RPC; overlapping workers use the same event key.
-			err := p.DB.QueryRowContext(ctx, `SELECT r.thread_id,r.message_id,r.change_no,r.revision,r.by_agent
-FROM revision r JOIN thread t USING(thread_id)
-WHERE r.thread_id=$1 AND r.change_no=$2 AND t.agent_name=$3 AND t.agent_uid=$4 AND NOT t.revoked`,
-				thread.ThreadId, cursor+1, w.Identity.GetName(), w.Identity.GetUid()).Scan(&c.ThreadID, &c.MessageID, &c.Number, &c.Revision, &self)
+			row, err := q.DeliveryChange(ctx, sqlcdb.DeliveryChangeParams{
+				ThreadID: thread.ThreadId, ChangeNo: cursor + 1, AgentName: w.Identity.GetName(), AgentUID: w.Identity.GetUid(),
+			})
 			if err != nil {
 				return err
 			}
-			if !self {
+			if !row.ByAgent {
+				c := change{ThreadID: row.ThreadID, MessageID: row.MessageID, Number: row.ChangeNo, Revision: row.Revision}
 				if err := p.publish(ctx, w.SubscriptionId, c); err != nil {
 					return err
 				}
 			}
-			_, err = p.DB.ExecContext(ctx, `INSERT INTO delivery_cursor(subscription_id,thread_id,after_change)
-VALUES ($1,$2,$3) ON CONFLICT(subscription_id) DO UPDATE SET after_change=EXCLUDED.after_change
-WHERE delivery_cursor.after_change<EXCLUDED.after_change`, w.SubscriptionId, c.ThreadID, c.Number)
-			if err != nil {
+			if err := q.AdvanceDelivery(ctx, sqlcdb.AdvanceDeliveryParams{
+				SubscriptionID: w.SubscriptionId, ThreadID: row.ThreadID, AfterChange: row.ChangeNo,
+			}); err != nil {
 				return err
 			}
-			cursor = c.Number
+			cursor = row.ChangeNo
 		}
 		return nil
 	}, nil

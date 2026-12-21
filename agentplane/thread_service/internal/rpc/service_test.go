@@ -58,7 +58,7 @@ func TestAuthoredThread(t *testing.T) {
 		}
 	}
 	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
-		pb.RegisterThreadServiceServer(g, &Service{Store: store.Store{DB: db}, Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
+		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db), Timeout: 5 * time.Second, Lease: time.Minute, Poll: 10 * time.Millisecond})
 	}, peertls.AppURI, peertls.ActionsURI)
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
@@ -76,6 +76,16 @@ func TestAuthoredThread(t *testing.T) {
 	if _, err := actions.ReadThread(other, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.NotFound {
 		t.Fatalf("other reader: %v", err)
 	}
+	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
+	listed, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{})
+	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != id {
+		t.Fatalf("member list: %v %v", listed, err)
+	}
+	next, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{AfterThreadId: id})
+	if err != nil || len(next.Threads) != 0 {
+		t.Fatalf("exclusive list cursor: %v %v", next, err)
+	}
+
 	post := &pb.PostThreadMessageRequest{ThreadId: id, Body: "first", IdempotencyKey: "post"}
 	first, err := actions.PostThreadMessage(asAgent, post)
 	if err != nil {
@@ -85,7 +95,6 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
 	watch, err := direct.WatchThread(ctx, &pb.WatchThreadRequest{ThreadId: id, AfterChange: second.Message.Change})
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +116,10 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil || !proto.Equal(retry, first) {
 		t.Fatalf("post receipt %v %v", retry, err)
 	}
+	editRetry, err := actions.EditThreadMessage(asAgent, edit)
+	if err != nil || !proto.Equal(editRetry, updated) {
+		t.Fatalf("edit receipt: %v %v", editRetry, err)
+	}
 	edit.IdempotencyKey = "stale"
 	if _, err := actions.EditThreadMessage(asAgent, edit); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale edit: %v", err)
@@ -114,6 +127,12 @@ func TestAuthoredThread(t *testing.T) {
 	latest, err := app.ReadThread(ctx, &pb.ReadThreadRequest{ThreadId: id})
 	if err != nil || len(latest.Messages) != 2 || !proto.Equal(latest.Messages[1], updated.Message) {
 		t.Fatalf("latest: %v %v", latest, err)
+	}
+	before, err := actions.ReadThread(asAgent, &pb.ReadThreadRequest{
+		ThreadId: id, Cursor: &pb.ReadThreadRequest_BeforePosition{BeforePosition: second.Message.Position},
+	})
+	if err != nil || len(before.Messages) != 1 || !proto.Equal(before.Messages[0], updated.Message) {
+		t.Fatalf("page before second message: %v %v", before, err)
 	}
 	old, err := actions.ReadThreadMessage(asAgent, &pb.ReadThreadMessageRequest{ThreadId: id, MessageId: first.Message.MessageId, Revision: 1})
 	if err != nil || !proto.Equal(old.Message, first.Message) {

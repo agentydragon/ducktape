@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "recordstore",
@@ -14,7 +15,7 @@ go_library(
         "volumes.go",
         "writes.go",
     ],
-    embedsrcs = glob(["migrations/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
@@ -66,4 +67,10 @@ go_test(
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/client/fake",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["migrations/*.sql"]),
+    probe_table = "environment_template",
 )

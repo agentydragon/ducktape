@@ -1,10 +1,11 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["dispatcher/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations",
     visibility = [
         "//agentplane/controlplane:__pkg__",
@@ -55,4 +56,10 @@ py_test(
         "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["dispatcher/*.sql"]),
+    probe_table = "mailbox_content",
 )

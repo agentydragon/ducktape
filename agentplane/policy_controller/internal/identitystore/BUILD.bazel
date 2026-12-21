@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "identitystore",
@@ -12,7 +13,7 @@ go_library(
         "store.go",
         "workload_registrations.go",
     ],
-    embedsrcs = glob(["migrations/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore",
     visibility = [
         "//agentplane/policy_controller/cmd:__pkg__",
@@ -61,4 +62,10 @@ go_test(
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["migrations/*.sql"]),
+    probe_table = "identity",
 )

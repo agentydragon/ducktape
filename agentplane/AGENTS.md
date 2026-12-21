@@ -54,6 +54,8 @@ fields. Migrate services individually as their configuration contracts change.
 
 ## Database migrations
 
+MCP Edge and egress use [Bazel-generated sqlc queries](../devinfra/go/sqlc.md). Add named SQL statements for new queries in those services.
+
 PostgreSQL services embed Goose migrations in their serving binary and run the shared
 `postgres/migrate.Run` lifecycle during normal startup, before workers or request handling.
 Use a stable per-database Goose history table and advisory lock. Use versioned SQL or registered
