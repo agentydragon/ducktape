@@ -184,6 +184,20 @@ type generatedConnectionService struct {
 	clientIdentity []string
 }
 
+type generatedPushCall struct {
+	method        string
+	peer          string
+	authorization []string
+	userAgent     []string
+	cookie        []string
+	privateHeader []string
+}
+
+type generatedPushService struct {
+	webpushpb.UnimplementedWebPushServiceServer
+	calls []generatedPushCall
+}
+
 func (s *generatedConnectionService) ListConnections(ctx context.Context, _ *connectionpb.ListConnectionsRequest) (*connectionpb.ListConnectionsResponse, error) {
 	identity, err := peertls.PeerIdentity(ctx)
 	if err != nil || identity != peertls.AppURI {
@@ -197,6 +211,33 @@ func (s *generatedConnectionService) ListConnections(ctx context.Context, _ *con
 		return nil, status.Error(codes.Unauthenticated, "operator bearer is required")
 	}
 	return &connectionpb.ListConnectionsResponse{}, nil
+}
+
+func (s *generatedPushService) capture(ctx context.Context, method string) error {
+	peer, err := peertls.PeerIdentity(ctx)
+	if err != nil || peer != peertls.AppURI {
+		return status.Error(codes.Unauthenticated, "App SVID is required")
+	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	s.calls = append(s.calls, generatedPushCall{
+		method: method, peer: peer, authorization: md.Get("authorization"), userAgent: md.Get("grpcgateway-user-agent"),
+		cookie: md.Get("cookie"), privateHeader: md.Get("x-private-header"),
+	})
+	return nil
+}
+
+func (s *generatedPushService) CreatePushSubscription(ctx context.Context, _ *webpushpb.CreatePushSubscriptionRequest) (*webpushpb.CreatePushSubscriptionResponse, error) {
+	if err := s.capture(ctx, "CreatePushSubscription"); err != nil {
+		return nil, err
+	}
+	return &webpushpb.CreatePushSubscriptionResponse{}, nil
+}
+
+func (s *generatedPushService) ListPushSubscriptions(ctx context.Context, _ *webpushpb.ListPushSubscriptionsRequest) (*webpushpb.ListPushSubscriptionsResponse, error) {
+	if err := s.capture(ctx, "ListPushSubscriptions"); err != nil {
+		return nil, err
+	}
+	return &webpushpb.ListPushSubscriptionsResponse{}, nil
 }
 
 type generatedDispatcherService struct {
@@ -279,6 +320,72 @@ func newGeneratedActionFacade(t *testing.T, service *generatedActionService) str
 	}
 	address, tls := appMTLSPeer(t, peertls.ActionsURI, serve)
 	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
+}
+
+func newGeneratedPushFacade(t *testing.T, service *generatedPushService) streamhttp.Upstream {
+	t.Helper()
+	address, tls := appMTLSPeer(t, peertls.ActionsURI, func(server *grpc.Server) {
+		webpushpb.RegisterWebPushServiceServer(server, service)
+	})
+	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
+}
+
+func TestGeneratedPushFacadeForwardsUserAgentOnlyForRegistration(t *testing.T) {
+	service := &generatedPushService{}
+	upstream := newGeneratedPushFacade(t, service)
+	server := connectTestServer(t, upstream, "short-lived-action-token")
+	register := connect.NewClient[webpushpb.CreatePushSubscriptionRequest, webpushpb.CreatePushSubscriptionResponse](
+		server.Client(), server.URL+webpushpb.WebPushService_CreatePushSubscription_FullMethodName,
+	)
+	list := connect.NewClient[webpushpb.ListPushSubscriptionsRequest, webpushpb.ListPushSubscriptionsResponse](
+		server.Client(), server.URL+webpushpb.WebPushService_ListPushSubscriptions_FullMethodName,
+	)
+
+	userAgent := strings.Repeat("test-agent/", 30)
+	registration := connect.NewRequest(&webpushpb.CreatePushSubscriptionRequest{Endpoint: "https://push.test/browser"})
+	registration.Header().Set("User-Agent", userAgent)
+	registration.Header().Set("Cookie", "session=must-not-cross")
+	registration.Header().Set("X-Private-Header", "must-not-cross")
+	if _, err := register.CallUnary(t.Context(), registration); err != nil {
+		t.Fatalf("register with User-Agent: %v", err)
+	}
+
+	listing := connect.NewRequest(&webpushpb.ListPushSubscriptionsRequest{})
+	listing.Header().Set("User-Agent", userAgent)
+	listing.Header().Set("Cookie", "session=must-not-cross")
+	listing.Header().Set("X-Private-Header", "must-not-cross")
+	if _, err := list.CallUnary(t.Context(), listing); err != nil {
+		t.Fatalf("list with User-Agent: %v", err)
+	}
+
+	invalidUserAgent := connect.NewRequest(&webpushpb.CreatePushSubscriptionRequest{Endpoint: "https://push.test/browser"})
+	invalidUserAgent.Header().Set("User-Agent", "test-agent/é")
+	if _, err := register.CallUnary(t.Context(), invalidUserAgent); err != nil {
+		t.Fatalf("register with non-ASCII User-Agent: %v", err)
+	}
+
+	if len(service.calls) != 3 {
+		t.Fatalf("backend calls = %+v, want registration, listing and registration", service.calls)
+	}
+	wantMethods := []string{"CreatePushSubscription", "ListPushSubscriptions", "CreatePushSubscription"}
+	for i, call := range service.calls {
+		if call.method != wantMethods[i] {
+			t.Errorf("call %d method = %q, want %q", i, call.method, wantMethods[i])
+		}
+		if call.peer != peertls.AppURI || len(call.authorization) != 1 || call.authorization[0] != "Bearer short-lived-action-token" ||
+			len(call.cookie) != 0 || len(call.privateHeader) != 0 {
+			t.Errorf("call %d metadata: %+v; want App SVID, exchanged bearer, and no browser credentials", i, call)
+		}
+	}
+	if got, want := service.calls[0].userAgent, []string{userAgent[:300]}; len(got) != 1 || got[0] != want[0] {
+		t.Errorf("registration User-Agent metadata = %q, want truncated %q", got, want[0])
+	}
+	if len(service.calls[1].userAgent) != 0 {
+		t.Errorf("listing User-Agent metadata = %q, want none", service.calls[1].userAgent)
+	}
+	if len(service.calls[2].userAgent) != 0 {
+		t.Errorf("invalid registration User-Agent metadata = %q, want none", service.calls[2].userAgent)
+	}
 }
 
 func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
