@@ -77,6 +77,7 @@ go_test(
     srcs = ["server_test.go"],
     embed = [":server"],
     deps = [
+        "//agentplane/app:app_service_go_proto",
         "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi/sessions",
         "//agentplane/app/internal/httpapi/streams",

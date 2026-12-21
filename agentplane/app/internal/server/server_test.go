@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
@@ -109,6 +110,8 @@ func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 	handler := server.Handler(nil)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/threads/form/sync/v1/shape"},
+		{http.MethodGet, "/upstream/dispatcher/v1/sessions/example/subscriptions:watch"},
+		{http.MethodPost, "/environment-uids/uid/sessions"},
 		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
 		{http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch"},
 		// uuid.Parse accepts this compact spelling; route converters do not.
@@ -123,13 +126,9 @@ func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 			}
 		})
 	}
-	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/upstream/dispatcher/v1/sessions/example/subscriptions:watch"},
-	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
-		if response.Code != http.StatusUnauthorized {
-			t.Errorf("%s %s status = %d, want authentication boundary", request.method, request.path, response.Code)
-		}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_CreateSession_FullMethodName, nil))
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("CreateSession status = %d, want authentication boundary", response.Code)
 	}
 }
