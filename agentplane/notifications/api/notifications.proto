@@ -86,6 +86,8 @@ message GitHubSubject {
 message PullRequestSubject {
   // Positive.
   int32 number = 1;
+  // Continue periodic repair after merge. Webhooks remain active either way.
+  bool poll_after_merge = 2;
 }
 
 // An ordinary issue. Pull requests are refused: GitHub returns them as issues too.

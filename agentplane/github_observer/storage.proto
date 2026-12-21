@@ -35,6 +35,8 @@ message GitHubSource {
 
 message PullRequest {
   int64 number = 1;
+  // Continue periodic repair after merge. Webhooks remain active either way.
+  bool poll_after_merge = 2;
 }
 
 message Issue {

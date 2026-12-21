@@ -793,6 +793,23 @@ func TestAnIssueSubjectMustBeThatIssueAndNotAPullRequest(t *testing.T) {
 	fixture.AsError[*client.AccessError](t, err)
 }
 
+func TestMergedPullRequestRepairIsOptIn(t *testing.T) {
+	for _, poll := range []bool{false, true} {
+		t.Run("poll="+strconv.FormatBool(poll), func(t *testing.T) {
+			h := newHarness(t)
+			source := pullRequestSource(7)
+			source.Subject = githubmodel.PullRequestSubject{Number: 7, PollAfterMerge: poll}
+			subscription := h.follow(source)
+			h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil,
+				`{"number":7,"state":"closed","merged":true,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":true,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
+			h.reconcileAll(h.claim())
+			if next := h.subscription(subscription.ID).NextSourceCheckAt; (next != nil) != poll {
+				t.Fatalf("merged PR next check = %v, poll after merge = %t", next, poll)
+			}
+		})
+	}
+}
+
 func TestClosedPullRequestsRepairOnTheLongerIntervalUntilReopened(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.follow(pullRequestSource(7))
@@ -819,11 +836,11 @@ func TestClosedPullRequestsRepairOnTheLongerIntervalUntilReopened(t *testing.T) 
 	}
 	claim := h.claim()
 
-	respond("closed", true)
+	respond("closed", false)
 	h.reconcileAll(claim)
 	refreshed, next := nextRepair()
 	if next.Before(refreshed.Add(h.provider.closedPRRepairInterval)) {
-		t.Fatalf("merged PR next source check = %v; want at least %v after %v", next, h.provider.closedPRRepairInterval, refreshed)
+		t.Fatalf("closed PR next source check = %v; want at least %v after %v", next, h.provider.closedPRRepairInterval, refreshed)
 	}
 
 	respond("open", false)

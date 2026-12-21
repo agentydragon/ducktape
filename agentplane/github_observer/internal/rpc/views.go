@@ -81,7 +81,7 @@ func subjectView(subject githubmodel.Subject) (*notificationspb.GitHubSubject, e
 	case githubmodel.PullRequestSubject:
 		number, err := toInt32("pull request number", subject.Number)
 		return &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
-			PullRequest: &notificationspb.PullRequestSubject{Number: number},
+			PullRequest: &notificationspb.PullRequestSubject{Number: number, PollAfterMerge: subject.PollAfterMerge},
 		}}, err
 	case githubmodel.IssueSubject:
 		number, err := toInt32("issue number", subject.Number)

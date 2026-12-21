@@ -278,11 +278,11 @@ func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherp
 
 func (a *commands) subscribePullRequestCommand() *cobra.Command {
 	var events []string
-	var feedback, conflicts, lifecycle, checks bool
+	var feedback, conflicts, lifecycle, checks, pollAfterMerge bool
 	var key, sessionFlag string
 	var lifetime optionalInt
 	command := &cobra.Command{
-		Use:   "pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]...",
+		Use:   "pr OWNER/REPO#NUMBER [--poll-after-merge] [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]...",
 		Short: "Follow a pull request",
 		Long: `SessionDispatcher.CreateSubscription for a GitHub pull request, delivering to the inbox named by
 AGENTPLANE_SESSION_ID or --session ID, which wins.
@@ -318,13 +318,14 @@ lifetime. A cancelled subscription also exits 4, and requires a new --key.`,
 			source := &notificationspb.GitHubSource{
 				Repository: repository,
 				Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
-					PullRequest: &notificationspb.PullRequestSubject{Number: int32(number)},
+					PullRequest: &notificationspb.PullRequestSubject{Number: int32(number), PollAfterMerge: pollAfterMerge},
 				}},
 				Events: filters,
 			}
 			return a.createGitHubSubscription(ctx, svc, source, key, sessionFlag, lifetime)
 		}),
 	}
+	command.Flags().BoolVar(&pollAfterMerge, "poll-after-merge", false, "continue periodic checks after merge; webhooks remain active either way")
 	command.Flags().BoolVar(&feedback, "feedback", false, "include issue comments, reviews and inline review comments")
 	command.Flags().BoolVar(&conflicts, "conflicts", false, "include Agentplane-observed mergeability changes")
 	command.Flags().BoolVar(&lifecycle, "lifecycle", false, "include pull_request lifecycle events")
