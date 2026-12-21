@@ -3,8 +3,6 @@ package sessiondispatcher
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -123,11 +121,11 @@ The command prints the Session resource and materialization status reported by D
 				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
-				contents, err := a.readSessionValue("--setup-script", setupScript)
+				contents, err := a.ReadValue("--setup-script", setupScript)
 				if err != nil {
 					return err
 				}
-				request.SetupScript = &contents
+				request.SetupScript = new(string(contents))
 			}
 			discovered := target.GetUid() == "" || request.GetIdentity().GetUid() == ""
 			if discovered {
@@ -367,12 +365,12 @@ the idempotency key; it is not generated or replaced by this CLI.`,
 }
 
 func (a *commands) readSessionSpec(source, additionalInstructions string) (*sessionpb.SessionSpec, error) {
-	data, err := a.readSessionValue("--spec", source)
+	data, err := a.ReadValue("--spec", source)
 	if err != nil {
 		return nil, err
 	}
 	spec := &sessionpb.SessionSpec{}
-	if err := protojson.Unmarshal([]byte(data), spec); err != nil {
+	if err := protojson.Unmarshal(data, spec); err != nil {
 		return nil, invocation.UsageFailure("--spec: %v", err)
 	}
 	if additionalInstructions != "" {
@@ -383,23 +381,6 @@ func (a *commands) readSessionSpec(source, additionalInstructions string) (*sess
 		spec.Instructions = instructions + additionalInstructions
 	}
 	return spec, nil
-}
-
-func (a *commands) readSessionValue(flag, source string) (string, error) {
-	var data []byte
-	var err error
-	switch {
-	case source == "-":
-		data, err = io.ReadAll(a.Stdin())
-	case strings.HasPrefix(source, "@"):
-		data, err = os.ReadFile(source[1:])
-	default:
-		data = []byte(source)
-	}
-	if err != nil {
-		return "", invocation.UsageFailure("%s: %v", flag, err)
-	}
-	return string(data), nil
 }
 
 func sessionLine(session *dispatcherpb.Session) (string, error) {
