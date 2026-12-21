@@ -1,41 +1,38 @@
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import {
-  CreatePushSubscriptionRequestSchema,
-  GetPushConfigResponseSchema,
-  ListPushSubscriptionsResponseSchema,
-  WatchPushSubscriptionsResponseSchema,
+  WebPushService,
   type PushSubscription,
   type PushSubscriptionChunk,
 } from "../../../../action_service/api/web_push/web_push_service_pb";
 import { Button, Code, Group, Paper, Stack, Switch, Text } from "@mantine/core";
 import { type JSX, useCallback, useEffect, useState } from "react";
-import { displayableError, fetchJson, HttpError } from "../../transport/client";
+import { ConnectError } from "@connectrpc/connect";
+import { displayableError } from "../../transport/client";
 import {
   useWatchCollection,
   type CollectionConfig,
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../../transport/watch_collection";
-import { followWatch } from "../../transport/watch_stream";
+import { binaryClient, followConnect } from "../../transport/connect";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
 const PUSH_PATH = "/upstream/actions/v1/operator/push";
+const pushService = binaryClient(WebPushService, "/upstream/actions");
 
 function keyBytes(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-/** `fetchJson`, with a refused answer naming the request it answers: the page shows several. */
-async function pushJson(path: string, init?: RequestInit): Promise<JsonValue> {
+/** Name the request in the error because this page loads config and subscriptions together. */
+async function pushCall<T>(method: string, path: string, call: () => Promise<T>): Promise<T> {
   try {
-    return await fetchJson(path, init);
+    return await call();
   } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    throw new Error(`${init?.method ?? "GET"} ${new URL(path, window.location.href).pathname}: ${error.message}`, {
-      cause: error,
-    });
+    if (error instanceof ConnectError)
+      throw new Error(`${method} ${new URL(path, window.location.href).pathname}: ${error.message}`, { cause: error });
+    throw error;
   }
 }
 
@@ -48,10 +45,9 @@ const DEVICES: CollectionConfig<PushSubscription, string> = {
 function followDevices(
   handlers: CollectionWatchHandlers<CollectionFrame<PushSubscription, PushSubscriptionChunk, string>>
 ): () => void {
-  return followWatch(`${PUSH_PATH}/subscriptions:watch`, {
+  return followConnect((options) => pushService.watchPushSubscriptions({}, options), {
     ...handlers,
-    onFrame: (result) => {
-      const { frame } = fromJson(WatchPushSubscriptionsResponseSchema, result);
+    onFrame: ({ frame }) => {
       handlers.onFrame(frame.case === "removedEndpoint" ? { case: "removed", value: frame.value } : frame);
     },
   });
@@ -89,8 +85,8 @@ export function PushSettings(): JSX.Element {
     setLoading(true);
     try {
       const [config, registered] = await Promise.all([
-        pushJson(`${PUSH_PATH}/config`).then((value) => fromJson(GetPushConfigResponseSchema, value)),
-        pushJson(`${PUSH_PATH}/subscriptions`).then((value) => fromJson(ListPushSubscriptionsResponseSchema, value)),
+        pushCall("GET", `${PUSH_PATH}/config`, () => pushService.getPushConfig({})),
+        pushCall("GET", `${PUSH_PATH}/subscriptions`, () => pushService.listPushSubscriptions({})),
       ]);
       setKey(config.applicationServerKey ?? null);
       setDevices(registered.pushSubscriptions);
@@ -133,20 +129,13 @@ export function PushSettings(): JSX.Element {
       const body = subscription.toJSON();
       if (!body.endpoint || !body.keys?.p256dh || !body.keys.auth)
         throw new Error("Browser returned an incomplete push subscription.");
-      await pushJson(`${PUSH_PATH}/subscriptions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          toJson(
-            CreatePushSubscriptionRequestSchema,
-            create(CreatePushSubscriptionRequestSchema, {
-              endpoint: body.endpoint,
-              p256dh: body.keys.p256dh,
-              auth: body.keys.auth,
-            })
-          )
-        ),
-      });
+      await pushCall("POST", `${PUSH_PATH}/subscriptions`, () =>
+        pushService.createPushSubscription({
+          endpoint: body.endpoint!,
+          p256dh: body.keys!.p256dh!,
+          auth: body.keys!.auth!,
+        })
+      );
       await refresh();
     } catch (failure) {
       setError(displayableError(failure));
@@ -158,7 +147,9 @@ export function PushSettings(): JSX.Element {
   async function forget(endpoint: string): Promise<void> {
     setBusy(true);
     try {
-      await pushJson(`${PUSH_PATH}/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, { method: "DELETE" });
+      await pushCall("DELETE", `${PUSH_PATH}/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, () =>
+        pushService.deletePushSubscription({ endpoint })
+      );
       if (endpoint === current) {
         const registration = await navigator.serviceWorker.getRegistration("/sw.js");
         await (await registration?.pushManager.getSubscription())?.unsubscribe();

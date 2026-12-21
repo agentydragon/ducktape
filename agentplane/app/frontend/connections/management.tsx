@@ -2,11 +2,12 @@ import { Alert, Button, Group, Select, Stack, Table, Text } from "@mantine/core"
 import "./management.css";
 import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 
-import { displayableError, HttpError } from "../transport/client";
+import { Code as ConnectCode, ConnectError } from "@connectrpc/connect";
+import { displayableError } from "../transport/client";
 import {
   connectionIdentities,
   listConnections,
-  readConnectionWatchFrame,
+  validateConnectionWatchFrame,
   rebindConnection,
   renameConnection,
   unbindConnection,
@@ -18,17 +19,17 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
-import { followWatch } from "../transport/watch_stream";
 
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
 import {
+  ConnectionService,
   GrantStatus,
   type Connection,
   type ConnectionChunk,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
-import { Code } from "../../../proto/google/rpc/code_pb";
 import type { Identity } from "../../../proto/identity_pb";
+import { binaryClient, followConnect } from "../transport/connect";
 
 type Grant = Connection["grants"][number];
 
@@ -45,13 +46,14 @@ function currentGrant(connection: Connection): Grant | undefined {
 }
 
 const CONNECTIONS: CollectionConfig<Connection, never> = { kind: "Connection", key: (row) => row.id };
+const connectionService = binaryClient(ConnectionService, "/upstream/connections");
 
 function followConnections(
   handlers: CollectionWatchHandlers<CollectionFrame<Connection, ConnectionChunk, never>>
 ): () => void {
-  return followWatch("/upstream/connections/v1/operator/connections:watch", {
+  return followConnect((options) => connectionService.watchConnections({}, options), {
     ...handlers,
-    onFrame: (value) => handlers.onFrame(readConnectionWatchFrame(value).frame),
+    onFrame: (value) => handlers.onFrame(validateConnectionWatchFrame(value).frame),
   });
 }
 
@@ -115,7 +117,7 @@ export function Connections(): JSX.Element {
       dismissConfirmation?.();
       setError(null);
     } catch (failure) {
-      if (failure instanceof HttpError && failure.code === Code.ABORTED) {
+      if (failure instanceof ConnectError && failure.code === ConnectCode.Aborted) {
         dismissConfirmation?.();
         await reloadAfterConflict(conflictAdvice);
       } else {

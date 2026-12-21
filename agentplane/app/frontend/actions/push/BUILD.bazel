@@ -22,14 +22,14 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":preview_preference",
-        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/web_push:web_push_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:watch_collection",
-        "//agentplane/app/frontend/transport:watch_stream",
     ],
 )
 
