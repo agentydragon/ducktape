@@ -735,7 +735,7 @@ App metadata supplies titles, Dispatcher supplies archive state, and History sup
 observations. No browser connects directly to Dispatcher; there is no ListSessions bootstrap.
 
 The app initiates each Electric HTTP request and streams the shape response through to the browser.
-Generated History HTTP routes at the app's `/upstream/history/v1/` prefix let the browser call
+Connect procedures under the app's `/upstream/history/` prefix let the browser call
 annotated History reads and summary watches; the app forwards them over gRPC with its service SVID
 over mTLS. The browser joins these with Dispatcher inventory and App-owned titles;
 there is no App History relay or membership cache.

@@ -39,8 +39,8 @@ static configuration file; database and OIDC credentials are separate Secret inp
 and `app-config` together; during a brief image/config mismatch the new binary fails startup until
 both converge.
 
-Direct archive readers use the generated History facade's `ReadSessionEvents` pages. Responses
-use standard ProtoJSON, with 64-bit integers encoded as decimal strings. Readers advance only
+Direct archive readers use the generated History facade's `ReadSessionEvents` pages. Connect JSON clients
+receive 64-bit integers as decimal strings. Readers advance only
 through the returned entries and reported settlement/removal ranges; the page's global watermark
 can be ahead of a full page. Completion predicates belong to the reader: waiting for a successful
 turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
@@ -55,14 +55,15 @@ framing, final status and cancellation. App links Connect-Go into the existing s
 The [cluster HTTPRoute](../../cluster/cdk8s/agentplane/app.py) already sends these paths to App.
 
 App handles its own `AppService` methods in process. For upstream services it registers Connect
-procedures only for methods with a `google.api.http` binding. The handlers use the same native
-gRPC connections, App credentials and unary deadlines as the JSON gateway. Streams end on client
+procedures only for methods with a `google.api.http` binding. Each upstream uses a native
+gRPC connection with App credentials and a deadline for unary calls. Streams end on client
 disconnect, logout or drain. Actions and Connections receive an exchanged operator bearer.
 Electric shape sync, console SSE, authentication and OAuth callbacks keep their own protocols.
 
-Roll out the App handlers to every replica before publishing the browser bundle. Keep the JSON
-and NDJSON routes for existing tabs and scripts. Roll back the bundle first and keep serving
-Connect while tabs using it remain open. The browser never retries a failed mutation over JSON.
+Deploy the App server and browser bundle together. The old REST and NDJSON paths are gone.
+During a rolling update, an old tab or mismatched replica can return a 404. Refresh open tabs
+once both deployments converge. On rollback, restore both images and refresh again. This change
+does not restart running Sessions. Reconcile an interrupted mutation before submitting it again.
 
 ## Environments health configuration rollout
 
@@ -129,7 +130,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   History owns event storage, folding and evidence.
 - `internal/electricproxy/` checks the projection epoch through History’s `GetSessionSummary` before forwarding authenticated entity and chunk requests to Electric.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
-  Native service RPCs use generated app-side HTTP gateways with request-bound credentials.
+  App forwards Connect RPCs over native gRPC with request-bound credentials.
 - `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
   exchange. Logout, expiry and replica notifications end browser streams.
 - `internal/migrations/` and `internal/server/runtime.go`: embedded Goose schema and service startup.
@@ -147,7 +148,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 ### Replica-safe command delivery
 
 The browser sends `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort`, and `InterruptTurn` through
-the generated `/upstream/dispatcher/v1/sessions/{id}:<verb>` HTTP facade. Each request carries a
+the Dispatcher Connect endpoint under `/upstream/dispatcher/`. Each request carries a
 stable command ID and addresses its Session. The Dispatcher checks Session authority and resolves its
 placement. Each command returns its stored `Dispatch`, including an exact-turn interrupt. If a
 response is lost, the browser keeps the authored command and reads its Dispatch by the original ID on
@@ -166,11 +167,11 @@ logins, username changes, App replicas and upgrades. A repeated acknowledgement 
 original timestamp. Dispatcher and History retain authority over outcomes and effects. If the
 evidence expires or changes, the acknowledgement still refers to the original revision.
 
-The operator-only `/upstream/app/v1/threads/{thread_id}/notice-acknowledgements` collection accepts
-an acknowledgement by POST. GET lists receipt acknowledgements newest first (default 25, maximum
-100). Use `executionFailures=true` for the separate execution history. The collection's `:batchGet`
-method checks up to 100 revisions of either kind in one request. All three operations verify the
-retained Session before reading or writing operator preferences. During rollout, clients receiving
+Operators record acknowledgements with `AppService.AcknowledgeCommandNotice`.
+`ListCommandNoticeAcknowledgements` lists receipt acknowledgements newest first (default 25,
+maximum 100). Use `executionFailures=true` for the separate execution history.
+`BatchGetCommandNoticeAcknowledgements` checks up to 100 revisions of either kind in one request.
+All three operations verify the retained Session before reading or writing operator preferences. During rollout, clients receiving
 a failure from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
@@ -207,7 +208,7 @@ a row's running/idle mark comes from Dispatcher activity and is Unknown while it
 The Status tab shows the Sandbox's state and lets an operator change its wake-on-message and idle-suspend
 settings, as the list does; the Kubernetes conditions and containers below start open only where one is
 unmet. It reads
-`GET /upstream/environments/v1/environment-uids/{uid}:runtime-diagnostics`
+`EnvironmentService.GetRuntimeDiagnostics`
 through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
@@ -224,7 +225,7 @@ use the [Session Dispatcher](../session_dispatcher/dispatcher/README.md) directl
 configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
 the Dispatcher with `CreateSession`. Dispatcher owns the durable logical Session, delivery and
-materialization status. Session reads use `GET /upstream/dispatcher/v1/sessions/{session_id}`, which
+materialization status. Session reads use `SessionDispatcher.GetSession`, which
 the app exposes only to an authenticated operator browser session and forwards with the app's
 service SVID.
 The partial `spec` is a `Struct` validated as strict `SessionSpec` ProtoJSON: absent keys retain
@@ -236,9 +237,9 @@ The resolved preset carries the placement: native presets use `environment_hoste
 current Sandbox identity and harness, while the central-sampler offer uses `central_sampler_v1`
 with that same fixed executor environment. Before writing Thread metadata, the app checks that
 the merged placement targets the requested Sandbox name and UID. Missing, cleared or mismatched
-targets return HTTP 422. After dispatch, a missing Session or a reply with the wrong Session ID
+targets return `invalid_argument`. After dispatch, a missing Session or a reply with the wrong Session ID
 or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
-The Connect and JSON handlers run the app-owned service in process after operator-cookie-or-OIDC-ID-token
+The Connect handlers run the app-owned service in process after operator-cookie-or-OIDC-ID-token
 admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
 tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
 
@@ -247,7 +248,7 @@ does not expose the immutable spec or instructions. Its materialization state is
 progress, not harness state ([Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)).
 The browser retains only its caller-minted Session ID after an uncertain response and
 reconciles with `GetSession`, without replaying creation or setup. The app's `CreateSession` response
-returns `session` directly with POST 201.
+contains a `session` field.
 
 The catalog's `HARNESS_CENTRAL_SAMPLER` model list adds **Central sampler** to the launch form alongside the
 native harness offerings. The Dispatcher selects the sampler service from deployment configuration;
@@ -310,8 +311,8 @@ receives its request. Archive readers capture History's `committed_cursor`, inde
 lagging folded Thread view. The History Service's fold-commit notices and the app's transactional
 `NOTIFY` wake Thread and inventory readers; both are hints, and durable reads remain authoritative.
 
-`/#/threads/{id}` combines app-owned Thread metadata from `/upstream/app/v1/threads/{id}` with the
-History Service's generated `/upstream/history/v1/sessions/{id}/summary`, using generated protobuf
+`/#/threads/{id}` combines app-owned Thread metadata from `AppService.GetThreadMetadata` with the
+result of `HistoryService.GetSessionSummary`, using generated protobuf
 TypeScript schemas, and loads the thread's tail independently of runner discovery. The
 browser follows one Electric shape over the thread's rows and one per payload field it shows, each
 pinned by `/threads/{id}/sync/*` to the thread and its projection epoch, and loads its window as
@@ -583,9 +584,8 @@ requires explicit authority-replacement confirmation. Changing the ServiceAccoun
 confirmation. A fresh authorization can reconnect to the same ServiceAccount or choose another; no
 policy editing is offered.
 
-The page calls the app's authenticated BFF at
-`/upstream/connections/v1/operator/connection-enrollments/{handle}/preview` and `/decision`;
-the app calls the Connection Service's generated gRPC API, which authorizes each request and keeps
+The page calls `PreviewConnectionEnrollment` and `DecideConnectionEnrollment` over Connect.
+The app calls the Connection Service's generated gRPC API, which authorizes each request and keeps
 consent state. The decision carries the
 version the preview returned. The service pins the enrollment to the authenticated operator of the
 first preview, in whichever browser session, owns expiry, and records one decision: it refuses
@@ -765,10 +765,7 @@ access through its valid sets; verify actual access through the proxy in use.
   [LLM ingress](../llm_ingress/README.md) and the [egress design](../docs/adr_sandbox_proxy_gateway.md).
 - The browser uses binary Connect for `AppService.ListThreadMetadata` and
   `AppService.WatchThreadMetadata` under `/upstream/app`. The watch sends an initial invalidation
-  on every connection so the sidebar refreshes after a disconnect. The existing JSON list and
-  NDJSON watch remain available to older clients. Before deploying this spike, roll out the
-  handlers to all replicas ahead of the browser bundle. Keep them available until tabs using
-  that bundle have retired, including during rollback.
+  on every connection so the sidebar refreshes after a disconnect.
 - **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and
@@ -826,19 +823,19 @@ service-worker tests do not establish that production experience.
 
 ### Lazy thread evidence
 
-The browser reads History evidence through the generated HTTP facade at
-`POST /upstream/history/v1/sessions/{session_id}/entity-evidence`. The request carries the exact
+The browser reads History evidence over Connect with
+`HistoryService.ReadEntityEvidence`. The request carries the exact
 `projection_epoch` and entity key; the response returns observation cursors and whether native
 links exist, without reading frame bodies. `after_cursor` is exclusive; the optional
 `next_after_cursor` is absent on the last page.
 
-`POST /upstream/history/v1/sessions/{session_id}/native-frames` expands one association under the
+`HistoryService.ReadNativeFrames` expands one association under the
 same scope and entity. It pages native links by exclusive `after_sequence`, returning whole raw
 entries. Missing captured frames have no retained entry; an association with no native links
-returns an empty page. All returned cursors/sequences are decimal strings. Both reads default to
+returns an empty page. The browser decodes cursors and sequences as 64-bit integers. Both reads default to
 30 records and allow up to 200; the History Service reports stale projection references.
 
-`GET /upstream/history/v1/sessions/{session_id}/observations` reads the original archive,
+`HistoryService.ReadSessionObservations` reads the original archive,
 including semantic observations, unlinked native frames, stderr, and debug checkpoints. The
 generated response includes the History watermark and settled ranges, so the browser can page in
 either direction while preserving 64-bit cursors. The limit is a record count (1–200), with no

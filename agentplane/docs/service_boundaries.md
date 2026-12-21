@@ -47,9 +47,8 @@ while [Environments](../environments/README.md) stores Sandbox records in Postgr
 Translate at the client boundary. Agentplane services call backend RPCs over native gRPC, including
 when both processes expose HTTP listeners. A backend's HTTP/JSON facade is not an internal transport.
 
-The integration app owns the browser's HTTP/JSON and streaming boundary. It calls each backend's
-generated gRPC client with the credential that backend expects, and returns the generated message's
-ProtoJSON form or a UI-specific composition. Thread detail is composed in the browser from the app's
+The integration app serves browser RPCs over Connect with binary protobuf. It forwards upstream
+calls over native gRPC with the credential each backend expects. Thread detail is composed in the browser from the app's
 generated ThreadMetadata API and the History Service's generated Session summary API. The app never
 forwards browser cookies or browser-supplied upstream credentials. Backend authentication and
 authorization still run on every RPC; the app neither replaces that authority nor turns a browser
@@ -57,7 +56,7 @@ session into a backend dependency.
 
 A service does not acquire an HTTP facade merely because it serves gRPC. A facade needs an explicit
 direct HTTP-client contract independent of the browser app. The Notifications workload API uses gRPC;
-its proto HTTP annotations generate the App browser facade, while `agentplane notifications` calls gRPC.
+its HTTP annotations select the methods exposed through Connect, while `agentplane notifications` calls gRPC.
 Actions and Connections retain their direct HTTP APIs. Agents and automation can use the Notifications CLI
 while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
 for workload access.

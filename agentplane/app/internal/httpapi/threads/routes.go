@@ -2,8 +2,6 @@ package threads
 
 import (
 	"context"
-	"errors"
-	"io"
 
 	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
@@ -42,42 +40,24 @@ func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
 }
 
 func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
-	next, unsubscribe := h.metadataReceiver(ctx)
-	defer unsubscribe()
-	for {
-		frame, err := next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return httpapi.ConnectError(err)
-		}
-		if err := stream.Send(frame); err != nil {
-			return err
-		}
-	}
-}
-
-// Subscribe before the first frame so changes during the initial refresh wake the client.
-func (h *Handler) metadataReceiver(ctx context.Context) (func() (*apppb.WatchThreadMetadataResponse, error), func()) {
+	// Subscribe before the first invalidation so changes during the refresh wake the client.
 	updates, unsubscribe, err := h.subscribeThreadMetadata()
 	if err != nil {
-		return func() (*apppb.WatchThreadMetadataResponse, error) { return nil, err }, func() {}
+		return httpapi.ConnectError(err)
 	}
-	initial := true
-	return func() (*apppb.WatchThreadMetadataResponse, error) {
-		if !initial {
-			select {
-			case <-ctx.Done():
-				return nil, status.FromContextError(ctx.Err()).Err()
-			case <-h.drainDone:
-				return nil, io.EOF
-			case <-updates:
-			}
-		}
-		initial = false
-		return &apppb.WatchThreadMetadataResponse{
+	defer unsubscribe()
+	for {
+		if err := stream.Send(&apppb.WatchThreadMetadataResponse{
 			Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
-		}, nil
-	}, unsubscribe
+		}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return httpapi.ConnectError(status.FromContextError(ctx.Err()).Err())
+		case <-h.drainDone:
+			return nil
+		case <-updates:
+		}
+	}
 }

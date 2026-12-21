@@ -7,7 +7,6 @@ import "agentplane/proto/journal_stats.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
-import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
@@ -16,100 +15,55 @@ import "google/protobuf/timestamp.proto";
 // call backend gRPC APIs directly rather than depending on this app facade.
 service AppService {
   // Browser-visible model and Sandbox preset configuration.
-  rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
-    option (google.api.http) = {get: "/v1/models"};
-  }
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
 
-  rpc ListSandboxPresets(ListSandboxPresetsRequest) returns (ListSandboxPresetsResponse) {
-    option (google.api.http) = {get: "/v1/presets"};
-  }
+  rpc ListSandboxPresets(ListSandboxPresetsRequest) returns (ListSandboxPresetsResponse);
 
   // Read the health checks for services the app depends on.
-  rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse) {
-    option (google.api.http) = {get: "/v1/system/status"};
-  }
+  rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
 
   // Last successful measurements, refreshed independently of browser requests.
-  rpc GetJournalStats(GetJournalStatsRequest) returns (GetJournalStatsResponse) {
-    option (google.api.http) = {get: "/v1/system/journal-stats"};
-  }
+  rpc GetJournalStats(GetJournalStatsRequest) returns (GetJournalStatsResponse);
 
   // Browser-safe deployment settings for optional search links.
-  rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse) {
-    option (google.api.http) = {get: "/v1/frontend-config"};
-  }
+  rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse);
 
   // The create form's app defaults and the policy set names visible to the app.
-  rpc GetSandboxForm(GetSandboxFormRequest) returns (GetSandboxFormResponse) {
-    option (google.api.http) = {get: "/v1/sandbox-form"};
-  }
+  rpc GetSandboxForm(GetSandboxFormRequest) returns (GetSandboxFormResponse);
 
   // App-owned Thread metadata; Session fields belong to History.
   // Get metadata for an app-owned Thread.
-  rpc GetThreadMetadata(GetThreadMetadataRequest) returns (ThreadMetadata) {
-    option (google.api.http) = {
-      get: "/v1/threads/{thread_id}"
-    };
-  }
+  rpc GetThreadMetadata(GetThreadMetadataRequest) returns (ThreadMetadata);
 
   // Set a Thread's operator-managed name; an absent or blank name clears it.
-  rpc RenameThread(RenameThreadRequest) returns (ThreadMetadata) {
-    option (google.api.http) = {patch: "/v1/threads/{thread_id}" body: "*"};
-  }
+  rpc RenameThread(RenameThreadRequest) returns (ThreadMetadata);
 
   // Per-operator attention for an exact Dispatcher receipt or History execution failure.
-  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (AcknowledgeCommandNoticeResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements" body: "*"};
-  }
+  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (AcknowledgeCommandNoticeResponse);
   // Returns only acknowledgements of the supplied command/revision pairs (1 to 100).
-  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (BatchGetCommandNoticeAcknowledgementsResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements:batchGet" body: "*"};
-  }
+  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (BatchGetCommandNoticeAcknowledgementsResponse);
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
-  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}/notice-acknowledgements"};
-  }
+  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
-  rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse) {
-    option (google.api.http) = {get: "/v1/draft-threads"};
-  }
-  rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}/drafts"};
-  }
-  rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/drafts" body: "*"};
-  }
+  rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse);
+  rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse);
+  rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse);
 
   // List App-owned titles by metadata creation time, newest first.
   // Session membership and Environment placement come from Dispatcher, not this list.
-  rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse) {
-    option (google.api.http) = {
-      get: "/v1/threads"
-    };
-  }
+  rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse);
 
   // A Thread metadata change invalidates the caller's list; the caller reads it again.
-  rpc WatchThreadMetadata(WatchThreadMetadataRequest) returns (stream WatchThreadMetadataResponse) {
-    option (google.api.http) = {
-      get: "/v1/threads:watch"
-    };
-  }
+  rpc WatchThreadMetadata(WatchThreadMetadataRequest) returns (stream WatchThreadMetadataResponse);
 
   // User-facing composition for the integration app's human frontend, not an API for
   // in-cluster services. Backend callers use SessionDispatcher directly with a complete
   // SessionSpec. The app resolves Sandbox presets, applies spec and setup-script overrides,
   // expands the Session ID in cwd, and creates app-owned Thread metadata before calling
   // Dispatcher, which owns durable admission, delivery, and opening status.
-  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
-    option (google.api.http) = {
-      post: "/environment-uids/{sandbox_uid}/sessions"
-      body: "*"
-      response_body: "session"
-    };
-  }
-
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
 }
 
 message ListModelsRequest {

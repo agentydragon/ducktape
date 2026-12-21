@@ -79,7 +79,7 @@ for each Session creation.
 - Existing Threads do not change.
 - Mutable egress/runtime settings update only through existing supported runtime operations.
 - A Sandbox naming a SandboxPreset that is no longer configured makes
-  `POST /environment-uids/{sandbox_uid}/sessions` answer 409 (`FailedPrecondition`); the Sandbox is neither
+  `AppService.CreateSession` return `failed_precondition`; the Sandbox is neither
   deleted nor mutated. The browser selects creation presets from the app's configured catalog;
   EnvironmentService stores the submitted preset label, which is resolved at Session creation.
 - A changed bootstrap script is refused on a live Sandbox (below).

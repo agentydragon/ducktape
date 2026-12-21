@@ -1,5 +1,5 @@
-/** Serve the same recorded HTTP fixtures to the binary browser client and the older JSON client.
- * Test-only. Derive the fixture paths and body fields from the service's google.api.http annotations. */
+/** Adapt recorded HTTP fixtures to the binary Connect client.
+ * Only test data uses the historical App paths. Upstream services still supply HTTP annotations. */
 import {
   fromBinary,
   fromJson,
@@ -62,6 +62,34 @@ for (const method of [
   methods.delete(method.parent.typeName + "/" + method.name);
 }
 
+// These keys address recorded fixtures, never the App server.
+const appFixtures = new Map<DescMethod, { verb: string; path: string }>([
+  [AppService.method.listModels, { verb: "get", path: "/v1/models" }],
+  [AppService.method.listSandboxPresets, { verb: "get", path: "/v1/presets" }],
+  [AppService.method.getSystemStatus, { verb: "get", path: "/v1/system/status" }],
+  [AppService.method.getJournalStats, { verb: "get", path: "/v1/system/journal-stats" }],
+  [AppService.method.getFrontendConfig, { verb: "get", path: "/v1/frontend-config" }],
+  [AppService.method.getSandboxForm, { verb: "get", path: "/v1/sandbox-form" }],
+  [AppService.method.getThreadMetadata, { verb: "get", path: "/v1/threads/{thread_id}" }],
+  [AppService.method.renameThread, { verb: "patch", path: "/v1/threads/{thread_id}" }],
+  [
+    AppService.method.acknowledgeCommandNotice,
+    { verb: "post", path: "/v1/threads/{thread_id}/notice-acknowledgements" },
+  ],
+  [
+    AppService.method.batchGetCommandNoticeAcknowledgements,
+    { verb: "post", path: "/v1/threads/{thread_id}/notice-acknowledgements:batchGet" },
+  ],
+  [
+    AppService.method.listCommandNoticeAcknowledgements,
+    { verb: "get", path: "/v1/threads/{thread_id}/notice-acknowledgements" },
+  ],
+  [AppService.method.listDraftThreads, { verb: "get", path: "/v1/draft-threads" }],
+  [AppService.method.listThreadDrafts, { verb: "get", path: "/v1/threads/{thread_id}/drafts" }],
+  [AppService.method.writeThreadDraft, { verb: "post", path: "/v1/threads/{thread_id}/drafts" }],
+  [AppService.method.createSession, { verb: "post", path: "/environment-uids/{sandbox_uid}/sessions" }],
+]);
+
 function queryFields(query: URLSearchParams, value: JsonValue, name: string): void {
   if (Array.isArray(value)) {
     for (const item of value) queryFields(query, item, name);
@@ -87,9 +115,11 @@ function fixtureRequest(
         b.pattern.value.includes("identity-uids") &&
         (json.uid || json.identityUid)
     ) ?? binding;
-  const verb = rule.pattern.case;
-  if (!verb || typeof rule.pattern.value !== "string") throw new Error("Missing HTTP binding for " + method.name);
-  const path = rule.pattern.value.replace(/\{(\w+)\}/g, (_, field: string) => {
+  const fixture = appFixtures.get(method);
+  const verb = fixture?.verb ?? rule.pattern.case;
+  const template = fixture?.path ?? rule.pattern.value;
+  if (!verb || typeof template !== "string") throw new Error("Missing fixture for " + method.name);
+  const path = template.replace(/\{(\w+)\}/g, (_, field: string) => {
     const key = useProtoFieldName ? field : method.input.fields.find((f) => f.name === field)!.jsonName;
     const id = String(json[key] ?? "");
     delete json[key];
@@ -108,7 +138,7 @@ function fixtureRequest(
     signal,
     headers: { Accept: method.methodKind === "server_streaming" ? "application/x-ndjson" : "application/json" },
   };
-  if (rule.body === "*") {
+  if (fixture ? verb !== "get" : rule.body === "*") {
     init.body = JSON.stringify(json);
     init.headers = { "Content-Type": "application/json" };
     return [prefix + path, init];
@@ -232,7 +262,7 @@ export function connectFetch(fetcher: typeof fetch): typeof fetch {
     if (streaming) return watchResponse(method, response.body!);
     const text = await response.text();
     const value: JsonValue = text ? JSON.parse(text) : {};
-    const key = getOption(method, http).responseBody;
+    const key = method === AppService.method.createSession ? "session" : getOption(method, http).responseBody;
     const message = fromJson(method.output, key ? { [key]: value } : value, { ignoreUnknownFields: true });
     const headers = new Headers(response.headers);
     headers.set("content-type", "application/proto");

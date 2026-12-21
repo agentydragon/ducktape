@@ -14,7 +14,6 @@ import (
 
 // SystemStatusHandler serves app dependency health through its generated AppService route.
 type SystemStatusHandler struct {
-	apppb.UnimplementedAppServiceServer
 	systemStatus *status.Checker
 	stats        *journalcache.Cache
 }

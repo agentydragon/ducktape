@@ -298,12 +298,12 @@ sequenceDiagram
     participant HS as History Service
     participant E as Electric
     participant H as Codex harness
-    F->>A: POST /upstream/dispatcher/v1/sessions/T:changeModel<br/>commandId:M, model:new-model
+    F->>A: Connect ChangeModel for T<br/>commandId:M, model:new-model
     A->>SD: Generated ChangeModel {command_id:M, session_id:T, model:new-model}
     SD->>SD: Persist Dispatch M
     SD-->>A: Dispatch M queued
     A-->>F: HTTP 200, Dispatch M
-    F->>A: GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=T&filter.commandIds=M
+    F->>A: Connect WatchDispatches for T and M
     A->>SD: Forward WatchDispatches for T and M
     SD->>G: ChangeModel for T
     G->>R: Forward to the bound Runtime
@@ -319,7 +319,7 @@ sequenceDiagram
     E-->>A: Projected admission for M
     A-->>F: Electric shape update for M
     Note over F,H: Picker still shows applied old model. M is pending
-    F->>A: POST /upstream/dispatcher/v1/sessions/T:submitInput<br/>commandId:I, text:Continue the task
+    F->>A: Connect SubmitInput for T<br/>commandId:I, text:Continue the task
     A->>SD: Generated SubmitInput {command_id:I, session_id:T, text:Continue the task}
     SD->>SD: Persist Dispatch I
     SD->>G: SubmitInput for T
@@ -357,7 +357,7 @@ delivery and ordering; the app does not maintain a second command queue.
 ## Session creation and command ownership
 
 Sandbox creation and Session creation are separate operations. The app proxies authenticated management
-requests to EnvironmentService in Environments; `POST /environment-uids/{sandbox_uid}/sessions` sends a client-minted Session ID, the
+requests to EnvironmentService in Environments; `AppService.CreateSession` sends a client-minted Session ID, the
 expected Sandbox UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
 the current Sandbox and commits a minimal Session resource with placement and materialization status;
 it delivers creation to the placement owner when the Sandbox is ready. A returned logical Session does
@@ -385,10 +385,10 @@ sequenceDiagram
     HS-->>R: Acknowledgement {cursor:80}
     R->>HS: E81..E90
     HS->>DB: INSERT E81..E90 and checkpoint=90, COMMIT
-    C->>A: GET /upstream/history/v1/sessions/T/events<br/>after_cursor=75, limit=100
+    C->>A: Connect ReadSessionEvents for T<br/>after_cursor=75, limit=100
     A->>HS: ReadSessionEvents after cursor 75
     HS-->>A: E76..E90, watermark and correction ranges
-    A-->>C: Typed History page in ProtoJSON
+    A-->>C: Typed History page over Connect
     Note over A,C: Advance only through a covered prefix; later reads resume there
 ```
 
@@ -405,12 +405,12 @@ sequenceDiagram
     participant A as App
     participant SD as Session Dispatcher
     F->>F: Persist typed operation C and id for retry
-    F->>A: POST /upstream/dispatcher/v1/sessions/T:submitInput<br/>commandId:C and text
+    F->>A: Connect SubmitInput for T<br/>commandId:C and text
     A->>SD: SubmitInput C
     A--xF: Connection lost with submission outcome unknown
     Note over F: Reload with a saved Session-addressed command and no receipt
-    F->>A: GET /upstream/dispatcher/v1/dispatches/C
-    A->>SD: GetDispatch C through the HTTP facade
+    F->>A: Connect GetDispatch C
+    A->>SD: GetDispatch C over gRPC
     alt Dispatcher returns the matching original
         SD-->>A: Dispatch C
         A-->>F: Confirm receipt and follow History for effects

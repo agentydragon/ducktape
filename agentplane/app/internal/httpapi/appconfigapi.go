@@ -30,7 +30,6 @@ type PolicySetNameReader interface {
 
 // AppConfigHandler serves browser-safe configuration through generated AppService routes.
 type AppConfigHandler struct {
-	apppb.UnimplementedAppServiceServer
 	config         settings.Config
 	policySetNames PolicySetNameReader
 }
