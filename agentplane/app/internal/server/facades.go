@@ -176,15 +176,36 @@ func registerService(handlers streamhttp.Upstream, conn *grpc.ClientConn, servic
 	return nil
 }
 
-// HandlerUpstream strips browser credentials and sets only the exchanged operator bearer.
-func backendContext(ctx context.Context, headers http.Header) context.Context {
+// HandlerUpstream strips browser credentials and sets the exchanged operator bearer. Registration may also carry a
+// printable-ASCII User-Agent for the subscription's display label.
+func backendContext(ctx context.Context, headers http.Header, forwardUserAgent bool) context.Context {
+	var pairs []string
 	if auth := headers.Get("Authorization"); auth != "" {
-		return metadata.AppendToOutgoingContext(ctx, "authorization", auth)
+		pairs = append(pairs, "authorization", auth)
 	}
-	return ctx
+	if forwardUserAgent {
+		if userAgent := headers.Get("User-Agent"); userAgent != "" && validGRPCMetadataValue(userAgent) {
+			pairs = append(pairs, "grpcgateway-user-agent", userAgent)
+		}
+	}
+	if len(pairs) == 0 {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, pairs...)
+}
+
+// gRPC string metadata values are ASCII. An invalid optional User-Agent must not fail registration.
+func validGRPCMetadataValue(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x20 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 func connectProxy(conn grpc.ClientConnInterface, procedure string, method protoreflect.MethodDescriptor) http.Handler {
+	forwardUserAgent := procedure == web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName
 	options := []connect.HandlerOption{
 		connect.WithSchema(method),
 		connect.WithRequireConnectProtocolHeader(),
@@ -196,14 +217,14 @@ func connectProxy(conn grpc.ClientConnInterface, procedure string, method protor
 	if !method.IsStreamingServer() {
 		return connect.NewUnaryHandler(procedure, func(ctx context.Context, req *connect.Request[dynamicpb.Message]) (*connect.Response[dynamicpb.Message], error) {
 			out := dynamicpb.NewMessage(method.Output())
-			if err := conn.Invoke(backendContext(ctx, req.Header()), procedure, req.Msg, out); err != nil {
+			if err := conn.Invoke(backendContext(ctx, req.Header(), forwardUserAgent), procedure, req.Msg, out); err != nil {
 				return nil, httpapi.ConnectError(err)
 			}
 			return connect.NewResponse(out), nil
 		}, options...)
 	}
 	return connect.NewServerStreamHandler(procedure, func(ctx context.Context, req *connect.Request[dynamicpb.Message], stream *connect.ServerStream[dynamicpb.Message]) error {
-		ctx, cancel := context.WithCancel(backendContext(ctx, req.Header()))
+		ctx, cancel := context.WithCancel(backendContext(ctx, req.Header(), forwardUserAgent))
 		defer cancel()
 		upstream, err := conn.NewStream(ctx, &grpc.StreamDesc{StreamName: string(method.Name()), ServerStreams: true}, procedure)
 		if err != nil {
