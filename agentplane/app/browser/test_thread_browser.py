@@ -2130,14 +2130,42 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
 ) -> None:
     thread_browser = review_thread_browser
     page, source = thread_browser.page, thread_browser.source
+    uuid_namespace = {"desktop": "83", "phone": "84"}[viewport_name]
+    # Composer draft revisions are command IDs, so pin its writer UUID sequence before mounting.
+    await page.add_init_script(
+        """(() => {
+            const uuidNamespace = __UUID_NAMESPACE__;
+            const sequenceKey = `agentplane-test-thread-browser-uuid-sequence:${uuidNamespace}`;
+            let nextId = Number(sessionStorage.getItem(sequenceKey) ?? "1");
+            const originalNow = Date.now.bind(Date);
+            Date.now = () => {
+                const fixedNow = document.documentElement?.dataset.testNowMs;
+                return fixedNow === undefined ? originalNow() : Number(fixedNow);
+            };
+            Object.defineProperty(Crypto.prototype, "randomUUID", {
+                configurable: true,
+                writable: true,
+                value: () => {
+                    const id =
+                        `${uuidNamespace}${String(nextId).padStart(6, "0")}-0000-4000-8000-` +
+                        String(nextId).padStart(12, "0");
+                    nextId += 1;
+                    sessionStorage.setItem(sequenceKey, String(nextId));
+                    return id;
+                },
+            });
+        })();""".replace("__UUID_NAMESPACE__", json.dumps(uuid_namespace))
+    )
+    await page.reload()
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    command_id = f"{uuid_namespace}000001-0000-8000-8000-000000000000"
     composer = message_composer(page)
     await composer.fill("Test input from the real browser")
     await composer.press("Enter")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
-    assert command.command_id
+    assert command.command_id == command_id
     assert command.HasField("submit_input")
     assert command.submit_input.text == "Test input from the real browser"
     await expect_pending_message_bubble(page, command.submit_input.text)
@@ -2157,6 +2185,24 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     assert response.headers["content-type"] == "application/proto"
     history = page.get_by_role("dialog", name="Delivery history")
     await expect(history.get_by_text(command.command_id, exact=True)).to_be_visible()
+
+    receipt_time = history.locator(f'[data-receipt-id="{command.command_id}"] time')
+    updated_at = await receipt_time.get_attribute("datetime")
+    assert updated_at is not None
+    # Keep the live receipt timestamp and stabilize only the viewer clock used for its relative label.
+    await page.evaluate(
+        "updatedAt => { document.documentElement.dataset.testNowMs = String(Date.parse(updatedAt) + 12_000); }",
+        updated_at,
+    )
+    await page.keyboard.press("Escape")
+    await expect(history).to_have_count(0)
+    await page.get_by_role("button", name="More", exact=True).click()
+    async with page.expect_response(procedure) as listing:
+        await page.get_by_role("menuitem", name="Delivery history", exact=True).click()
+    response = await listing.value
+    assert response.ok
+    await expect(receipt_time).to_have_text("12 s ago")
+
     async with page.expect_response(DISPATCHER + "GetDispatch") as read:
         await history.get_by_role("button", name="Show original command").click()
     assert (await read.value).ok
