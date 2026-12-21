@@ -42,27 +42,11 @@ Identity records pending consent, which `Activate` rechecks at exchange. Neither
 
 ## Identity storage rollout
 
-[Migration 7](migrations/mcp_edge/00007_typed_identity_references.sql) copies each stored name and UID
-into a nullable text and UUID pair. A check requires both fields together. The migration fails if a
-document cannot round-trip exactly or if any legacy ServiceAccount consent remains. Preserve that
-history before retrying. Never resolve a historical account or Identity name to its current occupant.
-
-During a rolling upgrade, the previous binary can still write JSONB. Triggers synchronize the old
-and new fields in either direction, and constraints reject disagreement. Roll back by restoring the
-previous binary with the upgraded database.
-
-Migration 8 (`migrations/mcp_edge/00008_retire_identity_jsonb.sql`) is gated on the rollback window:
-before applying it, every supported rollback binary must use the typed name and UID pairs. The v7
-binary does so; integration coverage starts its migration set and exercises Connection reads and
-updates on the v8 schema. Do not roll back below v7 after migration 8 applies.
-
-Migration 8 locks the three tables and refuses to proceed if any of the four retired caller columns
-contains consent, if any of the three JSONB Identity documents differs from its typed pair, or if a
-document equality constraint or typed pair completeness constraint is absent or unvalidated. It then
-drops all seven JSONB columns, the three document equality checks, the legacy caller checks,
-synchronization triggers and functions, and `mcp_identity_document`. It retains
-`bound_identity_complete`, `original_identity_complete` and `caller_identity_complete`, which keep
-each typed name and UID present or absent together.
+[Baseline 8](migrations/mcp_edge/00008_baseline.sql) creates the schema on an empty database.
+Goose skips it on databases already at v8. For older installations, first finish the identity
+migration with the [pre-squash chain](https://github.com/agentydragon/ducktape/tree/c687ba7c/agentplane/mcp_edge/migrations/mcp_edge).
+Before retiring JSONB, every supported rollback binary must use typed name and UID pairs.
+Never infer an identity UID from the current occupant of a historical name.
 
 ## Agent guides
 

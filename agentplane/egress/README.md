@@ -475,8 +475,8 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
-upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
+[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history. Goose skips it
+on v5. Finish older installations with the [previous migration](https://github.com/agentydragon/ducktape/blob/c687ba7c/agentplane/egress/internal/history/migrations/history/00005_baseline.sql) first. Older decisions and writes from
 older replicas can lack `subject_identity_uid`; [`identity_uid`](SPEC.md#decisions) excludes those
 rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
 
