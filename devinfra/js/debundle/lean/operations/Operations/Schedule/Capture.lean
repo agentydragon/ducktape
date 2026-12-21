@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Host.HostPromise
+public import EsmSplit.CoreJS.Host.HostWriteFilter
 public import Operations.Machine.Schedule
 import EsmSplit.CoreJS.Fragment
 
@@ -10,25 +10,12 @@ namespace EsmSplit.Approaches.Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- Follow copies by linked cell across module boundaries. Keep may-alias
-facts through opaque calls and assignments. A computed key can select the
-same writable property even when the literal matcher cannot resolve it. -/
-private def captures (method : StableIntrinsic) (units : List LinkedUnit) : Std.HashSet Nat := Id.run do
-  let mut aliases : Std.HashSet Addr := {}
+private def captures (method : StableIntrinsic) (events : Array HostEvent) : Std.HashSet Nat := Id.run do
   let mut ids : Std.HashSet Nat := {}
-  for u in units do
-    let .decl _ name rhs := u.stmt | continue
-    let receiver (e : Expr) := match e with
-      | .prim (.globalRef bindingName) [] => bindingName == method.binding.name
-      | .var localName => (u.env.vars.lookup localName).any aliases.contains
-      | _ => false
-    if receiver rhs then
-      if let some cell := u.env.vars.lookup name then aliases := aliases.insert cell
-    if let .get base key := rhs then
-      if receiver base then
-        if let .str literal := key then
-          unless literal == (method.property.key : JSString) do continue
-        ids := ids.insert u.id
+  for event in events do
+    let some read := event.capture | continue
+    if read.receivers.contains method.binding.name && read.key.all (· == method.property.key) then
+      ids := ids.insert event.unit.id
   return ids
 
 /-- An inert unit, literal initializer or closure creation cannot replace a
@@ -56,11 +43,12 @@ private def entryOutput : Stmt → Bool
 /-- Record the preceding capture for each potentially effectful unit, including
 captures themselves. An exchange inside one interval is left to the normal
 checker. Crossing a capture in either direction changes at least one pair. -/
-private def captureIntervals (ids : Std.HashSet Nat) (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
+private def captureIntervals (ids : Std.HashSet Nat) (events : Array HostEvent) : List (Nat × Option Nat) := Id.run do
   let mut previous := none
   let mut atEntry := true
   let mut result := []
-  for u in units do
+  for event in events do
+    let u := event.unit
     unless transparentToCapture u.stmt do
       if !ids.contains u.id then
         let output := atEntry && entryOutput u.stmt
@@ -70,7 +58,7 @@ private def captureIntervals (ids : Std.HashSet Nat) (units : List LinkedUnit) :
       if ids.contains u.id then previous := some u.id
   return result
 
-private def crossed? (method : StableIntrinsic) (source candidate : List LinkedUnit) : Option Nat := Id.run do
+private def crossed? (method : StableIntrinsic) (source candidate : Array HostEvent) : Option Nat := Id.run do
   let ids := (captures method source).union (captures method candidate)
   if ids.isEmpty then return none
   let intervals := Std.HashMap.ofList (captureIntervals ids source)
@@ -93,9 +81,11 @@ def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit
     List CaptureConflict := Id.run do
   if source.map LinkedUnit.id == candidate.map LinkedUnit.id then return []
   let methods := (HostPromise.intrinsics (HostPromise.methodPromises ++ ps)).eraseDups
+  let before := hostEvents source
+  let after := hostEvents candidate
   return methods.filterMap fun method => do
     guard (!method.constant)
-    return ⟨method, ← crossed? method source candidate⟩
+    return ⟨method, ← crossed? method before after⟩
 
 end EsmSplit.Approaches.Operations.Schedule
 

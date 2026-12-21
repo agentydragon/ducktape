@@ -94,6 +94,9 @@ def class? (ps : List HostPromise) (s : State World.probe) :
     else none
   | _ => none
 
+private def writesBefore (work : Prepared p q) (ps : List HostPromise) (row : LinkedUnit) :=
+  writtenBefore ps work.rows.before.full row.id ++ writtenBefore ps work.rows.after.full row.id
+
 def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first then
@@ -101,7 +104,7 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
       return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
         (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
   -- Only laws that rely on the host need the write-filtered premises.
-  let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
+  let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps first) ps
   let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
     MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
     MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
@@ -292,7 +295,7 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => do
       if let some move := acrossCall? ps call s row then return move
-      let ⟨kept,admit⟩ := HostPromise.withoutReads (writtenReads ps work.rows.before.full) ps
+      let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
       let h ← methodWrite? kept s call row
       return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
         fun w hw d n enough => h.step w (admit w hw) d n enough,

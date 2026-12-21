@@ -509,6 +509,10 @@ For checkpoint extension recheck `joint_decision_axioms_test` and
 redirected captures. Recheck resets in both orders with
 `operations_graph_var_undefined_call_test`.
 
+For host events recheck `property_read_test` with two descriptors on Object,
+and reads on both sides of a store through an alias. Recheck the installed
+property law, writable intrinsic tests and admitted capture cut audits.
+
 Recheck entry output with `math_member_test` and `reached_fields_test`;
 `property_read_test` distinguishes an initial log from a replaced logger.
 Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
