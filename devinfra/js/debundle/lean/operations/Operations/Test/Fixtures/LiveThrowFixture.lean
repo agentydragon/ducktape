@@ -44,9 +44,8 @@ public def stage (source out work : System.FilePath) (client : Disk → Except S
       let expected := [(entry, [3,4], [counter]), (counter, [0,1,2], [])]
       unless decide (shape.Perm expected) && final.startupDisplay.isEmpty do
         return .error s!"unexpected layout: {repr shape}"
-      certifyOutput (← IO.ofExcept (ScalarTree.outputParts input final)) out work fun tree => pure do
-        let ⟨physical⟩ ← GraphRealization.check input initial final tree
-        let ⟨q, installed, target⟩ ← (physical.strict start applied).output
+      stageFull input initial final out work fun tree actual same physical => do
+        let ⟨q, installed, target⟩ ← (physical.strict start applied).outputFrom actual same
         let original ← final.originalLink
         let pair : CheckedProbePair final.installed final.layout.installed := ⟨original.link, ← final.layout.link⟩
         have ps := (GraphState.applyAll_context applied).2.2.trans (GraphState.init_promises start)

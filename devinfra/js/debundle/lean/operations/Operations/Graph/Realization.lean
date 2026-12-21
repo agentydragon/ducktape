@@ -213,13 +213,21 @@ structure Realized (input : GraphInput) (initial final : GraphState) (accepted :
 /-- Run the decoder and reinstallation used by the realization proof.
 Replay the resulting program, with its equality to the checked layout
 available for transporting observations back to that layout. -/
+def Realized.outputFrom {input initial final ops tree}
+    (proof : Realized input initial final ops tree) (actual : Except String Program)
+    (same : actual = decode input final tree) :
+    Except String { candidate // reinstall (decode input final tree) final.templates = .ok candidate ∧
+      candidate = final.layout.installed } :=
+  match read : reinstall actual final.templates with
+  | .error why => .error why
+  | .ok candidate => .ok ⟨candidate, by rwa [same] at read,
+      Except.ok.inj (by rw [same] at read; exact read.symm.trans proof.installed)⟩
+
 def Realized.output {input initial final ops tree}
     (proof : Realized input initial final ops tree) :
     Except String { candidate // reinstall (decode input final tree) final.templates = .ok candidate ∧
       candidate = final.layout.installed } :=
-  match read : reinstall (decode input final tree) final.templates with
-  | .error why => .error why
-  | .ok candidate => .ok ⟨candidate, rfl, Except.ok.inj (read.symm.trans proof.installed)⟩
+  proof.outputFrom (decode input final tree) rfl
 
 theorem Checked.strict {ps entry input initial final ops existing tree}
     (physical : Checked input initial final tree)

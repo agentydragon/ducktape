@@ -32,16 +32,6 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     if chain.length ≤ limit then pure ()
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
-@[expose] def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
-    (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
-
-@[expose] def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
-    (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
-
 def OutputLayout.publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
@@ -57,18 +47,17 @@ def OutputLayout.publish (layout : OutputLayout) (out work : System.FilePath)
   let parts := layout.parts
   let nodes := layout.nodes
   IO.ofExcept (checkImportDepth program maxImportDepth)
-  let result ← certifyOutput parts out work
-    (collectConstructorOffsets := frameMap.isSome)
-    fun readback => do
-      let files := layout.restoredFiles readback
-      let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
-        let raw := layout.physical absentKeys emptyMap files
-        let ⟨actual, read⟩ ← GraphRealization.verifyDecode readback raw layout.standIns program layout.literalWriter
-        let ⟨evidence⟩ ← checkReadback readback actual read
-        return ⟨readback, read.writes, (congrArg (post readback) read.finished).mp evidence⟩
-      if verified.isOk then
-        if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
-      pure verified
+  let check (tree : Readback) (actual : Except String CoreJS.Program)
+      (read : GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
+        layout.standIns program layout.literalWriter actual) :
+      Except String (PLift (∃ t, LiteralWriterRoute.Accounted t.writtenImports
+        (layout.physical absentKeys emptyMap (layout.restoredFiles t)) program layout.literalWriter ∧
+        post t (layout.decode absentKeys emptyMap (layout.restoredFiles t)))) := do
+    let ⟨evidence⟩ ← checkReadback tree actual read
+    return ⟨tree, read.writes, (congrArg (post tree) read.finished).mp evidence⟩
+  let result ← layout.stage out work absentKeys emptyMap check frameMap.isSome fun tree files => do
+    if let some sink := frameMap then
+      sink.set (some (← FrameMap.build parts nodes layout.pinned program tree files))
   IO.ofExcept result
 
 end EsmSplit.Approaches.Operations

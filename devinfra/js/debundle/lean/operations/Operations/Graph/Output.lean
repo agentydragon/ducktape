@@ -29,6 +29,34 @@ structure OutputLayout where
 abbrev OutputLayout.For (state : GraphState) :=
   { layout : OutputLayout // layout.program = state.checked.program }
 
+def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+    (files : ESTree.Files) : Except String CoreJS.Program :=
+  CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+
+def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+    (files : ESTree.Files) : Except String CoreJS.Program :=
+  CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+
+/-- Verify the staged tree once, including the raw writer reports. Run
+the caller's checks on that same decode before publishing any files. -/
+def OutputLayout.stage {α : Type} (layout : OutputLayout) (out work : System.FilePath)
+    (absentKeys : List String) (emptyMap : Bool)
+    (check : (tree : Readback) → (actual : Except String CoreJS.Program) →
+      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
+        layout.standIns layout.program layout.literalWriter actual → Except String α)
+    (collectOffsets := false) (onSuccess : Readback → ESTree.Files → IO Unit := fun _ _ => pure ()) :
+    IO (Except String α) :=
+  certifyOutput layout.parts out work (collectConstructorOffsets := collectOffsets) fun tree => do
+    let files := layout.restoredFiles tree
+    let verified := do
+      let ⟨actual, read⟩ ← GraphRealization.verifyDecode tree (layout.physical absentKeys emptyMap files)
+        layout.standIns layout.program layout.literalWriter
+      check tree actual read
+    if verified.isOk then onSuccess tree files
+    pure verified
+
 /-- Prepare all source parts of the checked graph before staging any files. -/
 def graphOutputParts (state : GraphState)
     (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
@@ -83,6 +111,23 @@ def graphOutput (input : GraphInput) (state : GraphState) (parts : List OutputPa
      literalWriter := literalSplit? state.parts
      standIns := if input.standIns = [] then [] else
        state.checked.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
+
+/-- Full physical consumers use exactly the verified program for both
+site checks and reinstallation. A stand-in cannot supply these claims. -/
+def stageFull {α : Type} (input : GraphInput) (initial final : GraphState)
+    (out work : System.FilePath) (verify : (tree : Readback) → (actual : Except String CoreJS.Program) →
+      actual = GraphRealization.decode input final tree →
+      GraphRealization.Checked input initial final tree → Except String α) : IO (Except String α) := do
+  let parts ← IO.ofExcept (graphOutputParts final)
+  let layout := (graphOutput input final parts).val
+  layout.stage out work input.absentKeys input.emptyMap fun tree actual read => do
+    let .isTrue full := (inferInstance : Decidable (input.standIns = []))
+      | throw "physical placement requires fully decoded modules"
+    let decoded : GraphRealization.FullDecode input final tree actual := by
+      simpa only [layout, graphOutput, OutputLayout.physical, GraphRealization.FullDecode,
+        GraphRealization.physical, full, ↓reduceIte] using read
+    let ⟨physical⟩ ← GraphRealization.checkSites input initial final tree full decoded
+    verify tree actual decoded.finished physical
 
 end EsmSplit.Approaches.Operations
 
