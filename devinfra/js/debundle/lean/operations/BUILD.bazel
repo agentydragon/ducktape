@@ -2487,6 +2487,7 @@ lean_library(
         ":operations_machine_capture",
         ":operations_machine_compose",
         ":operations_property_read",
+        ":operations_schedule_prepare",
         ":operations_static_segment",
     ],
 )
