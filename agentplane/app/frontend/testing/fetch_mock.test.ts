@@ -27,7 +27,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
 
 it("lets an explicitly unanswered command stay open without settling a sibling on abort", async () => {
   const started = deferred<void>();
-  const route = rpcRoute("app", AppService.method.listThreadMetadata, () => {
+  const route = rpcRoute(AppService.method.listThreadMetadata, () => {
     started.resolve();
     return UNANSWERED;
   });

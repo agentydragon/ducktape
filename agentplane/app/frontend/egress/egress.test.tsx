@@ -17,7 +17,7 @@ afterEach(() => {
 
 it("reads exact Identity snapshots, clears on disconnect, and cancels for a same-name successor", async () => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch("egress", EgressAdmin.method.watchDecisions);
+  const { served } = stubRpcWatchFetch(EgressAdmin.method.watchDecisions);
   const container = document.createElement("div");
   const root = createRoot(container);
   const render = (uid: string) =>

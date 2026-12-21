@@ -29,9 +29,9 @@ afterEach(() => {
 
 function follow(watch: "watchSessions" | "watchHistoricalThreads" = "watchSessions"): void {
   if (watch === "watchSessions") {
-    stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchSessions, (stream) => sessionsWatches.push(stream));
+    stubRpcWatchFetch(SessionDispatcher.method.watchSessions, (stream) => sessionsWatches.push(stream));
   } else {
-    stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (stream) =>
+    stubRpcWatchFetch(SessionDispatcher.method.watchHistoricalThreads, (stream) =>
       historicalThreadsWatches.push(stream)
     );
   }

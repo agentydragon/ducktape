@@ -39,7 +39,7 @@ function Inventory() {
 }
 
 it("publishes a complete snapshot then applies upserts and removals by UID", async () => {
-  const { route, served } = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments);
+  const { route, served } = rpcWatchRoute(EnvironmentService.method.watchEnvironments);
   vi.stubGlobal("fetch", rpcFetch([route]));
   const { container } = await mount(
     <SandboxesLiveProvider>
@@ -75,7 +75,7 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
 
 it("retains the previous inventory until a reconnect snapshot is complete", async () => {
   vi.useFakeTimers();
-  const { route, served: watches } = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments);
+  const { route, served: watches } = rpcWatchRoute(EnvironmentService.method.watchEnvironments);
   vi.stubGlobal("fetch", rpcFetch([route]));
   const { container } = await mount(
     <SandboxesLiveProvider>
@@ -119,14 +119,14 @@ function Detail({ target }: { target: EnvironmentRef | undefined }) {
 }
 
 it("does not connect or repeatedly report a disabled environment watch", async () => {
-  const { served } = stubRpcWatchFetch("environments", EnvironmentService.method.watchEnvironment);
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchEnvironment);
   const { container } = await mount(<Detail target={undefined} />);
   expect(container.textContent).toBe("waiting");
   expect(served).toHaveLength(0);
 });
 
 it("watches exact target identity and clears the old descriptor before observing a replacement", async () => {
-  const { served } = stubRpcWatchFetch("environments", EnvironmentService.method.watchEnvironment);
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchEnvironment);
   const target = { name: "test-box", uid: "old" };
   const { container, root } = await mount(<Detail target={target} />);
   expect(served[0]?.request.environmentUid).toBe("old");
@@ -146,7 +146,7 @@ it("watches exact target identity and clears the old descriptor before observing
 });
 
 it("rejects a generated detail frame for a different target", async () => {
-  const { served } = stubRpcWatchFetch("environments", EnvironmentService.method.watchEnvironment);
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchEnvironment);
   const target = { name: "test-box", uid: "expected" };
   const { container } = await mount(<Detail target={target} />);
   await act(async () => {

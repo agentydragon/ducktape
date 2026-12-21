@@ -16,7 +16,7 @@ function answer(error?: ConnectError) {
     if (error) throw error;
     return create(method.output);
   });
-  vi.stubGlobal("fetch", rpcFetch([rpcRoute("policy", method, handler)]));
+  vi.stubGlobal("fetch", rpcFetch([rpcRoute(method, handler)]));
   return handler;
 }
 

@@ -17,13 +17,11 @@ export interface ServedRpcWatch<M extends DescMethodServerStreaming> {
 
 /** Build one typed Connect watch route and expose the requests and frames it serves. */
 export function rpcWatchRoute<M extends DescMethodServerStreaming>(
-  backend: string,
   method: M,
   open?: (watch: ServedRpcWatch<M>) => void
 ): { route: RpcRoute; served: ServedRpcWatch<M>[] } {
   const served: ServedRpcWatch<M>[] = [];
   const route = rpcRoute<DescMethodServerStreaming & { input: M["input"]; output: M["output"] }>(
-    backend,
     method,
     (request, signal) => {
       let controller: ReadableStreamDefaultController<MessageInitShape<M["output"]>> | undefined;
@@ -83,11 +81,10 @@ export function rpcWatchRoute<M extends DescMethodServerStreaming>(
 
 /** Stub `fetch` with a single generated Connect watch route. */
 export function stubRpcWatchFetch<M extends DescMethodServerStreaming>(
-  backend: string,
   method: M,
   open?: (watch: ServedRpcWatch<M>) => void
 ): { fetch: typeof fetch; served: ServedRpcWatch<M>[] } {
-  const { route, served } = rpcWatchRoute(backend, method, open);
+  const { route, served } = rpcWatchRoute(method, open);
   const handler = rpcFetch([route]);
   vi.stubGlobal("fetch", handler);
   return { fetch: handler, served };

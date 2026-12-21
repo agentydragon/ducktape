@@ -30,8 +30,8 @@ afterEach(() => {
 
 it("drops stale policy on stream loss and publishes only a completed replacement snapshot", async () => {
   vi.useFakeTimers();
-  const bindings = rpcWatchRoute("policy", PolicyService.method.watchPolicyBindings);
-  const sets = rpcWatchRoute("policy", PolicyService.method.watchPolicySets);
+  const bindings = rpcWatchRoute(PolicyService.method.watchPolicyBindings);
+  const sets = rpcWatchRoute(PolicyService.method.watchPolicySets);
   vi.stubGlobal("fetch", rpcFetch([bindings.route, sets.route]));
   const container = document.createElement("div");
   document.body.append(container);

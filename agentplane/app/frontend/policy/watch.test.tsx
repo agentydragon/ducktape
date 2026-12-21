@@ -42,9 +42,9 @@ function Identities() {
 }
 async function mount(node: JSX.Element) {
   vi.useFakeTimers();
-  const bindings = rpcWatchRoute("policy", PolicyService.method.watchPolicyBindings);
-  const sets = rpcWatchRoute("policy", PolicyService.method.watchPolicySets);
-  const identities = rpcWatchRoute("policy", PolicyService.method.watchIdentities);
+  const bindings = rpcWatchRoute(PolicyService.method.watchPolicyBindings);
+  const sets = rpcWatchRoute(PolicyService.method.watchPolicySets);
+  const identities = rpcWatchRoute(PolicyService.method.watchIdentities);
   vi.stubGlobal("fetch", rpcFetch([bindings.route, sets.route, identities.route]));
   container = document.createElement("div");
   document.body.append(container);

@@ -41,9 +41,28 @@ type Reply<M extends DescMethod> =
   | typeof UNANSWERED
   | undefined;
 
+const RPC_BACKENDS: Readonly<Record<string, string>> = {
+  "agentplane.action_service.ActionService": "actions",
+  "agentplane.action_service.OperatorActionService": "actions",
+  "agentplane.action_service.WebPushService": "actions",
+  "agentplane.app.AppService": "app",
+  "agentplane.egress.EgressAdmin": "egress",
+  "agentplane.environments.v1.EnvironmentService": "environments",
+  "agentplane.history_service.HistoryService": "history",
+  "agentplane.mcp_edge.ConnectionService": "connections",
+  "agentplane.policy.v1.PolicyService": "policy",
+  "agentplane.runner_gateway.dispatcher.SessionDispatcher": "dispatcher",
+  "agentplane.thread_service.api.threads.ThreadService": "threads",
+};
+
+function backendFor(method: DescMethod): string {
+  const backend = RPC_BACKENDS[method.parent.typeName];
+  if (backend === undefined) throw new Error(`No test backend for generated service ${method.parent.typeName}`);
+  return backend;
+}
+
 /** The method determines both the request and the reply, including each watch frame. */
 export function rpcRoute<M extends DescMethod>(
-  backend: string,
   method: M,
   answer: (request: MessageShape<M["input"]>, signal: AbortSignal) => Reply<M> | Promise<Reply<M>>
 ): RpcRoute {
@@ -83,7 +102,7 @@ export function rpcRoute<M extends DescMethod>(
   } else throw new Error("Unsupported fixture " + method.name);
   const handler = router.handlers[0]!;
   return {
-    path: `/upstream/${backend}/${method.parent.typeName}/${method.name}`,
+    path: `/upstream/${backendFor(method)}/${method.parent.typeName}/${method.name}`,
     handle: async (request, onUnanswered) => {
       const response = createFetchHandler((req) => {
         if (onUnanswered) req.contextValues = createContextValues().set(onUnansweredKey, onUnanswered);

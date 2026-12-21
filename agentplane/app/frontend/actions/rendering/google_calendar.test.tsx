@@ -32,7 +32,7 @@ function preview(
 ) {
   const sent: string[] = [];
   installActionRpc([
-    rpcRoute("actions", OperatorActionService.method.getGoogleCalendarEventPreview, ({ requestId }) => {
+    rpcRoute(OperatorActionService.method.getGoogleCalendarEventPreview, ({ requestId }) => {
       sent.push(requestId);
       return answer(requestId);
     }),

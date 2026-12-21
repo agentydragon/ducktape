@@ -22,13 +22,13 @@ export async function mountConnectionService(node: ReactNode): Promise<HTMLDivEl
   return container;
 }
 
-type Register = <M extends DescMethod>(method: M, answer: Parameters<typeof rpcRoute<M>>[2]) => RpcRoute;
+type Register = <M extends DescMethod>(method: M, answer: Parameters<typeof rpcRoute<M>>[1]) => RpcRoute;
 
 /** Record requests as ProtoJSON for the assertions. Handlers receive the generated messages. */
 export function answerConnectionRPCs(routes: (on: Register) => RpcRoute[]): Sent[] {
   const sent: Sent[] = [];
   const on: Register = (method, answer) => {
-    const route: RpcRoute = rpcRoute("connections", method, (request, signal) => {
+    const route: RpcRoute = rpcRoute(method, (request, signal) => {
       sent.push({ path: route.path, body: toJson(method.input, request) });
       return answer(request, signal);
     });
