@@ -1,0 +1,27 @@
+--- a/daemon/dbus/gkd-secret-service.c
++++ b/daemon/dbus/gkd-secret-service.c
+@@ -428,12 +428,21 @@
+ 	/* Now we can create a session with this information */
+ 	session = gkd_secret_session_new (self, caller);
+ 	input_payload = g_variant_get_variant (input);
+-	gkd_secret_session_handle_open (session, algorithm, input_payload,
+-					&output, &result,
+-					&error);
++	if (!gkd_secret_session_handle_open (session, algorithm, input_payload,
++					     &output, &result,
++					     &error) &&
++	    error == NULL) {
++		/* Negotiation can fail without an error, e.g. when the caller's
++		 * client entry is missing (GNOME/gnome-keyring#196, #211).
++		 * Replying with a NULL output would abort the daemon. */
++		error = g_error_new_literal (G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
++					     "Couldn't open a session for this caller");
++	}
+ 	g_variant_unref (input_payload);
+ 
+ 	if (error != NULL) {
++		g_clear_pointer (&output, g_variant_unref);
++		g_free (result);
+ 		g_dbus_method_invocation_take_error (invocation, error);
+ 	} else {
+ 		gkd_secret_service_publish_dispatch (self, caller,
