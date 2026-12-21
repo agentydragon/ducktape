@@ -269,3 +269,45 @@ func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
 		}
 	}
 }
+
+func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
+	f := newFixture(t)
+	name := sandboxName("paged-")
+	owner := storage.Identity{Name: "owner", UID: uuid.NewString()}
+	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
+ (id,last_cursor,environment_name,execution_identity_name,execution_identity_uid)
+ SELECT gen_random_uuid(),0,$1,$2,$3 FROM generate_series(1,$4)`, name, owner.Name, owner.UID, maxSummaries+1); err != nil {
+		t.Fatal(err)
+	}
+	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
+	req := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: name}}
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, ErrSearchNeedsLimit) {
+		t.Fatalf("unpaged search: %v", err)
+	}
+	req.Limit = maxSummaries + 1
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("oversized page: %v", err)
+	}
+	req.Limit = maxSummaries
+	first, err := reader.FindSessions(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Sessions) != maxSummaries || first.NextAfterSessionId != first.Sessions[maxSummaries-1].SessionId {
+		t.Fatal("wrong page boundary")
+	}
+	req.AfterSessionId = first.NextAfterSessionId
+	other := f.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: owner.Name, UID: uuid.NewString()}))
+	if page, err := other.FindSessions(t.Context(), req); err != nil || len(page.Sessions) != 0 || page.NextAfterSessionId != "" {
+		t.Fatalf("other owner: %v, %v", page, err)
+	}
+	req.Limit = 1
+	last, err := reader.FindSessions(t.Context(), req)
+	if err != nil || len(last.Sessions) != 1 || last.Sessions[0].SessionId <= req.AfterSessionId || last.NextAfterSessionId != "" {
+		t.Fatalf("last page: %v, %v", last, err)
+	}
+	req.AfterSessionId = "invalid"
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("invalid cursor: %v", err)
+	}
+}

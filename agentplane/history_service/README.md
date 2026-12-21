@@ -230,7 +230,10 @@ Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
-`FindSessions` by environment name or UID even after the environment is deleted. Older ServiceAccount
+`FindSessions` by environment name or UID even after the environment is deleted. Set `limit` to 1–200
+and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
+Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
+matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 

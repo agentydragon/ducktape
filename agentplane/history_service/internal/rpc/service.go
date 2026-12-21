@@ -195,6 +195,8 @@ func failure(ctx context.Context, err error) error {
 		// A stored row outside the published view contract is a server fault, not a bad request.
 		slog.Error("stored thread entity failed validation", "error", err)
 		return status.Error(codes.Internal, "stored thread entity is invalid")
+	case errors.Is(err, reads.ErrSearchNeedsLimit):
+		return status.Error(codes.ResourceExhausted, "too many sessions; set limit to 1-200 and follow next_after_session_id")
 	case errors.Is(err, storage.ErrInvalidArgument):
 		return status.Error(codes.InvalidArgument, "invalid session history request")
 	case errors.Is(err, storage.ErrOutOfRange):

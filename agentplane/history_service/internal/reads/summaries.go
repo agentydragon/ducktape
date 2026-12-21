@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -59,7 +60,10 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 	return &historypb.BatchGetSessionSummariesResponse{Summaries: summaries}, err
 }
 
-// FindSessions is every Session written by an environment with the exact name or UID, or whose name contains the text.
+// ErrSearchNeedsLimit prevents pre-pagination clients from accepting a truncated result.
+var ErrSearchNeedsLimit = errors.New("too many sessions for an unpaged search")
+
+// FindSessions reads a bounded page ordered by Session ID.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
 	var match, name string
 	var argument any
@@ -75,15 +79,37 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	if name == "" {
 		return nil, invalid("a non-empty environment name or UID match is required")
 	}
-	predicate, scopeArgs := r.sessionPredicate("h", 2)
-	args := append([]any{argument}, scopeArgs...)
-	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.environment_name, h.environment_uid FROM session_history h WHERE ("+match+") AND "+predicate+" ORDER BY h.id", args...)
+	limit := request.GetLimit()
+	if limit > maxSummaries {
+		return nil, invalid("too many Sessions in one search")
+	}
+	if limit == 0 {
+		limit = maxSummaries
+	}
+	args := []any{argument, limit + 1}
+	if cursor := request.GetAfterSessionId(); cursor != "" {
+		after, err := parseSessionID(cursor)
+		if err != nil {
+			return nil, err
+		}
+		match += " AND h.id > $3"
+		args = append(args, after)
+	}
+	predicate, scopeArgs := r.sessionPredicate("h", len(args)+1)
+	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.environment_name, h.environment_uid FROM session_history h WHERE ("+match+") AND "+predicate+" ORDER BY h.id LIMIT $2", append(args, scopeArgs...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	response := &historypb.FindSessionsResponse{}
 	for rows.Next() {
+		if len(response.Sessions) == int(limit) {
+			if request.GetLimit() == 0 {
+				return nil, ErrSearchNeedsLimit
+			}
+			response.NextAfterSessionId = response.Sessions[limit-1].SessionId
+			break
+		}
 		var sessionID uuid.UUID
 		found := &historypb.SessionEnvironment{}
 		if err := rows.Scan(&sessionID, &found.EnvironmentName, &found.EnvironmentUid); err != nil {
