@@ -1,8 +1,9 @@
 module
 
-public import Operations.LinkedPivotPlacement
+public import Operations.Machine.Compose
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Family
+public import Operations.SuspendedPrefix
 public import Operations.Machine.Prefix
 public import Operations.Ordered.Placement
 
@@ -147,15 +148,15 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
         return ⟨finish runs⟩
     if let some ⟨same⟩ := reachedFrom pair rows ready l r n (Thunk.mk fun _ => plan.materialize) contract then
       return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
-    -- Only a saved placement script nominates this read crossing. Reuse its
-    -- checked suffix, and preserve the public cells at this checkpoint.
+    -- A supplied plan must describe both actual orders. Even then a script
+    -- cannot justify the transfer: require the same all-budget composition.
     let some (.script _ steps) := route | none
     guard (exportsMatchFrom l r)
     let ⟨checked⟩ ← work.suffix.get.toOption
-    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right steps.materialize
+    let ⟨runs⟩ ← Compose.compareScript? pair.before.ready work.left work.right steps.materialize
     return ⟨checked.before (n := n) (by
       rw [← work.left_active, ← work.right_active]
-      exact fun w d => runs w trivial d (n+6)) w d⟩
+      exact fun w d => runs w d (n+8)) w d⟩
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :

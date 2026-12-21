@@ -2,6 +2,7 @@ module
 
 import Operations.Decision.Prefix
 import Operations.Machine.Family
+import Operations.Schedule
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

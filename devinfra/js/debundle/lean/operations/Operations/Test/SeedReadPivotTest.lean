@@ -16,7 +16,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict failure (.machine machine) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
-  let .machine checked := verdict.result.evidence
+  let .machine checked := verdict.evidence
     | throw (IO.userError "missing composed machine evidence")
   have _before := checked.before World.probe (by simp [HostPromise.Worlds]) [] 1
   have _all := machine.run
@@ -24,12 +24,6 @@ public def main : IO Unit := do
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless verdict.strength == .allOutcomes && steps == some [1] && failure.isNone do
     throw (IO.userError "lost exact placement of the literal")
-  let check := SeedReadPivot.check? work
-  let index := Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready
-  let some ⟨cert⟩ := check steps index | throw (IO.userError "missing checked seed/read pivot")
-  have _machine := cert.rows.machine World.probe trivial [] 2
-  if (check none index).isSome || (check (some [0]) index).isSome then
-    throw (IO.userError "accepted a stale or missing script")
   for n in [3,4] do
     for prog in [p,q] do
       match Machine.runProgram World.probe [] n prog with
@@ -45,9 +39,7 @@ public def main : IO Unit := do
   let changed ← IO.ofExcept (checkProbePair (program [seed,captured,pivot]) (program [seed,pivot,captured]))
   let targetOnly ← IO.ofExcept (checkProbePair p (program [seed,pivot,captured]))
   let badExport ← IO.ofExcept (checkProbePair p (program [seed,pivot,read] "seed"))
-  let reject {a b : Program} (pair : CheckedProbePair a b) := Id.run do
-    let w := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
-    return (SeedReadPivot.check? w (some [1]) (Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)).isNone
+  let reject {a b : Program} (pair : CheckedProbePair a b) := !(checkLinkedMove [] pair true).isOk
   unless reject changed && reject targetOnly && reject badExport do
     throw (IO.userError "accepted a changed capture or export")
   let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 8 (program [seed,captured,pivot])

@@ -88,8 +88,8 @@ alone can still serve an AST-only client.
 The [moved-write proof](Operations/Machine/FuelBoundary.lean) demonstrates the
 two obligations on different linked schedules: agreement at every budget and
 normal startup at reference fuel. Publication still requires checking the staged files.
-The [private-throw preview](Operations/PrivateThrowEntry.lean) now checks
-a primitive throw past a fresh literal declaration. Exact exchanges and the
+The [terminal preview](Operations/Projected/Stop.lean) compares literal
+throws and unresolved imports after checked prefixes. Exact exchanges and the
 [callback prefix audit](Operations/Exchange/CutAudit.lean) now use machine
 runs at equal budgets. A weaker observation can justify a preview even
 when it cannot justify certified startup.

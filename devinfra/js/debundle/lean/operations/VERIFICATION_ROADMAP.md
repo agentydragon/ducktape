@@ -154,8 +154,8 @@ order and its two-tick cutoff with `operations_machine_class_static_test`,
 and the throw, captured callback, TDZ and array budget controls with
 `private_throw_pivot_test`. Run `projected_stop_test` for the linked
 unresolved import, differing stopped cells, normal completion on either
-side and changed export name. Audit the two witnesses with
-`private_throw_audit_axioms_test` and `projected_stop_axioms_test`.
+side and changed export name. Audit the shared terminal and prefix witnesses with
+`projected_stop_axioms_test` and `rotation_observation_axioms_test`.
 Check for restored evaluator imports with `operations_main_no_eval_test`. Run
 `fixed_layout_contract_axioms_test` for the remaining layout theorems and
 `legacy_holds_axioms_test` for the saved machine guarantees and
@@ -387,7 +387,7 @@ separately. Label temporary probes and any extra premises in the report.
 p=//devinfra/js/debundle/lean/operations
 bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}_test \
   "$p":{batch_attempt,operations_graph_trace,operations_graph_realization,operations_selector_realization}_test \
-  "$p":{certified_startup,materialize_publication,corpus_initialization,operations_named_slices}_test \
+  "$p":{certified_startup,materialize_publication,corpus_initialization,input_slices}_test \
   "$p":{selector_realization,graph_realization,legacy_holds,operations_startup_transfer}_axioms_test \
   "$p"/debug/plain_trust:{live_alias,alias_resolution_axioms}_test
 ```
@@ -395,6 +395,12 @@ bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}
 Run `writable_intrinsic_snapshot_test` for both visible writes and replacement
 inside a call. The latter reads through a copied receiver. Require refusal
 or the original export in a fresh Node process.
+
+Run `mixed_seed_pivot_test` for nested comma expressions and an
+uninitialized operand, `machine_literal_script_test` for the low-budget
+throw, and `dense_redirect_test` for equal and unequal redirected spreads.
+`joint_decision_axioms_test` checks the shared composition and lift.
+`record_prefix_test` combines a computed prefix and a residual frame.
 
 Run `record_prefix_test` for all orders of a record, array, supplier and
 multiplication in both directions. `record_scalar_test` checks the final

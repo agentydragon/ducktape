@@ -4,7 +4,6 @@ import Operations.Graph
 import Operations.PairedComparison
 import Operations.Startup.Transfer
 import Operations.Machine.Checkpoint
-import Operations.WeakMapMachine
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -51,10 +50,12 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
   unless (unitsOf motion.pair.before.linked).map (·.id) == [0,1,2,3] &&
       (unitsOf motion.pair.after.linked).map (·.id) == [1,0,2,3] do
     throw (IO.userError "expected only table and key to exchange")
-  let some ⟨proof⟩ := WeakMapMachine.check motion.pair |
-    throw (IO.userError "could not certify the declared WeakMap order")
+  let .exchanged _ verdict _ _ ← IO.ofExcept (checkLinkedMove [.ecmascript] motion.pair true)
+    | throw (IO.userError "could not certify the declared WeakMap order")
+  let .observation proof := verdict.evidence | throw (IO.userError "expected sufficient-bound proof")
+  let .isTrue level := decEq verdict.strength .upToStop | throw (IO.userError "wrong observation level")
   have _weak : Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds [.ecmascript])
-      s.installed motion.candidate := proof
+      s.installed motion.candidate := by rw [← level]; exact proof
   let .ok .upToStop := motion.resume.get | throw (IO.userError "expected weak plain offer")
   let .error why := PairedComparison.certify s motion.pair motion.checkExports |
     throw (IO.userError "accepted unequal checkpoints")
@@ -100,6 +101,32 @@ private def check (blocked : Bool) : IO Unit := do
     unless strong.layout.strength == .allOutcomes do throw (IO.userError "expected full explicit table-first order")
     probe s.installed weakState.layout.installed strong.layout.installed
 
+/-- The constructor may occur after a shared prefix and cross more than
+one declaration. A consumer still has to see the initialized table. -/
+private def checkSequence : IO Unit := do
+  let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let seed := (0, Stmt.decl .const "seed" (.num 1))
+  let table := (1, Stmt.decl .const "table" (.new (.prim (.globalRef "WeakMap") []) [.arr []]))
+  let marker := (2, Stmt.decl .const "marker" (.bool true))
+  let value := (3, Stmt.decl .const "value" (.num 2))
+  let useTable := (3, Stmt.decl .const "value" (.var "table"))
+  let orders := fun last => checkProbePair (program [seed, table, marker, last])
+    (program [seed, marker, last, table])
+  let valid ← IO.ofExcept (orders value)
+  let .exchanged _ ⟨.upToStop, _, .observation _⟩ (some _) _ ←
+      IO.ofExcept (checkLinkedMove [.ecmascript] valid true)
+    | throw (IO.userError "wrong strength for constructor after shared prefix")
+  let early ← IO.ofExcept (orders useTable)
+  if (checkLinkedMove [.ecmascript] early true).isOk then
+    throw (IO.userError "accepted a premature read")
+  -- Framing the constructor as opaque can preserve a stop even in a
+  -- world that refuses the lookup. It cannot prove normal completion.
+  if (HostRotation.complete? [] valid.before.ready (unitsOf valid.before.linked)).isSome then
+    throw (IO.userError "completed WeakMap without a stable host binding")
+  if (HostRotation.complete? [.ecmascript] valid.before.ready (unitsOf valid.before.linked)).isNone then
+    throw (IO.userError "missed normal completion in the promised realm")
+
 public def main : IO Unit := do
+  checkSequence
   check false
   check true

@@ -16,7 +16,31 @@ private def target (p : Nat × Stmt) := Program.mk "entry" [
   ⟨"provider",[],[p,m],[("first","first"),("marker","marker")]⟩,
   ⟨"entry",[⟨"provider",[("first","first"),("marker","marker")]⟩],[r],names⟩]
 
+/-- A reordered allocation and read must agree at the cut. The opaque
+conditional can branch, and two independent writes after it can move. -/
+private def mixedCut : IO Unit := do
+  let get := (3,Stmt.decl .const "snapshot" (.get (.var "r") (.str "x")))
+  let barrier := (4,Stmt.ite (.var "marker") (.expr (.num 1)) (.expr (.num 2)))
+  let a := (5,Stmt.decl .const "a" (.num 7))
+  let b := (6,Stmt.decl .const "b" (.num 8))
+  let program := fun body => Program.mk "entry" [⟨"entry",[],body,names ++ [("a","a"),("snapshot","snapshot")]⟩]
+  let p := program [prior,r,get,m,barrier,a,b]
+  let q := program [prior,m,r,get,barrier,b,a]
+  let bad := program [prior,m,get,r,barrier,b,a]
+  for (x,y) in [(p,q),(q,p)] do
+    let pair ← IO.ofExcept (checkProbePair x y)
+    let .exchanged _ verdict none (.machine cert) ← IO.ofExcept (checkLinkedMove [] pair true)
+      | throw (IO.userError "lost computed prefix across opaque row")
+    unless verdict.strength == .allOutcomes do throw (IO.userError "mixed cut received preview evidence")
+    have _all := cert.run
+    let .ok () _ := Machine.runProgram World.probe [] 64 x | throw (IO.userError "mixed cut did not finish")
+  let changed ← IO.ofExcept (checkProbePair p bad)
+  if (checkLinkedMove [] changed true).isOk then throw (IO.userError "read moved before its allocation")
+  let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
+    | throw (IO.userError "expected uninitialized receiver")
+
 public def main : IO Unit := do
+  mixedCut
   let check (width : Nat) (p q : Program) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair

@@ -1,108 +1,135 @@
 module
 
 public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.VisibleFrameCheck
 public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 
 public section
 
-namespace EsmSplit.Approaches.Operations.ProjectedStop
+namespace EsmSplit.Approaches.Operations.HostRotation
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
 
-/-- An unresolved import stops module evaluation before a request or a reaction.
-Only literal lexical writes may precede it. Nothing after it is executed. -/
-inductive Rows : List LinkedUnit → Prop where
-  | stop : Rows ((i, .expr (.prim (.unresolvedImport importer specifier) []), env) :: tail)
-  | write {i : Nat} {env : Env} {name : Name} {c : Addr} {e : Expr} {v : Val} {kind : DeclKind}
-      {tail : List LinkedUnit} (bound : env.vars.lookup name = some c) (literal : e.literalValue? = some v)
-      (lex : kind ≠ .var) (rest : Rows tail) : Rows ((i, .decl kind name e, env) :: tail)
+variable {w : World} {a b : Res w Unit}
 
-def rows? : (us : List LinkedUnit) → Option (PLift (Rows us))
-  | (_, .expr (.prim (.unresolvedImport ..) []), _) :: _ => some ⟨.stop⟩
-  | (_, .decl kind name e, env) :: tail => do
-    if lex : kind ≠ .var then
-      let ⟨_, bound⟩ ← (env.vars.lookup name).attach
-      let ⟨_, literal⟩ ← e.literalValue?.attach
-      let ⟨rest⟩ ← rows? tail
-      return ⟨.write bound literal lex rest⟩
-    else none
+/-- Compare every visible exit, retaining the complete state when a
+continuation can run. This makes no demand on exhausted budgets. -/
+structure SameAt (a b : Res w Unit) : Prop where
+  normal : ∀ t, a = .ok () t ↔ b = .ok () t
+  visible : ∀ exit obs, Observes a exit obs ↔ Observes b exit obs
+
+theorem SameAt.refl (a : Res w Unit) : SameAt a a :=
+  ⟨fun _ => Iff.rfl,fun _ _ => Iff.rfl⟩
+
+theorem SameAt.bind (h : SameAt a b) (k : Unit → M w Unit) : SameAt (a.bindM k) (b.bindM k) := by
+  cases a with
+  | ok _ t =>
+    rw [(h.normal t).mp rfl]
+    exact .refl _
+  | _ =>
+    cases b with
+    | ok _ t => cases (h.normal t).mpr rfl
+    | _ => exact h
+
+/-- A visible exit must account for all reachable and queued roots in
+both final states. No equality of private storage is required. -/
+inductive ExitFrame (v : Val) (s t : State w) : Prop where
+  | intro (A : HeapNode → Prop) (frame : VisibleFrame A s t) (value : SafeVal A v)
+
+/-- Fresh links install the same display and host state in each world.
+A checked prefix must account for every other field of the reached state. -/
+theorem ExitFrame.atEntry {s t : State World.probe} (frame : ExitFrame v s t)
+    (w : World) (d : Display) : ExitFrame v (linkState w d s) (linkState w d t) := by
+  obtain ⟨A, h, hv⟩ := frame
+  refine ⟨A, ⟨?_, h.out, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
+  · simp only [linkState, h.world]
+  · simp [linkState]
+  · simp [linkState]
+  · intro a b ha edge
+    apply h.closed a b ha
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell found mem
+
+private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
+    (t : State w) (i k : Nat) (reader : Env) :
+    inRegion i (Machine.execStmt (k+4) reader (.throw arg)) t = .throw v {t with region := i+1} := by
+  have stop : Machine.execStmt (k+4) reader (.throw arg) {t with region := i+1} =
+      .throw v {t with region := i+1} := by
+    change ((Machine.run (k+3) (.expr reader arg, [.throwStmt]) >>= Machine.Ret.flow?) _) = _
+    rw [Machine.literalStep hit]
+    rfl
+  rw [inRegion_result, stop]
+
+/-- A terminal action consumes the rest of its schedule. Distinguish a
+thrown undefined from an unresolved import, even though the snapshots
+have the same root. -/
+@[expose] def Stopped (value : Option Val) (s : State w) (result : Res w Unit) : Prop :=
+  match value with
+  | some v => result = .throw v s
+  | none => ∃ why, result = .unknown why s
+
+theorem Stopped.compare {value : Option Val} {s t : State w}
+    (left : Stopped value s a) (right : Stopped value t b)
+    (frame : ExitFrame (value.getD .undef) s t) : SameAt a b := by
+  obtain ⟨_, h, hv⟩ := frame
+  have seen := h.snapshot_eq hv
+  cases value with
+  | some v =>
+    change a = .throw v s at left
+    change b = .throw v t at right
+    change snapshot s v = snapshot t v at seen
+    rw [left, right]
+    exact ⟨fun _ => by simp, fun _ _ => by simp only [Observes, seen]⟩
+  | none =>
+    obtain ⟨_, rfl⟩ := left
+    obtain ⟨_, rfl⟩ := right
+    change snapshot s .undef = snapshot t .undef at seen
+    exact ⟨fun _ => by simp, fun _ _ => by simp only [Observes, seen]⟩
+
+structure Terminal (us : List LinkedUnit) where
+  value : Option Val
+  region : Nat
+  run : ∀ {w} (s : State w) n, 4 ≤ n →
+    Stopped value {s with region} (Machine.runUnits n us s)
+
+/-- These are single machine steps. Neither law constrains the lengths
+or operations of the already evaluated prefix or the unreachable tail. -/
+def terminal? : (us : List LinkedUnit) → Option (Terminal us)
+  | (i, .throw arg, reader) :: _ => do
+    let ⟨v, hit⟩ ← arg.literalValue?.attach
+    return ⟨some v, i+1, by
+      intro w s n enough
+      obtain ⟨k, rfl⟩ : ∃ k, n = k+4 := ⟨n-4, by omega⟩
+      simp only [Stopped, Machine.runUnits, M.bind_apply, machineStop hit]⟩
+  | (i, .expr (.prim (.unresolvedImport path name) []), reader) :: tail =>
+    some ⟨none, i+1, by
+      intro w s n enough
+      let us : List LinkedUnit := (i, .expr (.prim (.unresolvedImport path name) []), reader) :: tail
+      have hit : ∃ why, Machine.runUnits 4 us s = .unknown why {s with region := i+1} := ⟨_, rfl⟩
+      obtain ⟨why, hit⟩ := hit
+      have more := Machine.Suspending.runUnits_le enough us s
+      rw [hit] at more
+      exact ⟨why, (more.resolve_left (by simp)).symm⟩⟩
   | _ => none
 
-/-- The states at the two stops can differ. Each run keeps its own output,
-host and queued work; this rule does not discard a pending queue. -/
-theorem Rows.run (h : Rows us) (s : State w) :
-    ∃ why t, Machine.runUnits 4 us s = .unknown why t ∧
-      t.out = s.out ∧ t.world = s.world ∧ t.jobs = s.jobs := by
-  induction h generalizing s with
-  | stop => exact ⟨_, _, rfl, rfl, rfl, rfl⟩
-  | @write i env name c e v kind tail bound literal lex rest ih =>
-    have step := SharedPrefix.literalWrite (s := s) (id := i) lex bound literal 2
-    rw [ite_eq_right (by decide)] at step
-    obtain ⟨why, t, ran, out, host, jobs⟩ := ih {s.assign c v with region := 0}
-    exact ⟨why, t, by simp only [Machine.runUnits, M.bind_apply, step]; exact ran, out, host, jobs⟩
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
-private theorem snapshot_unrooted {s : State w} (handed : s.world.handed = #[]) (jobs : s.jobs = #[]) :
-    snapshot s .undef = ⟨s.out, s.world, fun _ => none, #[], fun _ => none⟩ := by
-  apply snapshot_empty.mpr
-  refine ⟨rfl, rfl, jobs, ?_⟩
-  funext n
-  apply ite_eq_right
-  intro exposed
-  induction exposed with
-  | handed mem => simp [handed] at mem
-  | thrown mem => simp [Val.nodes] at mem
-  | edge _ _ ih => exact ih
+def compareTerminal? (s t : State World.probe) (xs ys : List LinkedUnit) :
+    Option (PLift (∀ w d n, 4 ≤ n → SameAt (Machine.runUnits n xs (linkState w d s))
+      (Machine.runUnits n ys (linkState w d t)))) := do
+  let l ← terminal? xs
+  let r ← terminal? ys
+  let .isTrue same := decEq l.value r.value | none
+  let v := l.value.getD .undef
+  let ⟨frame⟩ ← (VisibleFrame.check (fun n => n.addr.region == globalObject.region) [] [v]
+    {s with region := l.region} {t with region := r.region}).toOption
+  have hidden : ExitFrame v {s with region := l.region} {t with region := r.region} :=
+    ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
+  return ⟨by
+    intro w d n enough
+    have right := r.run (linkState w d t) n enough
+    rw [← same] at right
+    exact (l.run (linkState w d s) n enough).compare right (hidden.atEntry w d)⟩
 
-/-- Lift the row proof through the actual link and production checkpoint.
-The abrupt exit skips the drain. The empty FIFO here follows from entry via
-the link; it is not an assumption about a state reached after a prefix. -/
-theorem Rows.ends (link : CheckedLink p World.probe []) (h : Rows (unitsOf link.linked))
-    (hidden : link.ready.world.handed = #[]) (w : World) (d : Display) :
-    ∃ why t, Machine.Suspending.Ends w d p (.unknown why t) ∧
-      snapshot t .undef = ⟨link.ready.out, ⟨w.init, #[]⟩, fun _ => none, #[], fun _ => none⟩ := by
-  obtain ⟨why, t, run, out, host, jobs⟩ := h.run (linkState w d link.ready)
-  refine ⟨why, t, ⟨4, ?_, by simp⟩, ?_⟩
-  · simp only [Machine.runProgram, M.bind_apply, link_from_probe link w d, run]
-  · have quiet : t.world = ⟨w.init, #[]⟩ := by rw [host]; simp [linkState, hidden]
-    rw [snapshot_unrooted (by rw [quiet]) jobs, out, quiet]
-    rfl
-
-/-- Consume the saved row witnesses at the checked links. Each side has a
-nonfuel terminal result, so another budget cannot expose a different stop. -/
-theorem sameStop (pair : CheckedProbePair p q) (ps : List HostPromise)
-    (left : Rows (unitsOf pair.before.linked)) (right : Rows (unitsOf pair.after.linked))
-    (hidden : pair.before.ready.world.handed = #[] ∧ pair.after.ready.world.handed = #[])
-    (out : pair.before.ready.out = pair.after.ready.out) :
-    Machine.Suspending.SameExit (HostPromise.Worlds ps) p q .stop := by
-  intro w _ d obs
-  obtain ⟨_, _, l, ls⟩ := left.ends pair.before hidden.1 w d
-  obtain ⟨_, _, r, rs⟩ := right.ends pair.after hidden.2 w d
-  rw [Machine.Suspending.reaches_iff l, Machine.Suspending.reaches_iff r]
-  simp only [Observes, ls, rs, out]
-
-/-- Both runs stop, so neither can finish normally or throw. Comparing
-the two stop snapshots is a separate obligation on the same linked rows. -/
-theorem equivalent (pair : CheckedProbePair p q) (ps : List HostPromise)
-    (left : Rows (unitsOf pair.before.linked)) (right : Rows (unitsOf pair.after.linked))
-    (hidden : pair.before.ready.world.handed = #[] ∧ pair.after.ready.world.handed = #[])
-    (out : pair.before.ready.out = pair.after.ready.out) :
-    Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q := by
-  refine Machine.Suspending.Equivalent.withStop
-    (Machine.Suspending.Equivalent.endings_of_unknown ?_) (sameStop pair ps left right hidden out)
-  intro w _ d
-  obtain ⟨_, _, l, _⟩ := left.ends pair.before hidden.1 w d
-  obtain ⟨_, _, r, _⟩ := right.ends pair.after hidden.2 w d
-  exact ⟨⟨_, _, l⟩, ⟨_, _, r⟩⟩
-
-/-- Inspect each schedule once. Export identity is checked by the caller. -/
-def check? (pair : CheckedProbePair p q) (ps : List HostPromise) :
-    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
-  let ⟨left⟩ ← rows? (unitsOf pair.before.linked)
-  let ⟨right⟩ ← rows? (unitsOf pair.after.linked)
-  if ok : pair.before.ready.world.handed = #[] ∧ pair.after.ready.world.handed = #[] ∧
-      pair.before.ready.out = pair.after.ready.out then
-    return ⟨equivalent pair ps left right ⟨ok.1, ok.2.1⟩ ok.2.2⟩
-  else none
-
-end EsmSplit.Approaches.Operations.ProjectedStop
-
+end EsmSplit.Approaches.Operations.HostRotation
 end

@@ -32,7 +32,7 @@ private def checkReachedPrefix : IO Unit := do
   unless original.units == [1,2] do throw (IO.userError "wrong denied crossing")
   if (MachineCapture.script? [.ecmascript] ready a a [1]).isSome then throw (IO.userError "accepted wrong target")
   let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-  let .exchanged _ (.ordinary _) _ _ := published
+  let .exchanged _ _ _ _ := published
     | throw (IO.userError "prefixed descriptor was classified as a record rotation")
   let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
   unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do

@@ -1,6 +1,5 @@
 module
 
-import Operations.Machine.LiteralScript
 import Operations.Exchange.Transfer
 import Operations.PreviewReceipt
 import Operations.Schedule
@@ -19,7 +18,7 @@ public def main : IO Unit := do
   let p := program [scope, plain, comma, decl, suffix]
   let q := program [scope, decl, plain, comma, suffix]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some first) route ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict none route ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "schedule was not admitted")
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
@@ -27,22 +26,14 @@ public def main : IO Unit := do
   let ready := pair.before.ready
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
-  let some ⟨_comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
   for wrong in [none, some [], some [2], some [1, 2], some [2, 0], some [2, 2], some [2, 1, 0, 0]] do
-    if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
+    if (Compose.compareScript? ready work.left work.right wrong).isSome then
       throw (IO.userError "accepted a missing or stale script")
-  unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
-  let .conditional _ w k := route | throw (IO.userError "missing saved literal family")
-  let .machine _ := verdict.result.evidence | throw (IO.userError "lost the machine comparison")
-  let some inventory := first.get.exchangeInventory.get | throw (IO.userError "missing failure inventory")
-  unless inventory.checked == 1 && inventory.refusals == #[(2,3)] && inventory.untested == #[(1,3)] do
-    throw (IO.userError "changed the refused crossing or the untested suffix")
-  unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
-  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
-    throw (IO.userError "existing route already proves the eight-tick checkpoint")
+  unless verdict.strength == .allOutcomes do throw (IO.userError "missing all-budget result")
+  let .machine _ := route | throw (IO.userError "missing saved literal family")
   let proofFor := fun (plan : ExchangePlan [] p q) =>
-    MoveProof.behavioral verdict.strength verdict.result.evidence plan
-  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script w k)⟩
+    MoveProof.behavioral verdict.strength verdict.evidence plan
+  let scriptOnly : CheckedSchedule [] p q := ⟨pair, proofFor (.script work (.generated plan))⟩
   if scriptOnly.checkedFor?.isSome || scriptOnly.preview?.isSome then
     throw (IO.userError "script alone supplied preview evidence")
   let saved : CheckedSchedule [] p q := ⟨pair, proofFor route⟩
@@ -67,7 +58,7 @@ public def main : IO Unit := do
   let [seed', x', a', b', out'] := vs | throw (IO.userError "missing target rows")
   let some alias := out'.env.vars.lookup "seed" | throw (IO.userError "missing seed")
   let changed : LinkedUnit := (out'.id, out'.stmt, {out'.env with vars := [("x", alias)] ++ out'.env.vars})
-  if (MachineLiteralScript.check? ready us [seed', x', a', b', changed] 5 plan.get).isSome then
+  if (Compose.compareScript? ready us [seed', x', a', b', changed] plan.get).isSome then
     throw (IO.userError "accepted the target's changed suffix capture")
   -- Move the seed's initialization to the suffix so the same declaration throws.
   let left := [a, b, x, seed, out]
@@ -77,10 +68,10 @@ public def main : IO Unit := do
   for (n, rows) in [(6, right), (7, left), (7, right)] do
     let .throw (.error .reference _) s := Machine.runUnits n rows ready | throw (IO.userError "expected TDZ")
     unless s.region == x.id+1 && s.cells == ready.cells do throw (IO.userError "wrong throw state")
-  if (MachineLiteralScript.check? ready left right 4 script).isSome then
-    throw (IO.userError "accepted an exposed TDZ at six ticks")
-  unless (MachineLiteralScript.check? ready left right 5 script).isSome do
-    throw (IO.userError "refused the identical throw at seven ticks")
+  -- At seven ticks, compare the thrown states as well as the exceptions.
+  let .throw _ lhs := Machine.runUnits 7 left ready | throw (IO.userError "missing left throw")
+  let .throw _ rhs := Machine.runUnits 7 right ready | throw (IO.userError "missing right throw")
+  unless (StateMatch.probe lhs rhs).isSome do throw (IO.userError "throw states differ at seven")
   -- Use the actual prepared plans for the same TDZ control. The bounded
   -- seven-tick equality above cannot stand in for an all-bounds comparison.
   let unsafeP := program [plain, comma, decl, scope, suffix]
@@ -89,30 +80,21 @@ public def main : IO Unit := do
   let unsafeWork := MachineFamily.prepare unsafePair (OrderedMachine.scheduleRows unsafePair)
   let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeWork.rows.before.units unsafeWork.rows.after.units
   unless unsafePlan.get == script do throw (IO.userError "expected the same TDZ script")
-  if (MachineLiteralScript.prepared? unsafeWork unsafePlan).isSome then
+  if (Compose.compareScript? ready unsafeWork.left unsafeWork.right unsafePlan.get).isSome then
     throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
   if (checkLinkedMove [] unsafePair true).isOk then
     throw (IO.userError "schedule checker admitted the TDZ declaration")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
-  let .exchanged _ reverseVerdict _ (.conditional _ revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
+  let .exchanged _ reverseVerdict none (.machine reverse) ← IO.ofExcept (checkLinkedMove [] reversePair true)
     | throw (IO.userError "missing saved rightward family")
-  unless reverseVerdict.strength == .upToStop && revSteps.materialize == some [1, 2] do
-    throw (IO.userError "changed the rightward schedule strength or script")
-  if (MachineRoute.before? [] reversePair.before reversePair.after 0 (some (.script revWork revSteps))).isSome then
-    throw (IO.userError "existing route already proves the rightward checkpoint")
-  let some ⟨reverseRuns⟩ := MachineLiteralScript.prepared? revWork (Thunk.mk fun _ => revSteps.materialize)
-    | throw (IO.userError "refused the original rightward script")
-  let ⟨reverseLift⟩ ← IO.ofExcept (MachineFamily.checkedLift revWork none)
-  have _fullReverse := reverseLift.lift (fun _ => True) reverseRuns
-  if (MachineLiteralScript.prepared? revWork plan).isSome then
+  unless reverseVerdict.strength == .allOutcomes do throw (IO.userError "weak rightward proof")
+  have _fullReverse := reverse.run
+  if (Compose.compareScript? ready vs us plan.get).isSome then
     throw (IO.userError "accepted swap positions from the opposite orientation")
   let unsafeReverse ← IO.ofExcept (checkProbePair unsafeQ unsafeP)
   let unsafeRevWork := MachineFamily.prepare unsafeReverse (OrderedMachine.scheduleRows unsafeReverse)
   let revTDZ := some [0, 1]
   if (checkLinkedMove [] unsafeReverse true).isOk ||
-      (MachineLiteralScript.prepared? unsafeRevWork (Thunk.mk fun _ => revTDZ)).isSome ||
-      (MachineLiteralScript.check? ready right left 4 revTDZ).isSome then
+      (Compose.compareScript? ready unsafeRevWork.left unsafeRevWork.right revTDZ).isSome then
     throw (IO.userError "accepted the rightward six-tick TDZ discrepancy")
-  unless (MachineLiteralScript.check? ready right left 5 revTDZ).isSome do
-    throw (IO.userError "refused the identical rightward throw at seven ticks")

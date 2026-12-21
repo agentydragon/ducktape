@@ -1,6 +1,5 @@
 module
 
-import Operations.LinkedExchange
 import Operations.Exchange.Transfer
 import Operations.PivotObservation
 import Operations.Schedule
@@ -19,12 +18,9 @@ private def check (mixed : Bool) : IO Unit := do
   let p := program (seed :: reads ++ [pivot])
   let q := program (seed :: pivot :: reads)
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ result (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ result none plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing actual exchange")
-  if mixed then
-    let .seed _ := result | throw (IO.userError "two-read window fell back to the legacy checker")
-  else
-    let .seed _ := result | throw (IO.userError "padded-only read fell back to the legacy checker")
+  unless mixed do
     let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
     let bad ← IO.ofExcept (checkProbePair (program [seed,redirected,pivot]) (program [seed,pivot,redirected]))
     if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized token")
@@ -32,14 +28,7 @@ private def check (mixed : Bool) : IO Unit := do
   checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  let .error raw := MachineExchange.checkStepsFor
-      (LinkedExchange.step? pair.before.ready) work.left work.right steps
-    | throw (IO.userError "padded fixture no longer needs weak placement")
-  unless raw.reason == first.get.reason do throw (IO.userError "lost the first padded refusal")
-  if mixed then
-    if (SeedReadPivot.check? work (some [3,2,1]) (Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready)).isSome then
-      throw (IO.userError "three-step script accepted a two-read window")
-  unless result.strength == .upToStop && (plan.checkedFor? pair).isSome &&
+  unless result.strength == .allOutcomes && (plan.checkedFor? pair).isSome &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then
@@ -70,7 +59,7 @@ private def shadow : IO Unit := do
   let [seed,first,last,pivot,mid] := unitsOf linked | throw (IO.userError "missing linked import")
   let src (u : LinkedUnit) := [seed,first,u,last,pivot]
   let dst (u : LinkedUnit) := [seed,pivot,first,u,last]
-  let accepts (u : LinkedUnit) := (LinkedPivotPlacement.compare? ready (src u) (dst u) (some [3,2,1])).isSome
+  let accepts (u : LinkedUnit) := (Compose.compareScript? ready (src u) (dst u) (some [3,2,1])).isSome
   let live : LinkedUnit := (mid.id,mid.stmt,first.env)
   unless !accepts mid && accepts live do throw (IO.userError "missed the padded import's captured cell")
   let .throw (.error .reference _) stopped := Machine.runUnits 7 (src mid) ready

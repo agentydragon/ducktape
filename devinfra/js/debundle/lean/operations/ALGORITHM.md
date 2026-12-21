@@ -60,7 +60,7 @@ also preserves both machine checkpoints at zero and from two ticks on.
 At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
 a checked family use the same machine checkpoint for schedule and startup
 and transfer the full drain at the original budget. A script alone cannot
-supply that family. A weaker pivot still advertises its own observation. [Common graph steps](Operations/Common/Next.lean) now store
+supply that family. A weaker observation cannot supply the machine family. [Common graph steps](Operations/Common/Next.lean) now store
 the checked machine family directly. A depth verdict supplies neither
 machine equation.
 
@@ -1187,14 +1187,11 @@ jobs, without promising equal diagnostic text. Prove the requested
 relation directly or project exact equality. Never catch a strict
 failure to run a weaker check. Label preview output separately.
 
-For a primitive throw crossing a literal lexical declaration,
-[the row witness](Operations/PrivateThrowAudit.lean) proves that both
-orders exhaust fuel below four ticks. At four or more ticks, both throw
-the same value with the same visible snapshot. For a single swap the
-[preview](Operations/PreviewReceipt.lean) checks the full linked rows and
-the [entry frame](Operations/PrivateThrowEntry.lean) at the saved strength.
-Linking supplies an empty queue. At a reached state the
-[fixture](Operations/PrivateThrow.lean) checks the actual queued roots.
+The [scan](Operations/Machine/Compose.lean) stops at the first action
+without a normal step. For a literal throw or unresolved import, the
+[terminal law](Operations/Projected/Stop.lean) checks the exit and the
+visible frame of the two reached states, including queued roots and
+callback errors. The completed prefixes can differ in length and cost.
 Normal results would feed the identical store to the FIFO drain; throws
 skip it. Export identity does not imply equal contents after a throw:
 `throw 17; const hidden = true; export {hidden as live}` leaves the
@@ -1203,8 +1200,8 @@ also separates the two orders at four ticks (throw versus exhaustion).
 The [fixture](Operations/Test/PrivateThrowPivotTest.lean) checks both limits.
 A projected evaluator result or script alone supplies no machine witness.
 
-An [unresolved import](Operations/Projected/Stop.lean) after literal lexical
-writes stops the machine before the job drain. Neither schedule can finish
+An [unresolved import](Operations/Projected/Stop.lean) after checked
+initializers stops the machine before the job drain. Neither schedule can finish
 normally or throw a user exception. To prove `upToStop`, compare the two
 stop snapshots as well. The [test](Operations/Projected/Test/StopTest.lean)
 uses the same linked rows for both obligations and keeps export identity
@@ -2109,49 +2106,47 @@ Compose those moves before checking the common suffix. The
 
 ### Existing proof routes
 
-[checkUnder](Operations/Schedule.lean) tries ordered placement
-or exact exchange, with additional dense, seed and linked-row routes.
-Before projecting an exchange, [match each original unit](../EsmSplit/CoreJS/Equivalence/UnitMatch.lean)
-by ID, statement and scope, including the linked cell for every free name.
-The [record rotation test](Operations/Test/RecordRotationTest.lean) accepts
-reordering the original field read but rejects redirecting its import to
-a second object with the same label. Comparing the projected strings
-alone would miss the change. The [dense copy proof](Operations/DenseDecision.lean)
-compares both reached arrays directly. [Redirecting the copy](Operations/Test/DenseRedirectTest.lean)
-can succeed when both produce the same elements under native iteration.
+[Schedule](Operations/Schedule.lean) aligns both installed orders. The
+[comparison](Operations/JointDecision.lean) derives one prefix equation.
+It checks identity, captures and multiplicity on the actual orders,
+including the unchanged suffix. [Spread alignment](Operations/DenseDecision.lean)
+can permit a redirected operand under native iteration. That permission
+alone proves no equality. Both orders resolve the operand at its use,
+and the arrays they allocate must agree. The [record control](Operations/Test/RecordRotationTest.lean)
+rejects redirecting an ordinary record read even to an equally labelled object.
 
-[MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
-The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
-`upToStop` and retains the failed exact crossing for diagnostics. Its
-machine proof covers all budgets, including zero and one on the full
-linked rows. Reuse that proof before and after draining jobs.
+[Compose.scan](Operations/Machine/Compose.lean) stops at the first row
+without an exact transition. Compare the maximum threshold and the complete
+successor state of the two explained prefixes. Require the remaining rows
+to commute from any incoming state, keeping unknown actions in order.
+The [mixed cut](Operations/Test/RecordPrefixTest.lean) exchanges an allocation
+and a property read with an independent marker, then crosses two scalar
+writes beyond an opaque conditional. Reading the object too early fails.
+Where a uniform frame is insufficient, the [crossing proof](Operations/LinkedExchange.lean)
+has to establish equality at every relevant state reached by the prefix.
+The same lift checks exports, restores the suffix, and handles fuel zero and one.
 
-For [discarded literals](Operations/Machine/LiteralScript.lean) and
-[linked reads](Operations/LinkedPivotPlacement.lean), the same
-[script check](Operations/Machine/Schedule.lean) follows each supplied
-index one position left, then checks the reconstructed target including
-captures. The two proofs use this cut to check the crossed block and
-pivot. The [read fixture](Operations/Test/LinkedPivotPlacementTest.lean)
-rejects a stale position or target, and the literal fixture rejects gaps
-and repeated positions. Check a single insertion before trying a batch.
-Lift the comparison across the common suffix and check the initial machine
-transition on the full schedules. Store this family alongside the script
-in either direction. The verdict still gives `upToStop` and the diagnostic
-still describes the original crossings. The [script fixture](Operations/Machine/Test/LiteralScriptTest.lean)
-checks a declaration that reads an initialized binding and rejects a
-variant that exposes the temporal dead zone at six ticks.
+Discarded reads, allocations, classes and declarations use these same row
+laws in either order. [Comma expressions](Operations/Test/MixedSeedPivotTest.lean)
+can nest: each leading number adds three transitions before entering the
+right operand. Check that entering the operand as a statement would use the
+ordinary discard frame. Reuse its proved post-state. A changed read of an
+uninitialized binding fails. [A single bound](Operations/Machine/Test/LiteralScriptTest.lean)
+can miss the six-tick difference between exhausting fuel and throwing.
+The comparison reports `all-outcomes` when it establishes the full family.
 
-[Linked pivot evidence](Operations/Schedule.lean) keeps the machine
-family whenever one was checked, including at weaker reported levels.
-Otherwise the checker requires a machine observation at the reported
-level. For example, a script moving a private declaration past a throw
+The [host frame laws](Operations/RotationObservation.lean) compare results
+above a sufficient bound. [Composition](Operations/Machine/Batch.lean)
+restores the checked suffix once. This evidence supports an observation.
+For example, a script moving a private declaration past a throw
 must account for the thrown value and any visible effects. After exact exchange fails, compare the installed
 schedules using the machine. Check exports and the link boundary before
 saving an observation. Use the structural checks only to diagnose an
-unproved exchange. For an unresolved import, a private
-throw or the supported WeakMap exchange, check a single swap at the
-start of the schedule before trying a batch of insertions. Compare
-the actual target rows and their captures, the suffix and export cells.
+unproved exchange. The [same traversal](Operations/Machine/Compose.lean)
+accumulates either exact thresholds or sufficient bounds. A normal
+completion feeds the entire state to the continuation. A throw or
+unresolved import stops both runs at their respective frontiers.
+Compare the actual target rows and their captures, the suffix and export cells.
 This matters even when the machine cannot reach the suffix. Store the
 resulting observation with the verdict. [Preview](Operations/PreviewReceipt.lean) can reuse
 that observation, but only a family can transfer a startup checkpoint.
@@ -2234,7 +2229,7 @@ frames. [Ordered declarations](Operations/Ordered/Execution.lean),
 [static fields](Operations/Machine/ClassStatic.lean) use the same
 [machine law](../EsmSplit/CoreJS/Machine/MachineExpression.lean). An empty expression
 stack still needs a tick to return the value. For a throw, use the throw frame:
-[the private-write check](Operations/PrivateThrowAudit.lean) compares the
+[the private-write check](Operations/Projected/Stop.lean) compares the
 thrown value and reachable state, including queued callbacks. A callback
 that captures the changed cell defeats that frame. The check proves a common
 observation, not equality of private cells or a successful startup.
@@ -2246,14 +2241,13 @@ exhausts that budget. Both executions throw at the larger bound. Uniqueness
 of machine endings and a frame over the actual heaps give the same preview
 observation without implying a common four-tick result.
 
-**Replacement gates.** A failed `checkUnder` route currently leads to
-further shape-specific checks.
-Derive one set of obligations from the authored rows and compose shared
-machine laws. A failed obligation ends validation.
+**Evidence gates.** All changes of order use the same prepared schedules.
+An exact judgment requires all-budget agreement. A preview can retain
+a sufficient-bound proof and the failed exact obligation. It cannot
+supply the missing machine family to strict publication.
 
-`DenseDecision.joint?` and `JointDecision.aggregates?` now share the
-[state and cost comparison](Operations/DenseDecision.lean) while keeping
-their local capture and supplier checks. The resulting checkpoint covers
+Spreads and ordinary aggregates use the same
+[state and cost comparison](Operations/Machine/Compose.lean). The resulting checkpoint covers
 every machine budget through the common suffix and FIFO drain. The
 [placement fixture](Operations/Test/DensePlacementTest.lean) uses it to transfer
 normal startup at 128 ticks. In the [two-table fixture](Operations/Test/DenseDecisionTest.lean),
@@ -2722,8 +2716,9 @@ At `upToStop`, the
 [unresolved import check](Operations/Projected/Stop.lean) compares observations
 at the first unsupported request even if the stopped bindings differ. Under
 the ECMAScript promise, the [WeakMap check](Operations/WeakMapMachine.lean)
-compares the states after the first two initializers and checks the common
-suffix. Neither proof supplies a deployment checkpoint. A script alone
+certifies one constructor step at 24 ticks and above. It can follow
+a shared prefix and cross multiple declarations. The traversal compares
+the two resulting states before resuming the common suffix. Neither proof supplies a deployment checkpoint. A script alone
 leaves the field absent.
 
 [Window replay](Operations/Deployment/Startup.lean) uses the same family at the

@@ -1,9 +1,8 @@
 module
 
-import Operations.LinkedExchange
 import Operations.Exchange.Transfer
 import Operations.Schedule
-import Operations.LinkedPivotPlacement
+import Operations.Machine.Compose
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -42,13 +41,13 @@ public def main : IO Unit := do
     throw (IO.userError "saved placement did not transfer the eight-tick checkpoint")
   if (atBound (some (.script work (some [0])))).isSome || (atBound none).isSome then
     throw (IO.userError "accepted an unrelated or missing placement script")
-  let compare := LinkedPivotPlacement.compare? work.pair.before.ready work.left
+  let compare := Compose.compareScript? work.pair.before.ready work.left
   if (compare work.right (some [i+1])).isSome || (compare work.left (some [i])).isSome then
     throw (IO.userError "accepted a stale exchange script or the wrong target")
   let [seed, (peer, .expr (.var _), reader), pivot] := work.left
     | throw (IO.userError "unexpected linked prefix")
   let changed : LinkedUnit := (peer, .expr (.var "token"), reader)
-  if (LinkedPivotPlacement.compare? work.pair.before.ready [seed, changed, pivot]
+  if (Compose.compareScript? work.pair.before.ready [seed, changed, pivot]
         [seed, pivot, changed] (some [i])).isSome then
     throw (IO.userError "accepted a read of the moved allocation")
   for n in [:5] do

@@ -176,7 +176,7 @@ private def withInputs? (check : One ps s) (left inputs right peers : List Prepa
     apply scope
     simp only [List.nil_append,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at hv ⊢
     grind only)
-  let start ← complete? s (units inputs)
+  let start ← complete? ps s (units inputs)
   let keep := fun r => r = row.unit.id+1 ∨ r ∈ inputs.map (fun i => i.unit.id+1)
   let swap ← replay? ps start.next (left ++ right) peers row.unit keep <|> (do
     let hidden ← observerClosure? start.next (row.unit.id+1)
@@ -187,7 +187,7 @@ private def withInputs? (check : One ps s) (left inputs right peers : List Prepa
     have a := move.runs w hw d n (by omega) (units right ++ units peers ++ row.unit :: tail)
     have b := swap.runs w hw d n (by omega) tail
     have c := move.runs w hw d n (by omega) (units right ++ row.unit :: (units peers ++ tail))
-    have ran := start.run w d n (by omega)
+    have ran := start.run w hw d n (by omega)
     simp only [units,List.map_append,List.map_nil,List.append_assoc,List.nil_append,List.cons_append] at a b c ran ⊢
     refine a.trans (SameAt.trans ?_ c.symm)
     conv => lhs; rw [MachineExchange.append]
@@ -357,9 +357,9 @@ private def gather (work : MachineFamily.Prepared p q) (ps : List HostPromise)
         List.cons_append,List.nil_append] at more one ⊢
       exact one.trans more⟩
 
-def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
+private def gatherRows? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
-    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+    Option (Rotation ps work.pair.before.ready work.left work.right) := do
   let rows := PreparedUnit.ofUnits work.left
   let .isTrue scope := (inferInstance : Decidable (rows.all fun u =>
     MachineScope.supported u.unit.stmt)) | none
@@ -367,13 +367,16 @@ def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
   let result ← gather work ps work.pair.before.ready sched.root incoming [] rows
     (List.all_eq_true.mp scope) (work.right.map (·.id))
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered result.final work.right).toOption
-  return ⟨by
-    apply equivalentAt (k := result.ticks)
+  return ⟨result.ticks, ⟨by
     intro w hw d n enough
-    apply scheduleSame sched
-    have same := result.runs w hw d n (by omega)
+    have same := result.runs w hw d n enough
     simp only [List.nil_append, units, rows, PreparedUnit.ofUnits_units, ordered.runs w n] at same
-    rw [← work.left_active,← work.right_active]
-    exact same⟩
+    exact same⟩⟩
+
+def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
+    (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
+    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
+  finish? work ps (frameLaw? work ps <|> gatherRows? work ps incoming)
 
 end EsmSplit.Approaches.Operations.HostRotation
+end

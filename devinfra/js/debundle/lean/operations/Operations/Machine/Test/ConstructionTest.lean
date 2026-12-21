@@ -2,6 +2,7 @@ module
 
 import Operations.Graph
 import Operations.Startup.Transfer
+import Operations.Machine.Compose
 import Operations.Machine.RegExp
 import Operations.Machine.Exchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -131,7 +132,7 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     for rows in [work.left,work.right] do
       let .fuel := Machine.runUnits 26 rows ready | throw (IO.userError "factory completed early")
       let .ok () _ := Machine.runUnits 27 rows ready | throw (IO.userError "factory failed at 27")
-  let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
+  let compare := fun ps => Compose.compareFor? (worlds := HostPromise.Worlds ps) ps (fun _ hw => hw) original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")
   if (compare []).isSome then

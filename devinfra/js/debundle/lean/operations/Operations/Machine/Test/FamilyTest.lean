@@ -107,7 +107,7 @@ private def checkPlacement : IO Unit := do
   let source := program [idle, text, flag, empty, missing, number, ending]
   let target := program [number, idle, text, flag, empty, missing, ending]
   let pair ← IO.ofExcept (checkProbePair source target)
-  let checked ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  let checked ← IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8] do
     have _same := small checked World.probe [] fuel
     match beforeJobs World.probe [] fuel target with
@@ -116,7 +116,7 @@ private def checkPlacement : IO Unit := do
     | _ => throw (IO.userError "unexpected scalar placement result")
   let changed := program [number, idle, text, flag, empty, missing, (6, .throw (.str "changed"))]
   let bad ← IO.ofExcept (checkProbePair source changed)
-  if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
+  if (MachineFamily.require bad).isOk then
     throw (IO.userError "accepted a changed suffix")
   -- A changed suffix rules out the static route. The shared throw still
   -- settles the full schedules before any displaced row can run.
@@ -134,9 +134,9 @@ private def checkPlacement : IO Unit := do
   let publish := fun body name => Program.mk "main" [⟨"main", [], body, [("result", name)]⟩]
   let original := publish [a, b] "a"
   let swapped ← IO.ofExcept (checkProbePair original (publish [b, a] "a"))
-  discard <| IO.ofExcept (checkPair (prepare swapped (OrderedMachine.scheduleRows swapped)) [])
+  discard <| IO.ofExcept (MachineFamily.require swapped)
   let redirected ← IO.ofExcept (checkProbePair original (publish [b, a] "b"))
-  let .error "changed public cells" := checkPair (prepare redirected (OrderedMachine.scheduleRows redirected)) []
+  let .error _ := MachineFamily.require redirected
     | throw (IO.userError "missed a redirected public cell")
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
@@ -146,9 +146,10 @@ private def checkPlacement : IO Unit := do
   -- An explicit cut after the shared table misses the exchange.
   let .error "expected an exchange" := MachineFamily.schedule dense 1 rows
     | throw (IO.userError "accepted a cut before the displaced units")
-  if (checkPair work []).isOk then
+  if (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted a spread without native iteration")
-  discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
+  let .exchanged _ _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
+    | throw (IO.userError "missing exact spread proof")
 
 /-- Changing the unused declaration prevents a proof from the full
 schedule. Only the active rows can justify the reversed writes. -/
@@ -185,7 +186,7 @@ private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let target := program [seed, marker, alias]
   let family ← IO.ofExcept (MachineFamily.check source target)
   let pair ← IO.ofExcept (checkProbePair source target)
-  discard <| IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  discard <| IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8, 12] do
     have _same := small family World.probe [] fuel
 
@@ -216,7 +217,7 @@ private def checkDiscardedRead : IO Unit := do
   let source := program [init, read, marker]
   let target := program [init, marker, read]
   let pair ← IO.ofExcept (checkProbePair source target)
-  let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  let family ← IO.ofExcept (MachineFamily.require pair)
   for fuel in [0, 1, 2, 3, 4] do
     have _same := small family World.probe [] fuel
     match beforeJobs World.probe [] fuel target with
@@ -227,7 +228,7 @@ private def checkDiscardedRead : IO Unit := do
   let work := prepare tdz (OrderedMachine.scheduleRows tdz)
   if (MachineRoute.before? [] tdz.before tdz.after 0 (some (.linked tdz))).isSome ||
       (MachineRoute.before? [] tdz.before tdz.after 0 (some (.script work (some [0])))).isSome ||
-      (checkPair work []).isOk then
+      (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted the read before initialization")
 
 /-- A marker may cross a name assignment; a consumer may not see
@@ -243,7 +244,7 @@ private def checkAssignment : IO Unit := do
     let source := program [init, seed, write, marker]
     let target := program [init, seed, marker, write]
     let pair ← IO.ofExcept (checkProbePair source target)
-    let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+    let family ← IO.ofExcept (MachineFamily.require pair)
     let [row, _, _, _] := unitsOf pair.after.linked | throw (IO.userError "missing assignment rows")
     let some dest := row.env.vars.lookup "x" | throw (IO.userError "missing assignment destination")
     for fuel in [:9] do
@@ -256,15 +257,15 @@ private def checkAssignment : IO Unit := do
       | _ => throw (IO.userError "unexpected assignment outcome")
     let stale ← IO.ofExcept (checkProbePair (program [init, seed, write, consumer])
       (program [init, seed, consumer, write]))
-    if (checkPair (prepare stale (OrderedMachine.scheduleRows stale)) []).isOk then
+    if (MachineFamily.require stale).isOk then
       throw (IO.userError "moved an assignment past its consumer")
     let frozen := (0, Stmt.decl .const "x" (.num 0))
     let invalid ← IO.ofExcept (checkProbePair (program [frozen, seed, write, marker])
       (program [frozen, seed, marker, write]))
-    if (checkPair (prepare invalid (OrderedMachine.scheduleRows invalid)) []).isOk then
+    if (MachineFamily.require invalid).isOk then
       throw (IO.userError "accepted a write to a constant")
     let early ← IO.ofExcept (checkProbePair source (program [write, seed, init, marker]))
-    if (checkPair (prepare early (OrderedMachine.scheduleRows early)) []).isOk then
+    if (MachineFamily.require early).isOk then
       throw (IO.userError "accepted a write before initialization")
 
 public def main (args : List String) : IO Unit := do

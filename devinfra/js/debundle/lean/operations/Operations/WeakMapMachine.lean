@@ -3,9 +3,7 @@ module
 import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
 import Operations.Machine.CallBoundary
 public import Operations.Machine.Segments
-import Operations.Reached.Record
 import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.Equivalence.StateMatch
 public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
 public import EsmSplit.CoreJS.Host.HostPromise
 
@@ -116,63 +114,24 @@ def weak (s : State World.probe) (id : Nat) (env : Env) (name : Name) :
     else none
   | _ => none
 
-def row (s : State World.probe) : (u : LinkedUnit) →
-    Option ((t : State World.probe) × PLift (At s u t))
-  | (id, .decl .const name (.new (.prim (.globalRef "WeakMap") []) [.arr []]), env) => weak s id env name
-  | other => do
-    let ⟨t, _, ⟨built⟩⟩ ← ReachedRecord.build? s other
-    if fits : ReachedRecord.width other * 6 + 6 ≤ 24 then
-      return ⟨t, ⟨fun w _ d => by simpa only [ite_eq_right (Nat.not_lt.mpr fits)] using built.machine w d 24⟩⟩
+/-- The empty iterable constructor has a sufficient bound, not a
+certified first success. Require the effective realm and carry the
+reached state to any larger budget via machine monotonicity. -/
+public def row? (promises : List HostPromise) (s : State World.probe) :
+    (u : LinkedUnit) → Option ((t : State World.probe) × PLift (∀ w, HostPromise.Worlds promises w → ∀ d n,
+      24 ≤ n → inRegion u.id (Machine.execStmt n u.env u.stmt) (linkState w d s) =
+        .ok .normal (linkState w d t)))
+  | (id, .decl .const name (.new (.prim (.globalRef "WeakMap") []) [.arr []]), env) => do
+    if host : promises = ps then
+      let ⟨t,⟨step⟩⟩ ← weak s id env name
+      return ⟨t,⟨by
+        intro w hw d n enough
+        have done := step w (host ▸ hw) d
+        have more := Machine.Suspending.unitStep_le (W := w) enough id env (.decl .const name rhs) (linkState w d s)
+        rw [show inRegion id (Machine.execStmt 24 env (.decl .const name rhs)) (linkState w d s) =
+          .ok .normal (linkState w d t) from done] at more
+        exact (more.resolve_left (by simp)).symm⟩⟩
     else none
-
-abbrev Prefix (link : CheckedLink p World.probe []) := (unitsOf link.linked).take 2
-
-abbrev Run (l : CheckedLink p World.probe []) (t : State World.probe) :=
-  ∀ w, HostPromise.Worlds ps w → ∀ d, Machine.runUnits 24 (Prefix l) (l.forWorld w d).ready =
-    .ok () (linkState w d t)
-
-def two (l : CheckedLink p World.probe []) :
-    Option ((t : State World.probe) × PLift (Run l t)) := do
-  match shape : Prefix l with
-  | [a,b] =>
-    let ⟨mid, ⟨first⟩⟩ ← row l.ready a
-    let ⟨t, ⟨last⟩⟩ ← row mid b
-    return ⟨t, ⟨by
-      intro w hw d
-      rw [shape]
-      change (inRegion a.id (Machine.execStmt 24 a.env a.stmt) >>= fun _ =>
-        inRegion b.id (Machine.execStmt 24 b.env b.stmt) >>= fun _ => pure ()) (linkState w d l.ready) = _
-      simp only [M.bind_apply, first w hw d, last w hw d]
-      rfl⟩⟩
   | _ => none
-
-/-- The ordered tail runs from the state reached by this actual prefix.
-A normal prefix at 24 ticks stays normal at every larger budget. -/
-private theorem afterTwo {w : World} {us : List LinkedUnit} {s mid : State w}
-    (hit : Machine.runUnits 24 (us.take 2) s = .ok () mid) (n : Nat) :
-    Machine.runUnits (n+24) us s = Machine.runUnits (n+24) (us.drop 2) mid := by
-  have more := Machine.Suspending.runUnits_le (W := w) (show 24 ≤ n+24 by omega) (us.take 2) s
-  rw [hit] at more
-  have done := (more.resolve_left (by simp)).symm
-  calc
-    _ = Machine.runUnits (n+24) (us.take 2 ++ us.drop 2) s := by rw [List.take_append_drop]
-    _ = _ := by rw [MachineExchange.append, M.bind_apply, done]
-
-/-- Check the two initializers on each link and compare the full states
-before continuing with the common suffix and the machine's job drain. -/
-public def check (pair : CheckedProbePair p q) :
-    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds [.ecmascript]) p q)) := do
-  let ⟨tail⟩ ← (MachineExchange.checkOrdered ((unitsOf pair.before.linked).drop 2)
-    ((unitsOf pair.after.linked).drop 2)).toOption
-  let ⟨l, ⟨left⟩⟩ ← two pair.before
-  let ⟨r, ⟨right⟩⟩ ← two pair.after
-  let ⟨equal⟩ ← StateMatch.probe l r
-  return ⟨by
-    subst r
-    apply Machine.Suspending.Equivalent.of_offset (k := 24)
-    intro w hw d n
-    apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
-    exact (afterTwo (left w hw d) n).trans
-      ((congrFun (tail.runs w (n+22)) (linkState w d l)).trans (afterTwo (right w hw d) n).symm)⟩
 
 end EsmSplit.Approaches.Operations.WeakMapMachine

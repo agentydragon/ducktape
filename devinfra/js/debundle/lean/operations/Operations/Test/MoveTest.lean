@@ -431,7 +431,7 @@ private def testInitializerPlacement : IO Unit := do
     if (checkLinkedMove [] pair true).isOk then
       throw (IO.userError "moved a read before its initializer")
   let changed ← IO.ofExcept (checkProbePair (source (.obj [])) (target (.obj [.init (.str "x") (.num 7)])))
-  if (MachineFamily.checkPair (MachineFamily.prepare changed (OrderedMachine.scheduleRows changed)) []).isOk then
+  if (checkLinkedMove [] changed true).isOk then
     throw (IO.userError "accepted a changed object")
 
 private def testConstantPlacement : IO Unit := do
@@ -565,32 +565,15 @@ private def testWriteBeforeCallPlacement : IO Unit := do
         (stopped.cellAt dst).bind Binding.value == (if first then some (.str "moved") else none) do
       throw (IO.userError "lost the state at the failed call")
 
-/-- The dense fallback also accepts these installed graphs. Check that the
-actual rows, not just the hand-built units, reach the joint decision. -/
-private def checkInstalledCopy {p q : Program} (pair : CheckedProbePair p q)
-    (rows : OrderedMachine.ScheduleRows pair) (plan : Option (List Nat)) : IO Unit := do
-  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  let work := MachineFamily.prepare pair rows
-  unless (DenseDecision.joint? [.nativeArrayIteration] work plan ⟨exported, empty⟩).isSome do
-    throw (IO.userError "installed dense copy missed the joint placement")
-
 private def testSpreadPlacement : IO Unit := do
-  -- ArrayAccumulation copies a live producer. The generic pivot also
-  -- accepts this layout, so check the direct rule on the installed pair.
   let native := [HostPromise.nativeArrayIteration]
   let request := extract "early.mjs" [0, 2]
   let graph ← graphSource
     "const xs = [\"a\"]; const marker = 7; const copy = [...xs]; export { copy, marker };" native
   let moved ← IO.ofExcept (moveIn graph request)
   let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
-  let rows := OrderedMachine.scheduleRows pair
-  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
-  let initial := StateMatch.probe pair.before.ready pair.after.ready
-  unless (checkDensePlacement? native pair rows initial plan).isSome do
-    throw (IO.userError "missed the direct dense marker exchange")
-  checkInstalledCopy pair rows plan.get
-  if (checkDensePlacement? [] pair rows initial plan).isSome then
-    throw (IO.userError "used native iteration without its promise")
+  if (checkLinkedMove [] pair true).toOption.any (fun result => result.proof.strength == .allOutcomes) then
+    throw (IO.userError "certified native iteration without its promise")
   let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
     | throw (IO.userError "discarded the native marker exchange")
   let changed ← graphSource
@@ -605,12 +588,10 @@ private def testSpreadPlacement : IO Unit := do
   for (src, dst) in [(graph.installed, moved.layout.installed), (moved.layout.installed, graph.installed)] do
     let pair ← IO.ofExcept (checkProbePair src dst)
     let rows := OrderedMachine.scheduleRows pair
-    let plan := Thunk.mk fun _ => ExchangeScript.scriptFor rows.before.units rows.after.units
-    let initial := StateMatch.probe pair.before.ready pair.after.ready
-    unless (checkDensePlacement? native pair rows initial plan).isSome do
-      throw (IO.userError "missed the discarded array exchange")
-    checkInstalledCopy pair rows plan.get
-    if (checkDensePlacement? native pair rows initial (Thunk.mk fun _ => some [0])).isSome then
+    let work := MachineFamily.prepare pair rows
+    let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove native pair true)
+      | throw (IO.userError "missed the discarded array exchange")
+    if (Compose.compareScript? pair.before.ready work.left work.right (some [0])).isSome then
       throw (IO.userError "accepted a script moving the table instead of its copy")
     -- Check the last exhaustion and first completion in both installed orders.
     let .fuel := beforeJobs World.probe [] 9 dst | throw (IO.userError "copy completed at 9 machine ticks")
@@ -631,10 +612,7 @@ private def testSpreadPlacement : IO Unit := do
   let read := (1, CoreJS.Stmt.expr (.arr [.var "copy"]))
   let unsafeRead ← IO.ofExcept (checkProbePair (placementEntry [table, read, copy])
     (placementEntry [table, copy, read]))
-  let unsafeRows := OrderedMachine.scheduleRows unsafeRead
-  let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeRows.before.units unsafeRows.after.units
-  if (checkDensePlacement? native unsafeRead unsafeRows
-      (StateMatch.probe unsafeRead.before.ready unsafeRead.after.ready) unsafePlan).isSome then
+  if (checkLinkedMove native unsafeRead true).isOk then
     throw (IO.userError "discarded array read the copy before initialization")
   let pair ← IO.ofExcept (checkProbePair (placementEntry [table, keep, copy]) (placementEntry [table, copy, keep]))
   let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
