@@ -176,7 +176,7 @@ func TestDispatcherFacadeRequiresOperatorSession(t *testing.T) {
 	server := newHTTPServer(authentication.Auth)
 	forwarded := 0
 	const procedure = "/test.dispatcher.v1.Service/Call"
-	upstream := streamhttp.Upstream{procedure: func(w http.ResponseWriter, _ *http.Request, _ context.Context, _, _ string) error {
+	upstream := streamhttp.Upstream{procedure: func(w http.ResponseWriter, _ *http.Request, _ context.Context, _ string) error {
 		forwarded++
 		w.WriteHeader(http.StatusAccepted)
 		return nil
