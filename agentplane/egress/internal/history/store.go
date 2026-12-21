@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
@@ -24,7 +23,7 @@ const decisionsChannel = "agentplane_egress_decisions"
 const (
 	// MaxCapacity is the most decisions a read returns.
 	MaxCapacity = 1000
-	// appendChunk keeps a statement under PostgreSQL's 65535 parameter limit.
+	// appendChunk bounds the memory used for parallel arrays.
 	appendChunk  = 1000
 	cleanupBatch = 1000
 )
@@ -32,8 +31,6 @@ const (
 const columns = "event_id, decided_at, producer_id, subject_namespace, subject_name, source_pod_uid, connection_id, " +
 	"phase, method, host, port, outcome, reason, binding, policy, rule, substituted, address, " +
 	"impersonated_namespace, impersonated_name, subject_identity, subject_identity_uid"
-
-const columnCount = 22
 
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
@@ -121,33 +118,106 @@ func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) 
 }
 
 func insertStatement(records []decision.Record) (string, []any) {
-	var query strings.Builder
-	query.WriteString("INSERT INTO egress_decision (" + columns + ") VALUES ")
-	args := make([]any, 0, len(records)*columnCount)
-	for i, record := range records {
-		if i > 0 {
-			query.WriteByte(',')
-		}
-		query.WriteByte('(')
-		for column := range columnCount {
-			if column > 0 {
-				query.WriteByte(',')
-			}
-			fmt.Fprintf(&query, "$%d", i*columnCount+column+1)
-		}
-		query.WriteByte(')')
+	const prefix = "INSERT INTO egress_decision (" + columns + ") "
+	if len(records) == 1 {
+		record := records[0]
 		namespace, name, identity, uid := subjectColumns(record.Subject)
 		var impersonatedNamespace, impersonatedName *string
 		if account := record.Impersonated; account != nil {
 			impersonatedNamespace, impersonatedName = &account.Namespace, &account.Name
 		}
-		args = append(args, record.EventID, record.At, record.ProducerID, namespace, name, record.SourcePodUID,
+		return prefix + `VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+ON CONFLICT (event_id) DO NOTHING`, []any{
+			record.EventID, record.At, record.ProducerID, namespace, name, record.SourcePodUID,
 			record.ConnectionID, record.Phase, record.Method, record.Host, record.Port, record.Outcome,
 			record.Reason, record.Binding, record.Policy, record.Rule, record.Substituted, record.Address,
-			impersonatedNamespace, impersonatedName, identity, uid)
+			impersonatedNamespace, impersonatedName, identity, uid,
+		}
 	}
-	query.WriteString(" ON CONFLICT (event_id) DO NOTHING")
-	return query.String(), args
+
+	// Every array has one entry per record, including NULLs.
+	colEventID := make([]uuid.UUID, len(records))
+	colDecidedAt := make([]time.Time, len(records))
+	colProducerID := make([]uuid.UUID, len(records))
+	colSubjectNamespace := make([]*string, len(records))
+	colSubjectName := make([]*string, len(records))
+	colSourcePodUID := make([]*string, len(records))
+	colConnectionID := make([]string, len(records))
+	colPhase := make([]string, len(records))
+	colMethod := make([]string, len(records))
+	colHost := make([]string, len(records))
+	colPort := make([]int32, len(records))
+	colOutcome := make([]string, len(records))
+	colReason := make([]*string, len(records))
+	colBinding := make([]*string, len(records))
+	colPolicy := make([]*string, len(records))
+	colRule := make([]*int, len(records))
+	colSubstituted := make([]bool, len(records))
+	colAddress := make([]*string, len(records))
+	colImpersonatedNamespace := make([]*string, len(records))
+	colImpersonatedName := make([]*string, len(records))
+	colSubjectIdentity := make([]*string, len(records))
+	colSubjectIdentityUID := make([]*string, len(records))
+	for i, r := range records {
+		colSubjectNamespace[i], colSubjectName[i], colSubjectIdentity[i], colSubjectIdentityUID[i] = subjectColumns(r.Subject)
+		colEventID[i], colDecidedAt[i], colProducerID[i] = r.EventID, r.At, r.ProducerID
+		colSourcePodUID[i], colConnectionID[i] = r.SourcePodUID, r.ConnectionID
+		colPhase[i], colMethod[i], colHost[i], colPort[i] = string(r.Phase), r.Method, r.Host, int32(r.Port)
+		colOutcome[i], colReason[i] = string(r.Outcome), (*string)(r.Reason)
+		colBinding[i], colPolicy[i], colRule[i] = r.Binding, r.Policy, r.Rule
+		colSubstituted[i], colAddress[i] = r.Substituted, r.Address
+
+		if a := r.Impersonated; a != nil {
+			colImpersonatedNamespace[i], colImpersonatedName[i] = &a.Namespace, &a.Name
+		}
+	}
+	return prefix + `SELECT
+    unnest($1::uuid[]),
+    unnest($2::timestamptz[]),
+    unnest($3::uuid[]),
+    unnest($4::varchar[]),
+    unnest($5::varchar[]),
+    unnest($6::varchar[]),
+    unnest($7::text[]),
+    unnest($8::text[]),
+    unnest($9::text[]),
+    unnest($10::text[]),
+    unnest($11::int4[]),
+    unnest($12::text[]),
+    unnest($13::varchar[]),
+    unnest($14::varchar[]),
+    unnest($15::varchar[]),
+    unnest($16::bigint[]),
+    unnest($17::bool[]),
+    unnest($18::varchar[])::inet,
+    unnest($19::varchar[]),
+    unnest($20::varchar[]),
+    unnest($21::varchar[]),
+    unnest($22::varchar[])
+ON CONFLICT (event_id) DO NOTHING`, []any{
+		pq.Array(colEventID),
+		pq.Array(colDecidedAt),
+		pq.Array(colProducerID),
+		pq.Array(colSubjectNamespace),
+		pq.Array(colSubjectName),
+		pq.Array(colSourcePodUID),
+		pq.Array(colConnectionID),
+		pq.Array(colPhase),
+		pq.Array(colMethod),
+		pq.Array(colHost),
+		pq.Array(colPort),
+		pq.Array(colOutcome),
+		pq.Array(colReason),
+		pq.Array(colBinding),
+		pq.Array(colPolicy),
+		pq.Array(colRule),
+		pq.Array(colSubstituted),
+		pq.Array(colAddress),
+		pq.Array(colImpersonatedNamespace),
+		pq.Array(colImpersonatedName),
+		pq.Array(colSubjectIdentity),
+		pq.Array(colSubjectIdentityUID),
+	}
 }
 
 // subjectColumns is a subject as its row stores it: a ServiceAccount's namespace and name, or an
