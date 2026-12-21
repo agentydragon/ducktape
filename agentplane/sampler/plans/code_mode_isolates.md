@@ -49,9 +49,15 @@ still exchange values through the store.
 
 ## Session store
 
-Start with one PostgreSQL round trip per operation through the sampler. Key JSON values by
-logical Session and key. Fence writes by lease generation and enforce the Session byte budget
-in the same transaction as the write. An idle Session needs no resident coordinator.
+Start with one PostgreSQL round trip per operation through the sampler. Store opaque bytes
+in `bytea` by logical Session and key. Fence writes by lease generation and enforce the
+Session byte budget in the same transaction as the write. An idle Session needs no resident
+coordinator.
+
+The JS host encodes values as UTF-8 JSON to preserve today's `store()` semantics. The sampler
+returns the exact bytes without parsing them. A missing key, an empty byte sequence and the
+four bytes of `null` are distinct on the wire. The host reports a decoding error for invalid
+JSON. Future hosts must still read existing values across rolling upgrades.
 
 If cell A completes `await store("build", id)`, a subsequent `await load("build")` in cell B
 reads that value or a newer one, even on a different worker after handoff. A write succeeds
