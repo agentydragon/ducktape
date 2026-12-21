@@ -19,10 +19,10 @@ func Receive[T any](t testing.TB, ctx context.Context, values <-chan T, what str
 	return value
 }
 
-// ReceiveWithin waits up to bound for a value, bounded by the test context.
+// ReceiveWithin waits up to bound for a value, including during cleanup after the test context ends.
 func ReceiveWithin[T any](t testing.TB, bound time.Duration, values <-chan T, what string) T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	return Receive(t, ctx, values, what)
 }
@@ -36,10 +36,10 @@ func Closed[T any](t testing.TB, ctx context.Context, values <-chan T, what stri
 	}
 }
 
-// ClosedWithin waits up to bound for values to close, bounded by the test context.
+// ClosedWithin waits up to bound for values to close, including during cleanup after the test context ends.
 func ClosedWithin[T any](t testing.TB, bound time.Duration, values <-chan T, what string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	Closed(t, ctx, values, what)
 }

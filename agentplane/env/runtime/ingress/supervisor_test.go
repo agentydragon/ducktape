@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 // inventorySignals mimics the Session manager's subscribe-before-snapshot contract.

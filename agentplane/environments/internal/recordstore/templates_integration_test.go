@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
 )
