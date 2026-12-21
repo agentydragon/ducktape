@@ -125,9 +125,15 @@ the three `CREATE INDEX CONCURRENTLY` statements in
 [migration 62](migrations/notifications/00062_document_indexes.sql) can also be run individually
 in autocommit after the copy and before the rollout to keep index builds outside the startup budget.
 
-Verify snapshot reads, redelivery and expiry on the new replicas. Once all environments have
-upgraded and the rollback window has closed, a separate migration can switch the typed projections
-to the new inputs and drop the copy procedure, compatibility triggers and legacy columns.
+Verify snapshot reads, redelivery and expiry on the new replicas.
+
+**Document cleanup (63).** Upgrade existing deployments through version 62 first. Once every
+writer uses the new columns and rollback to 59 is no longer needed, deploy version 63. It keeps
+the stored PR fields, derives subsequent PR and commit projections from `payload_json`, and
+removes the copy procedure, mirror triggers and legacy columns in one transaction. Version 62
+replicas can continue serving during the rollout. **Do not restart version 59 after cleanup.**
+The webhook queries still use `github_legacy_projection` to extract typed fields safely from
+documents containing escapes that PostgreSQL text cannot represent.
 
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.
