@@ -446,7 +446,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
                 assert len(failures) == 1
                 failure = failures[0]
                 assert failure["observed_output"]["text"] == observed_output
-                assert "remote effect outcome is unknown" in failure["message"]
+                assert "command may still be running" in failure["message"]
                 assert failure["remote_outcome"] == "unknown"
                 assert failure["automatic_replay"] is False
                 await exchange.send(
@@ -544,7 +544,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
             async with await endpoint.next() as exchange:
                 outputs = [item for item in exchange.request.body["input"] if item["type"] == "custom_tool_call_output"]
                 assert "before" in json.dumps(outputs)
-                assert "remote effect outcome is unknown" in json.dumps(outputs)
+                assert "command may have started" in json.dumps(outputs)
                 assert "process" in json.dumps(outputs)
                 await exchange.send(
                     *response_stream([Message("caught tool error and continued")], model="test-model").events
@@ -590,7 +590,7 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
             async with await endpoint.next() as exchange:
                 failed = [item for item in exchange.request.body["input"] if item["type"] == "custom_tool_call_output"]
                 assert "Script failed" in json.dumps(failed)
-                assert "remote effect outcome is unknown" in json.dumps(failed)
+                assert "command may have started" in json.dumps(failed)
                 await exchange.send(
                     *response_stream(
                         [
