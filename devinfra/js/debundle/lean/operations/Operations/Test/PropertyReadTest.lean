@@ -1,6 +1,7 @@
 module
 
 import Operations.Machine.Capture
+import Operations.Schedule.Capture
 import Operations.PropertyRead
 import Operations.Startup.Transfer
 
@@ -99,7 +100,35 @@ private def checkMixed : IO Unit := do
       | throw (IO.userError "mixed rotation lost the admitted machine proof")
     have _drained := fun w hw d fuel => MachineCheckpoint.transfer (family.before w hw d fuel)
 
+private def checkEntryOutput : IO Unit := do
+  let log := Expr.callMethod (.prim (.globalRef "console") []) (.str "log") [.str "first"]
+  let input := Program.single [
+    .expr (.assign (.member (.prim (.globalRef "console") []) (.str "log")) .undef),
+    .expr log, .decl .var "saved" (.get (.prim (.globalRef "Math") []) (.str "min"))]
+  let .ok linked _ := link input (initialState World.probe input.regions []) | throw (IO.userError "missing link")
+  let [store,output,read] := unitsOf linked | throw (IO.userError "missing capture rows")
+  let conflicts := Schedule.captureConflicts [.ecmascript]
+  unless (conflicts [output,read] [read,output]).isEmpty do
+    throw (IO.userError "lost a promised read across entry output")
+  if (conflicts [store,output,read] [store,read,output]).isEmpty then
+    throw (IO.userError "assumed a replaced logger was still an entry output")
+
+private def checkIndependentReads : IO Unit := do
+  let read := Expr.get (.prim (.globalRef "Object") []) (.str "freeze")
+  let ps := [HostPromise.ecmascript, .intrinsic .mathMin, .intrinsic .objectFreeze]
+  let peer := Stmt.expr (.prim (.globalRef "report") [])
+  for flip in [false, true] do
+    let pair ← IO.ofExcept (checkProbePair (program flip peer read) (program (!flip) peer read))
+    let rows := OrderedMachine.scheduleRows pair
+    let conflicts := Schedule.captureConflicts ps rows.before.full rows.after.full
+    let remaining := (HostPromise.withoutReads (conflicts.map (·.read)) ps).1
+    let methods := HostPromise.intrinsics remaining
+    unless methods.contains .mathMin && !methods.contains .objectFreeze do
+      throw (IO.userError "a displaced capture must invalidate only its own method")
+
 public def main : IO Unit := do
+  checkEntryOutput
+  checkIndependentReads
   checkReachedPrefix
   checkRotation
   checkMixed

@@ -296,16 +296,17 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
     (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let some id := Schedule.captureConflict? rows.before.full rows.after.full |
-    return ← checkUnder promises pair rows allowInitializerSwap incoming
-  let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
-  let checked ← (checkUnder (promises.filter keep) pair rows allowInitializerSwap incoming).mapError fun refusal =>
-    { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
+  let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
+  let first :: _ := conflicts | return ← checkUnder promises pair rows allowInitializerSwap incoming
+  let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
+  let method := first.method
+  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming).mapError fun refusal =>
+    { refusal with reason := s!"cannot justify the {method.binding.name}.{method.property.key} capture across unit {first.crossed} without stable host reads: {refusal.reason}" }
   match checked with
   | .ordered saved => return .ordered saved
   | .exchanged allowed failure plan =>
     return .exchanged allowed failure
-        (plan.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1))
+        (plan.mono valid)
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
