@@ -153,6 +153,7 @@ func serve(ctx context.Context, c Config, rpcListener net.Listener, db *sql.DB, 
 	}
 	var budget wake.WakeBudget = queueStore
 	if s.GetEmbedEnvironments() && c.environments != nil && c.environments.SharesDatabase(c.databaseURL) {
+		queueStore.SharedEnvironments = true
 		budget = store.SharedWakeBudget{Store: queueStore}
 	}
 	wakeManager, err := wake.NewManager(environments, s.GetSandboxNamespace(), budget)

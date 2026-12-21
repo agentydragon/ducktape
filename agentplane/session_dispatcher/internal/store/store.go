@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/admission"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -48,8 +49,9 @@ var (
 )
 
 type Store struct {
-	DB       *sql.DB
-	QueueCap int
+	DB                 *sql.DB
+	QueueCap           int
+	SharedEnvironments bool
 }
 
 func NewStore(db *sql.DB, queueCap int) *Store { return &Store{DB: db, QueueCap: queueCap} }
@@ -70,7 +72,7 @@ func sessionLock(ctx context.Context, tx *sql.Tx, sessionID string) error {
 // lockLiveSandbox holds admission open until commit. EndSandbox takes the exclusive
 // lock before recording a durable tombstone, so stale inventory cannot resurrect work.
 // Acquire this before Session, command and ownership locks.
-func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string) error {
+func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string, shared bool) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", "sandbox:"+sandboxUID); err != nil {
 		return err
 	}
@@ -80,6 +82,15 @@ func lockLiveSandbox(ctx context.Context, tx *sql.Tx, sandboxUID string) error {
 	}
 	if deleted {
 		return ErrSandboxDeleted
+	}
+	if shared {
+		live, err := admission.LockLive(ctx, tx, sandboxUID)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return ErrSandboxDeleted
+		}
 	}
 	return nil
 }

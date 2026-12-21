@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -76,33 +75,11 @@ func reserveInTx(ctx context.Context, tx *sql.Tx, caller wake.WakeBudgetKey, san
 			return err
 		}
 		if shared {
-			if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
+			if err := lockLiveSandbox(ctx, tx, sandboxUID, true); err != nil {
 				if errors.Is(err, ErrSandboxDeleted) {
 					return wake.ErrTargetGone
 				}
 				return err
-			}
-			// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
-			// Hold the lock through the debit, never across the Environment RPC.
-			var raw []byte
-			err := tx.QueryRowContext(ctx, `SELECT object FROM environment_records.sandbox_record WHERE uid=$1 FOR SHARE`, sandboxUID).Scan(&raw)
-			if errors.Is(err, sql.ErrNoRows) {
-				return wake.ErrTargetGone
-			}
-			if err != nil {
-				return err
-			}
-			// PostgreSQL JSON extraction can reject escapes in unrelated fields.
-			var target struct {
-				Metadata struct {
-					DeletionTimestamp *string `json:"deletionTimestamp"`
-				} `json:"metadata"`
-			}
-			if err := json.Unmarshal(raw, &target); err != nil {
-				return err
-			}
-			if target.Metadata.DeletionTimestamp != nil {
-				return wake.ErrTargetGone
 			}
 		}
 		var now time.Time

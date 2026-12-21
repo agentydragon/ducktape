@@ -64,7 +64,7 @@ func ownerMatch(ctx context.Context, tx *sql.Tx, owner SessionOwner) (bool, erro
 		return false, err
 	}
 	if sandboxUID.Valid && sandboxUID.String != "" {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID.String); err != nil {
+		if err := lockLiveSandbox(ctx, tx, sandboxUID.String, s.SharedEnvironments); err != nil {
 			if errors.Is(err, ErrSandboxDeleted) {
 				return false, nil
 			}

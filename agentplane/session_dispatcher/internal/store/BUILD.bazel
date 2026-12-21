@@ -32,6 +32,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store",
     visibility = ["//agentplane/session_dispatcher:__subpackages__"],
     deps = [
+        "//agentplane/environments/admission",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
