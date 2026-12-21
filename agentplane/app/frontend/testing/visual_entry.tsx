@@ -3,27 +3,26 @@ import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
-import { HOUR, NOW, timestampAgo } from "./clock";
+import { NOW, timestampAgo } from "./clock";
 import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
+import { IDLE_THREAD, RUNNING_THREAD } from "./thread_ids";
+import { CONVERSATION_EPOCH } from "./thread_fixture";
 import {
-  ARCHIVED_THREAD,
-  CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
-  CODEX_ACTIVITY_HISTORY_RUNNING_THREAD,
-  CODEX_ACTIVITY_RESTARTING_THREAD,
-  DELETED_SANDBOX_THREAD,
-  DELIVERY_FAILED_THREAD,
-  IDLE_THREAD,
-  ONE_UNPROCESSED_THREAD,
-  RUNNING_THREAD,
-  SUSPENDED_THREAD,
-  THREE_UNPROCESSED_THREAD,
-  UNNAMED_STOPPED_THREAD,
-} from "./thread_ids";
-import { CONVERSATION_EPOCH, threadFixture, threadView } from "./thread_fixture";
+  addDispatcherActivityHost,
+  addDispatcherSession,
+  dispatcherInventoryRoutes,
+  observedActivity,
+  projectQueuedSession,
+  queueCreateResponse,
+  sessionActivityOverrides,
+  setHistoricalThread,
+  setRequiredEnvironment,
+  setDispatcherActivity,
+} from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
 import { electricRoutes } from "./electric_fixtures";
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
@@ -53,20 +52,6 @@ import {
   DispatchSchema,
   DispatchWorksetSchema,
   ListSessionDispatchesResponse_Coverage,
-  SessionActivitySchema,
-  SessionActivity_EnvironmentDown_Cause,
-  SessionActivity_Unknown_Reason,
-  ListSessionsResponseSchema,
-  SessionSchema,
-  SessionStatus_Admission,
-  SessionStatus_Materialization,
-  SessionStatus_RequiredEnvironment,
-  HistoricalThreadSchema,
-  WatchHistoricalThreadsResponseSchema,
-  WatchSessionsResponseSchema,
-  type HistoricalThread,
-  type SessionActivity,
-  type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
@@ -138,21 +123,13 @@ import {
 } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
 import { ItemKind, TurnStatus } from "../../../proto/event_pb";
-import {
-  AttachedSchema,
-  Harness,
-  HarnessState,
-  ProcessState,
-  SessionSpecSchema,
-  SetupState,
-} from "../../../proto/session_pb";
+import { Harness, HarnessState, ProcessState, SetupState } from "../../../proto/session_pb";
 import {
   HistoryService,
   ReadThreadEntitiesResponseSchema,
   ThreadEntityKind,
   ThreadCommandSchema,
   ThreadEntitySchema,
-  FeedStatus,
   SessionSummarySchema,
   WatchSessionSummariesResponseSchema,
 } from "../../../history_service/api/history/history_service_pb";
@@ -225,55 +202,6 @@ localStorage.clear();
 
 function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
-}
-
-const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
-const historicalThreads = new Map<string, HistoricalThread>();
-const historicalSessionIds = new Set<string>();
-
-function addDispatcherActivityHost(): void {
-  const fixtures: ThreadView[] = [
-    // A shared Codex host reports current attachment and turn state for Sessions whose retained
-    // History snapshots say the opposite. The final Session starts at STREAM_LOST and recovers
-    // through a later Dispatcher watch upsert.
-    threadFixture({
-      id: CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
-      name: "Codex host reports a running turn",
-      createdAgo: 20 * HOUR,
-      foldedThrough: 3n,
-      firstEventAgo: 20 * HOUR,
-      lastEventAgo: 19 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
-      harnessState: HarnessState.RUNNING,
-    }),
-    threadFixture({
-      id: CODEX_ACTIVITY_HISTORY_RUNNING_THREAD,
-      name: "Codex host reports a dormant harness",
-      createdAgo: 21 * HOUR,
-      foldedThrough: 3n,
-      firstEventAgo: 21 * HOUR,
-      lastEventAgo: 20 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
-      harnessState: HarnessState.RUNNING,
-      activeTurnId: "history-stale-turn",
-    }),
-    threadFixture({
-      id: CODEX_ACTIVITY_RESTARTING_THREAD,
-      name: "Codex host restarting",
-      createdAgo: 22 * HOUR,
-      foldedThrough: 3n,
-      firstEventAgo: 22 * HOUR,
-      lastEventAgo: 21 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
-      harnessState: HarnessState.RUNNING,
-    }),
-  ];
-  for (const thread of fixtures) {
-    if (THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === thread.metadata.threadId)) continue;
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
-    if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
-    THREADS_WITH_SANDBOXES.push(thread);
-  }
 }
 
 function withDormantSession(thread: ThreadView): ThreadView {
@@ -774,24 +702,7 @@ registerRoutes(
         },
       ],
     })
-  ),
-  rpcRoute(AppService.method.createSession, (input) => {
-    if (!queueCreateResponses) throw new Error("No queued Session Create fixture is configured");
-
-    if (!input.sessionId || !input.spec) throw new Error("Create request has no Session ID or spec");
-    const spec = fromJson(SessionSpecSchema, input.spec);
-    if (spec.placement?.kind.case !== "environmentHosted") {
-      throw new Error("Queued fixture requires native placement");
-    }
-    queuedSessionId = input.sessionId;
-    return {
-      session: {
-        sessionId: input.sessionId,
-        status: { materialization: SessionStatus_Materialization.WAITING, reason: "waiting for owner" },
-        placement: spec.placement,
-      },
-    };
-  })
+  )
 );
 
 const archive = historyArchive();
@@ -996,160 +907,9 @@ registerRoutes(
   )
 );
 
-const unrecordedSessions = new Map<string, Session>();
-const sessionActivityOverrides = new Map<string, SessionActivity>();
-
-function observedActivity(
-  sessionId: string,
-  options: { attached: boolean; activeTurnId?: string; setup?: SetupState; harnessState?: HarnessAttachment_State }
-): SessionActivity {
-  return create(SessionActivitySchema, {
-    recordedAt: timestampAgo(1_000),
-    kind: {
-      case: "observed",
-      value: {
-        sessionId,
-        activeTurnId: options.activeTurnId ?? "",
-        pendingCommands: 0,
-        host: {
-          case: "environmentHosted",
-          value: {
-            setup: options.setup ?? SetupState.SUCCEEDED,
-            harness: {
-              state:
-                options.harnessState ??
-                (options.attached ? HarnessAttachment_State.ATTACHED : HarnessAttachment_State.DETACHED),
-            },
-          },
-        },
-      },
-    },
-  });
-}
-
-function defaultSessionActivity(sessionId: string): SessionActivity {
-  const override = sessionActivityOverrides.get(sessionId);
-  if (override) return override;
-  if (sessionId === SUSPENDED_THREAD) {
-    return create(SessionActivitySchema, {
-      recordedAt: timestampAgo(1_000),
-      kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.SUSPENDED } },
-    });
-  }
-  if (sessionId === DELETED_SANDBOX_THREAD) {
-    return create(SessionActivitySchema, {
-      recordedAt: timestampAgo(1_000),
-      kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.DELETED } },
-    });
-  }
-  if (sessionId === RUNNING_THREAD) return observedActivity(sessionId, { attached: true, activeTurnId: "t2" });
-  if (sessionId === CODEX_ACTIVITY_HISTORY_IDLE_THREAD)
-    return observedActivity(sessionId, { attached: true, activeTurnId: "dispatcher-turn" });
-  if (sessionId === CODEX_ACTIVITY_HISTORY_RUNNING_THREAD) return observedActivity(sessionId, { attached: false });
-  if (sessionId === CODEX_ACTIVITY_RESTARTING_THREAD) {
-    return create(SessionActivitySchema, {
-      recordedAt: timestampAgo(1_000),
-      kind: { case: "unknown", value: { reason: SessionActivity_Unknown_Reason.STREAM_LOST } },
-    });
-  }
-  if (sessionId === IDLE_THREAD || sessionId === THREE_UNPROCESSED_THREAD || sessionId === ONE_UNPROCESSED_THREAD)
-    return observedActivity(sessionId, { attached: true });
-  if (sessionId === UNNAMED_STOPPED_THREAD || sessionId === DELIVERY_FAILED_THREAD || sessionId === ARCHIVED_THREAD)
-    return observedActivity(sessionId, { attached: false });
-  return create(SessionActivitySchema, {
-    recordedAt: timestampAgo(1_000),
-    kind: { case: "unknown", value: { reason: SessionActivity_Unknown_Reason.NOT_YET_OBSERVED } },
-  });
-}
-
-// Dispatcher creation and App/History recording have separate timestamps. Preserve the
-// established fixture order with independent Session creation times.
-const fixtureSessionCreatedAt = new Map(
-  THREADS_WITH_SANDBOXES.map((thread, index) => [thread.metadata.threadId, timestampAgo((index + 1) * HOUR)])
-);
-function sessionInventoryFrames() {
-  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
-    .map(threadState.mapThread)
-    .map((thread) =>
-      create(SessionSchema, {
-        sessionId: thread.metadata.threadId,
-        placementGeneration: 1n,
-        identity:
-          thread.metadata.threadId === DELETED_SANDBOX_THREAD
-            ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }
-            : undefined,
-        createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
-        placement: thread.summary.attached?.spec?.placement ?? {
-          kind: {
-            case: "environmentHosted",
-            value: {
-              environment: { name: thread.summary.environmentName, uid: thread.summary.environmentUid },
-              harness: Harness.CLAUDE,
-            },
-          },
-        },
-        status: {
-          materialization: SessionStatus_Materialization.ACCEPTED,
-          requiredEnvironment:
-            requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
-          // A stale inventory alone does not establish deletion.
-          detached: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          acceptsDetachedInput: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          hasNativeContinuation: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          activity: defaultSessionActivity(thread.metadata.threadId),
-          archived: thread.metadata.archived,
-          admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
-        },
-      })
-    );
-  return [
-    ...[...sessions, ...unrecordedSessions.values()].map((session) =>
-      create(WatchSessionsResponseSchema, {
-        frame: { case: "session", value: session },
-        resumeToken: "test-inventory-token",
-      })
-    ),
-    create(WatchSessionsResponseSchema, {
-      frame: { case: "caughtUp", value: {} },
-      resumeToken: "test-inventory-token",
-    }),
-  ];
-}
-
-function historicalInventoryFrames() {
-  return [
-    ...[...historicalThreads.values()].map((thread) =>
-      create(WatchHistoricalThreadsResponseSchema, {
-        frame: { case: "thread", value: thread },
-        resumeToken: "test-historical-snapshot",
-      })
-    ),
-    create(WatchHistoricalThreadsResponseSchema, {
-      frame: { case: "caughtUp", value: {} },
-      resumeToken: "test-historical-caught-up",
-    }),
-  ];
-}
-
-// The current WorkloadCredential record is independent of a Sandbox's configured Identity.
 registerRoutes(
-  rpcRoute(SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
-    liveRpcWatch(
-      SessionDispatcher.method.watchHistoricalThreads,
-      historicalInventoryFrames(),
-      historicalInventoryFrames,
-      signal
-    )
-  ),
-  rpcRoute(SessionDispatcher.method.watchSessions, (_input, signal) =>
-    liveRpcWatch(
-      SessionDispatcher.method.watchSessions,
-      sessionInventoryFrames(),
-      sessionInventoryFrames,
-      signal,
-      flags.has("threadStreamDropped")
-    )
-  ),
+  ...dispatcherInventoryRoutes(threadState, flags),
+  // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
   rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (input) => {
     const sandbox = SANDBOXES.find((item) => item.uid === input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
@@ -1362,9 +1122,6 @@ registerRoutes(
     );
   }),
   rpcRoute(PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),
-  rpcRoute(SessionDispatcher.method.listSessions, () =>
-    create(ListSessionsResponseSchema, { sessions: [...unrecordedSessions.values()] })
-  ),
   rpcRoute(PolicyService.method.watchPolicySets, (_input, signal) =>
     rpcWatch(
       [
@@ -1438,57 +1195,11 @@ registerRoutes(
 // Mutable mock service state; Python fixture methods change it before mounting React.
 let previewAction: ActionRequest | null = null;
 let actionIntegrationSummaries: Record<string, JsonValue> | null = null;
-let queueCreateResponses = false;
-let queuedSessionId: string | null = null;
-
-function projectQueuedSession(): void {
-  if (!queuedSessionId) throw new Error("No queued Session Create to project");
-  const sessionId = queuedSessionId;
-  const source = THREADS[0];
-  if (!source) throw new Error("No Session fixture to copy");
-  const sourceAttached = source.summary.attached;
-  if (!sourceAttached) throw new Error("Queued Session source has no attachment");
-  const projected = threadView(
-    {
-      ...source.metadata,
-      threadId: sessionId,
-      name: "Waiting Session thread",
-      createdAt: timestampAgo(0),
-    },
-    {
-      ...source.summary,
-      sessionId,
-      foldedThrough: 0n,
-      lastEventAt: timestampAgo(0),
-      feedStatus: FeedStatus.ACTIVE,
-      attached: {
-        ...create(AttachedSchema, sourceAttached),
-        sessionId,
-        lastCursor: 0n,
-        harnessState: HarnessState.STOPPED,
-        activeTurnId: "",
-      },
-    }
-  );
-  THREADS.push(projected);
-  THREADS_WITH_SANDBOXES.push(projected);
-  publishStreams(AppService.method.watchThreadMetadata);
-  unrecordedSessions.delete(sessionId);
-  publishStreams(SessionDispatcher.method.watchSessions);
-  publishStreams(HistoryService.method.watchSessionSummaries);
-}
-
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
   setEnvironmentIdentity,
-  dispatcherActivityHost(): void {
-    addDispatcherActivityHost();
-  },
-  addSession(value: JsonValue): void {
-    const session = fromJson(SessionSchema, value);
-    unrecordedSessions.set(session.sessionId, session);
-    publishStreams(SessionDispatcher.method.watchSessions);
-  },
+  dispatcherActivityHost: addDispatcherActivityHost,
+  addSession: addDispatcherSession,
   mountApp(route: string): void {
     window.location.hash = route;
     mount(<App />);
@@ -1514,21 +1225,8 @@ const visualHarness = {
     thread.metadata.archived = archived;
     publishStreams(SessionDispatcher.method.watchSessions);
   },
-  setHistoricalThread(threadId: string, archived: boolean): void {
-    if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
-      throw new Error(`Missing thread fixture ${threadId}`);
-    historicalSessionIds.add(threadId);
-    historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
-    publishStreams(SessionDispatcher.method.watchHistoricalThreads);
-    publishStreams(SessionDispatcher.method.watchSessions);
-  },
-  setRequiredEnvironment(threadId: string, deleted: boolean): void {
-    requiredEnvironmentOverrides.set(
-      threadId,
-      deleted ? SessionStatus_RequiredEnvironment.DELETED : SessionStatus_RequiredEnvironment.AVAILABLE
-    );
-    publishStreams(SessionDispatcher.method.watchSessions);
-  },
+  setHistoricalThread,
+  setRequiredEnvironment,
   setRetainedMailbox,
   nameThread(threadId: string, name: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
@@ -1628,18 +1326,13 @@ const visualHarness = {
   },
   addProvisioningSandbox,
   addSuspendedSandboxes,
-  queueCreateResponse(): void {
-    queueCreateResponses = true;
-  },
+  queueCreateResponse,
   projectQueuedSession,
   set(flag: Flag, on = true): void {
     if (on) flags.add(flag);
     else flags.delete(flag);
   },
-  setDispatcherActivity(sessionId: string, activity: JsonValue): void {
-    sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
-    publishStreams(SessionDispatcher.method.watchSessions);
-  },
+  setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
     flags.add(flag);
     for (const method of publications[flag]) publishStreams(method);

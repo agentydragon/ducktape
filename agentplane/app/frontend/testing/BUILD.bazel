@@ -191,6 +191,7 @@ ts_library(
         "action_fixtures.ts",
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
+        "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
         "electric_fixtures.ts",
         "notification_fixtures.ts",
