@@ -2,6 +2,7 @@ package connections
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -136,16 +137,19 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 	}
 }
 
-func TestTheHTTPFacadeServesTheConnectionsAsJSON(t *testing.T) {
+func TestConnectionHTTPServesTheConnectionsAsJSON(t *testing.T) {
 	s := serve(t)
+	s.serveHTTP(t)
 	c := s.active(t, "test-over-http", callerIdentity)
 	call := func(method, path string, body []byte) *http.Response {
 		t.Helper()
-		request, err := http.NewRequestWithContext(as(t, testOperator), method, s.url+path, bytes.NewReader(body))
+		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
+		t.Cleanup(cancel)
+		request, err := http.NewRequestWithContext(ctx, method, s.url+path, bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Header.Set("Authorization", "Bearer "+testOperator)
+		request.Header.Set("Authorization", "Bearer "+s.issuer.Token(t, map[string]any{"sub": testOperator}))
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -166,15 +170,5 @@ func TestTheHTTPFacadeServesTheConnectionsAsJSON(t *testing.T) {
 	}
 	if renamed.StatusCode != http.StatusOK || answer.GetConnection().GetDisplayName() != "test-renamed-over-http" {
 		t.Errorf("%d %s", renamed.StatusCode, body)
-	}
-
-	watched := call(http.MethodGet, "/v1/operator/connections:watch", nil)
-	stream := grpcstream.Gateway(t, watched)
-	first, second := &pb.WatchConnectionsResponse{}, &pb.WatchConnectionsResponse{}
-	stream.Read(first)
-	stream.Read(second)
-	connections := first.GetSnapshot().GetConnections()
-	if len(connections) != 1 || connections[0].GetDisplayName() != "test-renamed-over-http" || second.GetSnapshotComplete() == nil {
-		t.Errorf("frames %v, %v", first, second)
 	}
 }

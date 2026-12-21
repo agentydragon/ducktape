@@ -1,4 +1,4 @@
-package main
+package connectionhttp
 
 import (
 	"context"
@@ -10,17 +10,17 @@ import (
 	"google.golang.org/grpc"
 )
 
-// connectionHTTPHandler registers the generated HTTP routes directly against the in-process
-// ConnectionService. The wrapper applies the same admission gate used by native gRPC calls.
-func connectionHTTPHandler(ctx context.Context, service connection_servicepb.ConnectionServiceServer, gate *admission.Gate) (http.Handler, error) {
+// NewHandler registers the Connection API's HTTP routes against the in-process service and applies
+// the same admission gate as native gRPC calls.
+func NewHandler(ctx context.Context, service connection_servicepb.ConnectionServiceServer, gate *admission.Gate) (http.Handler, error) {
 	mux := runtime.NewServeMux()
-	if err := connection_servicepb.RegisterConnectionServiceHandlerServer(ctx, mux, gatedConnectionService{service: service, gate: gate}); err != nil {
+	if err := connection_servicepb.RegisterConnectionServiceHandlerServer(ctx, mux, gatedService{service: service, gate: gate}); err != nil {
 		return nil, err
 	}
 	return mux, nil
 }
 
-type gatedConnectionService struct {
+type gatedService struct {
 	connection_servicepb.UnimplementedConnectionServiceServer
 	service connection_servicepb.ConnectionServiceServer
 	gate    *admission.Gate
@@ -42,39 +42,39 @@ func admittedUnary[Request any, Response any](
 	return response.(*Response), nil
 }
 
-func (s gatedConnectionService) ListConnectionIdentities(ctx context.Context, request *connection_servicepb.ListConnectionIdentitiesRequest) (*connection_servicepb.ListConnectionIdentitiesResponse, error) {
+func (s gatedService) ListConnectionIdentities(ctx context.Context, request *connection_servicepb.ListConnectionIdentitiesRequest) (*connection_servicepb.ListConnectionIdentitiesResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_ListConnectionIdentities_FullMethodName, ctx, request, s.service.ListConnectionIdentities)
 }
 
-func (s gatedConnectionService) ListConnections(ctx context.Context, request *connection_servicepb.ListConnectionsRequest) (*connection_servicepb.ListConnectionsResponse, error) {
+func (s gatedService) ListConnections(ctx context.Context, request *connection_servicepb.ListConnectionsRequest) (*connection_servicepb.ListConnectionsResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_ListConnections_FullMethodName, ctx, request, s.service.ListConnections)
 }
 
-func (s gatedConnectionService) GetConnection(ctx context.Context, request *connection_servicepb.GetConnectionRequest) (*connection_servicepb.GetConnectionResponse, error) {
+func (s gatedService) GetConnection(ctx context.Context, request *connection_servicepb.GetConnectionRequest) (*connection_servicepb.GetConnectionResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_GetConnection_FullMethodName, ctx, request, s.service.GetConnection)
 }
 
-func (s gatedConnectionService) UpdateConnection(ctx context.Context, request *connection_servicepb.UpdateConnectionRequest) (*connection_servicepb.UpdateConnectionResponse, error) {
+func (s gatedService) UpdateConnection(ctx context.Context, request *connection_servicepb.UpdateConnectionRequest) (*connection_servicepb.UpdateConnectionResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_UpdateConnection_FullMethodName, ctx, request, s.service.UpdateConnection)
 }
 
-func (s gatedConnectionService) RebindConnection(ctx context.Context, request *connection_servicepb.RebindConnectionRequest) (*connection_servicepb.RebindConnectionResponse, error) {
+func (s gatedService) RebindConnection(ctx context.Context, request *connection_servicepb.RebindConnectionRequest) (*connection_servicepb.RebindConnectionResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_RebindConnection_FullMethodName, ctx, request, s.service.RebindConnection)
 }
 
-func (s gatedConnectionService) UnbindConnection(ctx context.Context, request *connection_servicepb.UnbindConnectionRequest) (*connection_servicepb.UnbindConnectionResponse, error) {
+func (s gatedService) UnbindConnection(ctx context.Context, request *connection_servicepb.UnbindConnectionRequest) (*connection_servicepb.UnbindConnectionResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_UnbindConnection_FullMethodName, ctx, request, s.service.UnbindConnection)
 }
 
-func (s gatedConnectionService) PreviewConnectionEnrollment(ctx context.Context, request *connection_servicepb.PreviewConnectionEnrollmentRequest) (*connection_servicepb.PreviewConnectionEnrollmentResponse, error) {
+func (s gatedService) PreviewConnectionEnrollment(ctx context.Context, request *connection_servicepb.PreviewConnectionEnrollmentRequest) (*connection_servicepb.PreviewConnectionEnrollmentResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_PreviewConnectionEnrollment_FullMethodName, ctx, request, s.service.PreviewConnectionEnrollment)
 }
 
-func (s gatedConnectionService) DecideConnectionEnrollment(ctx context.Context, request *connection_servicepb.DecideConnectionEnrollmentRequest) (*connection_servicepb.DecideConnectionEnrollmentResponse, error) {
+func (s gatedService) DecideConnectionEnrollment(ctx context.Context, request *connection_servicepb.DecideConnectionEnrollmentRequest) (*connection_servicepb.DecideConnectionEnrollmentResponse, error) {
 	return admittedUnary(s.gate, connection_servicepb.ConnectionService_DecideConnectionEnrollment_FullMethodName, ctx, request, s.service.DecideConnectionEnrollment)
 }
 
-func (s gatedConnectionService) WatchConnections(request *connection_servicepb.WatchConnectionsRequest, stream grpc.ServerStreamingServer[connection_servicepb.WatchConnectionsResponse]) error {
+func (s gatedService) WatchConnections(request *connection_servicepb.WatchConnectionsRequest, stream grpc.ServerStreamingServer[connection_servicepb.WatchConnectionsResponse]) error {
 	return s.gate.StreamInterceptor(nil, stream, &grpc.StreamServerInfo{
 		FullMethod:     connection_servicepb.ConnectionService_WatchConnections_FullMethodName,
 		IsServerStream: true,

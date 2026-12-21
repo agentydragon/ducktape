@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/actionclient"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/admission"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/authserver"
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connectionhttp"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/mcpserver"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
@@ -120,7 +121,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	facadeContext, stopFacade := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFacade()
 	connectionService := connections.NewService(connectionStore, gate, hub)
-	httpFacade, err := connectionHTTPHandler(facadeContext, connectionService, gate)
+	httpFacade, err := connectionhttp.NewHandler(facadeContext, connectionService, gate)
 	if err != nil {
 		return err
 	}
