@@ -2,24 +2,21 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
+import { create, type JsonObject, type MessageInitShape, type Message } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 
 import {
+  ActionService,
   ActionState,
   ExecutionProfileSchema,
   Verdict as ProtoVerdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { ExecutionProfileMode } from "../../../../../action_service/api/contracts/execution_profile_mode_pb";
-import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
-import { connectFetch } from "../../../testing/connect_fetch";
-import {
-  actionRequest,
-  decideActionRequestProtoJson,
-  getActionRequestProtoJson,
-  listActionRequestsProtoJson,
-} from "../../testing/proto_fixtures";
+import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
+import { actionRequest } from "../../testing/proto_fixtures";
 
 const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
 const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
@@ -47,7 +44,7 @@ type TestEvent = {
 
 type TestWorker = {
   listeners: Map<string, (event: TestEvent & { waitUntil(promise: Promise<unknown>): void }) => void>;
-  requests: Array<{ url: string; options?: RequestInit }>;
+  requests: Array<{ url: string; request: Message }>;
   windows: string[];
   notices: Notice[];
   closed: string[];
@@ -63,14 +60,17 @@ function transferRequest(): ActionRequest {
   });
 }
 
+type GmailReply = MessageInitShape<typeof OperatorActionService.method.getGmailThreadSummaries.output>;
+type TanaReply = MessageInitShape<typeof OperatorActionService.method.getTanaNodeSummaries.output>;
+
 function loadWorker(
   options: {
     pending?: ActionRequest[];
     previews?: boolean;
-    lookup?: () => Promise<Response>;
+    gmail?: () => Promise<GmailReply>;
+    tana?: () => Promise<TanaReply>;
   } = {}
 ): TestWorker {
-  const { lookup } = options;
   const listeners: TestWorker["listeners"] = new Map();
   const requests: TestWorker["requests"] = [];
   const windows: TestWorker["windows"] = [];
@@ -115,25 +115,33 @@ function loadWorker(
     setTimeout,
     clearTimeout,
     caches: { match: async () => (options.previews ? new Response() : undefined) },
-    fetch: connectFetch(async (input: RequestInfo | URL, options?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, options });
-      const request = JSON.parse(String(options?.body ?? "{}")) as { requestId?: string };
-      if (url === GET_GMAIL_THREAD_SUMMARIES || url === GET_TANA_NODE_SUMMARIES)
-        return lookup ? lookup() : Response.json({}, { status: 503 });
-      if (url === GET_ACTION_REQUEST) {
-        const requestId = request.requestId;
-        const action = pending?.find((request) => request.id === requestId);
-        return action === undefined
-          ? Response.json({}, { status: 404 })
-          : Response.json(getActionRequestProtoJson(action));
-      }
-      if (url === DECIDE_ACTION_REQUEST)
-        return Response.json(pending?.[0] ? decideActionRequestProtoJson(pending[0]) : {});
-      if (url === LIST_ACTION_REQUESTS)
-        return Response.json(listActionRequestsProtoJson(pending ?? []), { status: pending !== null ? 200 : 403 });
-      throw new Error(`unexpected Action RPC ${url}`);
-    }),
+    fetch: rpcFetch([
+      rpcRoute("actions", ActionService.method.getActionRequest, (request) => {
+        requests.push({ url: GET_ACTION_REQUEST, request });
+        const action = pending?.find((candidate) => candidate.id === request.requestId);
+        if (action === undefined) throw new ConnectError("Action request not found", Code.NotFound);
+        return { actionRequest: action };
+      }),
+      rpcRoute("actions", ActionService.method.listActionRequests, (request) => {
+        requests.push({ url: LIST_ACTION_REQUESTS, request });
+        if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
+        return { actionRequests: pending };
+      }),
+      rpcRoute("actions", OperatorActionService.method.decideActionRequest, (request) => {
+        requests.push({ url: DECIDE_ACTION_REQUEST, request });
+        return { actionRequest: pending?.[0] };
+      }),
+      rpcRoute("actions", OperatorActionService.method.getGmailThreadSummaries, async (request) => {
+        requests.push({ url: GET_GMAIL_THREAD_SUMMARIES, request });
+        if (!options.gmail) throw new ConnectError("Preview unavailable", Code.Unavailable);
+        return options.gmail();
+      }),
+      rpcRoute("actions", OperatorActionService.method.getTanaNodeSummaries, async (request) => {
+        requests.push({ url: GET_TANA_NODE_SUMMARIES, request });
+        if (!options.tana) throw new ConnectError("Preview unavailable", Code.Unavailable);
+        return options.tana();
+      }),
+    ]),
     crypto: { randomUUID: () => "test-intent" },
   });
 
@@ -210,15 +218,15 @@ describe("service worker notifications", () => {
       title: "Mark deployment review as read",
       arguments: { thread_ids: ["thread-1", "thread-2"], add: ["Reviewed"] },
     });
-    const lookup = async () => Response.json({ threads: [{ threadId: "thread-1", subject: "Deployment review" }] });
-    const disabled = loadWorker({ pending: [pending], lookup });
+    const gmail = async () => ({ threads: [{ threadId: "thread-1", subject: "Deployment review" }] });
+    const disabled = loadWorker({ pending: [pending], gmail });
     expect((await show(disabled)).body).toBe("2 threads");
     expect(disabled.requests).toHaveLength(1);
 
-    const enabled = loadWorker({ pending: [pending], previews: true, lookup });
+    const enabled = loadWorker({ pending: [pending], previews: true, gmail });
     expect((await show(enabled)).body).toBe("Deployment review · +1 thread");
     expect(enabled.requests[1]?.url).toBe(GET_GMAIL_THREAD_SUMMARIES);
-    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
   });
 
   it("shows Tana names when available and falls back if the lookup fails", async () => {
@@ -229,36 +237,35 @@ describe("service worker notifications", () => {
       description: "Move the draft into the project.",
       arguments: { nodeId: "draft", targetNodeId: "project" },
     });
-    const lookup = async () =>
-      Response.json({
-        nodes: [
-          { nodeId: "draft", name: "Draft notes" },
-          { nodeId: "project", name: "Website project" },
-        ],
-      });
-    const enabled = loadWorker({ pending: [pending], previews: true, lookup });
+    const tana = async () => ({
+      nodes: [
+        { nodeId: "draft", name: "Draft notes" },
+        { nodeId: "project", name: "Website project" },
+      ],
+    });
+    const enabled = loadWorker({ pending: [pending], previews: true, tana });
     expect((await show(enabled)).body).toBe("Draft notes → Website project");
     expect(enabled.requests[1]?.url).toBe(GET_TANA_NODE_SUMMARIES);
-    expect(JSON.parse(String(enabled.requests[1]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
 
     const unavailable = loadWorker({ pending: [pending], previews: true });
     expect((await show(unavailable)).body).toBe("Move the draft into the project.");
   });
 
   it("discards a preview whose notification was superseded during the lookup", async () => {
-    let releaseLookup: (result: Response) => void = () => {};
+    let releaseLookup: (result: GmailReply) => void = () => {};
     let lookupStarted: () => void = () => {};
     const waiting = new Promise<void>((resolve) => {
       lookupStarted = resolve;
     });
     const lookup = () =>
-      new Promise<Response>((resolve) => {
+      new Promise<GmailReply>((resolve) => {
         releaseLookup = resolve;
         lookupStarted();
       });
     const worker = loadWorker({
       previews: true,
-      lookup,
+      gmail: lookup,
       pending: [
         actionRequest({
           action: { group: "mail-alias", name: "threads_modify_labels" },
@@ -273,7 +280,7 @@ describe("service worker notifications", () => {
 
     worker.setPending([]);
     await show(worker, retract);
-    releaseLookup(Response.json({ threads: [{ threadId: "stale", subject: "Old subject" }] }));
+    releaseLookup({ threads: [{ threadId: "stale", subject: "Old subject" }] });
     await firstPush;
     expect(worker.notices).toHaveLength(1);
     expect(worker.notices[0]?.silent).toBe(true);
@@ -322,17 +329,15 @@ describe("service worker notifications", () => {
     expect(worker.requests).toHaveLength(3);
     const [, read, write] = worker.requests;
     expect(read.url).toBe(GET_ACTION_REQUEST);
-    expect(read.options?.method).toBe("POST");
-    expect(JSON.parse(String(read.options?.body))).toEqual({ requestId: pending.id });
+    expect(read.request).toMatchObject({ requestId: pending.id });
     expect(write.url).toBe(DECIDE_ACTION_REQUEST);
-    expect(write.options?.method).toBe("POST");
-    expect(write.options?.credentials).toBeUndefined();
-    const decision = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(write.options?.body)));
-    expect(decision.verdict).toBe(verdict);
-    expect(decision.requestId).toBe(pending.id);
-    expect(decision.expectedVersion).toBe(pending.version);
-    expect(decision.idempotencyKey).toEqual(expect.any(String));
-    expect(decision.decisionNote).toBeUndefined();
+    expect(write.request).toMatchObject({
+      verdict,
+      requestId: pending.id,
+      expectedVersion: pending.version,
+      idempotencyKey: expect.any(String),
+    });
+    expect(write.request).not.toHaveProperty("decisionNote");
     expect(worker.windows).toEqual([]);
   });
 
@@ -342,7 +347,7 @@ describe("service worker notifications", () => {
     await click(worker, oldDecision(pending, version), "approve");
     expect(worker.requests).toHaveLength(1);
     expect(worker.requests[0]?.url).toBe(GET_ACTION_REQUEST);
-    expect(JSON.parse(String(worker.requests[0]?.options?.body))).toEqual({ requestId: pending.id });
+    expect(worker.requests[0]?.request).toMatchObject({ requestId: pending.id });
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 

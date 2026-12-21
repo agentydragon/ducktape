@@ -2,9 +2,10 @@
 
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { create, toJson } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
 import {
+  ActionService,
   ActionIdentitySchema,
   ActionRequestSchema,
   ActionState,
@@ -15,11 +16,10 @@ import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
 import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
-import { connectFetch } from "../testing/connect_fetch";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import {
   ACTION_REQUEST_WATCH,
   DECIDE_ACTION_REQUEST_PATH,
-  LIST_ACTION_REQUESTS_PATH,
   TestRpcStream,
   answerApi,
   button,
@@ -103,32 +103,26 @@ describe("ActionRequests", () => {
     const row = request(ActionState.DECISION_PENDING, 4);
     row.caller = undefined;
     row.callerIdentity = create(IdentitySchema, { name, uid });
-    const response = toJson(ActionRequestSchema, row);
-
     await expect(
       listActionRequests(
         undefined,
-        connectFetch(async () => Response.json({ actionRequests: [response] }))
+        rpcFetch([rpcRoute("actions", ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
   it("lists every request by following the service's pages to the last", async () => {
     const rows = [request(ActionState.DECISION_PENDING, 1), request(ActionState.DECISION_PENDING, 2)];
-    const pages = [
-      { actionRequests: [toJson(ActionRequestSchema, rows[0])], nextCursor: "fake-cursor" },
-      { actionRequests: [toJson(ActionRequestSchema, rows[1])] },
-    ];
+    const pages = [{ actionRequests: [rows[0]], nextCursor: "fake-cursor" }, { actionRequests: [rows[1]] }];
     const cursors: Array<string | null> = [];
     const listed = await listActionRequests(
       ActionState.DECISION_PENDING,
-      connectFetch(async (input, init) => {
-        expect(input).toBe(LIST_ACTION_REQUESTS_PATH);
-        expect(init?.method).toBe("POST");
-        const request = JSON.parse(String(init?.body)) as { cursor?: string };
-        cursors.push(request.cursor ?? null);
-        return Response.json(pages[cursors.length - 1]);
-      })
+      rpcFetch([
+        rpcRoute("actions", ActionService.method.listActionRequests, (request) => {
+          cursors.push(request.cursor || null);
+          return pages[cursors.length - 1];
+        }),
+      ])
     );
     expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
     expect(cursors).toEqual([null, "fake-cursor"]);
@@ -137,12 +131,10 @@ describe("ActionRequests", () => {
   it("rejects an ActionRequest that has both known caller kinds", async () => {
     const row = request(ActionState.DECISION_PENDING, 5);
     row.callerIdentity = create(IdentitySchema, { name: "fake-identity", uid: "fake-identity-uid" });
-    const response = toJson(ActionRequestSchema, row);
-
     await expect(
       listActionRequests(
         undefined,
-        connectFetch(async () => Response.json({ actionRequests: [response] }))
+        rpcFetch([rpcRoute("actions", ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
