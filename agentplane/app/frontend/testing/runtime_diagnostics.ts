@@ -1,7 +1,10 @@
-import { create, toJson, type JsonObject, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
-import { GetRuntimeDiagnosticsResponseSchema } from "../../../environments/v1/environment_service_pb";
+import {
+  type GetRuntimeDiagnosticsResponse,
+  GetRuntimeDiagnosticsResponseSchema,
+} from "../../../environments/v1/environment_service_pb";
 
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -53,15 +56,11 @@ export function acknowledgedQuiescingLifecycleFixture(
 export function runtimeDiagnosticsFixture(
   environmentUid: string,
   status: MessageInitShape<typeof EnvironmentRuntimeStatusSchema>
-): JsonObject {
-  return toJson(
-    GetRuntimeDiagnosticsResponseSchema,
-    create(GetRuntimeDiagnosticsResponseSchema, {
-      environmentUid,
-      incarnationUid: "fixture-incarnation",
-      observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-      status: create(EnvironmentRuntimeStatusSchema, status),
-    }),
-    { alwaysEmitImplicit: true, useProtoFieldName: true }
-  ) as JsonObject;
+): GetRuntimeDiagnosticsResponse {
+  return create(GetRuntimeDiagnosticsResponseSchema, {
+    environmentUid,
+    incarnationUid: "fixture-incarnation",
+    observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+    status: create(EnvironmentRuntimeStatusSchema, status),
+  });
 }

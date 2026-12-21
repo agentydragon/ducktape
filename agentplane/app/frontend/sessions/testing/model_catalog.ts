@@ -1,12 +1,7 @@
-import { create, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import {
-  ListModelsResponseSchema,
-  ListSandboxPresetsResponseSchema,
-  type ListModelsResponse,
-} from "../../../app_service_pb";
+import { ListModelsResponseSchema, type ListModelsResponse } from "../../../app_service_pb";
 import type { ModelOptionSchema } from "../../../../sandboxes/runtimeconfig/catalog_pb";
-import type { SandboxPreset, ThreadPreset } from "../../../public_config_pb";
 import { Harness } from "../../../../proto/session_pb";
 
 /** Shared model metadata for UI tests that are not specifically testing effort availability. */
@@ -23,17 +18,4 @@ export function testModelCatalog(claude: ModelOptionInit[], codex: ModelOptionIn
       { harness: Harness.CODEX, models: codex.map((option) => option.model ?? "") },
     ],
   });
-}
-
-/** Serialize the UI test catalog as ProtoJSON for fetch-based test fixtures. */
-export function testModelCatalogProtoJSON(catalog: ListModelsResponse): JsonValue {
-  return toJson(ListModelsResponseSchema, catalog);
-}
-
-/** Serialize UI preset fixtures as ProtoJSON for fetch-based test fixtures. */
-export function testSandboxPresetsProtoJSON(
-  presets: SandboxPreset[],
-  threadPresets: Record<string, ThreadPreset>
-): JsonValue {
-  return toJson(ListSandboxPresetsResponseSchema, create(ListSandboxPresetsResponseSchema, { presets, threadPresets }));
 }
