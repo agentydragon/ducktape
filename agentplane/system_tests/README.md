@@ -45,7 +45,7 @@ SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites/mcp:test_gateway_budget`             | Service withdrawal through executor retry exhaustion  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
-| `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Session instructions            |
+| `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Kubernetes account access       |
 | `//agentplane/system_tests/suites:test_vm_manual`                      | Manual VM storage, ownership and suspend/resume cases |
 | `//agentplane/system_tests/suites:test_vm_oom`                         | Manual Codex tool-OOM survival probe                  |
 | `//agentplane/system_tests/suites:test_vm_profile`                     | Manual tool-OOM probe with guest profiling            |
@@ -193,7 +193,8 @@ Model-driven scenarios use either a scripted model served by the scenario or the
 `test_real_model` stack. A scripted result demonstrates the harness-to-scenario path, not external
 provider acceptance. The real standing-instructions case uses a marker absent from its prompt and a
 control Session with the same prompt but no instructions; the instructed reply must contain the
-marker and the control reply must not ([`session_instructions.py`](scenarios/session_instructions.py)). Real-model tests receive
+marker and the control reply must not. Run it without k3s in the [native harness fixture](../env/e2e/test_live_instructions.py)
+with `bbr test //agentplane/env/e2e:test_live_instructions --test_tag_filters=live_openai_api`. Real-model tests receive
 `OPENAI_API_KEY` as a BuildBuddy test secret and carry the `live_openai_api` tag; do not print or
 save credentials ([`test_real_model`](suites/BUILD.bazel)).
 

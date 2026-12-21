@@ -492,7 +492,6 @@ py_test(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/scenarios:egress",
-        "//agentplane/system_tests/scenarios:session_instructions",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
