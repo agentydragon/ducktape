@@ -109,10 +109,9 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 
 func TestScopedWriterHandoff(t *testing.T) {
 	_, db := recordstoretesting.Listening(t)
-	c := clientfake.NewClientBuilder().Build()
 	current := "old"
 	gate := func(id string) *writerGate {
-		return &writerGate{reader: c, writer: c, namespace: "test", locks: db, leader: func(ctx context.Context) error {
+		return &writerGate{namespace: "test", locks: db, leader: func(ctx context.Context) error {
 			if current != id {
 				return errors.New("lost election")
 			}
