@@ -2569,6 +2569,7 @@ executable_test(
     deps = [
         ":operations_machine_capture",
         ":operations_property_read",
+        ":operations_schedule_capture",
         ":operations_startup_transfer",
     ],
 )

@@ -777,6 +777,11 @@ bindings after expansion.
 replaced rows by projected references. Include dependencies in both directions:
 a binding can constrain another row before itself becoming unresolved.
 
+**Mutable intrinsic reads.** For each writable descriptor, track direct and
+aliased captures on both schedules. When an effect can cross a capture, remove
+its property read from the effective premises, including grouped observations.
+Transport the remaining proof to the original world contract.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,
@@ -1941,6 +1946,11 @@ An independent record such as `const empty = {};` can cross
 private window. Check the record's allocation and publication, then
 check that the prefix and class cannot reach its region. The computed
 keys and static fields still execute in their original order.
+
+An initial ambient log of primitive literals (including a closed synchronous
+wrapper) can use the deployment's throughout-initialization read promise.
+The call may still stop. Any earlier effect can replace the logger; a later
+log or one receiving nonliteral arguments remains a capture barrier.
 
 For `var MIN = Math.min` crossing the prologue, first
 [scan writes](../EsmSplit/CoreJS/Host/HostWriteFilter.lean) to the promised

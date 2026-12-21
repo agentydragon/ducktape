@@ -13,8 +13,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Follow copies by linked cell across module boundaries. Keep may-alias
 facts through opaque calls and assignments. A computed key can select the
 same writable property even when the literal matcher cannot resolve it. -/
-private def captures (units : List LinkedUnit) : Std.HashSet Nat := Id.run do
-  let method := StableIntrinsic.objectDefineProperty
+private def captures (method : StableIntrinsic) (units : List LinkedUnit) : Std.HashSet Nat := Id.run do
   let mut aliases : Std.HashSet Addr := {}
   let mut ids : Std.HashSet Nat := {}
   for u in units do
@@ -40,26 +39,63 @@ private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
     | .decl _ _ e => e.isLiteral || (e matches .func _)
     | _ => false
 
+/-- An entry logger with primitive arguments supplies neither local code
+nor an object to the host. Retain the deployment's throughout-initialization
+premises for the method proof; this does not prove the logger pure or
+guarantee that it returns. After any other effect the logger itself might
+have been replaced by source code. -/
+private def entryLog : Expr → Bool
+  | .callMethod (.prim (.globalRef "console") []) (.str "log") args => args.all Expr.isLiteral
+  | _ => false
+
+private def entryOutput : Stmt → Bool
+  | .expr (.unary .not (.call (.func (.mk _ .normal _ [] [.expr e] _)) [])) => entryLog e
+  | .expr e => entryLog e
+  | _ => false
+
 /-- Record the preceding capture for each potentially effectful unit, including
 captures themselves. An exchange inside one interval is left to the normal
 checker. Crossing a capture in either direction changes at least one pair. -/
 private def captureIntervals (ids : Std.HashSet Nat) (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
   let mut previous := none
+  let mut atEntry := true
   let mut result := []
   for u in units do
     unless transparentToCapture u.stmt do
+      if !ids.contains u.id then
+        let output := atEntry && entryOutput u.stmt
+        atEntry := false
+        if output then continue
       result := (u.id, previous) :: result
       if ids.contains u.id then previous := some u.id
   return result
 
-def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
-  let ids := (captures source).union (captures candidate)
+private def crossed? (method : StableIntrinsic) (source candidate : List LinkedUnit) : Option Nat := Id.run do
+  let ids := (captures method source).union (captures method candidate)
   if ids.isEmpty then return none
   let intervals := Std.HashMap.ofList (captureIntervals ids source)
   for (id, previous) in captureIntervals ids candidate do
     unless intervals[id]? == some previous do
       return some id
   return none
+
+structure CaptureConflict where
+  method : StableIntrinsic
+  crossed : Nat
+
+def CaptureConflict.read (c : CaptureConflict) : HostRef :=
+  .property c.method.binding.identity.handle c.method.property.key
+
+/-- Every writable method is checked independently. Include known methods
+even when an explicit write has already removed the corresponding premise:
+the refusal should still identify the displaced capture. -/
+def captureConflicts (ps : List HostPromise) (source candidate : List LinkedUnit) :
+    List CaptureConflict := Id.run do
+  if source.map LinkedUnit.id == candidate.map LinkedUnit.id then return []
+  let methods := (HostPromise.intrinsics (HostPromise.methodPromises ++ ps)).eraseDups
+  return methods.filterMap fun method => do
+    guard (!method.constant)
+    return ⟨method, ← crossed? method source candidate⟩
 
 end EsmSplit.Approaches.Operations.Schedule
 

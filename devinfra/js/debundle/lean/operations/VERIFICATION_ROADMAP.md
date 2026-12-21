@@ -492,6 +492,14 @@ and `selector_readback_axioms_test` for the receipt from the prepared chunk.
 Compare replay with full settlement in `//devinfra/js/debundle/lean/selectors:deferred_test`,
 including nonconsecutive dependents and a disjoint invalid reference.
 
+Use `property_read_test` for independent methods and both crossing directions,
+`stable_member_read_test` and `corpus_captures_test` for replacement by a call
+or alias, and `admitted_capture_cut_test` for the effective premise domain.
+
+Recheck entry output with `math_member_test` and `reached_fields_test`;
+`property_read_test` distinguishes an initial log from a replaced logger.
+Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,
