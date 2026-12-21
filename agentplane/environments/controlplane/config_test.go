@@ -385,13 +385,19 @@ func TestEmbeddedDatabaseDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := LoadEmbeddedConfig(sessions)
-	if err != nil || !cfg.SharesDatabase(sessions) {
+	if err != nil || cfg.databaseURL != sessions {
 		t.Fatalf("missing Sessions database default: %v", err)
 	}
 	t.Setenv(databaseURLEnv, "postgres://test-postgres/environments")
-	cfg, err = LoadEmbeddedConfig(sessions)
-	if err != nil || cfg.SharesDatabase(sessions) {
-		t.Fatalf("lost explicit separate store: %v", err)
+	if _, err := LoadEmbeddedConfig(sessions); err == nil {
+		t.Fatal("accepted a second embedded database")
+	}
+	t.Setenv(databaseURLEnv, sessions)
+	if _, err := LoadEmbeddedConfig(sessions); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.ValidateEmbedded(cfg.settings.GetNamespace()); err == nil {
+		t.Fatal("accepted a second embedded listener")
 	}
 }
 

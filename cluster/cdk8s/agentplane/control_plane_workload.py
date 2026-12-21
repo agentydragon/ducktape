@@ -269,7 +269,6 @@ class ControlPlane(Construct):
             )
         sessions_settings = config_pb2.Settings(
             embed_environments=env.embed_environment_controller or None,
-            environment_service_target=f"127.0.0.1:{endpoint.pod_port}" if env.embed_environment_controller else None,
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,

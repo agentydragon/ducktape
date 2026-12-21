@@ -41,24 +41,16 @@ func (c Config) Run(ctx context.Context) error {
 	return c.run(ctx, "environments")
 }
 
-// SharesDatabase distinguishes the published Sessions store from standalone
-// controller fixtures, which supply a separate Environment connection.
-func (c Config) SharesDatabase(sessions string) bool {
-	return c.databaseURL == sessions
-}
-
-// RunEmbedded requires a published schema when using the Sessions database.
-func (c Config) RunEmbedded(ctx context.Context, db *sql.DB, sessions string) error {
-	if c.SharesDatabase(sessions) {
-		raw, err := recordstore.PublishedURL(ctx, db, sessions)
-		if err != nil {
-			return err
-		}
-		if raw == "" {
-			return fmt.Errorf("Environment records not published")
-		}
-		c.databaseURL = raw
+// RunEmbedded uses only the published schema in the control plane database.
+func (c Config) RunEmbedded(ctx context.Context, db *sql.DB) error {
+	raw, err := recordstore.PublishedURL(ctx, db, c.databaseURL)
+	if err != nil {
+		return err
 	}
+	if raw == "" {
+		return fmt.Errorf("Environment records not published")
+	}
+	c.databaseURL = raw
 	return c.run(ctx, "sessions")
 }
 

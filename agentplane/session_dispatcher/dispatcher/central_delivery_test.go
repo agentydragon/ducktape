@@ -269,6 +269,10 @@ func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 
 func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
 	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "runtime-gateway:8082"}
+	if _, err := host.proxyTarget(SandboxSnapshot{UID: "existing"}); err == nil {
+		t.Fatal("accepted EnvironmentService peer for HarnessHost")
+	}
+	host.GatewayTLS.ServerURI = peertls.RuntimeProxyURI
 	for _, uid := range []string{"existing", "new", "existing"} {
 		target, err := host.proxyTarget(SandboxSnapshot{UID: uid})
 		if err != nil {
@@ -277,8 +281,5 @@ func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
 		if target.address != "runtime-gateway:8082" || target.tls.ServerURI != peertls.RuntimeProxyURI {
 			t.Fatalf("wrong gateway for %q", uid)
 		}
-	}
-	if host.GatewayTLS.ServerURI != peertls.SandboxControllerURI {
-		t.Fatal("changed the Environment lifecycle client identity pin")
 	}
 }

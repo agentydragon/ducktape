@@ -33,7 +33,7 @@ func run(ctx context.Context, c component.Config) error {
 	if c.Environments() == nil {
 		return sessions(ctx)
 	}
-	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, db, c.DatabaseURL()) }
+	serve := func(ctx context.Context) error { return c.Environments().RunEmbedded(ctx, db) }
 	return runTogether(ctx, sessions, serve)
 }
 

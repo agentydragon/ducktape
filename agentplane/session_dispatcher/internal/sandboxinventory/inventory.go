@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
-	"google.golang.org/grpc"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -54,13 +54,21 @@ func New(environments environmentpb.EnvironmentServiceClient, namespace string, 
 }
 
 type Source interface {
-	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
-	ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest, ...grpc.CallOption) (*environmentpb.ListEnvironmentsResponse, error)
+	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error)
+	ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error)
 	Follow(context.Context, func(*environmentpb.WatchEnvironmentsResponse) error) error
 }
 
 type Remote struct {
 	environmentpb.EnvironmentServiceClient
+}
+
+func (r Remote) GetEnvironment(ctx context.Context, req *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	return r.EnvironmentServiceClient.GetEnvironment(ctx, req)
+}
+
+func (r Remote) ListEnvironments(ctx context.Context, req *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
+	return r.EnvironmentServiceClient.ListEnvironments(ctx, req)
 }
 
 func (r Remote) Follow(ctx context.Context, send func(*environmentpb.WatchEnvironmentsResponse) error) error {

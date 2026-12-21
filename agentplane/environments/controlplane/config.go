@@ -56,12 +56,18 @@ func (c *Config) ShareAPI() <-chan EnvironmentAPI {
 
 // LoadConfig reads the Environments settings and database secret.
 func LoadConfig() (Config, error) {
-	return LoadEmbeddedConfig("")
+	return loadConfig(os.Getenv(databaseURLEnv))
 }
 
-// LoadEmbeddedConfig defaults to the Sessions database. Explicit separate stores
-// still take precedence; RunEmbedded checks publication before using a shared store.
+// LoadEmbeddedConfig accepts the duplicate Secret from older charts only if it agrees.
 func LoadEmbeddedConfig(sessions string) (Config, error) {
+	if raw, ok := os.LookupEnv(databaseURLEnv); ok && raw != sessions {
+		return Config{}, fmt.Errorf("embedded %s must match the Sessions database", databaseURLEnv)
+	}
+	return loadConfig(sessions)
+}
+
+func loadConfig(raw string) (Config, error) {
 	path := os.Getenv(configFileEnv)
 	if strings.TrimSpace(path) == "" {
 		return Config{}, fmt.Errorf("%s is required", configFileEnv)
@@ -75,10 +81,6 @@ func LoadEmbeddedConfig(sessions string) (Config, error) {
 	}
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
-	}
-	raw, explicit := os.LookupEnv(databaseURLEnv)
-	if !explicit {
-		raw = sessions
 	}
 	c := Config{settings: settings, databaseURL: raw}
 	if err := validateConfig(c); err != nil {
@@ -133,6 +135,9 @@ func identityClaimsOwner(
 func (c Config) ValidateEmbedded(namespace string) error {
 	if c.settings.EnvironmentService == nil {
 		return errors.New("embedded Environments needs environment_service")
+	}
+	if !c.settings.GetEnvironmentService().GetSharedListenerOnly() {
+		return errors.New("embedded Environments requires shared_listener_only")
 	}
 	if c.settings.GetNamespace() != namespace {
 		return errors.New("embedded Environments namespace must match sandbox_namespace")
