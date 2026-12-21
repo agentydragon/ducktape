@@ -20,6 +20,17 @@ def inventory? (us vs : List LinkedUnit) : Option Inventory := do
   let ⟨ok⟩ ← x.checkKeys.toOption
   return ⟨x,ok⟩
 
+/-- Recognize an adjacent transposition without generating its swap word. -/
+def Inventory.single? (index : Inventory) : Option Nat := do
+  let slots := index.val.forward
+  let mut pair := none
+  for i in [:slots.size] do
+    let j ← slots[i]?
+    if j == i then continue
+    if j == i+1 && pair.isNone then pair := some i
+    else guard (j+1 == i && pair == some j)
+  pair
+
 /-- Both proofs use the same links. Ordered checks need only the
 initial state; changed schedules share a checked index. Scripts are lazy. -/
 structure Preparation {p q : Program} (pair : CheckedProbePair p q) where

@@ -2,7 +2,7 @@ module
 
 public import Operations.Arithmetic.Placement
 public import Operations.Machine.CallRow
-import Operations.Schedule.Prepare
+public import Operations.Schedule.Prepare
 public import Operations.DenseDecision
 public import Operations.ForwardedClosure
 public import Operations.RecordRotation
@@ -130,15 +130,31 @@ def Driver.scan {cursor evidence} (driver : Driver cursor evidence) (c : cursor)
     | none => driver.stop c (u :: us)
     | some ⟨next,extend⟩ => extend us (driver.scan next us)
 
-def Laws.scan {row proof} (laws : Laws row proof) (s : State World.probe) (us : List LinkedUnit) :
-    Front proof s us :=
-  let driver : Driver (State World.probe) (Front proof) := {
-    stop := fun t xs => ⟨[],xs,rfl,laws.empty t⟩
+/-- Keep each successful derivation once. Choosing a shorter cut only
+composes the saved proofs up to that cut, without repeating any checks. -/
+structure History (proof : State World.probe → List LinkedUnit → Type)
+    (s : State World.probe) (us : List LinkedUnit) where
+  count : Nat
+  take : Nat → Front proof s us
+
+def Laws.history {row proof} (laws : Laws row proof) (s : State World.probe) (us : List LinkedUnit) :
+    History proof s us :=
+  let driver : Driver (State World.probe) (History proof) := {
+    stop := fun t xs => ⟨0,fun _ => ⟨[],xs,rfl,laws.empty t⟩⟩
     step := fun t u => do
       let head ← laws.check t u
-      return ⟨laws.next head,fun _ tail =>
-        ⟨u :: tail.done,tail.rest,congrArg (u :: ·) tail.split,laws.prepend head tail.budget⟩⟩ }
+      return ⟨laws.next head,fun xs more =>
+        ⟨more.count+1, fun
+          | 0 => ⟨[],u :: xs,rfl,laws.empty t⟩
+          | k+1 =>
+            let tail := more.take k
+            ⟨u :: tail.done,tail.rest,congrArg (u :: ·) tail.split,laws.prepend head tail.budget⟩⟩⟩ }
   driver.scan s us
+
+def Laws.scan {row proof} (laws : Laws row proof) (s : State World.probe) (us : List LinkedUnit) :
+    Front proof s us :=
+  let steps := laws.history s us
+  steps.take steps.count
 
 /-- A row can be evaluated on only one side if its inputs are reached
 in a different order. Hold it on both sides and repeat until the two
@@ -166,9 +182,9 @@ def align {α β : Type} (left : Std.HashSet Nat → α) (right : Std.HashSet Na
 abbrev Budget (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) :=
   (used : Bool) × MachinePrefix.PrefixBudgetFor (Domain ps used) s us
 
-private def exactLaws (ps : List HostPromise) (native : Bool) (held : Std.HashSet Nat := {}) :
+private def exactLaws (ps : List HostPromise) (native : Bool) :
     Laws (fun s u => (used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) (Budget ps) where
-  check := fun s u => if held.contains u.id then none else step? native ps s u
+  check := step? native ps
   next := fun b => b.2.next
   empty := fun s => ⟨false, .empty s⟩
   prepend := fun ⟨a, head⟩ ⟨b, tail⟩ =>
@@ -217,12 +233,29 @@ private def extend {ps s pre} (base : Budget ps s pre) {us}
   ⟨pre ++ tail.done,tail.rest,by rw [List.append_assoc]; exact congrArg (pre ++ ·) tail.split, used,
     start.extend (restrictPrefix (b := used) tail.budget.2 (fun h => by simp [used,h]))⟩
 
-def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool) :
+/-- A cut is closed when all source occurrences in it rank inside the
+same target prefix. A checked bijection makes containment sufficient.
+The actual machine equations below still check both selected prefixes. -/
+private def lastClosed (index : Schedule.Inventory) (start limit : Nat) : Nat := Id.run do
+  let mut greatest := start
+  let mut closed := 0
+  for offset in [:limit] do
+    let i := start + offset
+    greatest := max greatest (index.val.rank i)
+    if greatest ≤ i + 1 then closed := offset + 1
+  return closed
+
+def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) (native : Bool)
+    (inventory : Option Schedule.Inventory := Schedule.inventory? us vs) :
     Option (Cuts ps s us vs) := do
+  let some index := inventory | none
   let ⟨k,base,⟨same⟩⟩ := shared ps s us vs native
-  let scan := fun held => (exactLaws ps native held).scan base.2.next
-  let (l,r) ← align (fun held => scan held (us.drop k)) (fun held => scan held (vs.drop k))
-      (·.rest) (·.rest) (fun _ => false) {} (us.length+1)
+  let laws := exactLaws ps native
+  let left := laws.history base.2.next (us.drop k)
+  let right := laws.history base.2.next (vs.drop k)
+  let stop := lastClosed index k (min left.count right.count)
+  let l := left.take stop
+  let r := right.take stop
   let other : Budget ps s (vs.take k) := ⟨base.1,base.2.threshold,base.2.next,by
     intro n w hw d
     rw [← same w n]
@@ -277,7 +310,6 @@ def inferRuns? (ps : List HostPromise) (s : State World.probe) (us vs : List Lin
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) := do
   guard (unmatchedUnitIds us vs).isEmpty
-  let _ ← Schedule.inventory? us vs
   compareOrders? ps s us vs
 
 def compareFor? {worlds : World → Prop} (ps : List HostPromise)
@@ -290,19 +322,19 @@ def compareFor? {worlds : World → Prop} (ps : List HostPromise)
 
 def compare? := compareFor? [] noPromises
 
-/-- Accept any shortest script realizing this permutation. The compact
-plan counts inversions without expanding the canonical swap word. This
-checks positions only; the machine still checks captures and effects. -/
+/-- Every adjacent step in a shortest script removes one inversion.
+Checking target ranks directly handles any shortest script without first
+constructing a canonical script for comparison. -/
 def validatePositions (us vs : List LinkedUnit) (steps : Option (List Nat)) : Option Unit := do
   let positions ← steps
-  let plan ← ExchangeScript.planFor us vs
-  guard (positions.length == plan.length)
-  let mut ids := (us.map (·.id)).toArray
+  let inventory ← Schedule.inventory? us vs
+  let mut ranks := inventory.val.forward
   for i in positions do
-    let a ← ids[i]?
-    let b ← ids[i+1]?
-    ids := (ids.set! i b).set! (i+1) a
-  guard (ids.toList == vs.map (·.id))
+    let a ← ranks[i]?
+    let b ← ranks[i+1]?
+    guard (b < a)
+    ranks := (ranks.set! i b).set! (i+1) a
+  guard (ranks.toList == List.range ranks.size)
 
 /-- When a client supplies positions, validate those positions against
 the submitted orders before using the ordinary machine derivation. -/

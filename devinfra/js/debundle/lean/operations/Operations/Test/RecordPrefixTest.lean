@@ -67,7 +67,28 @@ private def reachedBindings : IO Unit := do
       let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 early
         | throw (IO.userError "missing TDZ failure")
 
+/-- The exact fold reaches the conditional at different positions. Only
+the complete permutation of the two declarations can leave the residual. -/
+private def asymmetricCut : IO Unit := do
+  let extra := (3,Stmt.decl .const "copy" (.var "first"))
+  let branch := (4,Stmt.ite (.var "marker") (.expr (.num 1)) (.expr (.num 2)))
+  let program := fun tail => Program.mk "entry" [⟨"entry",[],prior :: tail,names⟩]
+  let a := program [r,m,extra,branch]
+  let b := program [m,r,branch,extra]
+  for (x,y) in [(a,b),(b,a)] do
+    let pair ← IO.ofExcept (checkProbePair x y)
+    let rows := OrderedMachine.scheduleRows pair
+    let some cuts := Compose.scanPair [] pair.before.ready rows.before.units rows.after.units false
+      | throw (IO.userError "missing aligned cut")
+    for pending in [cuts.left.rest,cuts.right.rest] do
+      unless (pending.map LinkedUnit.id).mergeSort == [3,4] do
+        throw (IO.userError "lost an occurrence pending on only one side")
+    let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
+    let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
+    unless (StateMatch.probe left right).isSome do throw (IO.userError "cut changed state")
+
 public def main : IO Unit := do
+  asymmetricCut
   reachedBindings
   let member := Expr.get (.var "r") (.str "x")
   mixedCut member

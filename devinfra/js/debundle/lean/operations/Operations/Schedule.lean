@@ -256,7 +256,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let changed := prepared.changed
   let boundary := Thunk.mk fun _ => (linkCheck work.get.pair work.get.rows).get
   let cuts := Thunk.mk fun _ => Compose.scanPair promises work.get.pair.before.ready
-    work.get.left work.get.right (promises.contains .nativeArrayIteration)
+    work.get.left work.get.right (promises.contains .nativeArrayIteration) prepared.inventory.get
   let attempt := exactRule promises pair rows allowInitializerSwap prepared cuts boundary
   match attempt with
   | .ok checked => return checked

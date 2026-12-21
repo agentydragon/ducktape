@@ -45,10 +45,10 @@ def derive (ps : List HostPromise) {pair : CheckedProbePair p q} (prepared : Sch
       prepared.work.get.left prepared.work.get.right))) :
     Except ExactProjectedSwap.ExchangeRefusal (Agreement ps prepared.work.get) := do
   let work := prepared.work.get
-  if let some row := prepared.changed.get then
-    unless (prepared.plan.get.bind (DenseDecision.aligned? ps work)).isSome do
-      throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some inventory := prepared.inventory.get | throw ("invalid linked occurrence inventory" : ExactProjectedSwap.ExchangeRefusal)
+  if let some row := prepared.changed.get then
+    unless (DenseDecision.aligned? ps work inventory.single?).isSome do
+      throw { reason := s!"unit {row.id} changed its statement or captured bindings", units := [row.id] }
   let some scanned := cuts.get | throw ("unmatched pending occurrences" : ExactProjectedSwap.ExchangeRefusal)
   Compose.compareAt scanned 2 (frame inventory prepared.changed.get work.pair.before.ready)
 

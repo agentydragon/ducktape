@@ -2792,6 +2792,16 @@ The common lift restores the unchanged suffix and checks the link boundary.
 A record, array, lexical read, arithmetic initializer or forwarded closure
 needs no rule for the syntax of its neighbors.
 
+`Compose.scanPair` records the successful steps on each side. The
+largest target rank seen at position i tells whether all source rows
+through i have arrived. Select the last such cut reached on both sides;
+materializing its budget composes the stored steps without evaluating
+either tail again. This rule applies to exact prefixes. The observation
+continuation can advance across pending rows and needs a different join.
+For a supplied exchange word every adjacent exchange must remove an
+inversion, and the final ranks must be in order. This admits both shortest
+words for a three-row reversal while rejecting redundant round trips.
+
 For a common prefix, `Compose.sharedCut` checks both linked orders
 and the first machine transition. A failed check selects an empty
 prefix, so each full order must stand on its own. Otherwise both tails

@@ -106,6 +106,12 @@ path and its fixtures when changing schedule selection or staged verification:
   traces against the same machine. The CLI guard tolerates absent runners;
   verify their absence across dependencies and IR as well.
 
+**Prefix alignment.** `record_prefix_test` reaches an opaque statement at
+different positions and checks that a one-sided completion remains pending
+on both sides. `machine_family_test` and `machine_literal_script_test`
+check shortest scripts and redundant steps. `dense_redirect_test` checks
+capture changes with a native iteration premise. Audit `joint_decision_axioms_test`.
+
 **Binding frontier.** Run `record_prefix_test` on both directions of
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine
