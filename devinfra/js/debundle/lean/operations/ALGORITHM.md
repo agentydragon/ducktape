@@ -1862,7 +1862,7 @@ effect from a call that reads or writes the captured binding early.
 If `middle = [1]` stays behind between the functions, first move
 `first` over the effect. In that reached state check all statements
 left behind, including the effect, for access to **either** private
-binding. [The sequence proof](Operations/RotationObservation.lean)
+binding. [The sequence proof](Operations/Host/Crossing.lean)
 then advances `second` over the whole window. Each returning statement
 carries the same accessibility and checkpoint conditions forward; a
 throw or stop ends the comparison at its own visible snapshot. The
@@ -1909,7 +1909,7 @@ For `var MIN = Math.min` crossing the prologue, first
 bindings and properties, including aliases identified by their linked
 cells. With the remaining promises, check the same direct descriptor
 both at the start and after any normal return from the prologue.
-The [method move](Operations/RotationObservation.lean) saves an
+The [method move](Operations/Host/Crossing.lean) saves an
 up-to-stop observation, including when the prologue stops at the
 first log call. [The controls](math_member_test.mjs) require the
 matching method promise and reject a shadowed receiver and a write
@@ -2096,7 +2096,7 @@ heap and queued roots. No assumption about the method's stability is
 needed. The [extraction test](Operations/Reached/Test/FieldsTest.lean) checks
 the saved observation and rejects a peer that reads the record itself.
 
-For a [sequence of string declarations](Operations/RotationObservation.lean),
+For a [sequence of string declarations](Operations/Host/Crossing.lean),
 check each expression in the state left by its predecessors. Require
 initialized immutable string bindings for every operand. The [expression
 proof](Operations/RecordRotation.lean) uses ToString on a primitive string
@@ -2137,7 +2137,7 @@ uninitialized binding fails. [A single bound](Operations/Machine/Test/LiteralScr
 can miss the six-tick difference between exhausting fuel and throwing.
 The comparison reports `all-outcomes` when it establishes the full family.
 
-The [host frame laws](Operations/RotationObservation.lean) compare results
+The [host frame laws](Operations/Host/Preservation.lean) compare results
 above a sufficient bound. [Composition](Operations/Machine/Batch.lean)
 restores the checked suffix once. This evidence supports an observation.
 For example, a script moving a private declaration past a throw
@@ -2647,6 +2647,15 @@ update as a nonallocating declaration. It reads the callee cell and the
 cells reached through the closure. The heap premise is equality of the
 actual function object. A copy can therefore survive a later replacement
 of the original binding, but reading the replacement as the callee fails.
+
+[Observation](Operations/RotationObservation.lean) carries pending rows
+and compares actual normal or terminal outcomes. [Completion](Operations/Host/Completion.lean)
+weakens an exact step or supplies a sufficient bound. [Crossing](Operations/Host/Crossing.lean)
+asks for an ordinary step with an isolation proof before considering
+host-dependent laws. [Allocation](Operations/Host/Allocation.lean)
+checks which regions are exposed to the whole window.
+[Local exchanges](Operations/Host/LocalExchange.lean) use these facts to
+justify moving a row across the window.
 
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every

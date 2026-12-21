@@ -6093,33 +6093,88 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_host_preservation",
+    testonly = False,
+    srcs = ["Operations/Host/Preservation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_rotation",
+        ":operations_machine_argument_frame",
+        ":operations_machine_exchange",
+        ":operations_machine_schedule",
+        ":operations_projected_stop",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_library(
+    name = "operations_host_allocation",
+    testonly = False,
+    srcs = ["Operations/Host/Allocation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_preservation",
+        ":operations_machine_array_argument",
+        ":operations_machine_derived",
+        ":operations_machine_factory",
+        ":operations_machine_fresh_enum",
+        ":operations_machine_nested_array",
+        ":operations_machine_null_receiver",
+        ":operations_machine_path_array",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
+    ],
+)
+
+lean_library(
+    name = "operations_host_completion",
+    testonly = False,
+    srcs = ["Operations/Host/Completion.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_preservation",
+        ":operations_machine_compose",
+        ":operations_machine_derived",
+        ":operations_machine_factory",
+        ":operations_machine_nested_array",
+        ":operations_weak_map_machine",
+    ],
+)
+
+lean_library(
+    name = "operations_host_crossing",
+    testonly = False,
+    srcs = ["Operations/Host/Crossing.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_allocation",
+        ":operations_host_completion",
+        ":operations_machine_base_class",
+        ":operations_machine_collection",
+        ":operations_machine_division",
+        ":operations_machine_freeze",
+        ":operations_machine_symbol",
+        "//devinfra/js/debundle/lean:corejs_host_write_filter",
+    ],
+)
+
+lean_library(
+    name = "operations_host_local_exchange",
+    testonly = False,
+    srcs = ["Operations/Host/LocalExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_host_crossing",
+        ":operations_machine_enum_declaration",
+    ],
+)
+
+lean_library(
     name = "operations_rotation_observation",
     testonly = False,
     srcs = ["Operations/RotationObservation.lean"],
     module_system = True,
     deps = [
-        ":operations_host_rotation",
-        ":operations_machine_argument_frame",
-        ":operations_machine_array_argument",
-        ":operations_machine_base_class",
-        ":operations_machine_collection",
-        ":operations_machine_compose",
-        ":operations_machine_derived",
-        ":operations_machine_division",
-        ":operations_machine_enum_declaration",
-        ":operations_machine_exchange",
-        ":operations_machine_factory",
-        ":operations_machine_freeze",
-        ":operations_machine_fresh_enum",
-        ":operations_machine_nested_array",
-        ":operations_machine_null_receiver",
-        ":operations_machine_path_array",
-        ":operations_machine_schedule",
-        ":operations_machine_symbol",
-        ":operations_projected_stop",
-        ":operations_weak_map_machine",
-        "//devinfra/js/debundle/lean:corejs_host_write_filter",
-        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        ":operations_host_local_exchange",
     ],
 )
 

@@ -142,6 +142,12 @@ with a late copy and reject it. Check `reached_call_cut_test` for the
 captured writer and reader controls and `operations_shared_prefix_axioms_test`
 for the reusable update.
 
+**Observation boundary.** Exercise the shared completion and crossing
+rules in `explicit_batch_order_test`, `linked_class_pivot_test` and
+`mixed_seed_pivot_test`. Require weak-only acceptance in
+`projected_stop_test` and audit `rotation_observation_axioms_test`
+through its public imports.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
