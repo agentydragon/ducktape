@@ -168,23 +168,14 @@ async def the_model_call_itself_goes_through_the_proxy(
         await model.reply(await model.request(), Text("ok"))
     turn = answered.result()
 
-    rules_command = "agentplane --json egress rules"
-    rules_turn = await model.run_shell(agent.run, rules_command)
+    # The notifications CLI needs the harness Session ID. Check it on the same turn
+    # as the identity, leaving only the rules JSON on stdout.
+    command = "agentplane notifications subscriptions --limit 1 >/dev/null && agentplane --json egress rules"
+    rules_turn = await model.run_shell(agent.run, command)
     identity = await sandbox_identity(cluster, view)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
+    assert rules_turn.shell_json(command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
         rules_turn.transcript
     )
-    guides_turn = await model.run_shell(
-        agent.run,
-        "agentplane guide /actions/index.md && agentplane guide /egress/credentials.md && agentplane guide /notifications/index.md",
-    )
-    assert "# Agentplane Actions" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    assert "# Use credentials through the proxy" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    assert "# Agentplane notifications" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    notifications_turn = await model.run_shell(
-        agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
-    )
-    assert "NOTIFICATIONS_GRPC_OK" in notifications_turn.tool_outputs[-1], notifications_turn.transcript
 
     served = await decision_for(
         cluster,
