@@ -23,24 +23,6 @@ import (
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
 const Channel = "sandbox_record_changes"
 
-type ControllerCounts struct {
-	Local, Expired, Unclaimed int64
-	OldestExpiredSeconds      float64
-}
-
-// ControllerCounts samples all claims at one database instant. Namespace
-// totals are shared by replicas; only the local count depends on the caller.
-func (s *Store) ControllerCounts(ctx context.Context, namespace, holder string) (ControllerCounts, error) {
-	var c ControllerCounts
-	err := s.db.QueryRowContext(ctx, `SELECT
- count(*) FILTER (WHERE controller_owner=$2 AND controller_until>statement_timestamp()),
- count(*) FILTER (WHERE controller_until<=statement_timestamp()),
- count(*) FILTER (WHERE controller_owner IS NULL),
- GREATEST(0,extract(epoch FROM statement_timestamp()-min(controller_until)))
- FROM sandbox_record WHERE namespace=$1`, namespace, holder).Scan(&c.Local, &c.Expired, &c.Unclaimed, &c.OldestExpiredSeconds)
-	return c, err
-}
-
 var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
 
 // Store is an open connection pool on the migrated database.

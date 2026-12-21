@@ -142,9 +142,10 @@ func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRes
 	}
 
 	restarted := &Reconciler{
-		Claims:   sandboxclaims.Disabled(),
-		Kube:     r.Kube,
-		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities,
+		Ownership: r.Ownership,
+		Claims:    sandboxclaims.Disabled(),
+		Kube:      r.Kube,
+		Quiescer:  r.Quiescer, Credentials: r.Credentials, Identities: r.Identities,
 		Now: r.Now, FirecrackerStatus: r.FirecrackerStatus, Suspender: suspender,
 		States: NewRuntimeStates(nil, r.Now), Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
 	}

@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "children.go",
         "migrations.go",
+        "ownership.go",
         "published.go",
         "reader.go",
         "records.go",

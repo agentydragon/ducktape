@@ -2,7 +2,6 @@ package sandboxcontroller
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,20 +21,6 @@ type QuiesceResult struct {
 // refuses with `ABORTED` instead of beginning to quiesce.
 type Quiescer interface {
 	Quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, ifIdleSince *time.Time) (QuiesceResult, error)
-}
-
-func (r *Reconciler) checkOwner(ctx context.Context, sb *sandboxapi.Sandbox) error {
-	if err := ctx.Err(); err != nil || r.Owner == "" {
-		return err
-	}
-	ok, err := r.Rows.CheckController(ctx, sb, r.Owner)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("Sandbox ownership or revision changed")
-	}
-	return nil
 }
 
 // Publish admission and the retry deadline in one version-checked transaction.

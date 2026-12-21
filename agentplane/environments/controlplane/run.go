@@ -180,8 +180,8 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	reconciler := &sandboxcontroller.Reconciler{
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
-		Owner: owner, OwnershipDuration: ownership.AsDuration(),
-		Quiescer: gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
+		Quiescer:  gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         gateway,
 		Templates:         records, Rows: records,
@@ -214,7 +214,7 @@ func (c Config) run(ctx context.Context, fleet string) error {
 	// The manager has stopped admission and drained its workers.
 	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
 	defer cancel()
-	if err := records.ReleaseController(release, owner); err != nil {
+	if err := reconciler.ReleaseOwnership(release); err != nil {
 		ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
 	}
 	return nil

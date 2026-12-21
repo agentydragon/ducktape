@@ -19,6 +19,7 @@ go_library(
         "idle.go",
         "kubernetes.go",
         "launch.go",
+        "ownership.go",
         "quiescer.go",
         "records.go",
         "runtime_credential_apply.go",
