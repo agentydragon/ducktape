@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -24,6 +24,11 @@ class ConnectStreamError(RuntimeError):
         super().__init__(error.get("message", "Connect stream failed"))
 
 
+def encode_frame(message: Mapping[str, object], flags: int = 0) -> bytes:
+    payload = json.dumps(message, separators=(",", ":")).encode()
+    return bytes([flags]) + struct.pack(">I", len(payload)) + payload
+
+
 @asynccontextmanager
 async def rpc_stream(
     client: httpx.AsyncClient, service: str, method: str, payload: dict[str, Any] | Message | None = None, **kwargs: Any
@@ -38,8 +43,7 @@ async def rpc_stream(
     headers["Content-Type"] = "application/connect+json"
     headers["Accept"] = "application/connect+json"
     body = MessageToDict(payload) if isinstance(payload, Message) else payload or {}
-    data = json.dumps(body, separators=(",", ":")).encode()
-    framed = b"\x00" + struct.pack(">I", len(data)) + data
+    framed = encode_frame(body)
     async with client.stream("POST", procedure(service, method), content=framed, headers=headers, **kwargs) as response:
         yield response
 

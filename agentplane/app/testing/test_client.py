@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import struct
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -24,6 +23,7 @@ from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, Trace
 from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import procedure
+from agentplane.app.testing.connect_stream import encode_frame
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
 from agentplane.environments.v1 import environment_service_pb2
@@ -35,18 +35,13 @@ from agentplane.session_dispatcher.dispatcher.api.session import session_dispatc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # A server answers one connection per call: `(after_cursor, writer)`. Raw sockets let the tests
-# observe the exact generated-facade request and response.
+# observe the exact Connect request and response.
 Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
-
-
-def _connect_frame(message: dict[str, object], flags: int = 0) -> bytes:
-    payload = json.dumps(message, separators=(",", ":")).encode()
-    return bytes([flags]) + struct.pack(">I", len(payload)) + payload
 
 
 def _connect_stream(*messages: dict[str, object], error: dict[str, object] | None = None) -> bytes:
     end = {"metadata": {}} if error is None else {"error": error}
-    return b"".join(_connect_frame(message) for message in messages) + _connect_frame(end, flags=2)
+    return b"".join(encode_frame(message) for message in messages) + encode_frame(end, flags=2)
 
 
 @pytest.mark.parametrize(
@@ -294,7 +289,7 @@ async def test_create_session_preserves_override_presence(
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
-            "201 Created",
+            "200 OK",
             json.dumps(
                 {
                     "session": {
@@ -914,7 +909,7 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
     uid = "opaque-sandbox-uid"
 
     async def created(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "201 Created", json.dumps({"name": "box", "uid": str(uid)}).encode(), "application/json")
+        await _respond(writer, "200 OK", json.dumps({"name": "box", "uid": str(uid)}).encode(), "application/json")
 
     async with _app(created, requests=observed) as (client, _):
         target = await client.create_sandbox(
@@ -931,8 +926,8 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
-            "201 Created",
-            b'{"placement":{"environmentHosted":{"environment":{"name":"box","uid":"different-uid"}}}}',
+            "200 OK",
+            b'{"session":{"placement":{"environmentHosted":{"environment":{"name":"box","uid":"different-uid"}}}}}',
             "application/json",
         )
 

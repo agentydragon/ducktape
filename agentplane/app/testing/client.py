@@ -1,4 +1,4 @@
-"""HTTP client for the Go app and its generated EnvironmentService facade.
+"""HTTP client for the Go app and its EnvironmentService Connect facade.
 
 Session events arrive as shared `EventEntry` messages; consumers dispatch on
 `entry.event.WhichOneof("observation")`.
@@ -370,7 +370,7 @@ class Client:
             page_token = page.next_page_token
 
     async def session(self, session_id: UUID) -> session_dispatcher_pb2.Session:
-        """Use an injected native test transport or an operator's generated HTTP facade."""
+        """Use an injected native test transport or an operator's Connect handler."""
         if self._dispatcher is not None:
             return await self._dispatcher.get_session(str(session_id))
         response = ParseDict(

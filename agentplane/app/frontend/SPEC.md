@@ -301,7 +301,7 @@ RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
-The Status tab reads the generated EnvironmentService diagnostics facade through the authenticated
+The Status tab reads the EnvironmentService diagnostics RPCs through the authenticated
 app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 

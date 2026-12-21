@@ -39,7 +39,7 @@ static configuration file; database and OIDC credentials are separate Secret inp
 and `app-config` together; during a brief image/config mismatch the new binary fails startup until
 both converge.
 
-Direct archive readers use the generated History facade's `ReadSessionEvents` pages. Connect JSON clients
+Direct archive readers use the History Connect facade's `ReadSessionEvents` pages. Connect JSON clients
 receive 64-bit integers as decimal strings. Readers advance only
 through the returned entries and reported settlement/removal ranges; the page's global watermark
 can be ahead of a full page. Completion predicates belong to the reader: waiting for a successful
@@ -72,8 +72,8 @@ The status page probes the same `environment_service` peer that the App uses for
 ## Sandbox lifecycle ownership
 
 The Sandbox Controller serves `EnvironmentService` on every replica for Sandbox creation, templates, suspend, delete, wake
-policy, idle suspend policy, and stopped-Sandbox identity changes. The app authenticates the operator and forwards the generated HTTP
-facade with its App service SVID, verifying the exact Sandbox Controller server SVID. The service applies configured default policy
+policy, idle suspend policy, and stopped-Sandbox identity changes. The app authenticates the operator and forwards Connect requests over native
+gRPC with its App service SVID, verifying the exact Sandbox Controller server SVID. The service applies configured default policy
 sets and fences mutations on Sandbox UID and resourceVersion. Identity changes additionally use
 Dispatcher's per-Sandbox Session admission lock and retained-Session check. The app still reads Sandbox inventory
 through its existing read routes and watch. The Sandbox Controller reconciles the requested `spec`
@@ -88,7 +88,7 @@ attachments, and app-only provisioning or prompt/bootstrap state, including in v
 
 Backend responsibilities needed by another service move to an independent owner, not a temporary
 app endpoint. EnvironmentService on the Sandbox Controller owns inventory reads, watches and management;
-the app calls its generated authenticated facade. The app retains Thread and policy composition. The [Session Dispatcher](../session_dispatcher/dispatcher/README.md)
+the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../session_dispatcher/dispatcher/README.md)
 owns logical Session records and durable command delivery; [Environments](../environments/README.md)
 owns Runtime transport and the EnvironmentService diagnostics API; the
 [History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
@@ -116,7 +116,7 @@ bbr test //agentplane/app/...
 
 Session membership and App metadata stay available. History summaries, Thread views, and retained-event
 reads report the History Service error.
-The generated Dispatcher command facade remains available: it validates the Session and current Sandbox
+The Dispatcher Connect facade remains available: it validates the Session and current Sandbox
 UID independently of History. A selected Thread with a live Dispatcher workset can verify retained
 originals and release their browser copies while History is unavailable. Running marks and the
 archive guard read Dispatcher activity independently of History. Sandbox lifecycle and Action review
@@ -209,7 +209,7 @@ The Status tab shows the Sandbox's state and lets an operator change its wake-on
 settings, as the list does; the Kubernetes conditions and containers below start open only where one is
 unmet. It reads
 `EnvironmentService.GetRuntimeDiagnostics`
-through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
+through the EnvironmentService Connect facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
 Archiving closes Session admission, while the host process may remain live. The UI disables archive
@@ -652,10 +652,10 @@ lifecycle status. A Connection's name is edited in place, like a Thread's name: 
 away commits, Escape restores, and a blank name keeps the stored one.
 
 Each current account has a **View grants** disclosure, reusing the Sandbox bindings list and Action-policy
-renderer. It watches PolicyBindings for the account and PolicySets through the app's generated
-PolicyService facade. The disclosure is read-only and does not calculate arbitrary Kubernetes RBAC.
+renderer. It watches PolicyBindings for the account and PolicySets through the app's
+PolicyService Connect facade. The disclosure is read-only and does not calculate arbitrary Kubernetes RBAC.
 Egress credential descriptions and target methods come from the EgressAdmin credential watch through
-the generated app facade. The watch exposes presentation metadata, never credential sources or values.
+the App Connect facade. The watch exposes presentation metadata, never credential sources or values.
 
 The browser reads and updates Connections through the app's authenticated BFF under
 `/upstream/connections/`. The app calls the Connection Service gRPC API.

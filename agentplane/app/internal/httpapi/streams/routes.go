@@ -1,4 +1,4 @@
-// Package streams owns the app's raw streaming and generated backend facades and the Electric
+// Package streams owns the app's console stream, Connect procedures and the Electric
 // thread-sync relay. It consumes narrow upstream, auth, inventory and console dependencies, and
 // returns browser streams or forwarded HTTP responses. It preserves each facade's route allowlist, method and caller policy, operator
 // logout revocation, request and drain cancellation, and existing SSE and HTTP wire output. The

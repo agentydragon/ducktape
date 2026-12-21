@@ -104,7 +104,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		}
 		handler, err := newFacade(ctx, target, service.timeout, service.tls, service.services...)
 		if err != nil {
-			return fmt.Errorf("configure generated %s HTTP facade: %w", service.name, err)
+			return fmt.Errorf("configure %s Connect handler: %w", service.name, err)
 		}
 		*service.upstream = handler
 	}

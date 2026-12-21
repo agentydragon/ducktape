@@ -108,7 +108,7 @@ function PolicyRow({ effective, position }: { effective: EffectivePolicy; positi
   );
 }
 
-/** Watch the subject directly through Action Service's generated HTTP facade. */
+/** Watch the subject directly through Action Service's Connect handler. */
 export function ActionPolicyWatch({
   subject,
   fence = "",
