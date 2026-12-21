@@ -75,6 +75,22 @@ public def main : IO Unit := do
     check width single extracted
     check width extracted single
 
+  -- After a long shared prefix, move the allocation past three rows.
+  -- Replacing just one of them with a read of r must block the move.
+  let pad : List (Nat × Stmt) := (List.range 100).map fun i => (i+10, .decl .const s!"pad{i}" (.num 1))
+  let long := fun tail => Program.mk "entry" [⟨"entry",[],pad ++ [prior] ++ tail,names⟩]
+  for (rhs, safe) in [(Expr.bool false, true), (.var "r", false)] do
+    let peers : List (Nat × Stmt) := [m, (3,.decl .const "n" rhs), (4,.decl .const "z" (.num 3))]
+    let pair ← IO.ofExcept (checkProbePair (long (r :: peers)) (long (peers ++ [r])))
+    let rows := OrderedMachine.scheduleRows pair
+    let us := rows.before.units
+    let vs := rows.after.units
+    unless (Compose.compare? pair.before.ready us vs).isSome == safe do
+      throw (IO.userError "wrong verdict after the common prefix")
+    unless (MachineExchange.checkStepsFor (LinkedExchange.step? pair.before.ready) us vs
+        (some [101,102,103])).isOk == safe do
+      throw (IO.userError "wrong crossing after the common prefix")
+
   -- All 24 permutations mix a fresh record, array, literal and a live
   -- multiplication. Exactly half preserve the supplier in both directions.
   let array : Nat × Stmt := (2, .decl .const "array" (.arr [.str "a"]))

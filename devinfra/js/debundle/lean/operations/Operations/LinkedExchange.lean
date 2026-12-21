@@ -13,25 +13,10 @@ namespace EsmSplit.Approaches.Operations.LinkedExchange
 
 open CoreJS CoreJS.LinkedBehavior MachineExchange
 
-/-- Preserve the threshold of the full prefix: if the common part exhausts
-first, neither order reaches the crossing. -/
-private def extend {ready pre} (start : MachinePrefix.PrefixBudget ready pre)
-    {rows} (tail : MachinePrefix.PrefixBudget start.next rows) :
-    MachinePrefix.PrefixBudget ready (pre ++ rows) :=
-  ⟨max start.threshold tail.threshold, tail.next, by
-    intro fuel w hw d
-    rw [append, M.bind_apply, start.run fuel w hw d]
-    by_cases short : fuel < start.threshold
-    · rw [ite_eq_left short, ite_eq_left (show fuel < max start.threshold tail.threshold by omega)]
-    · rw [ite_eq_right short]
-      change Machine.runUnits fuel rows (linkState w d start.next) = _
-      rw [tail.run fuel w hw d]
-      simp only [show (fuel < max start.threshold tail.threshold) ↔ fuel < tail.threshold by omega]⟩
-
 private def compareAt? {ready pre a b} (start : MachinePrefix.PrefixBudget ready pre)
     (ab : MachinePrefix.PrefixBudget start.next [a,b]) (ba : MachinePrefix.PrefixBudget start.next [b,a]) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? (extend start ab) (extend start ba)
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? (start.extend ab) (start.extend ba)
   return ⟨by
     intro w n initial linked mid ran
     obtain ⟨d,rfl⟩ := linked

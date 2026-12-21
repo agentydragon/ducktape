@@ -5,6 +5,7 @@ public import Operations.Machine.LocalCall
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.BaseClass
 public import Operations.Machine.Object
+public import Operations.Machine.Segments
 public import Operations.Machine.LiteralBudget
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.Equivalence.StateMatch
@@ -24,6 +25,21 @@ structure PrefixBudgetFor (worlds : World → Prop) (s : State World.probe) (us 
     if fuel < threshold then .fuel else .ok () (linkState w d next)
 
 abbrev PrefixBudget := PrefixBudgetFor (fun _ => True)
+
+/-- Preserve the threshold of the full prefix: if the common part exhausts
+first, neither order reaches the crossing. -/
+def PrefixBudgetFor.extend {worlds ready pre} (start : PrefixBudgetFor worlds ready pre)
+    {rows} (tail : PrefixBudgetFor worlds start.next rows) :
+    PrefixBudgetFor worlds ready (pre ++ rows) :=
+  ⟨max start.threshold tail.threshold, tail.next, by
+    intro fuel w hw d
+    rw [MachineExchange.append, M.bind_apply, start.run fuel w hw d]
+    by_cases short : fuel < start.threshold
+    · rw [ite_eq_left short, ite_eq_left (show fuel < max start.threshold tail.threshold by omega)]
+    · rw [ite_eq_right short]
+      change Machine.runUnits fuel rows (linkState w d start.next) = _
+      rw [tail.run fuel w hw d]
+      simp only [show (fuel < max start.threshold tail.threshold) ↔ fuel < tail.threshold by omega]⟩
 
 /-- Each lexical read is supplied by a previous write, and its value
 comes from the actual intermediate state. -/
