@@ -87,7 +87,7 @@ def _provider_dns(instance: str) -> str:
 def _provider_image(instance: str) -> str:
     if instance == "myquest-canary":
         return _provider_name("myquest")
-    if instance in {"openai", "anthropic", "thrive"}:
+    if instance in {"openai", "openai-alt", "anthropic", "thrive"}:
         return SHARED_PROVIDERS_IMAGE
     return _provider_name(instance)
 
@@ -392,7 +392,7 @@ def _provider_workload(chart: Chart, instance: str, *, provider_type: str, recor
     # Recorder and other init-container resources are outside these policies.
     vpa_policy: ContainerPolicy | None
     match instance:
-        case "anthropic" | "chatgpt" | "openai":
+        case "anthropic" | "chatgpt" | "openai" | "openai-alt":
             vpa_policy = ContainerPolicy.cpu_and_memory_requests_only("provider", memory_floor="128Mi")
         case "blueshield":
             vpa_policy = ContainerPolicy.cpu_and_memory_requests_only("provider", memory_floor="416Mi")
