@@ -48,18 +48,6 @@ theorem localFill {a : Addr} (own : a.region = r) (fields : List (String × Val)
   | cons field _ ih =>
     exact (local_defineOwn own (.str field.1) _).bind' fun _ => ih
 
-structure Input (keep : Nat → Prop) (s : State World.probe) (env : Env) (e : Expr) where
-  cost : Nat
-  value : Val
-  read : ∀ {w} (t : State w), PreservedOn keep s t → Reads t env e cost value
-
-def input? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (e : Expr) : Option (Input keep s env e) := do
-  if let some ⟨v,hit⟩ := e.literalValue?.attach then
-    return ⟨1,v,fun _ _ => Reads.literal hit⟩
-  let path ← MachineProjection.path? (fun a => keep a.region) s env e
-  let .isTrue safe := (inferInstance : Decidable (keep path.root.region)) | none
-  return ⟨pathExtra e+1,path.value,fun t h => path.replay t (h.cells path.root safe) h.heap⟩
-
 structure Fields (peer : Nat) (s : State World.probe) (a : Addr) (env : Env) (ps : List PropDef) where
   values : List (String × Val)
   cost : Nat

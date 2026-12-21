@@ -30,7 +30,7 @@ def nil (reg : s.region = r) : ReplayOn keep r s (.args env []) (.vals []) :=
   ⟨1,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun _ _ => rfl⟩⟩
 
-def leaf {e : Expr} (reg : s.region = r) (read : MachinePathRecord.Input keep s env e) :
+def leaf {e : Expr} (reg : s.region = r) (read : MachinePathArray.Input keep s env e) :
     ReplayOn keep r s (.expr env e) (.val read.value) :=
   ⟨read.cost,s,reg,fun _ => pure (),fun _ => local_pure _,fun _ _ => rfl,
     fun _ _ t holds inside => ⟨t,rfl,holds,inside,fun n k => read.read t holds k n⟩⟩
@@ -200,10 +200,10 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
     | _ => none
   | e => do
     if let some x := MachineLiteralBudget.plain? s e then
-      let read : MachinePathRecord.Input keep s env e :=
+      let read : MachinePathArray.Input keep s env e :=
         ⟨x.cost,x.value,fun t _ => x.run t env⟩
       return ⟨x.value,leaf reg read⟩
-    let some read := MachinePathRecord.input? keep s env e | none
+    let some read := MachinePathArray.input? keep s env e | none
     return ⟨read.value,leaf reg read⟩
 termination_by e => sizeOf e
 

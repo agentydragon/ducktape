@@ -5240,7 +5240,9 @@ lean_proof_test(
     modules = ["Operations.Machine.Projection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Access.live",
-        "EsmSplit.Approaches.Operations.MachineProjection.Derivation.read",
+        "EsmSplit.Approaches.Operations.MachineProjection.Evidence.read",
+        "EsmSplit.Approaches.Operations.MachineProjection.Evidence.replay",
+        "EsmSplit.Approaches.Operations.MachineProjection.derive?",
         "EsmSplit.Approaches.Operations.MachineProjection.Contract.after_write",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.conditional",

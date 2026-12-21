@@ -15,6 +15,7 @@ theorem keepRead {s t : State World.probe} {env e v cells cost}
   induction h with
   | literal hit => exact .literal hit
   | named linked live => exact .named linked ((same _ List.mem_cons_self).trans live)
+  | member p => exact (p.receiver rfl).elim fun _ bad => bad.elim
   | direct mem _ => simp at mem
   | negate _ ih => exact .negate (ih same)
   | binary _ _ op left right =>

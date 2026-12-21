@@ -2765,10 +2765,22 @@ belong to their respective callers. Recheck `reached_fields_test` for
 a dependent read, `dense_redirect_test` for a changed operand and
 `record_rotation_test` for a missing host premise.
 
-A field read resolves its receiver again at its actual position in each
-order. Direct host reads require the effective host promises at that step.
-Composition compares both stores without restricting displacement or
-assuming the receiver is the first allocation in the window.
+For `const total = obj.x + 3`, the top-level property rule used to
+stop at the addition. The [operand derivation](Operations/Machine/Projection.lean)
+now uses GetValue and OrdinaryGet for each operand in its reached store.
+It checks a live root and own data properties on every receiver. A proxy,
+accessor or missing own field supplies no such proof. Replaying the operand
+requires the same binding records and agreement on the protected objects.
+A caller with only cell agreement cannot assume any object is stable.
+Direct host reads still require their effective descriptor promises.
+
+The [declaration](Operations/Machine/Prefix.lean), [argument](Operations/Machine/CallRow.lean)
+and [aggregate input](Operations/Machine/PathArray.lean) rules use this
+derivation. A nested array containing `{count: obj.x + 3}` can pass
+`report(1)` when the frame protects its inputs. A write to `obj.x`
+breaks the frame. Recheck `record_prefix_test` for the exact result
+and uninitialized root, `reached_fields_test` for both crossings and
+`operations_machine_projection_axioms_test` for the replay law.
 
 String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The

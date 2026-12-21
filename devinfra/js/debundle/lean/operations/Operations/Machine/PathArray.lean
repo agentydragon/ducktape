@@ -30,6 +30,20 @@ theorem PreservedOn.heap {keep} {t : State w} (h : PreservedOn keep s t) (a : Ad
   unfold State.objAt
   rw [(h.kept a.region ok).2]
 
+/-- Evaluate the operand with ordinary GetValue and arithmetic laws.
+Every read, including intermediate receivers, must be inside the frame. -/
+structure Input (keep : Nat → Prop) (s : State World.probe) (env : Env) (e : Expr) where
+  cost : Nat
+  value : Val
+  read : ∀ {w} (t : State w), PreservedOn keep s t → Reads t env e cost value
+
+def input? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (e : Expr) :
+    Option (Input keep s env e) := do
+  let operand ← derive? (fun a => keep a.region) [] s env e
+  let .isTrue safe := (inferInstance : Decidable (∀ a ∈ operand.cells, keep a.region)) | none
+  return ⟨operand.cost, operand.value, fun _ h =>
+    operand.derivation.replay (by simp [StableIntrinsic.Worlds]) (fun a mem => h.cells a (safe a mem)) h.heap⟩
+
 structure Arguments (keep : Nat → Prop) (s : State World.probe) (env : Env) (es : List Expr) (native : Bool) where
   values : List Val
   frames : Nat
@@ -69,23 +83,15 @@ def check? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (e
     let .isTrue plain := (inferInstance : Decidable (e.argument.1 = false)) | none
     have same : e.argument.2 = e := by cases e <;> first | rfl | contradiction
     let tail ← check? keep s env native es
-    if let some ⟨v,hit⟩ := e.literalValue?.attach then
-      return ⟨v :: tail.values,tail.frames+4,tail.need,by
-        intro w t holds iteration n k enough
-        rw [show n+(tail.frames+4)+1 = n+1+tail.frames+1+1+2 by omega,
-          OrderedMachine.literalHead hit,tail.run t holds iteration _ _ (by omega)]
-        match tail.values with
-        | [] | [_] | _ :: _ :: _ => rfl⟩
-    let path ← MachineProjection.path? (fun a => keep a.region) s env e
-    let .isTrue safe := (inferInstance : Decidable (keep path.root.region)) | none
-    return ⟨path.value :: tail.values,tail.frames+(pathExtra e+1)+3,tail.need,by
+    let item ← input? keep s env e
+    return ⟨item.value :: tail.values,tail.frames+item.cost+3,tail.need,by
       intro w t holds iteration n k enough
-      have read := path.replay t (holds.cells path.root safe) holds.heap
-      rw [show n+(tail.frames+(pathExtra e+1)+3)+1 = n+1+tail.frames+1+1+(pathExtra e+1)+1 by omega]
-      change Machine.run (n+1+tail.frames+1+1+(pathExtra e+1))
+      have read := item.read t holds
+      rw [show n+(tail.frames+item.cost+3)+1 = n+1+tail.frames+1+1+item.cost+1 by omega]
+      change Machine.run (n+1+tail.frames+1+1+item.cost)
         (.expr env e.argument.2,.argHead env e.argument.1 es :: k) t = _
       rw [plain,same, read]
-      change Machine.run (n+1+tail.frames+1) (.args env es,.argTail [path.value] :: k) t = _
+      change Machine.run (n+1+tail.frames+1) (.args env es,.argTail [item.value] :: k) t = _
       rw [tail.run t holds iteration _ _ (by omega)]
       match tail.values with
       | [] | [_] | _ :: _ :: _ => rfl⟩
