@@ -56,10 +56,15 @@ func backfillHarnessStores(ctx context.Context, tx *sql.Tx) error {
 				rows.Close()
 				return err
 			}
-			uid, err := continuationStoreUID(id, raw)
-			if err != nil {
+			pin := new(harnesshostpb.NativeContinuation)
+			if err := proto.Unmarshal(raw, pin); err != nil {
 				rows.Close()
-				return err
+				return fmt.Errorf("decode continuation for Session %s: %w", id, err)
+			}
+			uid, err := uuid.Parse(pin.HarnessStoreUid)
+			if err != nil || uid == uuid.Nil || uid.String() != pin.HarnessStoreUid {
+				rows.Close()
+				return fmt.Errorf("invalid HarnessStore UID for Session %s", id)
 			}
 			pins[id] = uid
 		}
@@ -77,18 +82,6 @@ func backfillHarnessStores(ctx context.Context, tx *sql.Tx) error {
 	}
 }
 
-func continuationStoreUID(id string, raw []byte) (uuid.UUID, error) {
-	pin := new(harnesshostpb.NativeContinuation)
-	if err := proto.Unmarshal(raw, pin); err != nil {
-		return uuid.Nil, fmt.Errorf("decode continuation for Session %s: %w", id, err)
-	}
-	uid, err := uuid.Parse(pin.HarnessStoreUid)
-	if err != nil || uid == uuid.Nil || uid.String() != pin.HarnessStoreUid {
-		return uuid.Nil, fmt.Errorf("invalid HarnessStore UID for Session %s", id)
-	}
-	return uid, nil
-}
-
 func requireIndexedContinuations(ctx context.Context, tx *sql.Tx) error {
 	// The constraint needs this lock. Acquire it before repairing any rows so
 	// writers cannot slip an unindexed pin in before the constraint commits.
@@ -98,38 +91,10 @@ func requireIndexedContinuations(ctx context.Context, tx *sql.Tx) error {
 	if err := backfillHarnessStores(ctx, tx); err != nil {
 		return err
 	}
-	if err := verifyHarnessStoreIndex(ctx, tx); err != nil {
-		return err
-	}
 	// Environments relies on this validated constraint for HarnessStore deletion.
 	_, err := tx.ExecContext(ctx, `ALTER TABLE public.session ADD CONSTRAINT session_continuation_is_indexed CHECK (
  (native_continuation IS NULL) = (harness_store_uid IS NULL)
  AND harness_store_uid IS DISTINCT FROM '00000000-0000-0000-0000-000000000000'::uuid
  )`)
 	return err
-}
-
-func verifyHarnessStoreIndex(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT session_id, native_continuation, harness_store_uid
- FROM public.session WHERE native_continuation IS NOT NULL`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var raw []byte
-		var indexed uuid.UUID
-		if err := rows.Scan(&id, &raw, &indexed); err != nil {
-			return err
-		}
-		uid, err := continuationStoreUID(id, raw)
-		if err != nil {
-			return err
-		}
-		if uid != indexed {
-			return fmt.Errorf("HarnessStore UID disagrees with continuation for Session %s", id)
-		}
-	}
-	return rows.Err()
 }

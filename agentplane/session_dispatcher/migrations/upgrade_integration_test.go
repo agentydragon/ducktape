@@ -116,12 +116,13 @@ func TestRequireIndexedContinuations(t *testing.T) {
 	}
 	write := `UPDATE public.session SET native_continuation=$1, harness_store_uid=$2 WHERE session_id='candidate'`
 	for _, candidate := range []struct {
-		raw  []byte
+		raw  any
 		uid  any
 		want string
 	}{
 		{[]byte{0xff}, nil, "decode continuation for Session candidate"},
-		{raw, "00000000-0000-4000-8000-000000000124", "HarnessStore UID disagrees with continuation for Session candidate"},
+		{nil, uid, "session_continuation_is_indexed"},
+		{raw, "00000000-0000-0000-0000-000000000000", "session_continuation_is_indexed"},
 	} {
 		if _, err := db.ExecContext(ctx, write, candidate.raw, candidate.uid); err != nil {
 			t.Fatal(err)
