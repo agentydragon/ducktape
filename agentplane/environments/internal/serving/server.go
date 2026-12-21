@@ -125,7 +125,7 @@ type PolicyView struct {
 }
 
 // New validates settings and local credentials before the manager starts. All API reads used by RPCs bypass
-// the manager's leader-scoped caches, including watch streams and authorization conflict retries.
+// the manager's reconciliation caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
 // records holds the Sandbox records and the templates, and must be listening.
 func New(

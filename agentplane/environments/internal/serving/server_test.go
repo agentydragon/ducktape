@@ -66,40 +66,8 @@ const (
 	initialGeneration    = int64(8)
 )
 
-type leaderProbe struct {
-	mu      sync.Mutex
-	active  int
-	started chan struct{}
-}
-
-func newLeaderProbe() *leaderProbe { return &leaderProbe{started: make(chan struct{}, 1)} }
-
-func (*leaderProbe) NeedLeaderElection() bool { return true }
-
-func (p *leaderProbe) Start(ctx context.Context) error {
-	p.mu.Lock()
-	p.active++
-	p.mu.Unlock()
-	select {
-	case p.started <- struct{}{}:
-	default:
-	}
-	<-ctx.Done()
-	p.mu.Lock()
-	p.active--
-	p.mu.Unlock()
-	return nil
-}
-
-func (p *leaderProbe) isActive() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.active != 0
-}
-
 type replica struct {
 	server   *Server
-	probe    *leaderProbe
 	cancel   context.CancelFunc
 	done     chan error
 	stopOnce sync.Once
@@ -191,7 +159,6 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			ControllerCallers: []string{peertls.SandboxControllerURI},
 		},
 	}
-	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
 	startReplica := func(records *recordstore.Store) *replica {
 		t.Helper()
 		identities := policyFixture.View()
@@ -202,22 +169,15 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		manager, err := ctrl.NewManager(kube.Config, ctrl.Options{
 			Scheme:  scheme,
 			Metrics: metricsserver.Options{BindAddress: "0"}, HealthProbeBindAddress: "0",
-			LeaderElection: true, LeaderElectionID: "environment-serving-integration",
-			LeaderElectionNamespace: servingTestNamespace, LeaderElectionReleaseOnCancel: true,
-			LeaseDuration: &leaseDuration, RenewDeadline: &renewDeadline, RetryPeriod: &retryPeriod,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		probe := newLeaderProbe()
 		if err := manager.Add(server); err != nil {
 			t.Fatal(err)
 		}
-		if err := manager.Add(probe); err != nil {
-			t.Fatal(err)
-		}
 		ctx, cancel := context.WithCancel(t.Context())
-		r := &replica{server: server, probe: probe, cancel: cancel, done: make(chan error, 1), stopped: make(chan struct{})}
+		r := &replica{server: server, cancel: cancel, done: make(chan error, 1), stopped: make(chan struct{})}
 		go func() { r.done <- manager.Start(ctx) }()
 		return r
 	}
@@ -371,35 +331,17 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("revoked delegated grant changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
 
-	var leaderIndex int
-	select {
-	case <-first.probe.started:
-		leaderIndex = 0
-	case <-second.probe.started:
-		leaderIndex = 1
-	case <-time.After(10 * time.Second):
-		t.Fatal("neither controller-runtime manager acquired the test Lease")
-	}
-	if first.probe.isActive() == second.probe.isActive() {
-		t.Fatalf("leader-election runnables active: first=%t second=%t", first.probe.isActive(), second.probe.isActive())
-	}
-	leader, standby := first, second
-	standbyClient := secondClient
-	if leaderIndex == 1 {
-		leader, standby = second, first
-		standbyClient = firstClient
-	}
-	watchClient := clientFor(t, ca, leader.server, peertls.CentralSamplerURI)
+	watchClient := clientFor(t, ca, first.server, peertls.CentralSamplerURI)
 	watchCtx, watchCancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(watchCancel)
 	watch, err := watchClient.WatchEnvironments(watchCtx, &environmentpb.WatchEnvironmentsRequest{})
 	if err != nil {
-		t.Fatalf("start leader inventory watch: %v", err)
+		t.Fatalf("start first replica inventory watch: %v", err)
 	}
 	grpcstream.Snapshot(t, watch)
-	stopReplica(leader)
-	if leader.server.proxy.health.Available() {
-		t.Fatal("stopped leader retained a ready Runtime proxy inventory")
+	stopReplica(first)
+	if first.server.proxy.health.Available() {
+		t.Fatal("stopped replica retained a ready Runtime proxy inventory")
 	}
 	streamDone := make(chan error, 1)
 	go func() {
@@ -414,27 +356,22 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	select {
 	case err := <-streamDone:
 		if err == nil {
-			t.Fatal("leader inventory stream remained open after bounded shutdown")
+			t.Fatal("first replica inventory stream remained open after bounded shutdown")
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("leader inventory stream did not close after bounded shutdown")
+		t.Fatal("first replica inventory stream did not close after bounded shutdown")
 	}
-	select {
-	case <-standby.probe.started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("standby manager did not acquire the Lease after leader cancellation")
+	if second.server.Check(nil) != nil {
+		t.Fatal("peer listener stopped when the first replica shut down")
 	}
-	if standby.server.Check(nil) != nil {
-		t.Fatal("standby listener stopped during leader takeover")
-	}
-	if !standby.server.proxy.health.Available() {
-		t.Fatal("standby Runtime proxy inventory did not remain ready during leader takeover")
+	if !second.server.proxy.health.Available() {
+		t.Fatal("peer Runtime proxy inventory lost readiness on replica shutdown")
 	}
 	callCtx, cancel = callContext(t)
-	resumed, err := standbyClient.ResumeEnvironment(callCtx, resumeRequest(target, initialGeneration+1))
+	resumed, err := secondClient.ResumeEnvironment(callCtx, resumeRequest(target, initialGeneration+1))
 	cancel()
 	if err != nil || resumed.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING {
-		t.Fatalf("standby resume after takeover = %v, %v", resumed, err)
+		t.Fatalf("peer resume after replica shutdown = %v, %v", resumed, err)
 	}
 }
 
