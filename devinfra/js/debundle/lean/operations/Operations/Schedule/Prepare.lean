@@ -68,7 +68,6 @@ structure Preparation {p q : Program} (pair : CheckedProbePair p q) where
   work : Thunk (MachineFamily.Prepared p q)
   inventory : Thunk (Option Inventory)
   compact : Thunk (Option ExchangeScript.Plan)
-  plan : Thunk (Option (List Nat))
   changed : Thunk (Option LinkedUnit)
 
 @[expose]
@@ -86,14 +85,12 @@ def prepare {p q : Program} (pair : CheckedProbePair p q) (rows : OrderedMachine
   -- A checked suffix contributes no positions (Prepared.window_script).
   -- Otherwise replay and diagnostics need the actual full schedules.
   let compact := Thunk.mk fun _ => inventory.get.map fun slots => slots.plan
-  -- Delay position expansion until a caller needs the actual exchanges.
-  let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
   -- A projected exchange can hide a redirected receiver. Only the dense
   -- proof compares the two actual spread operands independently.
   let changed := Thunk.mk fun _ =>
     let unmatched := unmatchedUnitIds work.get.left work.get.right
     work.get.right.find? (fun u => unmatched.contains u.id)
-  ⟨initial, work, inventory, compact, plan, changed⟩
+  ⟨initial, work, inventory, compact, changed⟩
 
 end EsmSplit.Approaches.Operations.Schedule
 

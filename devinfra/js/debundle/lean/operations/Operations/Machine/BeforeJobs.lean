@@ -64,7 +64,7 @@ def atBound (s : State World.probe) (d : Display) (n : Nat)
 /-- A shared prefix can stop before a crossing. Its scopes must match
 before this stop is evidence about both schedules. -/
 def residualAt? (s : State World.probe) (d : Display) (n : Nat) (contract : MachineProjection.Contract w)
-    (us vs : List LinkedUnit) (positions : Option (List Nat)) (completed : Nat) (sharePrefix : Bool) :
+    (us vs : List LinkedUnit) (positions : Option ExchangeScript.Plan) (completed : Nat) (sharePrefix : Bool) :
     Option (PLift (Machine.runUnits (n+8) us (linkState w d s) =
       Machine.runUnits (n+8) vs (linkState w d s))) := do
   let k := MachineExchange.commonPrefixLength us vs
@@ -85,8 +85,7 @@ def residualAt? (s : State World.probe) (d : Display) (n : Nat) (contract : Mach
         MachineExchange.append, MachineExchange.append, ordered.runs w (n+6)]⟩
   let laws := atBound s d n contract
   if let some supplied := positions then
-    let rest := supplied.filterMap fun i => if i < completed then none else some (i-completed)
-    return ← (JointDecision.replay laws us vs (.ofList rest)).toOption
+    return ← (JointDecision.replay laws us vs (SuspendExchange.outstanding completed supplied)).toOption
   let slots ← Schedule.inventory? us vs
   (JointDecision.close laws [] us vs slots).toOption
 
@@ -95,7 +94,7 @@ hands its actual state to the outstanding crossings. An exhausted
 prefix yields equality directly. -/
 def Compose.Cuts.atFuel? {s us vs} (cuts : Compose.Cuts [] s us vs)
     (w : World) (d : Display) (n : Nat) (contract : MachineProjection.Contract w)
-    (positions : Option (List Nat)) (sharePrefix : Bool) :
+    (positions : Option ExchangeScript.Plan) (sharePrefix : Bool) :
     Option (PLift (Machine.runUnits (n+8) us (linkState w d s) =
       Machine.runUnits (n+8) vs (linkState w d s))) := do
   let left := cuts.left.budget.2
@@ -158,9 +157,9 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   -- the entire machine result can be derived without swaps.
   let positions ← match route with
     | some (.script _ plan) => do
-      let steps := plan.materialize
+      let steps ← plan.positions.get
       Compose.validatePositions rows.before.units rows.after.units steps
-      pure steps
+      pure (some steps)
     | _ => pure none
   if work.count == 0 then
     -- A bare pair has no saved ordered witness.

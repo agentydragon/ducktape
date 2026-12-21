@@ -282,7 +282,8 @@ private def checkPlanBoundary : IO Unit := do
   let work := prepare rev (OrderedMachine.scheduleRows rev)
   for (steps,valid) in [(some [0,1,0],true), (some [1,0,1],true), (none,false), (some [],false),
       (some [0,0,1],false), (some [0,1,2],false), (some [1,0,1,0,0],false)] do
-    for plan in [SuspendExchange.PrefixPlan.supplied steps, .generated (Thunk.mk fun _ => steps)] do
+    let lazyPlan : SuspendExchange.PrefixPlan := ⟨Thunk.mk fun _ => steps.map .ofList⟩
+    for plan in [SuspendExchange.PrefixPlan.supplied steps, lazyPlan] do
       unless (MachineRoute.before? [] rev.before rev.after 0 (some (.script work plan))).isSome == valid do
         throw (IO.userError s!"wrong script verdict for {repr steps}")
   let both ← IO.ofExcept (checkProbePair (prog [a,b,t,c,d]) (prog [b,a,t,d,c]))

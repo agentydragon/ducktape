@@ -212,8 +212,11 @@ public def main : IO Unit := do
           let some slots := Schedule.inventory? left right | throw (IO.userError "missing inventory")
           let some expected := ExchangeScript.scriptFor left right | throw (IO.userError "missing reference word")
           for base in [0,17] do
-            unless (slots.plan base).toList == expected.map (base + ·) do
+            let word := slots.plan base
+            unless word.toList == expected.map (base + ·) do
               throw (IO.userError s!"different crossing order at {ids}, offset {base}")
+            unless (SuspendExchange.outstanding base word).toList == expected do
+              throw (IO.userError s!"lost an outstanding crossing at {ids}, offset {base}")
           let hit := Compose.inferRuns? [.ecmascript] pair.before.ready rows.before.units rows.after.units
           if hit.any (·.fst) then throw (IO.userError "unrelated promises restricted pure arithmetic")
           unless hit.isSome == safe do throw (IO.userError s!"wrong mixed permutation {ids}")

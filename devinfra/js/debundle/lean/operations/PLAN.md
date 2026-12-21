@@ -42,7 +42,8 @@ the displaced code in the same PR.
    owns the lazy initial state comparison, changed rows and compact
    script. [Joint composition](Operations/JointDecision.lean) uses those
    checks on the active slices only with a checked suffix. Keep supplied
-   positions distinct from generated ones. Ordered moves need no script.
+   positions in their submitted order. A single untrusted cursor covers
+   them and the indexed insertion runs. Ordered moves need no script.
 2. **Row laws.** [`sharedRow?`](Operations/Machine/Prefix.lean) supplies
    unconditional budgets to prefixes and [composition](Operations/Machine/Compose.lean).
    Keep host assumptions, array permissions and certified lexical writers
