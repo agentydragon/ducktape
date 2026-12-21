@@ -26,7 +26,7 @@ in this document. The following parts still need a data or process decision.
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
 - **Action authority.** The Action Service fronts both caller-authorized operations and brokered operations that use broader service or operator authority. Decide how callers select and receive approval for each. [How should an Action choose its authority?](#how-should-an-action-choose-its-authority)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
-- **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
+- **Deferred topics.** The Git index is parked. [Authored Threads](thread_spike.md) are experimental. Revisit their ownership after the trial. [UI, replication and optional components](#ui-replication-and-optional-components)
 
 ### Agreed work still pending
 
@@ -44,6 +44,7 @@ Deleting an Identity is still refused while workload registrations reference it;
 
 ### Open design questions
 
+- [Must History participate when a native Session changes hosts?](#must-history-participate-when-a-native-session-changes-hosts) Compare the current handshake with checking writer authority during ingestion or exporting from a durable queue.
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 - How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
@@ -345,10 +346,10 @@ direct shell execution and proxy egress working. If the central sampler later su
 Environment commands through Actions, those commands will depend on Actions too.
 
 Today History serves two purposes: it supplies the Thread view users follow and records
-detailed harness traffic and sampler requests and responses. The goal is to make History
-optional by separating those purposes:
+detailed harness traffic and sampler requests and responses. Separating those purposes could make History
+optional for some workflows. [Native reattachment](#must-history-participate-when-a-native-session-changes-hosts) still depends on it.
 
-- **Authored conversation (proposed).** Users and Sessions participate in a shared thread.
+- **Authored conversation (experimental).** Users and Sessions participate in a shared thread.
   If the thread is unavailable, attempts to post or edit messages should fail visibly.
   If Sessions use Actions for those writes, an Actions outage affects them too.
 - **Diagnostic recording.** A detailed transcript can show what the model saw before
@@ -383,7 +384,7 @@ automatically, without requiring the user to resend input or restart the turn.
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
 - [ ] **Electric.** _Inventoried._ The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
 - [ ] **Git index (parked).** _Deferred._ This standalone service keeps a bare clone and a PostgreSQL/pgvector index per repository. If revived, what would justify coupling its rebuildable search data or worker to the control plane? [Git index](../x/indexing/README.md)
-- [ ] **Authored conversations (proposed).** _Deferred._ If built, who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
+- [ ] **Authored conversations (experimental).** _Open._ Who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
 
 For each entry, also account for external systems it needs. Git and Flux supply desired
 configuration, cert-manager and trust-manager supply certificates and trust bundles, and LiteLLM
@@ -1572,6 +1573,88 @@ may outlive its Identity and lose access, that rule falls away. Neither choice r
 transcript to share the database. Running components in one process is a further decision about
 deployment cost and privileges.
 [Dispatcher Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims)
+
+### Must History participate when a native Session changes hosts?
+
+**Open, 2026-12-21.** Consider a headless agent and an agent that communicates through
+[authored Threads](thread_spike.md#history-while-threads-mature). Neither necessarily
+needs a central transcript to do its work. The operator still uses the History view to
+follow model context. Keep that view available during the experiment. A shift toward
+diagnostic logs is a direction, not a decision to retire History or its projections.
+
+Decide separately whether an installation needs History, whether a Session records to
+it, and whether a move must wait for it. Requiring History for moves of recorded
+Sessions is acceptable to consider. Prefer a way to authenticate incoming events
+without making History availability a prerequisite for moving compute, if it preserves
+the promised record. Keep the recovery protocol open until we choose that promise.
+
+#### What the current handshake protects
+
+A native move from A to B involves two kinds of writes:
+
+- **HarnessStore writes.** Before B resumes the conversation, A must no longer be able
+  to modify its files. B's [Runtime](../env/runtime/internal/coordinator/session_admission.go)
+  checks the retained state, including the source database lock and seal. A History
+  acknowledgement cannot stop a process or prove a disk detached.
+- **History appends.** History checks the [authenticated writer and execution host](../history_service/README.md#session-writer-and-execution-sandbox).
+  Two Environments acting as the same Identity cannot freely append to each other's
+  Sessions. Central sampler ingress has a different writer; this example concerns
+  native Sessions.
+
+Today Runtime quiescence waits for acknowledgement of the sealed journal. Without a
+History client, [Dispatcher disables reattachment](../session_dispatcher/dispatcher/attach.go).
+With one, it pins B and asks History to [transfer the sealed journal](../history_service/internal/storage/store.go).
+History checks the Identity, host, seal and final cursor, then changes the authorized
+host without reopening the journal or rewriting earlier events. Dispatcher records
+success, asks B to restore and commits the next placement generation.
+
+If History commits but its reply is lost, retrying the same transfer while sealed
+is safe. If B disappears, a missing reply cannot tell us whether B ever reopened
+the journal. Removing the transfer RPC alone would still leave the wait at quiescence.
+
+#### How could History verify a sender?
+
+Consider A sealing at event 500 while History has only received through 480. B has
+the retained store. Who can submit 481–500, and who can start at 501?
+
+1. **Keep the handshake for recorded Sessions.** Wait for 500 and change the host
+   in History before B resumes. This preserves a single ordered stream and simplifies
+   writer checks. An outage delays the move. Supporting unrecorded Sessions still
+   requires a local completion condition for quiescence and recovery.
+2. **Check placement at ingestion.** The control plane records the Session, execution
+   Identity, host UID, placement generation and sealed cursor range for each tenure.
+   History can query that record or follow a durable feed. A lookup adds a dependency
+   to ingestion; a replica must detect gaps and hold unverifiable events until caught
+   up. Current placement alone cannot authorize late A events. Record who may replay
+   A's sealed prefix if B uploads it, preserving A as the source.
+3. **Send proof with the events.** The control plane could issue a verifiable grant
+   for a Session, generation and authenticated uploader, plus a final receipt binding
+   the retired host to its sealed range. History could check these offline. A grant
+   issued before A stopped cannot by itself tell History where A's authority ended.
+   Specify how to reject superseded grants and verify the contents of a replayed
+   prefix. This adds issuance and revocation work to the control plane.
+4. **Export from a durable queue.** An authorized collector takes custody of the sealed
+   prefix and its provenance. History authenticates the collector and checks ordering
+   and duplicates. A move can proceed once custody is durable. This shifts the wait
+   to the queue unless the retained store itself holds the backlog. Specify who drains
+   it after A is gone, what happens when full and when the last copy can be reclaimed.
+
+For any asynchronous option, reject stale A writes past 500, accept identical retries
+once and reject conflicting bytes at the same cursor. Never report a complete prefix
+through 501 while 481–500 are missing. Decide whether lossless recording blocks storage
+reclamation until export or whether a visible gap is ever permitted. Disabling export
+must still preserve continuation, command receipts and uncertain outcomes.
+
+#### Where should ingestion run?
+
+A shared control plane database could commit writer authorization with placement.
+A separate History worker could consume those decisions without putting log queues,
+large event writes and retention jobs on the Session admission path. Combining both
+services could simplify startup and remove an RPC, but a log backlog or storage outage
+could then delay placement and delivery. Compare process and database choices separately.
+Test an installation without recording, a recorded move during an outage, a lost
+transfer reply and a restore behind an acknowledged cursor. Check the next input,
+exclusive host access and the evidence visible to an authorized reader in each case.
 
 ### Who retains raw events for each harness?
 
