@@ -172,6 +172,12 @@ message EnvironmentService {
     }
   }];
 
+  // Opt in only after all replicas support per-Sandbox ownership. Omit for
+  // Kubernetes leader election. Leave room to renew around a full writer pass.
+  google.protobuf.Duration sandbox_ownership_duration = 17 [
+    (buf.validate.field).duration.gt = {seconds: 90}
+  ];
+
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;
   reserved resolve_workloads_via_policy_service;

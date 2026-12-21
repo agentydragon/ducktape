@@ -948,3 +948,40 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	}
 	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
 }
+
+func TestSandboxOwnerTakeover(t *testing.T) {
+	ctx := t.Context()
+	rows, db := recordstoretesting.Listening(t)
+	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}}
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, Admission: sandboxapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
+	sb.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	recordstoretesting.Record(t, db, sb)
+	claim := func(holder string, want bool) {
+		t.Helper()
+		if ok, err := rows.ClaimController(ctx, sb, holder, 2*time.Minute); err != nil || ok != want {
+			t.Fatalf("claim %s: %v %v", holder, ok, err)
+		}
+	}
+	claim("first", true)
+	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace, distributed: true}
+	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_QUIESCE}
+	check := func(want codes.Code) {
+		t.Helper()
+		if _, err := a.Check(ctx, f); status.Code(err) != want {
+			t.Fatalf("check %s: %v, want %s", f.Holder, err, want)
+		}
+	}
+	claim("second", false)
+	claim("first", true)
+	check(codes.OK)
+	if _, err := db.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=now() WHERE uid=$1", sb.UID); err != nil {
+		t.Fatal(err)
+	}
+	check(codes.FailedPrecondition)
+	claim("second", true)
+	check(codes.FailedPrecondition)
+	f.ResourceVersion = sb.ResourceVersion
+	check(codes.FailedPrecondition)
+	f.Holder = "second"
+	check(codes.OK)
+}

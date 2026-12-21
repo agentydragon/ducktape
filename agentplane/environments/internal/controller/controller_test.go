@@ -295,6 +295,32 @@ func getCondition(t *testing.T, r *Reconciler, conditionType string) *metav1.Con
 	return condition
 }
 
+func TestColdReplicaCannotWithdrawOwnedRoute(t *testing.T) {
+	r, c := runningWithRuntime(t)
+	r.Owner, r.OwnershipDuration = "first", 2*time.Minute
+	reconcileOnce(t, r)
+	p := getPod(t, c)
+	p.Status.PodIP = "10.0.0.1"
+	setPodReady(t, c, p, corev1.ConditionTrue)
+	connect(t, r, string(p.UID))
+	obs := r.States.active[sandboxKey]
+	obs.snapshot.Target = obs.target
+	reconcileOnce(t, r)
+	a := getSandbox(t, r).Status.RuntimeAssignment
+	if a == nil || a.Admission != sandboxapi.RuntimeServing {
+		t.Fatalf("fixture expected serving, got %+v", a)
+	}
+	next := restartController(r, c, &fakeQuiescer{})
+	next.Owner, next.OwnershipDuration = "next", r.OwnershipDuration
+	reconcileOnce(t, next)
+	b := getSandbox(t, next).Status.RuntimeAssignment
+	reconcileOnce(t, r)
+	d := getSandbox(t, r).Status.RuntimeAssignment
+	if b.Admission != sandboxapi.RuntimeServing || a.Generation != d.Generation {
+		t.Fatalf("unchanged Pod: %s(%d) -> %s(%d) -> %s(%d)", a.Admission, a.Generation, b.Admission, b.Generation, d.Admission, d.Generation)
+	}
+}
+
 func TestSandboxIsReadyWhileItsPodIsReadyAndItsRuntimeConnected(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)

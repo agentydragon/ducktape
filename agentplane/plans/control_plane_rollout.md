@@ -166,6 +166,27 @@ Once the last compatibility build has drained, remove the obsolete
 `agentplane-sandbox-writer` Lease if present. Earlier scoped builds may
 recreate the marker during a roll; current builds ignore it.
 
+**Optional per-Sandbox ownership.** Leave
+`environment_service.sandbox_ownership_duration` unset for Kubernetes election.
+To trial distributed reconciliation, first deploy migration 19 and compatible
+binaries everywhere, with `lifecycle_gateway_target` configured. Do not mix
+election modes: stop all controller contenders and drain outstanding calls
+before setting the duration consistently on every replica (for example,
+`120s`, longer than two 45-second passes). Older binaries ignore this field.
+
+In distributed mode the first replica to claim a Sandbox owns its observations
+and renews on reconciliation, requeuing within one third of the duration.
+A takeover advances the Sandbox version. The lifecycle gateway checks the
+unexpired holder and that version against PostgreSQL. A follower must not
+withdraw another replica's serving route. Claim sync still serializes by
+namespace. Ownership is sticky; adding a replica does not rebalance live rows.
+
+Before wider use, stop one owner during a pass in a test fleet. Confirm
+unrelated owners keep making progress, the expired row gets a new owner,
+late control requests fail and a fresh authenticated observation restores
+the route. To roll back, stop all contenders, wait for ownership to expire,
+unset the duration everywhere and restart with election. Keep migration 19.
+
 For a stuck scoped create, inspect `sandbox_child_create` in the Environments
 schema, including `started_at`, attempt, name and Sandbox UID. The controller
 automatically resolves the receipt when the live object carries the matching
