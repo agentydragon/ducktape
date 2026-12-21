@@ -240,7 +240,7 @@ func (w relayWriter) WriteHeader(statusCode int) {
 	}
 	contentType := w.Header().Get("Content-Type")
 	w.ResponseWriter.WriteHeader(statusCode)
-	if strings.HasPrefix(contentType, "text/event-stream") || strings.HasPrefix(contentType, "application/x-ndjson") {
+	if strings.HasPrefix(contentType, "text/event-stream") {
 		_ = http.NewResponseController(w.ResponseWriter).Flush()
 	}
 }
