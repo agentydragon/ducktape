@@ -18,6 +18,7 @@ const runnerGatewayTLSSettings = `runner_gateway_tls:
 const settingsWithoutPolicyService = `namespace: agentplane
 metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
+lifecycle_gateway_target: runtime-gateway:8443
 runner_gateway_target: "environments.{namespace}.svc:8082"
 identity_claims:
   disabled: {}
@@ -35,7 +36,8 @@ const (
 
 var (
 	settingsWithoutRecordStore = settingsWithoutPolicyService + policyServiceSettings
-	validSettings              = settingsWithoutRecordStore + recordStoreSettings
+	baseSettings               = settingsWithoutRecordStore + recordStoreSettings
+	validSettings              = baseSettings + catalogSettings
 )
 
 // settingsFile writes content as the settings file, and supplies the database URL a deployment's Secret holds.
@@ -48,6 +50,7 @@ func settingsFile(t *testing.T, content string) string {
 var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxControllerURI)
 
 const catalogSettings = `environment_service:
+  sandbox_ownership_duration: 120s
   policy_namespace: agentplane
   rpc:
     listen_address: ":8082"

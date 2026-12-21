@@ -22,7 +22,6 @@ func init() {
 
 type writerGate struct {
 	namespace string
-	leader    func(context.Context) error
 	locks     *sql.DB
 }
 
@@ -44,7 +43,7 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 		if !acquired {
 			return fmt.Errorf("previous Sandbox pass still draining: %q", name)
 		}
-		if err := g.leader(ctx); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		return work(drain)

@@ -425,10 +425,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            # Keep election permissions through the rollback window for older controller settings.
-            RolePolicyRule(
-                resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]
-            ),
             # Records its own Events, and watches those about Sandbox Pods for what a starting one waits on.
             RolePolicyRule(
                 resources=[custom_resource("", "events")], verbs=["get", "list", "watch", "create", "patch"]

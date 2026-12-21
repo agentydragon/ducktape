@@ -88,8 +88,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 - [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Sandbox label (ConfigMaps,
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
-  per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
-  Lease permission supports rolling back to leader election.
+  per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices. It needs no Kubernetes Lease permissions.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -196,10 +195,9 @@ has been deleted.
 
 ## Reconciliation and handoff
 
-With a lifecycle gateway, even the elected controller claims each Sandbox
-in PostgreSQL. After a clean drain it expires its claims and wakes peers.
-See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff)
-for enabling all replicas to reconcile. Each replica uses half the record
+Each replica claims individual Sandboxes in PostgreSQL. After a clean drain it expires its claims and wakes peers.
+See [controller election handoff](../plans/control_plane_rollout.md#controller-election-handoff) for rollout and rollback.
+Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when

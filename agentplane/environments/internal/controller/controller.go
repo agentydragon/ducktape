@@ -64,9 +64,7 @@ type Reconciler struct {
 	Workers           int
 	RepairInterval    time.Duration
 	WithWriter        func(context.Context, string, func(context.Context) error) error
-	// CheckLeader reads the election lease directly. Standalone reconcilers without election use the context.
-	CheckLeader func(context.Context) error
-	Kube        KubernetesBackend
+	Kube              KubernetesBackend
 	// Namespace holds the Sandboxes this controller owns.
 	Namespace string
 	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.

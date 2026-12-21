@@ -50,6 +50,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -175,10 +176,11 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
 	runtimeProxyCertificate := ca.Issue(t, peertls.RuntimeProxyURI)
 	c := &environmentsconfig.EnvironmentService{
-		Rpc:              rpcListener(serverCertificate, ca.RootFile),
-		PolicyNamespace:  proto.String(servingTestNamespace),
-		ServiceReaders:   []string{peertls.CentralSamplerURI},
-		ServiceOperators: []string{peertls.ActionsURI},
+		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		Rpc:                      rpcListener(serverCertificate, ca.RootFile),
+		PolicyNamespace:          proto.String(servingTestNamespace),
+		ServiceReaders:           []string{peertls.CentralSamplerURI},
+		ServiceOperators:         []string{peertls.ActionsURI},
 		ServiceDelegation: &delegationconfig.ServiceDelegation{
 			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
@@ -549,7 +551,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
 	server, err := New(&environmentsconfig.EnvironmentService{
-		Rpc: rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
+		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		Rpc:                      rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -883,7 +886,8 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	policy := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	server, err := New(&environmentsconfig.EnvironmentService{
-		SharedListenerOnly: proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
+		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		SharedListenerOnly:       proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
 			Readers:           []string{peertls.AppURI},
@@ -963,7 +967,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 		}
 	}
 	claim("first", true)
-	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace, distributed: true}
+	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace}
 	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
@@ -985,9 +989,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	f.Holder = "second"
 	check(codes.OK)
 
-	// A replica still participating in Kubernetes election must honor a
-	// distributed peer, but never fall back to election for an expired claim.
-	a.distributed = false
+	// A delayed shutdown must not release the new claim.
 	if err := rows.ReleaseController(ctx, "first"); err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
 		"non-string":    "HARNESS_CLAUDE: [model-a, 7]",
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
 			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted a harness listing no configured model")
 			}
@@ -55,6 +55,8 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		Namespace:              proto.String("agentplane"),
 		MetricsBindAddress:     proto.String(":9090"),
 		HealthProbeBindAddress: proto.String(":9091"),
+		LifecycleGatewayTarget: proto.String("runtime-gateway:8443"),
+		EnvironmentService:     c.settings.GetEnvironmentService(),
 		RunnerGatewayTarget:    proto.String("environments.{namespace}.svc:8082"),
 		RunnerGatewayTls: &peertlsconfig.ClientTLS{
 			CaFile:    proto.String("/run/agentplane/workload-trust/ca.crt"),
@@ -105,11 +107,12 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 
 func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	missing := map[string]string{
-		"namespace":             "namespace: agentplane\n",
-		"runner_gateway_target": "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
-		"runner_gateway_tls":    runnerGatewayTLSSettings,
-		"identity_claims":       "identity_claims:\n  disabled: {}\n",
-		"runner_security":       "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
+		"namespace":                "namespace: agentplane\n",
+		"lifecycle_gateway_target": "lifecycle_gateway_target: runtime-gateway:8443\n",
+		"runner_gateway_target":    "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
+		"runner_gateway_tls":       runnerGatewayTLSSettings,
+		"identity_claims":          "identity_claims:\n  disabled: {}\n",
+		"runner_security":          "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
 		"malformed YAML":     "namespace: [unclosed\n",
@@ -166,6 +169,7 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 }
 
 const environmentServiceSettings = `environment_service:
+  sandbox_ownership_duration: 120s
   policy_namespace: test-policy
   rpc:
     listen_address: ":8082"
@@ -188,14 +192,9 @@ const environmentRuntimeProxySettings = `  runtime_proxy:
       insecure: {}
 `
 
-func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings))
+func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings))
 	c, err := LoadConfig()
-	if err != nil || c.settings.EnvironmentService != nil {
-		t.Fatalf("existing settings enabled EnvironmentService: %v, %v", c.settings.GetEnvironmentService(), err)
-	}
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
-	c, err = LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,13 +204,15 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 		t.Fatalf("lost EnvironmentService peer roles: %v", service)
 	}
 	for name, invalid := range map[string]string{
+		"absent":               "",
+		"no duration":          strings.Replace(environmentServiceSettings, "  sandbox_ownership_duration: 120s\n", "", 1),
 		"incomplete":           "environment_service: {}\n",
 		"unknown listener key": strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
 		"wrong service role":   strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
 		"foreign method":       strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+invalid))
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+invalid))
 			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted invalid EnvironmentService settings")
 			}
@@ -220,7 +221,7 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 }
 
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings))
 	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +230,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 		t.Fatalf("omitted runtime_proxy was populated: %v", c.settings.GetEnvironmentService().GetRuntimeProxy())
 	}
 
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+environmentRuntimeProxySettings))
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+environmentRuntimeProxySettings))
 	c, err = LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +251,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 	for name, runtimeProxySettings := range invalid {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+runtimeProxySettings))
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+runtimeProxySettings))
 			if _, err := LoadConfig(); err == nil {
 				t.Fatal("accepted invalid runtime_proxy settings")
 			}
@@ -267,12 +268,6 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		return load(t, environmentServiceSettings+block)
 	})
-	if _, err := load(t, ""); err == nil {
-		t.Fatal("accepted missing policy_service with EnvironmentService disabled")
-	}
-	if target, err := load(t, policyServiceSettings); err != nil || target != "policy-controller:8443" {
-		t.Fatalf("without EnvironmentService: target=%q error=%v", target, err)
-	}
 	if target, err := load(t, environmentServiceSettings+policyServiceSettings+"  future: true\n"); err != nil || target != "policy-controller:8443" {
 		t.Fatalf("future policy_service setting: target=%q error=%v", target, err)
 	}
@@ -323,7 +318,7 @@ func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
 func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	const url = "postgres://test-user:never-print-this@test-postgres/other-environments"
 	block := recordStoreSettings
-	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+block))
+	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+catalogSettings+block))
 	t.Setenv(databaseURLEnv, url)
 	c, err := LoadConfig()
 	if err != nil {
@@ -341,10 +336,10 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	for name, settings := range map[string]struct {
 		content, url string
 	}{
-		"no block":              {settingsWithoutRecordStore, url},
-		"block without the URL": {settingsWithoutRecordStore + block, ""},
-		"no connections":        {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
-		"too many connections":  {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
+		"no block":              {settingsWithoutRecordStore + catalogSettings, url},
+		"block without the URL": {settingsWithoutRecordStore + catalogSettings + block, ""},
+		"no connections":        {settingsWithoutRecordStore + catalogSettings + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":  {settingsWithoutRecordStore + catalogSettings + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))
@@ -364,12 +359,12 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 }
 
 func TestSharedListenerRequiresEmbeddedHost(t *testing.T) {
-	const shared = "environment_service:\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
+	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("accepted conflicting listeners")
 	}
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+shared+environmentRuntimeProxySettings))
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+shared+environmentRuntimeProxySettings))
 	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +396,7 @@ func TestEmbeddedDatabaseDefault(t *testing.T) {
 }
 
 func TestSharedPolicyScope(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+catalogSettings))
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+catalogSettings))
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)

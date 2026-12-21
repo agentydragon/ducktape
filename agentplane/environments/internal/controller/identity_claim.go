@@ -48,7 +48,7 @@ func (r *Reconciler) holdClaim(ctx context.Context, sandbox *sandboxapi.Sandbox,
 	}
 }
 
-// claimSync runs the claim Sync at startup and on a ticker. Only the leader runs it.
+// claimSync runs the claim Sync at startup and on a ticker. The namespace lock serializes replicas.
 type claimSync struct{ reconciler *Reconciler }
 
 func (s claimSync) Start(ctx context.Context) error {

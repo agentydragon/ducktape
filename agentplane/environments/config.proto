@@ -29,8 +29,8 @@ message Settings {
   // The controller calls the runner Gateway with its service SVID.
   agentplane.net.peertls.ClientTLS runner_gateway_tls = 1 [(buf.validate.field).required = true];
   agentplane.net.peertls.Security runner_security = 2 [(buf.validate.field).required = true];
-  // Every-replica RPC settings; absent serves no EnvironmentService.
-  EnvironmentService environment_service = 3;
+  // Every replica serves lifecycle authorization for any Sandbox owner.
+  EnvironmentService environment_service = 3 [(buf.validate.field).required = true];
   // Where the reconciler and EnvironmentService follow Identities through PolicyService.
   agentplane.net.peertls.PolicyServicePeer policy_service = 4 [(buf.validate.field).required = true];
   // Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them.
@@ -55,7 +55,10 @@ message Settings {
 
   // Set only after GatewayLifecycle is deployed. Uses the controller certificate
   // from runner_gateway_tls and pins the standalone Runtime Proxy service.
-  string lifecycle_gateway_target = 12 [(buf.validate.field).string.min_len = 1];
+  string lifecycle_gateway_target = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
 
   reserved 10;
   reserved runner_gateway_token_file;
@@ -172,9 +175,9 @@ message EnvironmentService {
     }
   }];
 
-  // Opt in only after all replicas support per-Sandbox ownership. Omit for
-  // Kubernetes leader election. Leave room to renew around a full writer pass.
+  // Leave room to renew around a full writer pass.
   google.protobuf.Duration sandbox_ownership_duration = 17 [
+    (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {seconds: 90}
   ];
 

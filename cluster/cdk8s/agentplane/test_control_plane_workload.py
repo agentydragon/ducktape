@@ -129,10 +129,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert pod["automountServiceAccountToken"] is True
     assert settings["embed_environments"] is True
     rules = find_resource(docs, "Role", "sessions-controller")["rules"]
-    for resource in ("leases", "pods"):
-        verbs = {v for rule in rules if resource in rule["resources"] for v in rule["verbs"]}
-        assert "get" in verbs
-        assert {"create", "update"} <= verbs
+    verbs = {v for rule in rules if "pods" in rule["resources"] for v in rule["verbs"]}
+    assert {"get", "create", "update"} <= verbs
     assert not any(
         doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
         for doc in docs
