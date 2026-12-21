@@ -2,8 +2,7 @@ import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
 import { liveRpcWatch, publishStreams } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
-import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
-import { SANDBOXES } from "./sandbox_inventory";
+import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   ARCHIVED_THREAD,
   CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
@@ -153,9 +152,7 @@ export function addDispatcherActivityHost(): void {
     }),
   ];
   for (const thread of fixtures) {
-    if (THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === thread.metadata.threadId)) continue;
-    const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
-    if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
+    if (threadById(thread.metadata.threadId)) continue;
     THREADS_WITH_SANDBOXES.push(thread);
   }
 }
@@ -180,8 +177,7 @@ function historicalInventoryFrames() {
 }
 
 export function setHistoricalThread(threadId: string, archived: boolean): void {
-  if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
-    throw new Error(`Missing thread fixture ${threadId}`);
+  requiredThread(threadId);
   historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
   publishStreams(SessionDispatcher.method.watchHistoricalThreads);
   publishStreams(SessionDispatcher.method.watchSessions);

@@ -4,7 +4,7 @@ import { ThreadMetadataSchema } from "../../app_service_pb";
 import type { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { timestampAgo } from "./clock";
-import { visualNativeSpec } from "./sandbox_inventory";
+import { sandboxNamed, visualNativeSpec } from "./sandbox_inventory";
 
 export function threadView(
   metadata: MessageInitShape<typeof ThreadMetadataSchema>,
@@ -55,6 +55,7 @@ export function threadFixture(fixture: ThreadFixture): ThreadView {
       ...(lastEventAgo === undefined ? {} : { lastEventAt: timestampAgo(lastEventAgo) }),
       feedStatus: fixture.feedStatus ?? FeedStatus.ACTIVE,
       environmentName: sandbox.name,
+      environmentUid: sandboxNamed(sandbox.name)?.uid,
       attached: {
         sessionId: id,
         ...(sandbox.harness ? { spec: visualNativeSpec(sandbox.harness, sandbox.name) } : {}),
