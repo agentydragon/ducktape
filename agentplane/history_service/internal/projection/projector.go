@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/google/uuid"
 )
@@ -67,7 +68,7 @@ func isUnfoldable(err error) bool {
 }
 
 func (p *Projector) recordFailure(ctx context.Context, threadID uuid.UUID, lease Lease, after uint64, cause error) error {
-	return inTransaction(ctx, p.DB, func(tx *sql.Tx) error {
+	return postgres.Transaction(ctx, p.DB, sql.TxOptions{}, func(tx *sql.Tx) error {
 		if err := FenceLease(ctx, tx, lease, threadID); err != nil {
 			return err
 		}
@@ -116,7 +117,7 @@ func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease
 		return Progress{}, replication(nil, "stored history omitted entries from its committed prefix")
 	}
 	var progress Progress
-	err = inTransaction(ctx, p.DB, func(tx *sql.Tx) error {
+	err = postgres.Transaction(ctx, p.DB, sql.TxOptions{}, func(tx *sql.Tx) error {
 		// Serializes with other writes under this lease, including a delayed batch from an old owner. The
 		// fence is not held over the page read.
 		if err := FenceLease(ctx, tx, lease, threadID); err != nil {
@@ -238,17 +239,6 @@ func checkpointCursor(ctx context.Context, db querier, threadID uuid.UUID) (uint
 		return 0, nil
 	}
 	return through, err
-}
-
-func inTransaction(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := f(tx); err != nil {
-		return errors.Join(err, tx.Rollback())
-	}
-	return tx.Commit()
 }
 
 // eventTime is when an Event happened, at the microseconds the database keeps.

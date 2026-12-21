@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"golang.org/x/sync/errgroup"
@@ -181,7 +182,7 @@ func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 	}
 	r.mu.Unlock()
 	var claims []claim
-	err := inTransaction(ctx, r.db, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT pending.session_id, pending.version FROM session_fold_pending pending
 			WHERE NOT EXISTS (SELECT 1 FROM session_projection_lease lease WHERE lease.session_id = pending.session_id
 				AND lease.expires_at > clock_timestamp() AND lease.token <> ALL($1::uuid[]))
@@ -284,7 +285,7 @@ func (r *FoldRunner) advance(ctx context.Context, c claim) *Progress {
 // version, and one in flight holds the pending row, so the delete waits for it and then finds the new version.
 func (r *FoldRunner) caughtUp(ctx context.Context, c claim) error {
 	var settled bool
-	err := inTransaction(ctx, r.db, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, "DELETE FROM session_fold_pending WHERE session_id = $1 AND version = $2",
 			c.lease.SessionID, c.version)
 		if err != nil {
@@ -325,7 +326,7 @@ func (r *FoldRunner) release(ctx context.Context, sessionID uuid.UUID) error {
 	if !found {
 		return nil
 	}
-	return inTransaction(ctx, r.db, func(tx *sql.Tx) error { return ReleaseLease(ctx, tx, lease) })
+	return postgres.Transaction(ctx, r.db, sql.TxOptions{}, func(tx *sql.Tx) error { return ReleaseLease(ctx, tx, lease) })
 }
 
 func (r *FoldRunner) releaseAll(ctx context.Context) {
