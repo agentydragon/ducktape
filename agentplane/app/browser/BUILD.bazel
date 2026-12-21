@@ -54,6 +54,7 @@ py_test(
         "//:conftest",
         "//agentplane/app:app_service_pb2",
         "//agentplane/app/frontend/testing:history_interactions",
+        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:http2_proxy",

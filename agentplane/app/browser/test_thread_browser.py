@@ -43,6 +43,7 @@ from agentplane.app.frontend.testing.history_interactions import (
     wheel,
 )
 from agentplane.app.testing import thread_view_marks
+from agentplane.app.testing.connect import procedure, rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import older_page_bound
 from agentplane.app.testing.http2_proxy import Ingress
@@ -600,14 +601,18 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
     draft = message_composer(page)
     await draft.fill("Draft survives projection replacement")
     previous = await page.request.post(
-        f"{thread_browser.ingress.url}/upstream/history/v1/sessions/{thread}/entities",
-        data=json_format.MessageToDict(
-            history_service_pb2.ReadThreadEntitiesRequest(range=history_service_pb2.EntityRange(limit=1))
-        ),
-        headers={"Origin": thread_browser.ingress.url},
+        f"{thread_browser.ingress.url}{procedure('history', 'ReadThreadEntities')}",
+        data=history_service_pb2.ReadThreadEntitiesRequest(
+            session_id=str(thread), range=history_service_pb2.EntityRange(limit=1)
+        ).SerializeToString(),
+        headers={
+            "Origin": thread_browser.ingress.url,
+            "Content-Type": "application/proto",
+            "Connect-Protocol-Version": "1",
+        },
     )
     assert previous.ok
-    old_scope = json_format.ParseDict(await previous.json(), history_service_pb2.ReadThreadEntitiesResponse())
+    old_scope = history_service_pb2.ReadThreadEntitiesResponse.FromString(await previous.body())
     assert old_scope.projection_epoch
     ready = asyncio.Event()
     release = asyncio.Event()
@@ -1240,19 +1245,21 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
             exact=True,
         )
     ).to_be_visible()
-    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response = await rpc(thread_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
     response.raise_for_status()
     session = response.json()["session"]
     assert session["status"]["archived"] is True
     assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
-    rejected = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
-        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    rejected = await rpc(
+        thread_browser.store.http,
+        "dispatcher",
+        "SubmitInput",
+        {"sessionId": str(thread_id), "commandId": str(uuid4()), "text": "Test archived input"},
     )
     assert rejected.status_code == 400, rejected.text
-    reopen_while_archived = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    reopen_while_archived = await rpc(
+        thread_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)}
     )
     assert reopen_while_archived.status_code == 400, reopen_while_archived.text
 
@@ -1261,22 +1268,22 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     ) as unarchive_response:
         await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
     assert (await unarchive_response.value).status == 200
-    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response = await rpc(thread_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
     session_response.raise_for_status()
     session = session_response.json()["session"]
-    assert session["status"]["archived"] is False
+    assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_CLOSED"
-    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    reopened = await rpc(thread_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)})
     assert reopened.status_code == 200, reopened.text
     session = reopened.json()["session"]
-    assert session["status"]["archived"] is False
+    assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_OPEN"
 
     historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
     await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
     await thread_browser.store.rename(historical_id, "Test historical thread")
-    archive_historical = await thread_browser.store.http.post(
-        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    archive_historical = await rpc(
+        thread_browser.store.http, "dispatcher", "ArchiveHistoricalThread", {"sessionId": str(historical_id)}
     )
     assert archive_historical.status_code == 200, archive_historical.text
     assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
