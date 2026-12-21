@@ -36,11 +36,11 @@ ts_library(
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
-        "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/actions/rendering:index",
         "//agentplane/app/frontend/testing:connect_fetch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/app/frontend/transport:query",
     ],
 )

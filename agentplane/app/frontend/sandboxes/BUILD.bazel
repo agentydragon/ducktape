@@ -418,7 +418,6 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
-        "//agentplane/app/frontend/testing:watch",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/proto:session_pb",
     ],

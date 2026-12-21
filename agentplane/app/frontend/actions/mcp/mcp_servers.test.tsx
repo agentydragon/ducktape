@@ -11,10 +11,9 @@ import {
   sendMcpLinkages,
   installActionRpc,
   mount,
-  reopen,
+  groupWatch,
 } from "../testing/harness";
 import {
-  ActionService,
   ActionGroupSchema,
   InputSchemaValidationStatus,
   InputSchemaValidationReason,
@@ -277,14 +276,14 @@ it("keeps the last health snapshot through a reconnect's replay and fails an ups
       health: { state: McpLifecycle.AVAILABLE, failures: 0 },
     });
   const container = await render([], [group("test-kept-group")]);
-  const replay = await reopen(ActionService.method.watchActionGroups);
+  const replay = await groupWatch.reopen();
   await act(async () => {
-    replay.sendFrame(
+    replay.send(
       create(WatchActionGroupsResponseSchema, {
         frame: { case: "snapshot", value: { actionGroups: [group("test-kept-group")] } },
       })
     );
-    replay.sendFrame(
+    replay.send(
       create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value: group("test-early-group") } })
     );
   });

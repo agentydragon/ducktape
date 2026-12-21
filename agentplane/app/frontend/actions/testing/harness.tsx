@@ -7,8 +7,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
 import { create, fromJson, type JsonObject, type MessageInitShape } from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
-import { rpcFetch, rpcRoute, RpcStream, type RpcRoute } from "../../testing/connect_fetch";
+import { rpcFetch, type RpcRoute } from "../../testing/connect_fetch";
 
+import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import { createAppQueryClient } from "../../transport/query";
 import {
   ActionService,
@@ -149,131 +150,66 @@ type ActionWatchMethod =
   | typeof ActionService.method.watchActionRequests
   | typeof ActionService.method.watchActionGroups
   | typeof OperatorActionService.method.watchMcpServers;
-type ActionWatchOutput<M extends ActionWatchMethod> = MessageInitShape<M["output"]>;
-type AnyActionWatchOutput =
-  | ActionWatchOutput<typeof ActionService.method.watchActionRequests>
-  | ActionWatchOutput<typeof ActionService.method.watchActionGroups>
-  | ActionWatchOutput<typeof OperatorActionService.method.watchMcpServers>;
-
-/** A controllable stream of generated Action watch responses. */
-export class TestRpcStream<M extends ActionWatchMethod = ActionWatchMethod> {
-  static readonly opened: Map<ActionWatchMethod, TestRpcStream<ActionWatchMethod>> = new Map();
-  static current: TestRpcStream<ActionWatchMethod> | undefined;
-  private static readonly openWaiters: Map<
-    ActionWatchMethod,
-    Array<(watch: TestRpcStream<ActionWatchMethod>) => void>
-  > = new Map();
-  private controller: ReadableStreamDefaultController<AnyActionWatchOutput> | undefined;
-  readonly response: RpcStream<ActionWatchOutput<M>>;
-  readonly signal: AbortSignal;
-  /** Whether this stream already sent its one snapshot. */
-  snapshotSent = false;
-
-  static get<M extends ActionWatchMethod>(method: M): TestRpcStream<M> | undefined {
-    return TestRpcStream.opened.get(method) as TestRpcStream<M> | undefined;
-  }
-
-  static waitForOpen<M extends ActionWatchMethod>(method: M): Promise<TestRpcStream<M>> {
-    const opened = TestRpcStream.get(method);
-    return opened === undefined ? TestRpcStream.waitForNext(method) : Promise.resolve(opened);
-  }
-
-  /** The next watch opened for this generated method, even when one is already open. */
-  static waitForNext<M extends ActionWatchMethod>(method: M): Promise<TestRpcStream<M>> {
-    return new Promise((resolve) => {
-      const waiters = TestRpcStream.openWaiters.get(method) ?? [];
-      waiters.push((watch) => resolve(watch as TestRpcStream<M>));
-      TestRpcStream.openWaiters.set(method, waiters);
-    });
-  }
-
-  static reset(): void {
-    TestRpcStream.opened.clear();
-    TestRpcStream.openWaiters.clear();
-    TestRpcStream.current = undefined;
-  }
+/** Action lists replay a fresh snapshot on each planned renewal. */
+class ActionWatch<M extends ActionWatchMethod> {
+  readonly route: RpcRoute;
+  current: ServedRpcWatch<M> | undefined;
+  private snapshotSent = false;
+  private readonly waiters: Array<(watch: ServedRpcWatch<M>) => void> = [];
 
   constructor(
-    readonly method: M,
-    signal: AbortSignal
+    method: M,
+    private readonly reconnect: MessageInitShape<M["output"]>
   ) {
-    this.signal = signal;
-    const stream = new ReadableStream<AnyActionWatchOutput>({
-      start: (controller) => {
-        this.controller = controller;
-      },
-      cancel: () => {
-        this.controller = undefined;
-      },
+    this.route = rpcWatchRoute("actions", method, (watch) => {
+      this.current = watch;
+      this.snapshotSent = false;
+      for (const resolve of this.waiters.splice(0)) resolve(watch);
+    }).route;
+  }
+
+  private next(): Promise<ServedRpcWatch<M>> {
+    return new Promise((resolve) => this.waiters.push(resolve));
+  }
+
+  async reopen(): Promise<ServedRpcWatch<M>> {
+    const ended = this.current;
+    if (!ended) throw new Error("No watch is open");
+    const next = this.next();
+    return act(async () => {
+      ended.send(this.reconnect);
+      ended.end();
+      await vi.waitFor(() => {
+        if (!ended.signal.aborted) throw new Error("The ended watch was not released.");
+      });
+      window.dispatchEvent(new Event("online"));
+      return next;
     });
-    this.response = new RpcStream(stream) as RpcStream<ActionWatchOutput<M>>;
-    TestRpcStream.current = this as TestRpcStream;
-    TestRpcStream.opened.set(method, this as TestRpcStream);
-    const waiters = TestRpcStream.openWaiters.get(method);
-    if (waiters !== undefined) {
-      TestRpcStream.openWaiters.delete(method);
-      for (const resolve of waiters) resolve(this as TestRpcStream);
-    }
-    this.signal.addEventListener("abort", () => this.close(), { once: true });
   }
 
-  sendFrame(frame: ActionWatchOutput<M>): void {
-    this.controller?.enqueue(frame);
-  }
-
-  sendReconnectRequired(): void {
-    if (this.method === ActionService.method.watchActionRequests) {
-      this.controller?.enqueue(
-        create(WatchActionRequestsResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
-      );
-    } else if (this.method === ActionService.method.watchActionGroups) {
-      this.controller?.enqueue(
-        create(WatchActionGroupsResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
-      );
-    } else {
-      this.controller?.enqueue(
-        create(WatchMcpServersResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
-      );
-    }
-  }
-
-  drop(): void {
-    this.controller?.error(new Error("test stream dropped"));
-    this.controller = undefined;
-  }
-
-  close(): void {
-    this.controller?.close();
-    this.controller = undefined;
+  async snapshot(send: (watch: ServedRpcWatch<M>) => void): Promise<void> {
+    const watch = this.snapshotSent ? await this.reopen() : (this.current ?? (await this.next()));
+    await act(async () => {
+      send(watch);
+      this.snapshotSent = true;
+    });
   }
 }
 
+const reconnect = { frame: { case: "reconnectRequired", value: {} } } as const;
+export let requestWatch: ActionWatch<typeof ActionService.method.watchActionRequests>;
+export let groupWatch: ActionWatch<typeof ActionService.method.watchActionGroups>;
+let linkageWatch: ActionWatch<typeof OperatorActionService.method.watchMcpServers>;
 let actionFetchInstalled = false;
 
-function actionWatchRoutes(): RpcRoute[] {
-  return [
-    rpcRoute(
-      "actions",
-      ActionService.method.watchActionRequests,
-      (_request, signal) => new TestRpcStream(ActionService.method.watchActionRequests, signal).response
-    ),
-    rpcRoute(
-      "actions",
-      ActionService.method.watchActionGroups,
-      (_request, signal) => new TestRpcStream(ActionService.method.watchActionGroups, signal).response
-    ),
-    rpcRoute(
-      "actions",
-      OperatorActionService.method.watchMcpServers,
-      (_request, signal) => new TestRpcStream(OperatorActionService.method.watchMcpServers, signal).response
-    ),
-  ];
-}
-
-/** Installs the named generated RPC routes and the three Action watch streams. */
 export function installActionRpc(routes: readonly RpcRoute[] = []): void {
-  actionFetchInstalled = true;
-  vi.stubGlobal("fetch", rpcFetch([...actionWatchRoutes(), ...routes]));
+  if (!actionFetchInstalled) {
+    requestWatch = new ActionWatch(ActionService.method.watchActionRequests, reconnect);
+    groupWatch = new ActionWatch(ActionService.method.watchActionGroups, reconnect);
+    linkageWatch = new ActionWatch(OperatorActionService.method.watchMcpServers, reconnect);
+    actionFetchInstalled = true;
+  }
+  vi.stubGlobal("fetch", rpcFetch([requestWatch.route, groupWatch.route, linkageWatch.route, ...routes]));
 }
 
 /** Mounts `node` in the app's Mantine provider, until the test ends. */
@@ -296,97 +232,64 @@ export async function mount(node: ReactNode): Promise<HTMLDivElement> {
   return container;
 }
 
-/** Ends the generated watch as a planned renewal does, and returns the next stream. */
-export async function reopen<M extends ActionWatchMethod>(method: M): Promise<TestRpcStream<M>> {
-  const ended = TestRpcStream.get(method);
-  if (ended === undefined) throw new Error(`No watch is open for ${method.name}`);
-  const next = TestRpcStream.waitForNext(method);
-  return act(async () => {
-    ended.sendReconnectRequired();
-    ended.close();
-    await vi.waitFor(() => {
-      if (!ended.signal?.aborted) throw new Error("The ended watch was not released.");
-    });
-    // Skip the reconnect backoff.
-    window.dispatchEvent(new Event("online"));
-    return next;
-  });
-}
-
-async function sendSnapshot<M extends ActionWatchMethod>(
-  method: M,
-  frame: (watch: TestRpcStream<M>) => void
-): Promise<void> {
-  let watch = TestRpcStream.get(method) ?? (await TestRpcStream.waitForOpen(method));
-  if (watch.snapshotSent) watch = await reopen(method);
-  await act(async () => {
-    frame(watch);
-    watch.snapshotSent = true;
-    await Promise.resolve();
-  });
-}
-
 export async function sendActionRequests(value: readonly ActionRequest[]): Promise<void> {
-  await sendSnapshot(ActionService.method.watchActionRequests, (watch) => {
-    watch.sendFrame(
+  await requestWatch.snapshot((watch) => {
+    watch.send(
       create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [...value] } } })
     );
-    watch.sendFrame(create(WatchActionRequestsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+    watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
   });
 }
 
 export async function sendActionGroups(value: readonly ActionGroup[]): Promise<void> {
-  await sendSnapshot(ActionService.method.watchActionGroups, (watch) => {
-    watch.sendFrame(
+  await groupWatch.snapshot((watch) => {
+    watch.send(
       create(WatchActionGroupsResponseSchema, { frame: { case: "snapshot", value: { actionGroups: [...value] } } })
     );
-    watch.sendFrame(create(WatchActionGroupsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+    watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
   });
 }
 
 export async function sendMcpLinkages(value: readonly McpServerLinkage[]): Promise<void> {
-  await sendSnapshot(OperatorActionService.method.watchMcpServers, (watch) => {
-    watch.sendFrame(
-      create(WatchMcpServersResponseSchema, { frame: { case: "snapshot", value: { linkages: [...value] } } })
-    );
-    watch.sendFrame(create(WatchMcpServersResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
+  await linkageWatch.snapshot((watch) => {
+    watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "snapshot", value: { linkages: [...value] } } }));
+    watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "snapshotComplete", value: {} } }));
   });
 }
 
 /** Sends typed upsert responses from the service after a snapshot. */
 export async function sendActionRequestUpserts(values: readonly ActionRequest[]): Promise<void> {
-  const watch = TestRpcStream.get(ActionService.method.watchActionRequests);
+  const watch = requestWatch.current;
   if (watch === undefined) throw new Error("No Action request watch is open");
   await act(async () => {
     for (const value of values) {
-      watch.sendFrame(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value } }));
+      watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value } }));
     }
   });
 }
 
 export async function sendActionGroupUpserts(values: readonly ActionGroup[]): Promise<void> {
-  const watch = TestRpcStream.get(ActionService.method.watchActionGroups);
+  const watch = groupWatch.current;
   if (watch === undefined) throw new Error("No Action group watch is open");
   await act(async () => {
     for (const value of values) {
-      watch.sendFrame(create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value } }));
+      watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value } }));
     }
   });
 }
 
 export async function sendMcpLinkageUpserts(values: readonly McpServerLinkage[]): Promise<void> {
-  const watch = TestRpcStream.get(OperatorActionService.method.watchMcpServers);
+  const watch = linkageWatch.current;
   if (watch === undefined) throw new Error("No MCP linkage watch is open");
   await act(async () => {
     for (const value of values) {
-      watch.sendFrame(create(WatchMcpServersResponseSchema, { frame: { case: "upsert", value } }));
+      watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "upsert", value } }));
     }
   });
 }
 
 /** Mounts `node` with the Action stream stubbed, then pushes `pending` down it. */
 export async function renderLive(node: ReactNode, pending: readonly ActionRequest[] = []): Promise<HTMLDivElement> {
-  if (!actionFetchInstalled) installActionRpc();
   const container = await mount(node);
   await sendActionRequests(pending);
   return container;
@@ -421,8 +324,7 @@ afterEach(async () => {
     item.queryClient.clear();
     item.container.remove();
   }
-  for (const watch of TestRpcStream.opened.values()) watch.close();
-  TestRpcStream.reset();
+
   actionFetchInstalled = false;
   vi.unstubAllGlobals();
 });

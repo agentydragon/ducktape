@@ -60,18 +60,6 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
-        "//agentplane/action_service/api/web_push:web_push_service_pb",
-        "//agentplane/app:app_service_pb",
-        "//agentplane/egress/api/admin:egress_admin_pb",
-        "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
-        "//agentplane/mcp_edge/api/connection:connection_service_pb",
-        "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/thread_service/api/threads:threads_pb",
-        "//google/rpc:error_details_pb",
     ],
 )
 
@@ -82,17 +70,6 @@ ts_library(
     deps = [
         ":connect_fetch",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/vitest",
-    ],
-)
-
-ts_library(
-    name = "watch",
-    srcs = ["watch.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":connect_fetch",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
     ],

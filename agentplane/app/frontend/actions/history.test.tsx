@@ -31,7 +31,7 @@ import { TestIntersectionObserver } from "../../../../util/frontend/test_interse
 import { ActionHistory } from "./history";
 import { stateLabel } from "./requests";
 import {
-  TestRpcStream,
+  requestWatch,
   button,
   DECISION_NOTE,
   installActionRpc,
@@ -286,8 +286,8 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
     expect(cursors.filter((cursor) => cursor === "page2")).toHaveLength(1);
     expect(container.textContent).toContain("End of action history.");
-    const stream = TestRpcStream.get(ActionService.method.watchActionRequests);
-    expect(stream?.method).toBe(ActionService.method.watchActionRequests);
+    const stream = requestWatch.current;
+    expect(stream?.signal.aborted).toBe(false);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
