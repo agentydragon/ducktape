@@ -290,8 +290,8 @@ func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 	assertApplied(t, db, 36)
 	assertApplied(t, db, 37)
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_index
-		WHERE indexrelid = 'ix_github_delivery_payload_expiry'::regclass AND indisvalid AND indisready`) != 1 {
-		t.Fatal("payload expiry index is not usable after upgrade")
+		WHERE indexrelid = 'ix_delivery_raw_expiry'::regclass AND indisvalid AND indisready`) != 1 {
+		t.Fatal("raw body expiry index is not usable after upgrade")
 	}
 	postgres.Exec(t, db, `INSERT INTO github_branch_subscription_checkpoint(subscription_id,version)
 		VALUES ($1,nextval('github_branch_observation_version'))`, subscription)
@@ -490,11 +490,11 @@ func TestDocumentReaderCutoverRequiresBackfillAndSupportsRollingWrites(t *testin
 	postgres.Exec(t, db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact)
 		VALUES (1, gen_random_uuid(), 2, 'push', 'legacy', '{}', '{}')`)
-	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "document_present") {
+	if err := migratetest.Through(t, schema, 62).Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "document_present") {
 		t.Fatalf("expected missing receipt to block cutover, got %v", err)
 	}
 	postgres.Exec(t, db, "CALL github_copy_documents()")
-	if err := Up(t.Context(), db); err != nil {
+	if err := migratetest.Through(t, schema, 62).Up(t.Context(), db); err != nil {
 		t.Fatal("cutover after copy:", err)
 	}
 	postgres.Exec(t, db, "UPDATE github_delivery SET raw_body = NULL WHERE digest = 'legacy'")
@@ -514,5 +514,39 @@ func TestDocumentReaderCutoverRequiresBackfillAndSupportsRollingWrites(t *testin
 	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
 		WHERE fact_json::text = $1 AND fact->>'body' = 'ab'`, opaque); n != 2 {
 		t.Fatal("old and new readers disagree on rolling writes")
+	}
+}
+
+func TestDocumentCleanupPreservesRollingProjections(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 62)
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id, full_name) VALUES (3, 'owner/repo')`)
+	const review = `{"action":"submitted","reviewer":{"id":41},"state":"APPROVED","commitSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","body":"a\u0000b\ud800"}`
+	postgres.Exec(t, db, `INSERT INTO github_pr_state_current
+		(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload_json)
+		VALUES (1, 2, 3, 7, 'pull_request_review', 41, 1, $1)`, review)
+	postgres.Exec(t, db, `INSERT INTO github_pr_state_event
+		(app_id, installation_id, repository_id, pull_request_number, event, payload_json)
+		VALUES (1, 2, 3, 7, 'pull_request_review', $1)`, review)
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_pr_state_current
+		WHERE payload_json::text = $1 AND reviewer_id = 41 AND review_state = 'APPROVED'`, review); n != 1 {
+		t.Fatal("cleanup lost the stored review or its projection")
+	}
+	updated := strings.Replace(review, "APPROVED", "DISMISSED", 1)
+	postgres.Exec(t, db, "UPDATE github_pr_state_current SET payload_json = $1", updated)
+	postgres.Exec(t, db, `INSERT INTO github_pr_state_event
+		(app_id, installation_id, repository_id, pull_request_number, event, payload_json)
+		VALUES (1, 2, 3, 7, 'pull_request_review', $1)`, updated)
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_pr_state_current
+		WHERE payload_json::text = $1 AND reviewer_id = 41 AND review_state = 'DISMISSED'`, updated); n != 1 {
+		t.Fatal("version 62 update did not refresh the review projection")
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM github_pr_state_event
+		WHERE action = 'submitted' AND payload_json::text IN ($1, $2)`, review, updated); n != 2 {
+		t.Fatal("event projection or opaque replay data lost across cleanup")
 	}
 }
