@@ -309,7 +309,11 @@ scope and slot, uses by syntax site (including deferred bodies), and
 record each reference target or ambient lookup. Keep spelling separate.
 Map declaration sites to runtime cells. [Repeated declarations](fixtures/cli/bindings_hoist/repeated.mjs)
 can share a `var` cell; count both initializer actions.
-Resolve selectors against this original index. Reject ambiguous, missing
+Resolve selectors against this original index. Keep the last fixed point
+after deferred replay and overlay failures. Decide each group once for
+ownership, placement, diagnostics and receipts. Index distinct groups by
+the first target’s unit in source order; pins do not compete for units.
+Reject ambiguous, missing
 or conflicting claims. Build a total unit-to-owner vector, applying the
 unassigned policy only to unclaimed units. Freeze spellings, paths, exports, pinned sites, phase constraints and
 **every** ordered request list, including empty ones, before validation.
