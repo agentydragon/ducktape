@@ -103,13 +103,9 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
         pytest.param({"database_max_connections": 101}, id="connection limit too high"),
         pytest.param({"binding_sweep_interval": "0s"}, id="sweep interval too low"),
         pytest.param({"binding_sweep_interval": "3601s"}, id="sweep interval too high"),
-        pytest.param({"kubernetes": _KUBERNETES | {"subject_namespaces": ["Agents"]}}, id="invalid namespace name"),
         pytest.param(
             {"kubernetes": _KUBERNETES | {"environment_service": None}},
             id="Kubernetes mode without environment_service",
-        ),
-        pytest.param(
-            {"kubernetes": _KUBERNETES | {"accounts_namespace": None}}, id="Kubernetes mode without accounts_namespace"
         ),
         pytest.param(
             {"kubernetes": _KUBERNETES | {"environment_service": _environment_service(server_uri=ACTIONS_URI)}},

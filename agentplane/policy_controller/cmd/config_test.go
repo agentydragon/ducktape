@@ -5,7 +5,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -287,16 +286,13 @@ func TestEachRequiredSettingIsRequired(t *testing.T) {
 	}
 }
 
-func TestInvalidNamespaceNamesAreRefused(t *testing.T) {
-	for _, subjects := range [][]string{{"agents", ""}, {"agents", " tools"}, {"Agents"}} {
-		t.Run(strings.Join(subjects, ","), func(t *testing.T) {
-			settings := requiredSettings()
-			kubernetesSettings(settings)["subject_namespaces"] = subjects
-			writeSettings(t, settings)
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("started with a namespace name that cannot exist")
-			}
-		})
+func TestKubernetesWithoutLegacyRBACSettings(t *testing.T) {
+	settings := requiredSettings()
+	delete(kubernetesSettings(settings), "subject_namespaces")
+	delete(kubernetesSettings(settings), "accounts_namespace")
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -379,8 +375,6 @@ func TestKubernetesRefusesIncompleteSettings(t *testing.T) {
 		change func(map[string]any)
 		rule   string
 	}{
-		"no subject namespaces": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "subject_namespaces") }, "repeated.min_items"},
-		"no accounts namespace": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "accounts_namespace") }, "required"},
 		"no EnvironmentService": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "environment_service") }, "required"},
 		"issuance without issuer": {func(s map[string]any) {
 			delete(s["kubernetes"].(map[string]any)["workload_issuance"].(map[string]any), "issuer")
