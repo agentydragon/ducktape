@@ -31,6 +31,13 @@ private def checkSavedCall : IO Unit := do
   let some point := MachinePrefix.prefixBudget? ready [save, overwrite]
     | throw (IO.userError "missing certified state at the saved call")
   let .ok (.obj _) _ := readVar call.env "saved" point.next | throw (IO.userError "lost the saved closure")
+  let some saved := call.env.vars.lookup "saved" | throw (IO.userError "missing saved cell")
+  let some update := MachineDeclaration.update? point.next call | throw (IO.userError "missing call update")
+  unless update.callee == some saved && update.threshold == 13 do
+    throw (IO.userError "resolved a different closure or changed its threshold")
+  let some effect := MachineExchange.effect? 8 point.next call | throw (IO.userError "missing call frame")
+  unless effect.reads.contains saved && effect.value == .num 7 do
+    throw (IO.userError "lost the saved closure dependency")
   let .ok (.num 0) _ := readVar call.env "make" point.next | throw (IO.userError "lost the replacement")
   if (Compose.compareScript? ready us vs (some [0])).isSome then
     throw (IO.userError "used the saved state at the wrong swap")

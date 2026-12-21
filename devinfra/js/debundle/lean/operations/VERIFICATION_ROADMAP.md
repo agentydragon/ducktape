@@ -136,6 +136,12 @@ Change the last read to the first allocation and refuse the reversal.
 Audit `operations_static_segment_axioms_test`; check both directions
 through the linked schedule in `record_prefix_test`.
 
+**Retained closure.** In `operations_shared_prefix_test`, verify the
+callee cell, result and budget on both sides of the overwrite. Repeat
+with a late copy and reject it. Check `reached_call_cut_test` for the
+captured writer and reader controls and `operations_shared_prefix_axioms_test`
+for the reusable update.
+
 **Exchange order.** `record_prefix_test` compares the indexed insertion
 runs with the reference word on all 24 orders of four mixed declarations,
 in both directions, with and without a prefix offset. Project the saved
