@@ -109,6 +109,10 @@ import {
   ExecutionProfileSchema,
   ListActionRequestHistoryResponseSchema,
   ActionState,
+  PolicyDecision_ReasonCode,
+  PolicyKind,
+  PolicySource,
+  ExecutionState,
   InputSchemaValidationStatus,
   InputSchemaValidationReason,
   McpLifecycle,
@@ -145,6 +149,7 @@ import {
   TimestampSchema,
   ValueSchema,
   timestampFromDate,
+  timestampFromMs,
 } from "@bufbuild/protobuf/wkt";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
 import {
@@ -804,7 +809,7 @@ const DIAGRAM_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAQMAAABJtOi3AAAABlBMVEX///8ii+b/FUc9AAAAFElEQVR42mNg+A+ERBBEKmOgsnkA7b0/wU6R7xwAAAAASUVORK5CYII=";
 
 const ACTIONS: ActionRequest[] = [
-  fromJson(ActionRequestSchema, {
+  create(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000001",
     action: { group: "everything", name: "echo" },
     arguments: { repository: "test-owner/test-repository", token: "test-token" },
@@ -812,14 +817,14 @@ const ACTIONS: ActionRequest[] = [
     description: "Confirms the fixture connection still reaches the echo Action before the demo run.",
     idempotencyKey: "visual-pending",
     callerIdentity: { name: "visual-test-identity", uid: "visual-test-identity-uid" },
-    state: "ACTION_STATE_DECISION_PENDING",
-    version: "1",
-    createdAt: ago(3 * 60_000),
-    updatedAt: ago(3 * 60_000),
+    state: ActionState.DECISION_PENDING,
+    version: 1n,
+    createdAt: timestampFromMs(NOW - 3 * 60_000),
+    updatedAt: timestampFromMs(NOW - 3 * 60_000),
   }),
   SSH_PENDING_ACTION,
   SSH_COMPLETED_ACTION,
-  fromJson(ActionRequestSchema, {
+  create(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000002",
     // An MCP group in MCP_GROUPS below, so its stored result is the tool's whole CallToolResult.
     action: { group: "example_docs", name: "render_diagram" },
@@ -827,23 +832,26 @@ const ACTIONS: ActionRequest[] = [
     title: "render the test diagram",
     idempotencyKey: "visual-completed",
     caller: { namespace: "test-agentplane", name: "test-workload" },
-    state: "ACTION_STATE_SUCCEEDED",
-    version: "4",
-    createdAt: ago(40 * 60_000),
-    updatedAt: ago(39 * 60_000),
+    state: ActionState.SUCCEEDED,
+    version: 4n,
+    createdAt: timestampFromMs(NOW - 40 * 60_000),
+    updatedAt: timestampFromMs(NOW - 39 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000002",
-      verdict: "VERDICT_ALLOW",
-      operator: {
-        operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+      verdict: Verdict.ALLOW,
+      decider: {
+        case: "operator",
+        value: {
+          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+        },
       },
       idempotencyKey: "visual-allow",
-      decidedAt: ago(39 * 60_000),
+      decidedAt: timestampFromMs(NOW - 39 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000002",
-      state: "EXECUTION_STATE_SUCCEEDED",
-      result: {
+      state: ExecutionState.SUCCEEDED,
+      result: fromJson(ValueSchema, {
         content: [
           { type: "text", text: "Rendered docs/test-diagram.mmd as a 32x32 PNG." },
           { type: "image", data: DIAGRAM_PNG, mimeType: "image/png" },
@@ -856,13 +864,13 @@ const ACTIONS: ActionRequest[] = [
         ],
         structuredContent: { path: "docs/test-diagram.mmd", width: 32, height: 32 },
         isError: false,
-      },
-      createdAt: ago(39 * 60_000),
-      startedAt: ago(39 * 60_000 - 500),
-      completedAt: ago(39 * 60_000 - 900),
+      }),
+      createdAt: timestampFromMs(NOW - 39 * 60_000),
+      startedAt: timestampFromMs(NOW - (39 * 60_000 - 500)),
+      completedAt: timestampFromMs(NOW - (39 * 60_000 - 900)),
     },
   }),
-  fromJson(ActionRequestSchema, {
+  create(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000003",
     action: { group: "everything", name: "echo" },
     arguments: { repository: "test-owner/other-repository" },
@@ -870,22 +878,25 @@ const ACTIONS: ActionRequest[] = [
     description: "Reads test-owner/other-repository, which this workload has no binding for.",
     idempotencyKey: "visual-denied",
     caller: { namespace: "agentplane-visual", name: "test-coder" },
-    state: "ACTION_STATE_DENIED",
-    version: "2",
-    createdAt: ago(80 * 60_000),
-    updatedAt: ago(79 * 60_000),
+    state: ActionState.DENIED,
+    version: 2n,
+    createdAt: timestampFromMs(NOW - 80 * 60_000),
+    updatedAt: timestampFromMs(NOW - 79 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000003",
-      verdict: "VERDICT_DENY",
-      operator: {
-        operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
-        decisionNote: "Out of scope for this workload's binding.",
+      verdict: Verdict.DENY,
+      decider: {
+        case: "operator",
+        value: {
+          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+          decisionNote: "Out of scope for this workload's binding.",
+        },
       },
       idempotencyKey: "visual-deny",
-      decidedAt: ago(79 * 60_000),
+      decidedAt: timestampFromMs(NOW - 79 * 60_000),
     },
   }),
-  fromJson(ActionRequestSchema, {
+  create(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000004",
     action: { group: "github", name: "search_code" },
     presentationContract: "github.search_code",
@@ -893,40 +904,45 @@ const ACTIONS: ActionRequest[] = [
     title: "search test-repository for auto_allow",
     idempotencyKey: "visual-auto-approved",
     caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-    state: "ACTION_STATE_SUCCEEDED",
-    version: "3",
-    createdAt: ago(15 * 60_000),
-    updatedAt: ago(14 * 60_000),
+    state: ActionState.SUCCEEDED,
+    version: 3n,
+    createdAt: timestampFromMs(NOW - 15 * 60_000),
+    updatedAt: timestampFromMs(NOW - 14 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000004",
-      verdict: "VERDICT_ALLOW",
-      policy: {
-        reasonCode: "REASON_CODE_AUTO_APPROVE",
-        evidence: {
-          bindings: [{ namespace: "agentplane-visual", name: "ready-sandbox-github-public", resourceVersion: "12345" }],
-          policySets: [{ namespace: "agentplane-visual", name: "fixture_auto_allow", generation: 1 }],
-          matched: {
-            namespace: "agentplane-visual",
-            policySet: "fixture_auto_allow",
-            source: "POLICY_SOURCE_RULES",
-            index: 0,
-            type: "POLICY_KIND_EXACT_ACTIONS",
+      verdict: Verdict.ALLOW,
+      decider: {
+        case: "policy",
+        value: {
+          reasonCode: PolicyDecision_ReasonCode.AUTO_APPROVE,
+          evidence: {
+            bindings: [
+              { namespace: "agentplane-visual", name: "ready-sandbox-github-public", resourceVersion: "12345" },
+            ],
+            policySets: [{ namespace: "agentplane-visual", name: "fixture_auto_allow", generation: 1n }],
+            matched: {
+              namespace: "agentplane-visual",
+              policySet: "fixture_auto_allow",
+              source: PolicySource.RULES,
+              index: 0,
+              type: PolicyKind.EXACT_ACTIONS,
+            },
           },
         },
       },
       idempotencyKey: "visual-policy-allow",
-      decidedAt: ago(14 * 60_000),
+      decidedAt: timestampFromMs(NOW - 14 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000004",
-      state: "EXECUTION_STATE_SUCCEEDED",
-      result: { matches: 3 },
-      createdAt: ago(14 * 60_000),
-      startedAt: ago(14 * 60_000 - 500),
-      completedAt: ago(14 * 60_000 - 900),
+      state: ExecutionState.SUCCEEDED,
+      result: fromJson(ValueSchema, { matches: 3 }),
+      createdAt: timestampFromMs(NOW - 14 * 60_000),
+      startedAt: timestampFromMs(NOW - (14 * 60_000 - 500)),
+      completedAt: timestampFromMs(NOW - (14 * 60_000 - 900)),
     },
   }),
-  fromJson(ActionRequestSchema, {
+  create(ActionRequestSchema, {
     id: "70000000-0000-4000-8000-000000000005",
     // A tool's error answer: the Action succeeded, and the CallToolResult says the tool failed.
     action: { group: "example_notes", name: "get_note" },
@@ -934,26 +950,32 @@ const ACTIONS: ActionRequest[] = [
     title: "read the missing test note",
     idempotencyKey: "visual-tool-error",
     caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-    state: "ACTION_STATE_SUCCEEDED",
-    version: "4",
-    createdAt: ago(10 * 60_000),
-    updatedAt: ago(9 * 60_000),
+    state: ActionState.SUCCEEDED,
+    version: 4n,
+    createdAt: timestampFromMs(NOW - 10 * 60_000),
+    updatedAt: timestampFromMs(NOW - 9 * 60_000),
     decision: {
       id: "71000000-0000-4000-8000-000000000005",
-      verdict: "VERDICT_ALLOW",
-      operator: {
-        operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+      verdict: Verdict.ALLOW,
+      decider: {
+        case: "operator",
+        value: {
+          operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+        },
       },
       idempotencyKey: "visual-allow-tool-error",
-      decidedAt: ago(9 * 60_000),
+      decidedAt: timestampFromMs(NOW - 9 * 60_000),
     },
     execution: {
       id: "72000000-0000-4000-8000-000000000005",
-      state: "EXECUTION_STATE_SUCCEEDED",
-      result: { content: [{ type: "text", text: "No note has the id test-missing-note." }], isError: true },
-      createdAt: ago(9 * 60_000),
-      startedAt: ago(9 * 60_000 - 500),
-      completedAt: ago(9 * 60_000 - 900),
+      state: ExecutionState.SUCCEEDED,
+      result: fromJson(ValueSchema, {
+        content: [{ type: "text", text: "No note has the id test-missing-note." }],
+        isError: true,
+      }),
+      createdAt: timestampFromMs(NOW - 9 * 60_000),
+      startedAt: timestampFromMs(NOW - (9 * 60_000 - 500)),
+      completedAt: timestampFromMs(NOW - (9 * 60_000 - 900)),
     },
   }),
 ];
@@ -971,7 +993,7 @@ COMPACT_RESOURCE_ACTION.title = "read the demo config";
 COMPACT_RESOURCE_ACTION.description = "Read-only inspection of the demo configuration.";
 COMPACT_RESOURCE_ACTION.idempotencyKey = "visual-resource-compact-pending";
 
-const GMAIL_DRAFT_ACTION: ActionRequest = fromJson(ActionRequestSchema, {
+const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
   id: "70000000-0000-4000-8000-000000000010",
   action: { group: "gmail", name: "drafts_create" },
   presentationContract: "gmail.drafts_create",
@@ -986,33 +1008,36 @@ const GMAIL_DRAFT_ACTION: ActionRequest = fromJson(ActionRequestSchema, {
   description: "Check the recipients and body before approving.",
   idempotencyKey: "visual-gmail-draft-completed",
   caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
-  state: "ACTION_STATE_SUCCEEDED",
-  version: "4",
-  createdAt: ago(7 * 60_000),
-  updatedAt: ago(6 * 60_000),
+  state: ActionState.SUCCEEDED,
+  version: 4n,
+  createdAt: timestampFromMs(NOW - 7 * 60_000),
+  updatedAt: timestampFromMs(NOW - 6 * 60_000),
   decision: {
     id: "71000000-0000-4000-8000-000000000010",
-    verdict: "VERDICT_ALLOW",
-    operator: {
-      operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+    verdict: Verdict.ALLOW,
+    decider: {
+      case: "operator",
+      value: {
+        operator: { issuer: "https://test-operator.example/oidc", subject: "test-operator" },
+      },
     },
     idempotencyKey: "visual-allow-gmail-draft",
-    decidedAt: ago(6 * 60_000),
+    decidedAt: timestampFromMs(NOW - 6 * 60_000),
   },
   execution: {
     id: "72000000-0000-4000-8000-000000000010",
-    state: "EXECUTION_STATE_SUCCEEDED",
-    result: {
+    state: ExecutionState.SUCCEEDED,
+    result: fromJson(ValueSchema, {
       content: [],
       structuredContent: {
         id: "draft-release-123",
         message: { payload: { headers: [{ name: "Subject", value: "Release notes" }] } },
       },
       isError: false,
-    },
-    createdAt: ago(6 * 60_000),
-    startedAt: ago(6 * 60_000 - 500),
-    completedAt: ago(6 * 60_000 - 1_500),
+    }),
+    createdAt: timestampFromMs(NOW - 6 * 60_000),
+    startedAt: timestampFromMs(NOW - (6 * 60_000 - 500)),
+    completedAt: timestampFromMs(NOW - (6 * 60_000 - 1_500)),
   },
 });
 
@@ -1373,7 +1398,7 @@ const MCP_LINKAGES: McpServerLinkage[] = [
       action: McpRefreshAction.RETRYING,
       error: "the token endpoint answered HTTP 503 Service Unavailable",
       attempts: 6,
-      retryAt: fromJson(TimestampSchema, new Date(NOW + 4 * 60_000).toISOString()),
+      retryAt: timestampFromMs(NOW + 4 * 60_000),
     },
   }),
   create(McpServerLinkageSchema, {
@@ -1409,7 +1434,7 @@ const MCP_LINKAGES: McpServerLinkage[] = [
 type McpFailure = {
   reason: McpUnavailableReason;
   detail: string;
-  lastDiscoveryAt: string | undefined;
+  lastDiscoveryAt: Timestamp | undefined;
   failures: number;
 };
 
@@ -1427,14 +1452,13 @@ function mcpGroup(key: string, executorDescription: string, failure?: McpFailure
           state: McpLifecycle.DISCONNECTED,
           reason: failure.reason,
           detail: failure.detail,
-          lastDiscoveryAt:
-            failure.lastDiscoveryAt === undefined ? undefined : fromJson(TimestampSchema, failure.lastDiscoveryAt),
-          retryAt: fromJson(TimestampSchema, new Date(NOW + 20_000).toISOString()),
+          lastDiscoveryAt: failure.lastDiscoveryAt,
+          retryAt: timestampFromMs(NOW + 20_000),
           failures: failure.failures,
         })
       : create(McpHealthSchema, {
           state: McpLifecycle.AVAILABLE,
-          lastDiscoveryAt: fromJson(TimestampSchema, ago(60_000)),
+          lastDiscoveryAt: timestampFromMs(NOW - 60_000),
         }),
     actions: [],
     directTools: [],
@@ -1450,13 +1474,13 @@ const MCP_GROUPS: ActionGroup[] = [
     detail: `the access token expired at ${ago(2 * HOUR)
       .replace("T", " ")
       .slice(0, 19)} UTC and has not been refreshed`,
-    lastDiscoveryAt: ago(3 * HOUR),
+    lastDiscoveryAt: timestampFromMs(NOW - 3 * HOUR),
     failures: 12,
   }),
   mcpGroup("example_calendar", LINKED, {
     reason: McpUnavailableReason.LINKAGE_UNAVAILABLE,
     detail: "refreshing the token failed in a way retrying cannot fix; link the account again",
-    lastDiscoveryAt: ago(HOUR),
+    lastDiscoveryAt: timestampFromMs(NOW - HOUR),
     failures: 9,
   }),
   mcpGroup("example_pantry", LINKED, {
@@ -1591,7 +1615,7 @@ function actionGroups(): ActionGroup[] {
             reason: McpUnavailableReason.CONNECT_FAILED,
             detail: "Connection refused",
             lastDiscoveryAt: row.health?.lastDiscoveryAt,
-            retryAt: fromJson(TimestampSchema, new Date(NOW + 20_000).toISOString()),
+            retryAt: timestampFromMs(NOW + 20_000),
             failures: 1,
           }),
         })
@@ -1713,7 +1737,7 @@ routes.push(
   ),
   rpcRoute("app", AppService.method.getJournalStats, () => ({
     sampler: {
-      measuredAt: fromJson(TimestampSchema, ago(60000)),
+      measuredAt: timestampFromMs(NOW - 60000),
       sessions: 10n,
       blocks: 25n,
       classifiedBlocks: 25n,
@@ -1729,14 +1753,14 @@ routes.push(
         name: "Sampler",
         journalStore: JournalStore.SAMPLER,
         state: SystemComponentState.OK,
-        checkedAt: fromJson(TimestampSchema, ago(4000)),
+        checkedAt: timestampFromMs(NOW - 4000),
       },
       {
         name: "History Service",
         journalStore: JournalStore.HISTORY,
         state: SystemComponentState.DOWN,
         detail: "UNAVAILABLE: connection refused",
-        checkedAt: fromJson(TimestampSchema, ago(4000)),
+        checkedAt: timestampFromMs(NOW - 4000),
       },
     ],
   })),
@@ -1893,7 +1917,7 @@ routes.push(
                   value: {
                     endpoint: "https://push.example/browser",
                     userAgent: "Second browser",
-                    createdAt: fromJson(TimestampSchema, ago(0)),
+                    createdAt: timestampFromMs(NOW - 0),
                   },
                 },
               },
