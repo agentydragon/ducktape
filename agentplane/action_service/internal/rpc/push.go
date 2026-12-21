@@ -20,8 +20,7 @@ import (
 )
 
 const (
-	// userAgentMetadata carries the User-Agent header of an HTTP facade request: gRPC-Gateway forwards the permanent
-	// HTTP headers under its `grpcgateway-` prefix.
+	// userAgentMetadata carries the browser's User-Agent as forwarded by the existing gRPC gateway contract.
 	userAgentMetadata = "grpcgateway-user-agent"
 	// userAgentLimit is how many characters of the User-Agent a subscription keeps.
 	userAgentLimit = 300
@@ -78,8 +77,7 @@ func (s *PushService) ListPushSubscriptions(ctx context.Context, _ *web_push_ser
 	return response, nil
 }
 
-// userAgent is the User-Agent of the HTTP request behind the call, cut to userAgentLimit characters; nil for a call
-// that came over gRPC.
+// userAgent is the browser's User-Agent from native gRPC metadata, cut to userAgentLimit characters; nil when absent.
 func userAgent(ctx context.Context) *string {
 	md, _ := metadata.FromIncomingContext(ctx)
 	values := md.Get(userAgentMetadata)

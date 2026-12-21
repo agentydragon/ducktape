@@ -682,16 +682,16 @@ Staging enables it (`cluster/cdk8s/agentplane/staging.py`): the VAPID key comes
 from the SOPS Secret `agentplane-staging-web-push-vapid` through
 `AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM`, `public_base_url` is the staging app origin, and
 the allowed hosts are FCM and Mozilla's push service. Testing configures no `web_push`; its
-registration route answers 503. Browser subscriptions are registered through operator-authenticated
-`POST /v1/operator/push/subscriptions`, listed by `GET`, and removed by `DELETE ...?endpoint=`
-(404 when the caller holds no such subscription); the integration app forwards its browser
-management requests through federation, so Authentik controls access at registration and on later
-operator API requests. Stored subscriptions are notification-only and do not confer decision
-authority. Background delivery has no operator bearer with which to recheck Authentik policy, so
-revoking an account does not retroactively delete an existing subscription; remove it on the next
-authenticated management request or through the subscription store. The sender rejects other endpoint
-hosts, credentials in URLs, non-HTTPS ports, and redirects; deployed network policy must also
-constrain push-service access. VAPID rotation requires browser resubscription.
+`CreatePushSubscription` call answers `FAILED_PRECONDITION`. Browser subscriptions are registered,
+listed, watched and removed through the operator-authenticated native gRPC `WebPushService`; the
+integration app forwards its browser management requests through federation, so Authentik controls
+access at registration and on later operator API requests. A registration stores the existing
+`grpcgateway-user-agent` metadata value, if supplied, truncated to 300 characters. Stored
+subscriptions are notification-only and do not confer decision authority. Background delivery has no
+operator bearer with which to recheck Authentik policy, so revoking an account does not retroactively
+delete an existing subscription; remove it on the next authenticated management request or through the subscription store. The sender
+rejects other endpoint hosts, credentials in URLs, non-HTTPS ports, and redirects; deployed network
+policy must also constrain push-service access. VAPID rotation requires browser resubscription.
 
 Delivery uses committed Action state, PostgreSQL NOTIFY wakeups, and per-browser delivery records.
 A short subscription-row lock serializes network sends from different replicas without holding an

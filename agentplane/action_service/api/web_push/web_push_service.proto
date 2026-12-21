@@ -3,7 +3,6 @@ syntax = "proto3";
 
 package agentplane.action_service;
 
-import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/browser_access.proto";
@@ -27,13 +26,11 @@ import "agentplane/proto/browser_access.proto";
 service WebPushService {
   // The key the browser subscribes to push with. Absent when Web Push is not configured.
   rpc GetPushConfig(GetPushConfigRequest) returns (GetPushConfigResponse) {
-    option (google.api.http) = {get: "/v1/operator/push/config"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The calling operator's own push subscriptions.
   rpc ListPushSubscriptions(ListPushSubscriptionsRequest) returns (ListPushSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/push/subscriptions"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -43,24 +40,20 @@ service WebPushService {
   // queued frame reaches the peer. An idle drain sends `reconnect_required`; a drain during an outstanding write ends
   // the stream without another frame.
   rpc WatchPushSubscriptions(WatchPushSubscriptionsRequest) returns (stream WatchPushSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/push/subscriptions:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Registers a browser's Web Push subscription for the operator. Registering the same endpoint again replaces its
-  // keys. The `User-Agent` header of the HTTP request, cut to 300 characters, becomes the subscription's
-  // `user_agent`; it is not a request field. An `endpoint` that is not an HTTPS URL of a configured push service
+  // keys. The service stores the `grpcgateway-user-agent` metadata value, if supplied, cut to 300 characters; it is
+  // not a request field. An `endpoint` that is not an HTTPS URL of a configured push service
   // fails `INVALID_ARGUMENT`; one another operator registered fails `ALREADY_EXISTS`; Web Push that is not configured
   // fails `FAILED_PRECONDITION`.
   rpc CreatePushSubscription(CreatePushSubscriptionRequest) returns (CreatePushSubscriptionResponse) {
-    option (google.api.http) = {post: "/v1/operator/push/subscriptions" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // Removes one of the operator's push subscriptions by `endpoint`, a query parameter. Another operator's, or none,
-  // fails `NOT_FOUND`.
+  // Removes one of the operator's push subscriptions by `endpoint`. Another operator's, or none, fails `NOT_FOUND`.
   rpc DeletePushSubscription(DeletePushSubscriptionRequest) returns (DeletePushSubscriptionResponse) {
-    option (google.api.http) = {delete: "/v1/operator/push/subscriptions"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
