@@ -1,10 +1,9 @@
-import { create } from "@bufbuild/protobuf";
-
-import { HistoryService, SessionSummarySchema } from "../../../../history_service/api/history/history_service_pb";
+import { HistoryService } from "../../../../history_service/api/history/history_service_pb";
 import { SessionDispatcher } from "../../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type { ThreadView } from "../client";
 import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import type { RpcRoute } from "../../testing/connect_fetch";
+import { maskSessionSummary } from "./session_summary_mask";
 
 export interface ThreadListWatchRoutes {
   routes: RpcRoute[];
@@ -45,13 +44,14 @@ export function threadListWatchRoutes(
   });
   const summaries = rpcWatchRoute(HistoryService.method.watchSessionSummaries, (watch) => {
     const selectedIds = watch.request.selected?.sessionIds ?? [];
+    const fieldMask = watch.request.selected?.fieldMask?.paths ?? [];
     watch.send({
       observation: {
         case: "snapshot",
         value: {
           summaries: threads()
             .filter((thread) => selectedIds.includes(thread.metadata.threadId))
-            .map((thread) => create(SessionSummarySchema, thread.summary)),
+            .map((thread) => maskSessionSummary(thread.summary, fieldMask)),
         },
       },
     });

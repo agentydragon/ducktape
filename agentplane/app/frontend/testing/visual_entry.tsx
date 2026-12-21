@@ -134,7 +134,6 @@ import { HashRouter } from "react-router";
 
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { reflect, isReflectMessage, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
@@ -171,6 +170,7 @@ import {
   WatchSessionSummariesResponseSchema,
 } from "../../../history_service/api/history/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
+import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
@@ -1714,12 +1714,7 @@ routes.unshift(
                 value: {
                   summaries: THREADS_WITH_SANDBOXES.map(threadState.mapThread)
                     .filter((thread) => wanted.has(thread.metadata.threadId))
-                    .map((thread) => {
-                      const summary = clone(SessionSummarySchema, create(SessionSummarySchema, thread.summary));
-                      if (fields.length)
-                        retainFields(reflect(SessionSummarySchema, summary), ["session_id", ...fields]);
-                      return summary;
-                    }),
+                    .map((thread) => maskSessionSummary(thread.summary, fields)),
                 },
               },
             }),
@@ -1734,18 +1729,6 @@ routes.unshift(
     );
   })
 );
-
-/** Apply History's mask to a private copy. Paths use proto field names, including nested Attached fields. */
-function retainFields(message: ReflectMessage, paths: readonly string[]): void {
-  for (const field of message.fields) {
-    if (!message.isSet(field) || paths.includes(field.name)) continue;
-    const prefix = field.name + ".";
-    const children = paths.filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length));
-    const value = message.get(field);
-    if (children.length && isReflectMessage(value)) retainFields(value, children);
-    else message.clear(field);
-  }
-}
 
 // Mutable mock service state; Python fixture methods change it before mounting React.
 let previewAction: ActionRequest | null = null;
