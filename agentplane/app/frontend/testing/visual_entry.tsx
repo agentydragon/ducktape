@@ -1,5 +1,5 @@
 import "./switch_probe";
-import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
+import { registerRoutes, rpcRoute } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
@@ -49,10 +49,6 @@ import {
 } from "./thread_rows";
 import {
   SessionDispatcher,
-  DeliveryState,
-  DispatchSchema,
-  DispatchWorksetSchema,
-  ListSessionDispatchesResponse_Coverage,
   SessionActivitySchema,
   SessionActivity_EnvironmentDown_Cause,
   SessionActivity_Unknown_Reason,
@@ -190,14 +186,9 @@ import {
 import { draftRoutes } from "./draft_fixtures";
 import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures";
 import {
-  COMMAND_TARGET,
-  LEGACY_DISPATCH_WITH_LONG_REASON,
-  dispatchDetails,
+  commandRoutes,
   dispatchWorkset,
-  dispatchWorksets,
-  noticeAcknowledgements,
   outstandingCommandConversation,
-  queuedReasons,
   rememberDispatch,
   rememberFailedAndUnknownDispatches,
   rememberInput,
@@ -820,105 +811,7 @@ function retiredConnectionRows(): Connection[] {
 }
 
 registerRoutes(
-  rpcRoute(SessionDispatcher.method.batchGetDispatches, (input) => ({
-    results: input.commandIds.map((commandId) => {
-      const detail = dispatchDetails.get(commandId);
-      if (!detail || detail.sessionId !== input.sessionId)
-        return { commandId, result: { case: "notFound" as const, value: {} } };
-      const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? 1n };
-      const legacy = commandId === LEGACY_DISPATCH_WITH_LONG_REASON;
-      const value = create(DispatchSchema, legacy ? receipt : { ...COMMAND_TARGET, ...receipt });
-      return {
-        commandId,
-        result: legacy ? { case: "legacyDeletionReceipt" as const, value } : { case: "dispatch" as const, value },
-      };
-    }),
-  })),
-  // These scenes seed browser-local commands with no corresponding stored records.
-  rpcRoute(SessionDispatcher.method.listSessionDispatches, ({ sessionId }) => {
-    const dispatches = [...dispatchDetails.values()]
-      .filter((row) => row.sessionId === sessionId && String(row.commandId).startsWith("4d396206-"))
-      .reverse()
-      .map((row) => {
-        const { command: _original, ...summary } = row;
-        return create(DispatchSchema, { ...COMMAND_TARGET, ...summary });
-      });
-    return { coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS, dispatches };
-  }),
-  rpcRoute(SessionDispatcher.method.getDispatch, (input) => ({
-    dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
-  })),
-  rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (input) => ({
-    acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
-      input.executionFailures ? notice.outcomeCursor !== undefined : notice.receiptVersion !== undefined
-    ),
-  })),
-  rpcRoute(AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
-    const acknowledgements = (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
-      input.notices.some(
-        (item) =>
-          item.commandId === notice.commandId &&
-          item.receiptVersion === notice.receiptVersion &&
-          item.outcomeCursor === notice.outcomeCursor
-      )
-    );
-    return { acknowledgements };
-  }),
-  rpcRoute(AppService.method.acknowledgeCommandNotice, (input) => {
-    if (!input.notice) throw new Error("Acknowledgement requires a notice");
-
-    noticeAcknowledgements.set(input.threadId, [
-      { notice: input.notice, acknowledgedAt: timestampAgo(0) },
-      ...(noticeAcknowledgements.get(input.threadId) ?? []),
-    ]);
-    return {};
-  }),
-  rpcRoute(SessionDispatcher.method.watchDispatches, (input, signal) => {
-    const worksetId = input.worksetSessionId;
-    if (worksetId) {
-      return rpcWatch(
-        [
-          {
-            frame: {
-              case: "workset" as const,
-              value: create(DispatchWorksetSchema, {
-                sessionId: worksetId,
-                ...dispatchWorksets.get(worksetId),
-              }),
-            },
-            resumeToken: "visual-workset",
-          },
-        ],
-        signal
-      );
-    }
-    if (flags.has("dispatchWatchUnavailable")) {
-      return fail(Code.Unavailable, "Dispatcher temporarily unavailable");
-    }
-    return rpcWatch(
-      [
-        ...(input.filter?.commandIds ?? []).map((commandId) => ({
-          frame: {
-            case: "dispatch" as const,
-            value: create(
-              DispatchSchema,
-              dispatchDetails.get(commandId) ?? {
-                commandId,
-                sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
-                ...COMMAND_TARGET,
-                state: DeliveryState.QUEUED_IN_DISPATCHER,
-                reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
-                updatedAt: timestampAgo(1_000),
-              }
-            ),
-          },
-          resumeToken: `visual-dispatch-${commandId}`,
-        })),
-        { frame: { case: "caughtUp" as const, value: {} }, resumeToken: "visual-dispatch-checkpoint" },
-      ],
-      signal
-    );
-  }),
+  ...commandRoutes(flags),
   rpcRoute(HistoryService.method.readThreadEntities, (input) => {
     const request = input;
     if (request.window.case === "keys") {
@@ -976,24 +869,7 @@ registerRoutes(
     if (thread === undefined) return fail(Code.NotFound, "session not found");
     return create(SessionSummarySchema, threadState.mapThread(thread).summary);
   }),
-  ...archive.routes,
-  // No runner here admits a command, so one the page delivers on load stays unadmitted.
-  ...[
-    SessionDispatcher.method.submitInput,
-    SessionDispatcher.method.changeModel,
-    SessionDispatcher.method.changeReasoningEffort,
-    SessionDispatcher.method.interruptTurn,
-  ].map((method) =>
-    rpcRoute(method, () => {
-      if (flags.has("commandAdmissionTimedOut")) {
-        return fail(Code.DeadlineExceeded, "deadline exceeded");
-      }
-      if (flags.has("commandSubmissionRefused")) {
-        return fail(Code.PermissionDenied, "Permission denied by Dispatcher");
-      }
-      return UNANSWERED;
-    })
-  )
+  ...archive.routes
 );
 
 const unrecordedSessions = new Map<string, Session>();
