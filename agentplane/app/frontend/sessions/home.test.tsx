@@ -88,7 +88,6 @@ async function render(): Promise<{ threadStreams: string[]; listRequests: string
         }
       ),
       connectFetch((input: RequestInfo | URL, init?: RequestInit) => {
-        const pathname = new URL(String(input), window.location.href).pathname;
         if (new Headers(init?.headers).get("Accept") === "application/connect+json") {
           const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
           const watch = new ServedWatch(String(input), init?.signal ?? undefined, { request });
