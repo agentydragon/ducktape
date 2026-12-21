@@ -1,6 +1,7 @@
 module
 
 public import Operations.Machine.Compose
+public import Operations.JointDecision
 public import Operations.Machine.DenseSpread
 public import Operations.Machine.Family
 public import Operations.Machine.Prefix
@@ -50,6 +51,45 @@ theorem MachineFamily.orderedFor?_iff (ps : List HostPromise) (pair : CheckedPro
   by_cases present : saved.machine.isSome = true <;>
     simp [orderedFor?, present, orderedFromWitness?_iff]
 
+def atBound (s : State World.probe) (d : Display) (n : Nat)
+    (contract : MachineProjection.Contract w) :
+    JointDecision.Laws s (fun a b => PLift (Machine.runUnits (n+8) a (linkState w d s) =
+      Machine.runUnits (n+8) b (linkState w d s))) where
+  lift h := ⟨h w d (n+6)⟩
+  trans a b := ⟨a.down.trans b.down⟩
+  append a tail := ⟨by
+    rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down]⟩
+  pair := MachineExchange.reachedStep? contract none n (linkState w d s)
+
+/-- A shared prefix can stop before a crossing. Its scopes must match
+before this stop is evidence about both schedules. -/
+def residualAt? (s : State World.probe) (d : Display) (n : Nat) (contract : MachineProjection.Contract w)
+    (us vs : List LinkedUnit) (positions : Option (List Nat)) (completed : Nat) (sharePrefix : Bool) :
+    Option (PLift (Machine.runUnits (n+8) us (linkState w d s) =
+      Machine.runUnits (n+8) vs (linkState w d s))) := do
+  let k := MachineExchange.commonPrefixLength us vs
+  let before := us.take k
+  let other := vs.take k
+  let initial := linkState w d s
+  let stopped : Res w Unit → Bool := fun r => match r with
+    | .ok .. => false
+    | _ => true
+  if h : stopped (Machine.runUnits (n+8) before initial) then
+    guard sharePrefix
+    let ⟨ordered⟩ ← (MachineExchange.checkOrdered before other).toOption
+    return ⟨by
+      have cut : before ++ us.drop k = us := List.take_append_drop _ _
+      have cut' : other ++ vs.drop k = vs := List.take_append_drop _ _
+      rw [← cut, ← cut', MachineExchange.afterPrefix (n+8) initial before (us.drop k) (vs.drop k)
+        (by intro t ran; rw [ran] at h; contradiction),
+        MachineExchange.append, MachineExchange.append, ordered.runs w (n+6)]⟩
+  let laws := atBound s d n contract
+  if let some supplied := positions then
+    let rest := supplied.filterMap fun i => if i < completed then none else some (i-completed)
+    return ← (JointDecision.replay laws us vs rest).toOption
+  let slots ← Schedule.inventory? us vs
+  (JointDecision.close laws [] us vs slots).toOption
+
 /-- Specialize the two cuts to a single fuel. A completed prefix
 hands its actual state to the outstanding crossings. An exhausted
 prefix yields equality directly. -/
@@ -69,8 +109,7 @@ def Compose.Cuts.atFuel? {s us vs} (cuts : Compose.Cuts [] s us vs)
       conv => rhs; rw [cuts.right.split, MachineExchange.append]
       rw [M.bind_apply, M.bind_apply, left.run (n+8) w (fun _ => Compose.noPromises w trivial) d,
         right.run (n+8) w (fun _ => Compose.noPromises w trivial) d, ← costs, ← same, ite_eq_left short]⟩
-  let ⟨rest⟩ ← MachineExchange.checkAfterCommonPrefix? cuts.left.rest cuts.right.rest
-    n (linkState w d left.next) contract positions cuts.left.done.length sharePrefix
+  let ⟨rest⟩ ← residualAt? left.next d n contract cuts.left.rest cuts.right.rest positions cuts.left.done.length sharePrefix
   return ⟨by
     conv => lhs; rw [cuts.left.split, MachineExchange.append]
     conv => rhs; rw [cuts.right.split, MachineExchange.append]

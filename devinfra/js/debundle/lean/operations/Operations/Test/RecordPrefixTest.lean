@@ -48,24 +48,26 @@ private def reachedBindings : IO Unit := do
       let pre : List (Nat × Stmt) := [(0,.decl .const "flag" (.bool true))] ++
         (if branch then [barrier] else []) ++ [(2,.decl .const "seed" (.num 7))] ++
         (if addPad then [(3,.decl .const "pad" (.num 0))] else [])
-      let a := (4,Stmt.decl .const "alias" (.var "seed"))
-      let b := (5,Stmt.decl .const "spare" (.num 42))
-      let program := fun tail => Program.mk "entry" [⟨"entry",[],pre ++ tail,[("alias","alias"),("spare","spare")]⟩]
-      for reverse in [false,true] do
-        let x := program (if reverse then [b,a] else [a,b])
-        let y := program (if reverse then [a,b] else [b,a])
-        let pair ← IO.ofExcept (checkProbePair x y)
-        let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
-        let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
-        unless (StateMatch.probe left right).isSome do throw (IO.userError "state mismatch")
-        let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
-          | throw (IO.userError "missing machine proof for independent alias")
-      let late := program [b,a]
-      let early : Program := ⟨"entry",[⟨"entry",[],a :: pre ++ [b],[("alias","alias"),("spare","spare")]⟩]⟩
-      let pair ← IO.ofExcept (checkProbePair late early)
-      if (checkLinkedMove [] pair true).isOk then throw (IO.userError "crossed the alias supplier")
-      let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 early
-        | throw (IO.userError "missing TDZ failure")
+      for (rhs,peer) in [(Expr.var "seed", Expr.num 42),(.arr [.var "seed"],.arr [.var "seed"]),
+          (.arr [.var "seed"],.num 42)] do
+        let a := (4,Stmt.decl .const "alias" rhs)
+        let b := (5,Stmt.decl .const "spare" peer)
+        let program := fun tail => Program.mk "entry" [⟨"entry",[],pre ++ tail,[("alias","alias"),("spare","spare")]⟩]
+        for reverse in [false,true] do
+          let x := program (if reverse then [b,a] else [a,b])
+          let y := program (if reverse then [a,b] else [b,a])
+          let pair ← IO.ofExcept (checkProbePair x y)
+          let .ok () left := Machine.runProgram World.probe [] 64 x | throw (IO.userError "source failed")
+          let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
+          unless (StateMatch.probe left right).isSome do throw (IO.userError "state mismatch")
+          let .exchanged _ _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] pair true)
+            | throw (IO.userError "missing machine proof for independent reads")
+        let late := program [b,a]
+        let early : Program := ⟨"entry",[⟨"entry",[],a :: pre ++ [b],[("alias","alias"),("spare","spare")]⟩]⟩
+        let pair ← IO.ofExcept (checkProbePair late early)
+        if (checkLinkedMove [] pair true).isOk then throw (IO.userError "crossed the alias supplier")
+        let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 early
+          | throw (IO.userError "missing TDZ failure")
 
 /-- The exact fold reaches the conditional at different positions. Only
 the complete permutation of the two declarations can leave the residual. -/
@@ -87,7 +89,27 @@ private def asymmetricCut : IO Unit := do
     let .ok () right := Machine.runProgram World.probe [] 64 y | throw (IO.userError "candidate failed")
     unless (StateMatch.probe left right).isSome do throw (IO.userError "cut changed state")
 
+/-- The large permutation and the two allocations share a single input
+cell. A dependency inside the second interval must still be checked. -/
+private def mixedIntervals : IO Unit := do
+  let start : List (Nat × Stmt) := [(0,.decl .const "flag" (.bool true)),
+    (1,.ite (.var "flag") (.expr (.num 1)) (.expr (.num 2))), (2,.decl .const "seed" (.num 7))]
+  let copies := (List.range 128).map fun i => (i+5,Stmt.decl .const s!"copy{i}" (.var "seed"))
+  let a := (3,Stmt.decl .const "a" (.arr [.var "seed"]))
+  let program := fun tail => Program.mk "entry" [⟨"entry",[],start ++ tail,[("b","b")]⟩]
+  for name in ["seed","a"] do
+    let b := (4,Stmt.decl .const "b" (.arr [.var name]))
+    let p := program (copies ++ [a,b])
+    let q := program (copies.reverse ++ [b,a])
+    for (x,y) in [(p,q),(q,p)] do
+      let pair ← IO.ofExcept (checkProbePair x y)
+      let exact := match checkLinkedMove [] pair true with
+        | .ok (.exchanged _ _ none (.machine _)) => true
+        | _ => false
+      unless exact == (name == "seed") do throw (IO.userError "incorrect mixed allocation dependency")
+
 public def main : IO Unit := do
+  mixedIntervals
   asymmetricCut
   reachedBindings
   let member := Expr.get (.var "r") (.str "x")

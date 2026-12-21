@@ -20,7 +20,7 @@ export function threadListWatchRoutes(
     historical?: () => readonly ThreadView[];
   } = {}
 ): ThreadListWatchRoutes {
-  const sessions = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchSessions, (watch) => {
+  const sessions = rpcWatchRoute(SessionDispatcher.method.watchSessions, (watch) => {
     for (const [index, thread] of (sources.sessions ?? threads)().entries()) {
       if (thread.session)
         watch.send({
@@ -30,7 +30,7 @@ export function threadListWatchRoutes(
     }
     watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
   });
-  const historical = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchHistoricalThreads, (watch) => {
+  const historical = rpcWatchRoute(SessionDispatcher.method.watchHistoricalThreads, (watch) => {
     for (const thread of (sources.historical ?? threads)()) {
       if (!thread.historical) continue;
       watch.send({
@@ -43,7 +43,7 @@ export function threadListWatchRoutes(
     }
     watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-historical-caught-up" });
   });
-  const summaries = rpcWatchRoute("history", HistoryService.method.watchSessionSummaries, (watch) => {
+  const summaries = rpcWatchRoute(HistoryService.method.watchSessionSummaries, (watch) => {
     const selectedIds = watch.request.selected?.sessionIds ?? [];
     watch.send({
       observation: {

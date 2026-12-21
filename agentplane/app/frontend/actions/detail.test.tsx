@@ -58,17 +58,17 @@ type DetailCalls = {
 function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRequest | ConnectError }): DetailCalls {
   const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
   installActionRpc([
-    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+    rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
       calls.reads.push(requestId);
       return { actionRequest: requestId === ROW.id ? stored : undefined };
     }),
-    rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+    rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
       calls.decisions.push(input);
       if (decided instanceof ConnectError) throw decided;
       return { actionRequest: input.requestId === ROW.id ? decided : undefined };
     }),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
       calls.previews.push(requestId);
       return {};
     }),
@@ -172,9 +172,9 @@ it("shows the recorded pod argv through the existing Raw switch", async () => {
   row.presentationContract = "shell.pods_exec";
   row.arguments = { name: "test-pod", namespace: "test", command: ["bash", "-c", "echo one; echo two"] };
   installActionRpc([
-    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-    rpcRoute("actions", ActionService.method.getActionRequest, () => ({ actionRequest: row })),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+    rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute(ActionService.method.getActionRequest, () => ({ actionRequest: row })),
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({
       preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true },
     })),
   ]);
@@ -351,11 +351,11 @@ it("shares a pending detail read between observers", async () => {
   const response = deferred<ActionRequest>();
   const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
   installActionRpc([
-    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+    rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
       calls.reads.push(requestId);
       return response.promise.then((actionRequest) => ({ actionRequest }));
     }),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
       calls.previews.push(requestId);
       return {};
     }),
@@ -396,12 +396,12 @@ it("shares metadata reads and applies a refreshed executor catalog to both recei
   let catalog: ActionGroup[] | Promise<ActionGroup[]> = initialGroups.promise;
   let groupReads = 0;
   installActionRpc([
-    rpcRoute("actions", ActionService.method.listActionGroups, async () => {
+    rpcRoute(ActionService.method.listActionGroups, async () => {
       groupReads += 1;
       return { actionGroups: await catalog };
     }),
-    rpcRoute("actions", ActionService.method.getActionRequest, () => ({ actionRequest: row })),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({})),
+    rpcRoute(ActionService.method.getActionRequest, () => ({ actionRequest: row })),
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({})),
   ]);
   const container = await mount(
     <MemoryRouter>
@@ -440,16 +440,16 @@ async function finishOlderReadAfterWatch(
   const response = deferred<ActionRequest>();
   const calls: DetailCalls = { reads: [], previews: [], decisions: [] };
   installActionRpc([
-    rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+    rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
       calls.reads.push(requestId);
       return response.promise.then((actionRequest) => ({ actionRequest }));
     }),
-    rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+    rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
       calls.decisions.push(input);
       throw new ConnectError("decision was rejected", Code.Aborted);
     }),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, ({ requestId }) => {
       calls.previews.push(requestId);
       return {};
     }),
@@ -490,11 +490,11 @@ it("keeps a newer terminal watch receipt when an older pending detail read finis
 it("shows a failed detail read without retrying and accepts a later watch update", async () => {
   const reads: string[] = [];
   installActionRpc([
-    rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+    rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
       reads.push(requestId);
       throw new ConnectError("detail unavailable", Code.Unavailable);
     }),
-    rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({})),
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({})),
   ]);
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
   await vi.waitFor(() => expect(container.textContent).toContain("detail unavailable"));

@@ -23,7 +23,7 @@ afterEach(() => {
 
 it("upserts by subscription and resumes after the last version", async () => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchSubscriptions);
+  const { served } = stubRpcWatchFetch(SessionDispatcher.method.watchSubscriptions);
   const rows = new Map<string, bigint>();
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
@@ -62,7 +62,7 @@ it.each([
   [Code.FailedPrecondition, 1],
 ])("handles subscription stream error %i", async (code, calls) => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchSubscriptions);
+  const { served } = stubRpcWatchFetch(SessionDispatcher.method.watchSubscriptions);
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
     "session",

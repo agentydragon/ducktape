@@ -106,6 +106,19 @@ path and its fixtures when changing schedule selection or staged verification:
   traces against the same machine. The CLI guard tolerates absent runners;
   verify their absence across dependencies and IR as well.
 
+**One decision, three proof obligations.** Audit `joint_decision_axioms_test`,
+`machine_batch_axioms_test` and `operations_startup_transfer_axioms_test`.
+Check the weak-only crossing in `projected_stop_test` and the changed
+capture after suspension in `machine_exchange_test`. The latter can be
+ignored at eight ticks only when a checked common prefix has stopped.
+Run the same schedules with enough fuel to reach the changed capture;
+require refusal. Different linked scopes must block the early stop.
+
+**Mixed intervals.** `record_prefix_test` checks the installed machine
+family for a reversal followed by two independent allocations, then makes
+one array depend on the other. Check both orientations, the exchange
+report in `certified_startup_test` and `joint_decision_axioms_test`.
+
 **Prefix alignment.** `record_prefix_test` reaches an opaque statement at
 different positions and checks that a one-sided completion remains pending
 on both sides. `machine_family_test` and `machine_literal_script_test`
@@ -116,7 +129,10 @@ capture changes with a native iteration premise. Audit `joint_decision_axioms_te
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine
 family, then move the read ahead of its supplier and check refusal and
-the actual ReferenceError. `operations_static_segment_test` checks 256
+the actual ReferenceError. Repeat with two arrays reading that cell and
+with an array and a literal. `machine_region_exchange_axioms_test` checks
+both the region law and its application to the shared facts.
+`operations_static_segment_test` checks 256
 shared reads in reverse directly through the scan and refuses a reversed
 read/write dependency. Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`

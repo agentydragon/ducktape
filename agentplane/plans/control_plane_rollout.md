@@ -156,19 +156,15 @@ one invariant at a time, starting with wake versus teardown. Keep the external A
 
 ### Controller election handoff
 
-Both fleets must use the same records database, schema and election namespace.
-Deploy child-create receipts first. Before enabling scoped writers, check there
-is no pending create and that the legacy `agentplane-sandbox-writer` Lease is
-empty between passes. The first scoped writer takes the empty marker by CAS
-and leaves `scoped-writers-v1` there to exclude old binaries. This is a permanent
-protocol stamp. If an older replica takes leadership after the switch, finish
-the roll to a scoped image to restore reconciliation.
+All contenders must use the same records database, schema and election
+namespace. The only controller Lease is `agentplane-sandbox-controller` for
+leader election. PostgreSQL transaction locks serialize passes per Sandbox.
 
-A legacy process ID in the marker means a legacy pass may still be active.
-Election expiry alone is **not** proof of drain. Stop contenders, confirm the
-process is gone and wait for outstanding Kubernetes, database and Runtime
-operations to settle. Inspect records and children before clearing the holder
-conditional on both resourceVersion and holder. Never delete the Lease.
+Before rollout, verify every contender already uses scoped locks and child
+create receipts. Never mix these controllers with pre-scoped binaries.
+Once the last compatibility build has drained, remove the obsolete
+`agentplane-sandbox-writer` Lease if present. Earlier scoped builds may
+recreate the marker during a roll; current builds ignore it.
 
 For a stuck scoped create, inspect `sandbox_child_create` in the Environments
 schema, including `started_at`, attempt, name and Sandbox UID. The controller
@@ -178,8 +174,6 @@ server outcome. Only after stopping writers and proving the POST cannot still
 land may an operator remove that exact UID and attempt. Preserve any unknown
 storage and Firecracker checkpoints for manual inspection.
 
-To roll back across the protocol boundary, stop scoped contenders, confirm all
-passes and external requests have drained and resolve all pending creates.
-Conditionally clear the protocol stamp as above, then restore one legacy fleet.
-Keep migration 18. Check the elected holder, a running Sandbox UID and Runtime
-incarnation, new Sandbox creation, suspension and wake after any transfer.
+Roll back only to a scoped writer build with migration 18 in place.
+Check the elected holder, a running Sandbox UID and Runtime incarnation,
+new Sandbox creation, suspension and wake after any transfer.

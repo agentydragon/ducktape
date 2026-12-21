@@ -39,8 +39,8 @@ import { interleavedRows } from "./thread_rows";
 import { IDLE_THREAD, RUNNING_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { THREADS_WITH_SANDBOXES } from "./threads";
 
-export const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
-export const VM_SIDECARS: string[] = [
+const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
+const VM_SIDECARS: string[] = [
   "virtiofs-state",
   "virtiofs-agentplane-environment-runtime-trust",
   "virtiofs-agentplane-environment-runtime-tls",

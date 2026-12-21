@@ -6,13 +6,10 @@ import {
   DispatchSchema,
   DispatchWorksetSchema,
   DeliveryState,
-  SessionDispatcher,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { ReadThreadEntitiesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 import { ThreadCommandOutcome } from "../../../history_service/api/history/history_service_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { ItemKind } from "../../../proto/event_pb";
-import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { RUNNING_THREAD } from "./thread_ids";
 import { THREADS } from "./threads";
 import { command, confirmedInput, item, viewState } from "./thread_rows";
@@ -55,7 +52,7 @@ export function rememberSettledCommands(): void {
 }
 
 /** An input command the browser sent, and the state and reason the Dispatcher reports for it. */
-export function rememberDispatched(
+function rememberDispatched(
   threadId: string,
   commandId: string,
   text: string,
@@ -139,8 +136,8 @@ export function dispatchWorkset(withNoticeVersions = false): void {
   if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
 }
 
-export type ThreadEntityRows = (threadId: string) => Record<string, unknown>[];
-export type ThreadEntityRowsState = { threadEntityRows: ThreadEntityRows };
+type ThreadEntityRows = (threadId: string) => Record<string, unknown>[];
+type ThreadEntityRowsState = { threadEntityRows: ThreadEntityRows };
 
 export function outstandingCommandConversation(state: ThreadEntityRowsState): void {
   const cannotApply = "runner FailedPrecondition: session cannot apply this operation";

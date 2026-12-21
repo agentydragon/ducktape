@@ -1,6 +1,7 @@
 module
 
 public import Operations.RotationObservation
+public import Operations.JointDecision
 
 public section
 
@@ -29,17 +30,22 @@ def trans {xs ys zs : List LinkedUnit} (l : Rotation ps s xs ys) (r : Rotation p
   ⟨max l.1 r.1,⟨fun w hw d n enough =>
     (l.2.down w hw d n (by omega)).trans (r.2.down w hw d n (by omega))⟩⟩
 
+private def laws (work : MachineFamily.Prepared p q) (ps : List HostPromise) (s : State World.probe) :
+    JointDecision.Laws s (Rotation ps s) where
+  lift h := ⟨0,⟨by
+    intro w hw d n _
+    rw [h w d n]
+    exact .refl _⟩⟩
+  trans := trans
+  append h tail := ⟨h.1, ⟨fun w hw d n enough => (h.2.down w hw d n enough).append tail⟩⟩
+  pair := crossing work ps s
+
 def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right) :
     Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
   finish? work ps (reordered? work ps cuts fun s xs ys => do
-    let steps ← ExchangeScript.scriptFor xs ys
-    (MachineExchange.foldPositions (R := Rotation ps s) (S := Rotation ps s)
-      (fun ordered => ⟨0,⟨by
-        intro w hw d n _
-        rw [ordered.runs w n]
-        exact .refl _⟩⟩) trans (crossing work ps s) xs ys steps).toOption)
+    let slots ← Schedule.inventory? xs ys
+    (JointDecision.close (laws work ps s) [] xs ys slots).toOption)
 
 end EsmSplit.Approaches.Operations.HostRotation
-
 end

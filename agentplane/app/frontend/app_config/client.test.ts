@@ -17,7 +17,7 @@ it("reads AppService replies with unknown binary fields", async () => {
   const methods = AppService.method;
   const fetch = vi.fn(
     rpcFetch([
-      rpcRoute("app", methods.listModels, () => {
+      rpcRoute(methods.listModels, () => {
         const catalog = create(methods.listModels.output, {
           grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
           models: [{ model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }],
@@ -31,7 +31,7 @@ it("reads AppService replies with unknown binary fields", async () => {
         catalog.models[0]!.$unknown = [extra];
         return catalog;
       }),
-      rpcRoute("app", methods.getFrontendConfig, () =>
+      rpcRoute(methods.getFrontendConfig, () =>
         create(methods.getFrontendConfig.output, {
           frontendConfig: {
             traceSearch: {
@@ -48,13 +48,13 @@ it("reads AppService replies with unknown binary fields", async () => {
           },
         })
       ),
-      rpcRoute("app", methods.getSandboxForm, () =>
+      rpcRoute(methods.getSandboxForm, () =>
         create(methods.getSandboxForm.output, {
           policySets: ["alpha", "zeta"],
           newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: { seconds: 900n } },
         })
       ),
-      rpcRoute("app", methods.listSandboxPresets, () =>
+      rpcRoute(methods.listSandboxPresets, () =>
         create(methods.listSandboxPresets.output, {
           presets: [
             {
@@ -124,7 +124,7 @@ it("maps unset message fields to absent optional links", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("app", AppService.method.getFrontendConfig, () =>
+      rpcRoute(AppService.method.getFrontendConfig, () =>
         create(AppService.method.getFrontendConfig.output, { frontendConfig: {} })
       ),
     ])
@@ -138,14 +138,14 @@ it.each([
   {
     label: "models",
     read: listModels,
-    route: rpcRoute("app", AppService.method.listModels, () =>
+    route: rpcRoute(AppService.method.listModels, () =>
       create(AppService.method.listModels.output, { harnesses: [{ harness: Harness.UNSPECIFIED }] })
     ),
   },
   {
     label: "preset ThreadPresets",
     read: listSandboxPresets,
-    route: rpcRoute("app", AppService.method.listSandboxPresets, () =>
+    route: rpcRoute(AppService.method.listSandboxPresets, () =>
       create(AppService.method.listSandboxPresets.output, {
         presets: [{ name: "no-harness", threadPreset: "empty" }],
         threadPresets: { empty: {} },
@@ -161,7 +161,7 @@ it("rejects a preset naming a ThreadPreset the response lacks", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("app", AppService.method.listSandboxPresets, () =>
+      rpcRoute(AppService.method.listSandboxPresets, () =>
         create(AppService.method.listSandboxPresets.output, { presets: [{ name: "orphan", threadPreset: "missing" }] })
       ),
     ])

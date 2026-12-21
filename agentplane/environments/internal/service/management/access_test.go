@@ -469,7 +469,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	writes := 0
-	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		writes++
 		if writes == 1 { // A concurrent wake policy update lands after Access read the Sandbox.
 			current := rows.read(t, sandbox.Name)

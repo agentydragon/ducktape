@@ -1,5 +1,4 @@
 import { create, enumFromJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { type Timestamp } from "@bufbuild/protobuf/wkt";
 import { HOUR, timestampAgo } from "./clock";
 import {
   ACTION_REQUEST_ID,
@@ -21,15 +20,10 @@ import {
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { SourceFailureKind, type SubscriptionSchema } from "../../../notifications/api/notifications_pb";
 
-export type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
+type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
 
 // The Dispatcher's entries for the threads with notifications, as WatchMailbox frames.
-export const mailboxEvent = (
-  cursor: number,
-  provider: string,
-  sourceEventKey: string,
-  payload: object
-): MessageInitShape<typeof MailboxEntrySchema> =>
+const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) =>
   create(MailboxEntrySchema, {
     cursor: BigInt(cursor),
     createdAt: timestampAgo(0),
@@ -39,7 +33,7 @@ export const mailboxEvent = (
     },
   });
 
-export const retainedMailboxes: Map<string, { status: MailboxStatusInit; entries: ReturnType<typeof mailboxEvent>[] }> =
+const retainedMailboxes: Map<string, { status: MailboxStatusInit; entries: ReturnType<typeof mailboxEvent>[] }> =
   new Map();
 
 export function setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
@@ -48,14 +42,14 @@ export function setRetainedMailbox(sessionId: string, state: string, reason: str
     mailboxEvent(740, "github", "delivery-740", { event: "pull_request", action: "opened" }),
     mailboxEvent(741, "github", "delivery-741", { event: "issue_comment", action: "created" }),
   ];
-  const covered = entries[0].cursor!;
+  const covered = entries[0].cursor;
   retainedMailboxes.set(sessionId, {
     entries,
     status: {
       mailbox: {
         sessionId,
         mailboxId: "retained-inbox",
-        lastCursor: entries[1].cursor!,
+        lastCursor: entries[1].cursor,
         acknowledged: 739n,
         covered,
       },
@@ -164,7 +158,7 @@ export function mailboxEntryFrames(
           : []);
   return [
     ...entries
-      .filter((entry) => entry.cursor! > afterCursor)
+      .filter((entry) => entry.cursor > afterCursor)
       .map((entry) => ({ frame: { case: "entry" as const, value: entry } })),
     { frame: { case: "caughtUp" as const, value: {} } },
   ];

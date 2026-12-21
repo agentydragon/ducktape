@@ -89,7 +89,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
   per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
-  Lease permission covers leader election and the writer protocol stamp.
+  Lease permission covers leader election.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -155,6 +155,13 @@ to its live UID when writing a new binding; requests that include a UID must sti
 Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
 current name, an Identity claim or a `WorkloadCredential`.
 
+Explicit rebinds append a fresh binding ID to the Sandbox claim key. An
+earlier release can only remove its own binding, even when the Identity
+changes back. The write transaction takes a shared lock against controller
+claim sync before registration and holds it until commit. During upgrades
+and rollbacks, pause rebinds until all writers and the sync leader agree
+on the binding ID format, then verify claim sync.
+
 A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
 issued subject, while claim sync removes claims that no longer correspond to an exact live pin. To
 resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
@@ -194,6 +201,10 @@ pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
 its transaction or connection ends. An external call can still finish afterward.
+The controller rechecks the Sandbox revision after registration inspection.
+Credential changes then require the observed registration UID and revision,
+or absence for a new record. Upgrade PolicyService before the controller;
+older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
@@ -209,8 +220,7 @@ for blocked creates and mixed-version rollback.
 The leader repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
 UID-labelled children without parents, without deleting them. Monitor the leader's
-`agentplane_sandbox_last_success_timestamp_seconds` against pending work,
-`agentplane_sandbox_legacy_writer_blocked` and `agentplane_sandbox_orphan_children`
+`agentplane_sandbox_last_success_timestamp_seconds` against pending work and `agentplane_sandbox_orphan_children`
 on the controller metrics listener, separately from serving readiness.
 
 ## Design notes

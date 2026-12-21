@@ -212,7 +212,7 @@ export const ACTIONS: ActionRequest[] = [
   }),
 ];
 
-export const COMPACT_RESOURCE_ACTION: ActionRequest = clone(ActionRequestSchema, COMPACT_POD_ACTION);
+const COMPACT_RESOURCE_ACTION: ActionRequest = clone(ActionRequestSchema, COMPACT_POD_ACTION);
 COMPACT_RESOURCE_ACTION.id = "70000000-0000-4000-8000-000000000011";
 COMPACT_RESOURCE_ACTION.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" });
 COMPACT_RESOURCE_ACTION.arguments = {
@@ -276,7 +276,7 @@ export const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
 // One MCP server per row state the MCP servers page draws: linked and connected, a link whose token
 // lapsed while its refresh keeps failing, a refresh the provider refused, never linked, and
 // bearer-only backends that are up or unreachable.
-export const MCP_LINKAGES: McpServerLinkage[] = [
+const MCP_LINKAGES: McpServerLinkage[] = [
   create(McpServerLinkageSchema, {
     serverId: "example_docs",
     serverUrl: "https://docs-mcp.example.test/mcp",

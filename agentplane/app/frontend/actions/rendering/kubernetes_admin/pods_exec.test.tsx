@@ -75,7 +75,7 @@ describe("Pod exec command layout", () => {
 
   it("shows the service layout of the wrapped script with the interpreter that receives it", async () => {
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+      rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({
         preview: {
           program: "sh -c",
           shellText: "set -e\nprintf example\necho three\n",
@@ -91,7 +91,7 @@ describe("Pod exec command layout", () => {
   it("keeps the script lines and interpreter visible on a collapsed card for an aliased action", async () => {
     const args = { ...wrapped, command: ["sh", "-c", "set -e; printf example; echo three; echo four"] };
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+      rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({
         preview: { program: "sh -c", shellText: "set -e\nprintf example\necho three\necho four\n", changed: true },
       })),
     ]);
@@ -113,7 +113,7 @@ describe("Pod exec command layout", () => {
 
   it("shows the saved argv on one line when the service has no layout for the command", async () => {
     const preview = vi.fn(() => ({}));
-    installActionRpc([rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, preview)]);
+    installActionRpc([rpcRoute(OperatorActionService.method.getShellCommandPreview, preview)]);
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(preview).toHaveBeenCalledOnce());
     expect(shownCommand(view)).toEqual([SAVED_ARGV]);

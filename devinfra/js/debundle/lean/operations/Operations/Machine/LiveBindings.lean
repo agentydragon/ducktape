@@ -213,10 +213,25 @@ def analyze (f : Facts) (prev : Option ScopeIndex) : (us : List LinkedUnit) → 
         exact tail.holds (a.advance h first) last⟩
 
 
-private def stepWith? {starts : (w : World) → State w → Prop} (f : Facts)
-    (initial : ∀ w s, starts w s → f.Holds s) (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def Facts.initialized? (f : Facts) (src : Option Addr) :
+    Option (PLift (∀ {w} (s : State w), f.Holds s → MachineRegionExchange.Initialized src s)) := do
+  match hit : src with
+  | none => return ⟨by simp [MachineRegionExchange.Initialized, hit]⟩
+  | some c =>
+    if live : f.mutableAt c = true ∨ c ∈ f.initialized then
+      return ⟨by
+        intro w s h a same
+        obtain rfl := Option.some.inj (hit.symm.trans same)
+        rcases live with initial | recent
+        · obtain ⟨v,hv⟩ := h.2.1 _ initial
+          exact ⟨v,true,hv⟩
+        · exact h.2.2 _ recent⟩
+    else none
+
+private def stepAt? {starts : (w : World) → State w → Prop} (f : Facts)
+    (initial : ∀ w s, starts w s → f.Holds s) (pre : List LinkedUnit) (path : Analysis f pre)
+    (a b : LinkedUnit) :
     Option (PLift (PairAt starts pre a b)) := do
-  let path := analyze f none pre
   let x ← rowWith? path.final a (fun k => a.env.vars.lookup k) (fun _ => rfl)
   let y ← rowWith? path.final b (fun k => b.env.vars.lookup k) (fun _ => rfl)
   if safe : x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads then
@@ -229,11 +244,32 @@ private def stepWith? {starts : (w : World) → State w → Prop} (f : Facts)
   else none
 
 def step? {starts : (w : World) → State w → Prop} (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  stepWith? (starts := starts) Facts.empty (fun _ s _ => Facts.begin s) pre a b
+  stepAt? (starts := starts) Facts.empty (fun _ s _ => Facts.begin s) pre (analyze Facts.empty none pre) a b
+
+/-- A region law is parameterized by the other region. Both operands
+can read the same earlier cell, including across intervening writes. -/
+def regionAt? (ready : State World.probe) (pre : List LinkedUnit) (path : Analysis (Facts.linked ready) pre)
+    (a b : LinkedUnit) :
+    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
+  let ⟨src,⟨left⟩⟩ ← MachineRegionExchange.row? b.id a
+  let ⟨dst,⟨right⟩⟩ ← MachineRegionExchange.row? a.id b
+  let ⟨one⟩ ← path.final.initialized? src
+  let ⟨two⟩ ← path.final.initialized? dst
+  if ok : a.id ≠ b.id ∧ a.id+1 < ready.heap.size ∧ b.id+1 < ready.heap.size then
+    return ⟨by
+      intro w n s start mid ran
+      have h := path.holds (Facts.afterPrefix (pre := []) (fuel := 0) start rfl) ran
+      obtain ⟨d,rfl⟩ := start
+      have size : mid.heap.size = ready.heap.size := (MachineRegionExchange.prefixStore ran).1
+      exact MachineRegionExchange.commute (left w) (right w) ok.1 mid
+        (size ▸ ok.2.1) (size ▸ ok.2.2) _ (one mid h) (two mid h)⟩
+  else none
 
 def linkedStep? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  stepWith? (starts := fun w s => ∃ d, s = linkState w d ready) (Facts.linked ready)
-    (fun _ _ h => Facts.afterPrefix (pre := []) (fuel := 0) h rfl) pre a b
+  let path := analyze (Facts.linked ready) none pre
+  stepAt? (starts := fun w s => ∃ d, s = linkState w d ready) (Facts.linked ready)
+    (fun _ _ h => Facts.afterPrefix (pre := []) (fuel := 0) h rfl) pre path a b <|>
+  regionAt? ready pre path a b
 
 end EsmSplit.Approaches.Operations.MachineLiveBindings
 end

@@ -161,7 +161,7 @@ class ActionWatch<M extends ActionWatchMethod> {
     method: M,
     private readonly reconnect: MessageInitShape<M["output"]>
   ) {
-    this.route = rpcWatchRoute("actions", method, (watch) => {
+    this.route = rpcWatchRoute(method, (watch) => {
       this.current = watch;
       this.snapshotSent = false;
       for (const resolve of this.waiters.splice(0)) resolve(watch);

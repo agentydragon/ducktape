@@ -516,6 +516,7 @@ message InspectWorkloadRegistrationResponse {
   // The requested Pod binding, if any. Authentication still requires the accepted binding.
   string requested_pod_uid = 4;
   bool deleting = 5;
+  string resource_version = 6;
 }
 message EnsureWorkloadRegistrationRequest {
   // Select the acting Identity by owner.subject.uid. A supplied subject name must match.
@@ -529,6 +530,8 @@ message EnsureWorkloadRegistrationRequest {
   // A box binds only the record UID and credential ID stamped on its Pod.
   string expected_record_uid = 6;
   string expected_credential_id = 7;
+  string expected_resource_version = 8;
+  bool require_absent = 9;
 }
 message EnsureWorkloadRegistrationResponse {
   message Pending {
@@ -550,6 +553,7 @@ message RevokeWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;
   // Required for the Sandbox Controller and legacy Action clients. A replaced record's request has no effect.
   string record_uid = 2;
+  string expected_resource_version = 3;
 }
 message RevokeActionBoxWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;

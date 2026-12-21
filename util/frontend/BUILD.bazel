@@ -226,6 +226,7 @@ ts_library(
         "//agentplane/app/frontend/actions:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
         "//agentplane/app/frontend/sessions/electric:__pkg__",
+        "//agentplane/app/frontend/testing:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
         "//finance/augur/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",

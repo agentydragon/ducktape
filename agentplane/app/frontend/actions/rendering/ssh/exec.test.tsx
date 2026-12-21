@@ -158,7 +158,7 @@ describe("ssh exec command layout", () => {
 
   it("labels the laid-out one-liner as a formatted preview", async () => {
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, () => ({
+      rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({
         preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true },
       })),
     ]);
@@ -170,7 +170,7 @@ describe("ssh exec command layout", () => {
 
   it("shows the command exactly as saved when the service has no layout for it", async () => {
     const preview = vi.fn(() => ({}));
-    installActionRpc([rpcRoute("actions", OperatorActionService.method.getShellCommandPreview, preview)]);
+    installActionRpc([rpcRoute(OperatorActionService.method.getShellCommandPreview, preview)]);
     const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
     await vi.waitFor(() => expect(preview).toHaveBeenCalledOnce());
     expect(shownCommand(container)).toEqual(["set +e; uptime; dmesg | tail -3"]);

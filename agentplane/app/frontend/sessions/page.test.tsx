@@ -238,7 +238,7 @@ beforeEach(() => {
   for (const operation of [submitInput, changeModel, changeReasoningEffort, interruptTurn]) {
     vi.mocked(operation).mockReturnValue(new Promise(() => {}));
   }
-  const mailboxRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (watch) => {
+  const mailboxRoute = rpcWatchRoute(SessionDispatcher.method.watchMailboxStatus, (watch) => {
     const notice = noticeInboxes.find((item) => item.sessionId === watch.request.sessionId);
     watch.send({
       frame: {
@@ -253,7 +253,7 @@ beforeEach(() => {
       },
     });
   });
-  const environmentRoute = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+  const environmentRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (sandboxes === null || inventoryWatches.some((previous) => previous.dropped)) return;
     watch.send({ frame: { case: "snapshot", value: { environments: sandboxes } } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
@@ -263,7 +263,7 @@ beforeEach(() => {
     sessions: dispatcherSnapshotThreads,
     historical: () => threadRows ?? [],
   });
-  const dispatchRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchDispatches, (watch) => {
+  const dispatchRoute = rpcWatchRoute(SessionDispatcher.method.watchDispatches, (watch) => {
     const worksetSession = watch.request.worksetSessionId;
     if (worksetSession && sendWorksetOnOpen)
       watch.send({
@@ -286,17 +286,17 @@ beforeEach(() => {
       environmentRoute.route,
       ...threadWatches.routes,
       dispatchRoute.route,
-      rpcRoute("app", AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
-      rpcRoute("app", AppService.method.listThreadDrafts, () =>
+      rpcRoute(AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
+      rpcRoute(AppService.method.listThreadDrafts, () =>
         create(AppService.method.listThreadDrafts.output, { accountKey: "test-operator" })
       ),
-      rpcRoute("app", AppService.method.writeThreadDraft, () => create(AppService.method.writeThreadDraft.output)),
-      rpcRoute("app", AppService.method.acknowledgeCommandNotice, (request) => acknowledgeNotice(request)),
-      rpcRoute("app", AppService.method.batchGetCommandNoticeAcknowledgements, (request, signal) =>
+      rpcRoute(AppService.method.writeThreadDraft, () => create(AppService.method.writeThreadDraft.output)),
+      rpcRoute(AppService.method.acknowledgeCommandNotice, (request) => acknowledgeNotice(request)),
+      rpcRoute(AppService.method.batchGetCommandNoticeAcknowledgements, (request, signal) =>
         batchGetAcknowledgements(request, signal)
       ),
-      rpcRoute("app", AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
-      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, (request) => {
+      rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
         const sessionId = request.sessionId || THREAD.metadata.threadId;
         const results = request.commandIds.map((commandId) => {
