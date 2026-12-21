@@ -58,9 +58,12 @@ func (r *routeRecorder) RegisterRawRoute(pattern string, handler http.Handler, o
 }
 
 func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
-	environment := Upstream{environmentpb.EnvironmentService_GetEnvironment_FullMethodName: nil, environmentpb.EnvironmentService_ListVolumes_FullMethodName: nil}
-	action := Upstream{"/test.actions.v1.ActionService/ListActionGroups": nil}
-	history := Upstream{"/test.history.v1.HistoryService/ReadThreadEntities": nil}
+	environment := Upstream{
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName: {},
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:    {OperatorOnly: true},
+	}
+	action := Upstream{"/test.actions.v1.ActionService/ListActionGroups": {OperatorOnly: true}}
+	history := Upstream{"/test.history.v1.HistoryService/ReadThreadEntities": {}}
 	registrar := &routeRecorder{routes: make(map[string]recordedRoute)}
 	RegisterRoutes(registrar, nil, Dependencies{
 		EnvironmentHTTP: environment,

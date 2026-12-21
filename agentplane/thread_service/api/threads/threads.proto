@@ -3,30 +3,30 @@ syntax = "proto3";
 package agentplane.thread_service.api.threads;
 
 import "agentplane/proto/identity.proto";
-import "google/api/annotations.proto";
+import "agentplane/proto/browser_access.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb";
 
 service ThreadService {
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
-    option (google.api.http) = {post: "/v1/threads" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
-    option (google.api.http) = {get: "/v1/threads"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}/messages/{message_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/messages" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/messages/{message_id}:edit" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse);
 }

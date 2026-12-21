@@ -6,7 +6,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/v1;polic
 import "agentplane/policy/api/v1alpha1/policy_types.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
-import "google/api/annotations.proto";
+import "agentplane/proto/browser_access.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -15,16 +15,16 @@ import "google/protobuf/timestamp.proto";
 service PolicyService {
   // Revokes an existing Environment-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
-    option (google.api.http) = {delete: "/v1/sandbox-uids/{environment_uid}/policy-bindings/{binding_uid}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
-    option (google.api.http) = {get: "/v1/policy-bindings:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchPolicySets(WatchPolicySetsRequest) returns (stream WatchPolicySetsResponse) {
-    option (google.api.http) = {get: "/v1/policy-sets:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListPolicySetNames(ListPolicySetNamesRequest) returns (ListPolicySetNamesResponse) {
-    option (google.api.http) = {get: "/v1/policy-set-names"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Resolves the current registration for a workload certificate already verified by the caller.
   // This read does not verify a TLS peer or confer authority to write registrations.
@@ -53,12 +53,12 @@ service PolicyService {
   rpc ReportPolicyBindingCondition(ReportPolicyBindingConditionRequest) returns (ReportPolicyBindingConditionResponse);
   // Every Identity in the policy namespace. Reader services only.
   rpc WatchIdentities(WatchIdentitiesRequest) returns (stream WatchIdentitiesResponse) {
-    option (google.api.http) = {get: "/v1/identities:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Read the live Identity directly when a watch has yet to see a create.
   // Reader services only. Returns NotFound when absent.
   rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
-    option (google.api.http) = {get: "/v1/identities/{name}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Checks the observed UID, removes owned grants and tombstones the Identity in one transaction.
   // Claims, active workload registrations and bindings the Identity does not own can block deletion.
@@ -66,10 +66,7 @@ service PolicyService {
   // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
   // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
-    option (google.api.http) = {
-      delete: "/v1/identities/{namespace}/{name}"
-      additional_bindings {delete: "/v1/identity-uids/{uid}"}
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Creates an Identity in the policy namespace. Nothing owns it: its creator deletes it, through
   // DeleteIdentity. A launch creates the Identity, grants it PolicySets, then creates the
@@ -78,10 +75,7 @@ service PolicyService {
   // An idempotency_key identifies a create across the catalog. Identical retries return the
   // original live Identity. Changed requests and retries after deletion fail ALREADY_EXISTS.
   rpc CreateIdentity(CreateIdentityRequest) returns (CreateIdentityResponse) {
-    option (google.api.http) = {
-      post: "/v1/identities"
-      body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Binds PolicySets to one exact Identity incarnation. The binding is owned by the Identity, so
   // deleting the Identity deletes its grants and a later Identity of the same name inherits none.
@@ -91,18 +85,11 @@ service PolicyService {
   // `ALREADY_EXISTS`, as does the key's binding once it is being deleted. Without a key, every call
   // creates another binding.
   rpc GrantIdentityPolicyBinding(GrantIdentityPolicyBindingRequest) returns (GrantIdentityPolicyBindingResponse) {
-    option (google.api.http) = {
-      post: "/v1/identities/{identity_name}/policy-bindings"
-      body: "*"
-      additional_bindings {post: "/v1/identity-uids/{identity_uid}/policy-bindings" body: "*"}
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Revokes a grant owned by this exact Identity incarnation.
   rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
-    option (google.api.http) = {
-      delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"
-      additional_bindings {delete: "/v1/identity-uids/{identity_uid}/policy-bindings/{binding_uid}"}
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Claims one Identity incarnation for an object of the caller's kind, which makes DeleteIdentity

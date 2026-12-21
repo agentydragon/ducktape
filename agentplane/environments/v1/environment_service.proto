@@ -8,7 +8,7 @@ import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/session.proto";
-import "google/api/annotations.proto";
+import "agentplane/proto/browser_access.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
@@ -17,70 +17,58 @@ import "google/protobuf/timestamp.proto";
 // EnvironmentService discovers existing managed environments and authorizes explicit lifecycle changes.
 service EnvironmentService {
   rpc ListEnvironmentTemplates(ListEnvironmentTemplatesRequest) returns (ListEnvironmentTemplatesResponse) {
-    option (google.api.http) = {get: "/v1/environment-templates"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
-    option (google.api.http) = {post: "/v1/environments" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
-    option (google.api.http) = {get: "/v1/environments"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Sends an initial caller-visible snapshot, then coalesced updates and removals.
   rpc WatchEnvironments(WatchEnvironmentsRequest) returns (stream WatchEnvironmentsResponse) {
-    option (google.api.http) = {get: "/v1/environments:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Select an Environment by UID.
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
-    option (google.api.http) = {
-      get: "/v1/environment-uids/{environment_uid}"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Discovers a live, caller-visible Environment by name. Use the returned UID for exact requests.
   rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (EnvironmentDescriptor) {
-    option (google.api.http) = {get: "/v1/environments:lookup"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
-    option (google.api.http) = {
-      get: "/v1/environment-uids/{environment_uid}:runtime-diagnostics"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
-    option (google.api.http) = {
-      get: "/v1/environment-uids/{environment_uid}:resources"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
       returns (BatchGetEnvironmentResourceSummariesResponse) {
-    option (google.api.http) = {post: "/v1/environments:batchGetResourceSummaries" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
-    option (google.api.http) = {
-      get: "/v1/environment-uids/{environment_uid}:identity-record"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Sends the current snapshot, then updated snapshots of the exact Environment. Intermediate
   // states may be coalesced; reconnecting starts a fresh observation without an event cursor.
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse) {
-    option (google.api.http) = {
-      get: "/v1/environment-uids/{environment_uid}:watch"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ListRuntimeAssignments(ListRuntimeAssignmentsRequest) returns (ListRuntimeAssignmentsResponse) {
-    option (google.api.http) = {get: "/v1/runtime-assignments"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc GetRuntimeAssignment(GetRuntimeAssignmentRequest) returns (GetRuntimeAssignmentResponse) {
-    option (google.api.http) = {get: "/v1/runtime-assignments/{environment_uid}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc WatchRuntimeAssignments(WatchRuntimeAssignmentsRequest) returns (stream WatchRuntimeAssignmentsResponse) {
-    option (google.api.http) = {get: "/v1/runtime-assignments:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
-    option (google.api.http) = {
-      post: "/v1/environment-uids/{environment_uid}:resume" body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
   // executor (the Session Dispatcher). Applies the requester's automatic-wake policy and advances the
@@ -88,42 +76,32 @@ service EnvironmentService {
   // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
   rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
-    option (google.api.http) = {
-      post: "/v1/environment-uids/{environment_uid}:suspend" body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {
-      delete: "/v1/environment-uids/{environment_uid}"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
-    option (google.api.http) = {
-      patch: "/v1/environment-uids/{environment_uid}:wake-policy" body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (SetEnvironmentIdleSuspendResponse) {
-    option (google.api.http) = {
-      patch: "/v1/environment-uids/{environment_uid}:idle-suspend" body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
-    option (google.api.http) = {
-      patch: "/v1/environment-uids/{environment_uid}:identity" body: "*"
-    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Direct Environment managers only. Each Volume has its own storage request.
   rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
-    option (google.api.http) = {post: "/v1/volumes" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetVolume(GetVolumeRequest) returns (Volume) {
-    option (google.api.http) = {get: "/v1/volumes/{uid}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
-    option (google.api.http) = {get: "/v1/volumes"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/v1/volumes/{uid}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);

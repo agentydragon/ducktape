@@ -9,6 +9,7 @@ import "agentplane/action_service/api/contracts/action_service.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
+import "agentplane/proto/browser_access.proto";
 
 // The caller is the integration app acting for an operator. The bearer is the operator's OIDC token, whose issuer,
 // audience and signature the service verifies; a workload's bearer never reaches this service. An operator decides
@@ -42,28 +43,33 @@ service OperatorActionService {
   // fails `FAILED_PRECONDITION`. A draining service fails `UNAVAILABLE`.
   rpc DecideActionRequest(DecideActionRequestRequest) returns (DecideActionRequestResponse) {
     option (google.api.http) = {post: "/v1/operator/action-requests/{request_id}/decision" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Live subjects of threads named by a recorded Gmail relabel or draft reply request, or returned by a thread search.
   // An unavailable thread or backend is omitted. The receipt's arguments remain authoritative.
   rpc GetGmailThreadSummaries(GetGmailThreadSummariesRequest) returns (GetGmailThreadSummariesResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/gmail-thread-summaries"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Live display metadata for draft, message, label and filter IDs in a recorded Gmail Action.
   rpc GetGmailResourceSummaries(GetGmailResourceSummariesRequest) returns (GetGmailResourceSummariesResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/gmail-resource-summaries"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Colors for labels named by a recorded GitHub issue update. Unavailable labels are omitted.
   rpc GetGitHubLabelSummaries(GetGitHubLabelSummariesRequest) returns (GetGitHubLabelSummariesResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-label-summaries"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Current text at the head of the target branch of a pending push_files request.
   // The saved arguments select the repository, branch and paths. Unavailable files are omitted.
   rpc GetGitHubPushFilesPreview(GetGitHubPushFilesPreviewRequest) returns (GetGitHubPushFilesPreviewResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-push-files-preview"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // A display-only layout for supported recorded SSH commands and pod exec shell scripts.
@@ -71,29 +77,34 @@ service OperatorActionService {
   // or unparseable commands have no preview. The recorded arguments remain authoritative.
   rpc GetShellCommandPreview(GetShellCommandPreviewRequest) returns (GetShellCommandPreviewResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/shell-command-preview"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Live names of nodes or a workspace named by a supported recorded Tana request.
   // An unavailable node or backend is omitted. The receipt's arguments remain authoritative.
   rpc GetTanaNodeSummaries(GetTanaNodeSummariesRequest) returns (GetTanaNodeSummariesResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/tana-node-summaries"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Live display metadata for a pending Calendar request. The saved arguments supply the
   // calendar and optional event or series ID. Unavailable metadata is omitted.
   rpc GetGoogleCalendarEventPreview(GetGoogleCalendarEventPreviewRequest) returns (GetGoogleCalendarEventPreviewResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/google-calendar-event-preview"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Live names for exact references in a saved, pending Grocy SF Action request.
   rpc GetGrocyReferenceSummaries(GetGrocyReferenceSummariesRequest) returns (GetGrocyReferenceSummariesResponse) {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/grocy-reference-summaries"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The linkage of every configured MCP server, then each one again whenever it changes, including when its token
   // expires.
   rpc WatchMcpServers(WatchMcpServersRequest) returns (stream WatchMcpServersResponse) {
     option (google.api.http) = {get: "/v1/operator/mcp-servers:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Begins linking a server: discovers its OAuth metadata and answers with the authorization URL the operator's
@@ -102,11 +113,13 @@ service OperatorActionService {
   // `FAILED_PRECONDITION`; `scopes` the server is not configured for fail `INVALID_ARGUMENT`.
   rpc StartMcpServerLinkage(StartMcpServerLinkageRequest) returns (StartMcpServerLinkageResponse) {
     option (google.api.http) = {post: "/v1/operator/mcp-servers/{server_id}/linkage/start" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Discards the server's token state and answers with its now unlinked linkage. Idempotent.
   rpc DisconnectMcpServer(DisconnectMcpServerRequest) returns (DisconnectMcpServerResponse) {
     option (google.api.http) = {post: "/v1/operator/mcp-servers/{server_id}/linkage/disconnect"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
 

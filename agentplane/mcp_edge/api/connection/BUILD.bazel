@@ -10,6 +10,7 @@ proto_library(
     srcs = ["connection_service.proto"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_proto",
+        "//agentplane/proto:browser_access_proto",
         "//agentplane/proto:identity_proto",
         "@googleapis//google/api:annotations_proto",
         "@protobuf//:empty_proto",
@@ -45,6 +46,7 @@ go_proto_library(
     proto = ":connection_service_proto",
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@org_golang_google_genproto_googleapis_api//annotations",
     ],

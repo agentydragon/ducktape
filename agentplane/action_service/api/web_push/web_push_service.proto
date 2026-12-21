@@ -6,6 +6,7 @@ package agentplane.action_service;
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
+import "agentplane/proto/browser_access.proto";
 
 // The caller is the integration app acting for an operator, with the operator's OIDC bearer as for
 // `OperatorActionService`. A subscription belongs to the operator who registered it, and no other operator sees it.
@@ -27,11 +28,13 @@ service WebPushService {
   // The key the browser subscribes to push with. Absent when Web Push is not configured.
   rpc GetPushConfig(GetPushConfigRequest) returns (GetPushConfigResponse) {
     option (google.api.http) = {get: "/v1/operator/push/config"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The calling operator's own push subscriptions.
   rpc ListPushSubscriptions(ListPushSubscriptionsRequest) returns (ListPushSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/operator/push/subscriptions"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The calling operator's push subscriptions, then each one again when it is added or changed. A subscription that
@@ -41,6 +44,7 @@ service WebPushService {
   // the stream without another frame.
   rpc WatchPushSubscriptions(WatchPushSubscriptionsRequest) returns (stream WatchPushSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/operator/push/subscriptions:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Registers a browser's Web Push subscription for the operator. Registering the same endpoint again replaces its
@@ -50,12 +54,14 @@ service WebPushService {
   // fails `FAILED_PRECONDITION`.
   rpc CreatePushSubscription(CreatePushSubscriptionRequest) returns (CreatePushSubscriptionResponse) {
     option (google.api.http) = {post: "/v1/operator/push/subscriptions" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Removes one of the operator's push subscriptions by `endpoint`, a query parameter. Another operator's, or none,
   // fails `NOT_FOUND`.
   rpc DeletePushSubscription(DeletePushSubscriptionRequest) returns (DeletePushSubscriptionResponse) {
     option (google.api.http) = {delete: "/v1/operator/push/subscriptions"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
 

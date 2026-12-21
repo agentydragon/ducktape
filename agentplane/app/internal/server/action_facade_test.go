@@ -410,7 +410,7 @@ func forwardConnect(t *testing.T, upstream streamhttp.Upstream, prefix, procedur
 	request.Header.Set("Authorization", "Bearer browser-credential")
 	request.Header.Set("Cookie", "session=browser-cookie")
 	response := httptest.NewRecorder()
-	if err := upstream[procedure](response, request, request.Context(), ""); err != nil {
+	if err := upstream[procedure].Forward(response, request, request.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/proto" || response.Header().Get("Cache-Control") != "no-store" {

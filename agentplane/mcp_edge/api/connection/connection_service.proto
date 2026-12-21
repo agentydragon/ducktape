@@ -9,6 +9,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/identity.proto";
+import "agentplane/proto/browser_access.proto";
 
 // The caller is the integration app acting for an operator, with the operator's OIDC bearer as for
 // `agentplane.action_service.OperatorActionService`. A Connection's active grant lets its OAuth client call the MCP
@@ -37,21 +38,25 @@ service ConnectionService {
   // The live Identities in the policy namespace that an operator may choose for a Connection.
   rpc ListConnectionIdentities(ListConnectionIdentitiesRequest) returns (ListConnectionIdentitiesResponse) {
     option (google.api.http) = {get: "/v1/operator/connection-identities"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Every external Connection, oldest first, with all its grants.
   rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
     option (google.api.http) = {get: "/v1/operator/connections"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   rpc GetConnection(GetConnectionRequest) returns (GetConnectionResponse) {
     option (google.api.http) = {get: "/v1/operator/connections/{connection_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Renames a Connection. A name is presentation only: it need not be unique and the Connection's `id` does not
   // change. `expected_version` must be the `version` read, else `ABORTED`.
   rpc UpdateConnection(UpdateConnectionRequest) returns (UpdateConnectionResponse) {
     option (google.api.http) = {patch: "/v1/operator/connections/{connection_id}" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Retargets future uses of the Connection's issued tokens to another live Identity. Past grants stay as
@@ -59,6 +64,7 @@ service ConnectionService {
   // caller, else `FAILED_PRECONDITION`, as does an Identity that is missing or has been replaced.
   rpc RebindConnection(RebindConnectionRequest) returns (RebindConnectionResponse) {
     option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/rebind" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Revokes every grant and clears the bound caller, so the Connection's tokens stop resolving at once. Requests the
@@ -66,11 +72,13 @@ service ConnectionService {
   // grant already revoked answers unchanged whatever `expected_version` says.
   rpc UnbindConnection(UnbindConnectionRequest) returns (UnbindConnectionResponse) {
     option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/unbind" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The Connections, then each one again whenever it changes.
   rpc WatchConnections(WatchConnectionsRequest) returns (stream WatchConnectionsResponse) {
     option (google.api.http) = {get: "/v1/operator/connections:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Shows an operator the OAuth authorization they are asked to consent to, and pins the enrollment to them: the
@@ -78,6 +86,7 @@ service ConnectionService {
   // does not exist fails `NOT_FOUND`, an expired one `FAILED_PRECONDITION`.
   rpc PreviewConnectionEnrollment(PreviewConnectionEnrollmentRequest) returns (PreviewConnectionEnrollmentResponse) {
     option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/preview" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Records the operator's consent or refusal, once: any decision after it, even a repeat after a lost answer, fails
@@ -87,6 +96,7 @@ service ConnectionService {
   // grants nothing: the OAuth token exchange that follows does.
   rpc DecideConnectionEnrollment(DecideConnectionEnrollmentRequest) returns (DecideConnectionEnrollmentResponse) {
     option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/decision" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
 
