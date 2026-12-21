@@ -3,11 +3,13 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // HostSessions reads the caller's current Session status from one database snapshot.
@@ -36,6 +38,17 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 	records := make([]record, 0, len(rows))
 	for _, row := range rows {
 		host := &harnesshostpb.CentralSamplerSession{Setup: sessionpb.SetupState(row.SetupState)}
+		if row.ProviderRetryNotBefore.Valid {
+			var failure struct {
+				Reason string `json:"failure_reason"`
+			}
+			if err := json.Unmarshal(row.ProviderRetryResultJson, &failure); err != nil {
+				return nil, err
+			}
+			host.ProviderRetry = &harnesshostpb.ProviderRetry{
+				FailedAttempt: uint32(row.ProviderRetryAttempt), NotBefore: timestamppb.New(row.ProviderRetryNotBefore.Time), Reason: failure.Reason,
+			}
+		}
 		records = append(records, record{
 			session: &harnesshostpb.Session{
 				SessionId: row.ID, ActiveTurnId: row.ActiveTurn.String, PendingCommands: uint32(row.PendingCommands),

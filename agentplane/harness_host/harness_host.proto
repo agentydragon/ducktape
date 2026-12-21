@@ -6,6 +6,7 @@ package agentplane.harness_host;
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
+import "google/protobuf/timestamp.proto";
 
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
@@ -195,6 +196,14 @@ message CentralSamplerSession {
   // Setup on the executor Sandbox; NOT_REQUIRED when there is no executor.
   agentplane.proto.SetupState setup = 1;
   optional Blocked blocked = 2;
+  // Present while the active command awaits the next provider attempt.
+  ProviderRetry provider_retry = 3;
+}
+
+message ProviderRetry {
+  uint32 failed_attempt = 1;
+  google.protobuf.Timestamp not_before = 2;
+  string reason = 3;
 }
 
 message Blocked {

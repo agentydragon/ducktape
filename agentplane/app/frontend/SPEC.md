@@ -166,6 +166,9 @@ status fields for listed Sessions; detailed lists additionally watch last-event 
 Thread alone watches model activity and idle timestamps.
 The sidebar keeps Search threads and its filter menu above the scrolling list.
 The chevron to the right of Search threads expands the Show archived switch inline, above the results.
+While a central sampler is waiting to retry, its activity label includes the failed attempt, earliest
+retry time in UTC, and failure reason. The
+sampler owns scheduling; the browser never starts a retry from this timestamp.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment

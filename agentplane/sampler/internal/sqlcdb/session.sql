@@ -45,9 +45,26 @@ WHERE id = sqlc.arg(session_id)::text;
 
 -- name: HostSessions :many
 SELECT s.id, s.conversation_id, s.active_turn, s.setup_state, s.blocked, s.blocked_reason, c.pending_intent_id, c.pending_intent_kind,
+    COALESCE(retry.attempt_no, 0)::smallint AS provider_retry_attempt,
+    retry.retry_not_before AS provider_retry_not_before,
+    retry.result_json AS provider_retry_result_json,
     (SELECT count(*) FROM sampler_command q
         WHERE q.session_id = s.id AND q.outcome = sqlc.arg(accepted_outcome)::integer AND q.id IS DISTINCT FROM s.active_command)::integer AS pending_commands
 FROM sampler_session s JOIN sampler_conversation c ON c.id = s.conversation_id
+LEFT JOIN LATERAL (
+    SELECT a.attempt_no, a.retry_not_before, i.result_json
+    FROM sampler_model_step step
+    JOIN sampler_provider_attempt a ON a.step_id = step.step_id
+    JOIN sampler_intent i ON i.id = a.intent_id
+    WHERE step.conversation_id = c.id AND step.command_id = s.active_command
+        AND NOT s.blocked AND c.pending_intent_id IS NULL
+        AND a.result_status = 'abandoned' AND a.retry_suppression IS NULL
+        AND COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before IS NOT NULL AND a.attempt_no < step.budget
+        AND NOT EXISTS (SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id = a.intent_id)
+        AND NOT EXISTS (SELECT 1 FROM sampler_interrupt
+            WHERE conversation_id = c.id AND generation = c.generation AND result_json IS NULL)
+    ORDER BY i.id LIMIT 1
+) retry ON TRUE
 WHERE COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text ORDER BY s.id;
 
 -- name: CountSessions :one
