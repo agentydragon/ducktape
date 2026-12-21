@@ -100,7 +100,7 @@ directly into `raw_body`; expiry clears both body columns. Old bodies have alrea
 original formatting, so only their normalized text can be copied. Keep the original digest.
 
 After **all** replicas run this version, use an autocommit session against the observer database
-with permission to update the tables. Run [the backfill](migrations/notifications/00059_copy_documents.sql)
+with permission to update the tables. Run [the backfill](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00059_copy_documents.sql)
 once per database, outside Goose and outside a transaction block:
 
 ```sql
@@ -122,7 +122,7 @@ retry startup. Do not roll back to a version before 59.
 
 Migration 62 builds the replacement expiry and matching indexes concurrently. For large databases
 the three `CREATE INDEX CONCURRENTLY` statements in
-[migration 62](migrations/notifications/00062_document_indexes.sql) can also be run individually
+[migration 62](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00062_document_indexes.sql) can also be run individually
 in autocommit after the copy and before the rollout to keep index builds outside the startup budget.
 
 Verify snapshot reads, redelivery and expiry on the new replicas.
@@ -159,13 +159,12 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Rollback
 
-[Baseline 36](migrations/notifications/00036_baseline.sql) creates a fresh database or adds branch
-observations and checkpoints to staging version 35. Before upgrading version 35 it checks
-the repository and subscription tables and both delivery matching indexes. If that check fails,
-repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
+[Baseline 63](migrations/notifications/00063_baseline.sql) creates a fresh database.
+On older installations, complete the original chain through v63 first.
+Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
-Before deploying [migration 47](migrations/notifications/00047_github_revision_key.sql), confirm all
-replicas run the image with [migration 46](migrations/notifications/00046_github_subject_commits.sql)
+Before deploying [migration 47](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00047_github_revision_key.sql), confirm all
+replicas run the image with [migration 46](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00046_github_subject_commits.sql)
 or newer. Only those workers can read and write revisions using the subject repository alone and consume
 queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
 46 image and keep the schema in place.

@@ -172,7 +172,7 @@ original frames from Sampler before extending the rollout.
 
 ## Reclaim a local prefix
 
-[Migration 0051](../sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
+[Migration 0051](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
 store UUID, verified cursor and reclamation floor. A missing row means the entire journal
 is local. [`protect-journal`](../sampler/README.md#protect-a-journal-prefix-in-history)
 pins one verified page at a time and leaves `reclaimed_through` at zero.

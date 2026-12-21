@@ -230,7 +230,7 @@ Session using E1 for tools does not follow H.
 
 - **Environments owns the reservation.** [Volume allocation](../environments/internal/recordstore/volumes.go)
   reserves H in the Environment creation transaction. Suspension keeps it. The
-  [foreign key](../environments/internal/recordstore/migrations/00011_volumes.sql) clears it when
+  [foreign key](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00011_volumes.sql) clears it when
   teardown removes E1's record. Today that means deleting E1 and creating E2 with H. Moving H
   between two existing Environments would require a new operation.
 - **Dispatcher owns the usable Session route.** A reservation identifies the candidate host.

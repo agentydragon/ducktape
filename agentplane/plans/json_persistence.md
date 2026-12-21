@@ -33,8 +33,8 @@ typed recipe route adds four text columns.
 
 ## GitHub notifications — remaining payload work
 
-Typed commit and PR observations ([migration 41](../github_observer/migrations/notifications/00041_github_commit_observations.sql),
-[migration 42](../github_observer/migrations/notifications/00042_github_pr_observations.sql))
+Typed commit and PR observations ([migration 41](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00041_github_commit_observations.sql),
+[migration 42](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00042_github_pr_observations.sql))
 now carry comparisons and filters; staging has both.
 
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
@@ -48,7 +48,7 @@ now carry comparisons and filters; staging has both.
   Preserve immutable event and subscription-time values. Once predicates use typed columns,
   test plain JSON for externally authored content through every copy.
 
-[Schema](../github_observer/migrations/notifications/00036_baseline.sql) ·
+[Schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql) ·
 [Commit comparison](../github_observer/internal/sources/github/state/commit.go) ·
 [PR comparison](../github_observer/internal/sources/github/state/pr.go) ·
 [Lifecycle reads](../github_observer/internal/sources/github/state/mergeability.go) ·
@@ -76,7 +76,7 @@ The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-c
 tracks plain JSON, bytes and remaining text input risks separately. The task DAG records the
 staging inventory for Policy references and Environment references; those checks do not establish
 that all clients and supported rollback images are direct-only. The
-[Policy trigger](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) still
+[Policy trigger](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) still
 casts a binding to JSONB when an old writer omits `binding_projection_supplied`. Keep that fallback
 until the older writers and rollback images drain; then retire the fallback and verify opaque status
 strings survive expiry updates. Notification publication uses

@@ -7,7 +7,7 @@ The transcript gives each original record a one-based sequence within its conver
 occurrence. The node points to native content or a wrapper carrying its source. Equal
 content can occur repeatedly. Separate conversations can share an entire prefix.
 
-The [0055 migration](../migrations/schema/0055_transcript.sql) indexes existing heads
+The [0055 migration](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0055_transcript.sql) indexes existing heads
 under the conversation table lock. Both binary versions publish new heads with the same
 owner-fenced update. The trigger walks only the appended nodes back to the previous head.
 An inconsistent parent, count or API aborts the transaction. This also covers recovery
@@ -36,7 +36,7 @@ WHERE c.id = $1;
 ```
 
 A legacy checkpoint can establish a settled prefix without proving which attempt produced
-the replacement. Its pointer stays null. From [0063](../migrations/schema/0063_canonical_provider_control.sql),
+the replacement. Its pointer stays null. From [0063](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0063_canonical_provider_control.sql),
 every supported writer records the producing attempt on success, even for identical replacement
 bytes. Previous adoptions remain inspectable by conversation and intent. An empty
 transcript has sequence zero and no head. A later settled write can establish its first
@@ -45,10 +45,10 @@ commits.
 
 ## Tool provenance across versions
 
-[0058](../migrations/schema/0058_canonical_tool_calls.sql) verifies that every archived call
+[0058](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0058_canonical_tool_calls.sql) verifies that every archived call
 has the same encoding and transcript source in `sampler_tool_call`. It replaces the duplicate
 archive table and insert trigger with a writable view for rolling upgrades and rollback.
-[0060](../migrations/schema/0060_provider_request_recipes.sql) removes that view once all
+[0060](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0060_provider_request_recipes.sql) removes that view once all
 supported writers insert directly into `sampler_tool_call` when accepting
 the provider result. Multiple calls can share the same source record. An old writer first
 indexes calls at compaction. When a new owner encounters a pending call accepted by an old

@@ -12,7 +12,7 @@ import (
 func TestFreshSamplerBaseline(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=47 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=71 AND is_applied`); count != 1 {
 		t.Fatal("baseline not recorded")
 	}
 	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_conversation WHERE id=$1 AND api='responses'`, session.ConversationID); count != 1 {
@@ -78,7 +78,7 @@ func TestSamplerBaselineConcurrentFreshCreation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=47 AND is_applied`); count != 1 {
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=71 AND is_applied`); count != 1 {
 		t.Fatal("baseline recorded more than once")
 	}
 }

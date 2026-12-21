@@ -49,7 +49,7 @@ are never shutdown receipts.
 
 **Observation reporting (proposal, not deployed).** If observations must cross the boundary,
 reassess which ones before implementing this. The temporary report table was
-[removed](../environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
+[removed](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
 
 Each reporting stream starts with replica identity, version, sync state and a fresh
 snapshot. Send heartbeats, applied assignment generations, application errors and

@@ -32,7 +32,7 @@ A source appends to the Session's mailbox, then advances its checkpoint in a fen
 
 The service owns a PostgreSQL database and role on the shared cluster. The serving process applies
 Goose migrations before it opens listeners or starts workers. Its migration-only mode uses the same
-binary and migration code. [The baseline](../migrations/notifications/00036_baseline.sql) creates
+binary and migration code. [The baseline](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql) creates
 a fresh schema or adds branch observations to version 35 without copying rows. The upgrade checks
 for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
@@ -91,7 +91,7 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/notifications/00036_baseline.sql).
+[schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql).
 
 ### Mergeability freshness
 
