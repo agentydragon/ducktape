@@ -671,14 +671,6 @@ where
       let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨cut ▸ next swap more⟩
 
-private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
-    (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
-    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
-      Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) (script : List Nat) : Except ExactProjectedSwap.ExchangeRefusal (PLift (observe us = observe vs)) :=
-  foldScript (R := fun a b => observe a = observe b) (S := fun a b => observe a = observe b)
-    (fun h => project h.runs) Eq.trans step us vs script
-
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/
 def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries)
@@ -686,14 +678,13 @@ def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option Uni
     (reached : State w) (ran : Machine.runUnits (n+8) pre initial = .ok () reached) :
     Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
       Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
+  let eitherOrder (check : ∀ x y : LinkedUnit, Option (PLift (
+      Machine.runUnits (n+8) [x, y] reached = Machine.runUnits (n+8) [y, x] reached))) :=
+    check a b <|> (check b a).map fun ⟨same⟩ => ⟨same.symm⟩
   let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
     guard rows.isNone
-    regions? contract n reached a b <|> bindingPair? n reached a b <|>
-      ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-    writerPair? n reached a b <|>
-      ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-      checkResetCall? (n+8) reached a b <|>
-      (checkResetCall? (n+8) reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
+    regions? contract n reached a b <|> eitherOrder (bindingPair? n reached) <|>
+      eitherOrder (writerPair? n reached) <|> eitherOrder (checkResetCall? (n+8) reached))
   return ⟨by
     change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
       Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
@@ -720,8 +711,9 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (Machine.runUnits (n+8) us initial =
       Machine.runUnits (n+8) vs initial)) := do
-  (replay (fun units => Machine.runUnits (n+8) units initial)
-    (fun same => congrFun (same w (n+6)) initial) (reachedStep? contract rows n initial) us vs (← plan)).toOption
+  let runs := fun left right => Machine.runUnits (n+8) left initial = Machine.runUnits (n+8) right initial
+  (foldScript (R := runs) (S := runs) (fun h => congrFun (h.runs w (n+6)) initial)
+    Eq.trans (reachedStep? contract rows n initial) us vs (← plan)).toOption
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -744,6 +736,16 @@ def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
   | u :: us, v :: vs => if u.id == v.id then 1 + commonPrefixLength us vs else 0
   | _, _ => 0
 
+/-- Only a normal prefix result creates an obligation to check the suffix. -/
+private def checkSuffix? (contract : MachineProjection.Contract w) (n : Nat)
+    (left right : List LinkedUnit) : (result : Res w Unit) →
+    Option (PLift (∀ mid, result = .ok () mid →
+      Machine.runUnits (n+8) left mid = Machine.runUnits (n+8) right mid))
+  | .ok () mid => do
+    let ⟨same⟩ ← checkSchedule? left right n mid (contract := contract)
+    return ⟨by intro state hit; cases hit; exact same⟩
+  | .throw .. | .unknown .. | .fuel | .violated .. => some ⟨by intro _ hit; cases hit⟩
+
 /-- Compare an exactly shared linked prefix first, then check the remaining
 exchange at the state that prefix actually reaches. Full scope agreement is
 required at the split; a failed comparison cannot be repaired by unit IDs. -/
@@ -756,57 +758,12 @@ def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State
   let left := us.drop count
   let right := vs.drop count
   let some ⟨orderedPrefix⟩ := (checkOrdered before candidateBefore).toOption | none
-  let fuel := n + 8
-  let prefixSame : Machine.runUnits fuel before initial = Machine.runUnits fuel candidateBefore initial :=
-    congrFun (orderedPrefix.runs w (n+6)) initial
-  let leftShape : before ++ left = us := List.take_append_drop count us
-  let rightShape : candidateBefore ++ right = vs := List.take_append_drop count vs
-  let appendSame (suffix : List LinkedUnit) :
-      Machine.runUnits fuel (before ++ suffix) initial =
-        Machine.runUnits fuel (candidateBefore ++ suffix) initial := by
-    rw [append, append, M.bind_apply, M.bind_apply, prefixSame]
-  let prefixRun := Machine.runUnits fuel before initial
-  let afterFailure (notReached : ∀ state, prefixRun ≠ Res.ok () state) :
-      PLift (Machine.runUnits fuel us initial = Machine.runUnits fuel vs initial) := by
-    let combined := afterPrefix fuel initial before left right (by
-      intro state hit
-      exact False.elim (notReached state hit))
-    exact ⟨by
-      rw [← leftShape, ← rightShape]
-      exact combined.trans (appendSame right)⟩
-  match reached : prefixRun with
-  | .ok () mid => do
-    let ⟨tailSame⟩ ← checkSchedule? left right n mid (contract := contract)
-    let suffixSame : ∀ state, Machine.runUnits fuel before initial = .ok () state →
-        Machine.runUnits fuel left state = Machine.runUnits fuel right state := by
-      intro state hit
-      have equal : state = mid := (Res.ok.inj (hit.symm.trans reached)).2
-      subst state
-      exact tailSame
-    let combined := afterPrefix fuel initial before left right suffixSame
-    return ⟨by
-      rw [← leftShape, ← rightShape]
-      exact combined.trans (appendSame right)⟩
-  | Res.throw value state =>
-    return afterFailure (by
-      intro mid hit
-      have impossible : Res.throw value state = Res.ok () mid := reached.symm.trans hit
-      cases impossible)
-  | Res.unknown why state =>
-    return afterFailure (by
-      intro mid hit
-      have impossible : Res.unknown why state = Res.ok () mid := reached.symm.trans hit
-      cases impossible)
-  | Res.fuel =>
-    return afterFailure (by
-      intro mid hit
-      have impossible : Res.fuel = Res.ok () mid := reached.symm.trans hit
-      cases impossible)
-  | Res.violated promise =>
-    return afterFailure (by
-      intro mid hit
-      have impossible : Res.violated promise = Res.ok () mid := reached.symm.trans hit
-      cases impossible)
+  let ⟨same⟩ ← checkSuffix? contract n left right (Machine.runUnits (n+8) before initial)
+  return ⟨by
+    have leftShape : before ++ left = us := List.take_append_drop count us
+    have rightShape : candidateBefore ++ right = vs := List.take_append_drop count vs
+    rw [← leftShape, ← rightShape, afterPrefix (n+8) initial before left right same,
+      append, append, orderedPrefix.runs w (n+6)]⟩
 
 /-- Compare the pair at every state reached by this intermediate prefix, at
 the original fuel. The caller can restrict initial states to checked links. -/
@@ -823,21 +780,20 @@ def checkStepsFor {starts : (w : World) → State w → Prop}
     Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w n (s : State w), starts w s →
       Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
   let some positions := plan | throw ("missing exchange plan" : ExactProjectedSwap.ExchangeRefusal)
-  let observe := fun (units : List LinkedUnit) (w : World) (n : Nat) (s : {s // starts w s}) =>
-    Machine.runUnits (n+2) units s.val
-  let ⟨same⟩ ← replay observe (fun h => by
-      funext w n s
-      exact congrFun (h w n) s.val)
+  let runs := fun left right => ∀ w n (s : State w), starts w s →
+    Machine.runUnits (n+2) left s = Machine.runUnits (n+2) right s
+  foldScript (R := runs) (S := runs)
+    (fun h w n s _ => congrFun (h.runs w n) s)
+    (fun first rest w n s start => (first w n s start).trans (rest w n s start))
     (fun pre a b tail => do
       let ⟨pair⟩ ← step pre a b
       return ⟨by
-        funext w n s
+        intro w n s start
         apply afterPrefix
         intro mid ran
         change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
-        rw [append, append, M.bind_apply, M.bind_apply, pair w n s.val s.property mid ran]⟩)
+        rw [append, append, M.bind_apply, M.bind_apply, pair w n s start mid ran]⟩)
     us vs positions
-  return ⟨fun w n s hs => congrFun (congrFun (congrFun same w) n) ⟨s,hs⟩⟩
 
 def checkStepsFor? {starts : (w : World) → State w → Prop}
     (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
@@ -849,9 +805,7 @@ def checkStepsFor? {starts : (w : World) → State w → Prop}
 /-- The standalone static checker needs no facts about the prefix. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
-  let ⟨same⟩ ← checkStepsFor? (starts := fun _ _ => True) (fun _ a b => do
-    let ⟨swap⟩ ← literalStep? [] a b []
-    return ⟨fun w n _ _ mid _ => congrFun (swap w n) mid⟩) us vs plan
-  return ⟨fun w n => funext fun s => same w n s trivial⟩
+  (foldScript (R := EqualRuns) (S := EqualRuns) Ordered.runs
+    (fun first rest w n => (first w n).trans (rest w n)) literalStep? us vs (← plan)).toOption
 
 end EsmSplit.Approaches.Operations.MachineExchange

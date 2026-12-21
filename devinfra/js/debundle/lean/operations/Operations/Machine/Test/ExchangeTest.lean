@@ -473,6 +473,12 @@ public def main (args : List String) : IO Unit := do
     let wrongMoved := [start, seed, wrongAlias, spare]
     if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
       throw (IO.userError "reached-state proof accepted a changed source capture")
+    let .fuel := Machine.runUnits 8 [start, seed] left.ready
+      | throw (IO.userError "expected exhaustion before the alias exchange")
+    let some _ := MachineExchange.checkAfterCommonPrefix? us wrongMoved 0 left.ready
+      | throw (IO.userError "checked an unreachable alias after the shared prefix exhausted fuel")
+    if (MachineExchange.checkAfterCommonPrefix? us wrongMoved 248 left.ready).isSome then
+      throw (IO.userError "ignored the changed alias once the shared prefix completed")
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
