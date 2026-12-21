@@ -235,6 +235,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -373,11 +374,10 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:live",
-        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
-        "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/app/frontend/transport:watch_value",
         "//agentplane/environments/v1:environment_service_pb",
     ],
@@ -389,8 +389,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/identities:client",
-        "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/proto:identity_pb",
@@ -405,6 +405,7 @@ agentplane_vitest_test(
     deps = [
         ":client",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_proto",
         "//agentplane/environments/v1:environment_service_pb",

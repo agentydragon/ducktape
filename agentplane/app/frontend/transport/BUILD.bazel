@@ -39,7 +39,11 @@ ts_library(
     name = "app_service_client",
     srcs = ["app_service_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [":client"],
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app:app_service_pb",
+    ],
 )
 
 agentplane_vitest_test(

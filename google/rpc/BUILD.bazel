@@ -1,0 +1,32 @@
+load("@aspect_bazel_lib//lib:copy_file.bzl", "copy_file")
+load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+# Keep Google's standard status details at their canonical import path for browser error decoding.
+# Sources come from the pinned googleapis module, matching google/api.
+# gazelle:proto disable
+
+package(default_visibility = ["//visibility:public"])
+
+copy_file(
+    name = "error_details_source",
+    src = "@googleapis//google/rpc:error_details.proto",
+    out = "error_details.proto",
+)
+
+proto_library(
+    name = "error_details_proto",
+    srcs = [":error_details_source"],
+    deps = [
+        "@protobuf//:any_proto",
+        "@protobuf//:duration_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+ts_proto_library(
+    name = "error_details_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":error_details_proto",
+)

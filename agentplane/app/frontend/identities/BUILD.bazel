@@ -86,8 +86,11 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/policy/v1:policy_service_pb",
+        "//google/rpc:error_details_pb",
     ],
 )
 
@@ -97,6 +100,7 @@ agentplane_vitest_test(
     deps = [
         ":client",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/policy/v1:policy_service_pb",
     ],

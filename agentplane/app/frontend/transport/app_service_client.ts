@@ -1,9 +1,5 @@
-import { fetchText } from "./client";
+import type { Client } from "@connectrpc/connect";
+import { AppService } from "../../app_service_pb";
+import { binaryClient } from "./connect";
 
-export function createAppServiceClient(basePath: string) {
-  return {
-    getText(path: string): Promise<string> {
-      return fetchText(`${basePath}${path}`, { headers: { Accept: "application/json" } });
-    },
-  };
-}
+export const appServiceClient: Client<typeof AppService> = binaryClient(AppService, "/upstream/app");

@@ -1,7 +1,6 @@
-import { fromJson } from "@bufbuild/protobuf";
 import { useMemo } from "react";
 
-import { WatchCredentialsResponseSchema, type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
+import { EgressAdmin, type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
 import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import {
   useWatchCollection,
@@ -9,7 +8,9 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
-import { followWatch } from "../transport/watch_stream";
+import { binaryClient, followConnect } from "../transport/connect";
+
+const egress = binaryClient(EgressAdmin, "/upstream/egress");
 
 type CredentialIdentity = Pick<Credential, "name" | "uid">;
 type CredentialFrame = CollectionFrame<Credential, CredentialSnapshot, CredentialIdentity>;
@@ -24,12 +25,9 @@ const CREDENTIALS: CollectionConfig<Credential, CredentialIdentity> = {
 };
 
 function followCredentials(handlers: CollectionWatchHandlers<CredentialFrame>): () => void {
-  return followWatch("/upstream/egress/v1/credentials:watch", {
+  return followConnect((options) => egress.watchCredentials({}, options), {
     ...handlers,
-    onFrame: (json) => {
-      const { frame } = fromJson(WatchCredentialsResponseSchema, json);
-      handlers.onFrame(frame);
-    },
+    onFrame: ({ frame }) => handlers.onFrame(frame),
   });
 }
 
