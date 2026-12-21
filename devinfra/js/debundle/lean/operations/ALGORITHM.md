@@ -2112,8 +2112,14 @@ The [seed and read exchange](Operations/SeedReadPivot.lean) still reports
 machine proof covers all budgets, including zero and one on the full
 linked rows. Reuse that proof before and after draining jobs.
 
-For a [literal insertion](Operations/Machine/LiteralScript.lean), check
-the script and both linked prefixes before trying a batch of insertions.
+For [discarded literals](Operations/Machine/LiteralScript.lean) and
+[linked reads](Operations/LinkedPivotPlacement.lean), the same
+[script check](Operations/Machine/Schedule.lean) follows each supplied
+index one position left, then checks the reconstructed target including
+captures. The two proofs use this cut to check the crossed block and
+pivot. The [read fixture](Operations/Test/LinkedPivotPlacementTest.lean)
+rejects a stale position or target, and the literal fixture rejects gaps
+and repeated positions. Check a single insertion before trying a batch.
 Lift the comparison across the common suffix and check the initial machine
 transition on the full schedules. Store this family alongside the script
 in either direction. The verdict still gives `upToStop` and the diagnostic

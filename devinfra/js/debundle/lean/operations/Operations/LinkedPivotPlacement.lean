@@ -4,7 +4,6 @@ public import Operations.Machine.MixedReads
 public import Operations.Machine.BaseClass
 public import Operations.Machine.Object
 public import Operations.Machine.Schedule
-public import EsmSplit.CoreJS.ExchangeScript
 
 public section
 
@@ -50,10 +49,10 @@ def readers? (c : Addr) : (rs : List LinkedUnit) →
     else none
 
 private def step? (ready : State World.probe) (pre : List LinkedUnit) :
-    (head : LinkedUnit) → (rest : List LinkedUnit) → (pivot : LinkedUnit) → (tail : List LinkedUnit) →
+    (rows : List LinkedUnit) → (pivot : LinkedUnit) → (tail : List LinkedUnit) →
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready
-      (pre ++ (head :: rest) ++ pivot :: tail) (pre ++ pivot :: ((head :: rest) ++ tail))))
-  | first, rest, (id, .decl kind name e, env), tail => do
+      (pre ++ (rows ++ pivot :: tail)) (pre ++ pivot :: (rows ++ tail))))
+  | first :: rest, (id, .decl kind name e, env), tail => do
     let pivot : LinkedUnit := (id, .decl kind name e, env)
     if owned : localPivotOk pivot then
       let ⟨c, row⟩ ← reader? first
@@ -64,6 +63,7 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
         | some ⟨some _, _⟩ =>
           let ⟨budget, operand⟩ ← allocation? prefixBudget.next id env name kind e
           return ⟨fun w _ d n => by
+            rw [← List.append_assoc]
             apply MachineMixedReads.crossLocal (n+2) pre tail row peers
               (reached := linkState w d prefixBudget.next)
             · intro mid run
@@ -81,32 +81,17 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
         | _ => none
       else none
     else none
-  | _, _, _, _ => none
+  | _, _, _ => none
 
 /-- Replay one contiguous leftward insertion from the saved script. The result concerns the actual
 target only after checking its order, statements and lexical captures. -/
 def compare? (ready : State World.probe) (us vs : List LinkedUnit) (script : Option (List Nat)) :
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready us vs)) := do
-  let some (i :: steps) := script | none
-  let start := i - steps.length
-  guard ((List.range (steps.length+1)).reverse.map (start+·) == i :: steps)
-  let ⟨before, lastRead, pivot, tail, cut⟩ ← ExchangeScript.position? us i
-  let pre := before.take start
-  let crossed := before.drop start ++ [lastRead]
-  match found : crossed with
-  | [] => none
-  | head :: rs => do
-    let ⟨swap⟩ ← step? ready pre head rs pivot tail
-    let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: ((head :: rs) ++ tail)) vs).toOption
-    have source : us = pre ++ (head :: rs) ++ pivot :: tail := by
-      rw [← found, cut]
-      change before ++ lastRead :: pivot :: tail =
-        (before.take start ++ (before.drop start ++ [lastRead])) ++ pivot :: tail
-      rw [← List.append_assoc, List.take_append_drop, List.append_assoc]
-      simp only [List.cons_append, List.nil_append]
-    return ⟨fun w hw d n => by
-      rw [source]
-      exact (swap w hw d n).trans (congrFun (ordered.runs w n) _)⟩
+  let cut ← MachineFamily.insertion? us vs script
+  let ⟨swap⟩ ← step? ready cut.pre cut.rows cut.pivot cut.tail
+  return ⟨fun w hw d n => by
+    rw [cut.split]
+    exact (swap w hw d n).trans (congrFun (cut.ordered.runs w n) _)⟩
 
 end EsmSplit.Approaches.Operations.LinkedPivotPlacement
 

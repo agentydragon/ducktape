@@ -3,7 +3,6 @@ module
 public import Operations.Machine.LiteralPeer
 public import Operations.Machine.Schedule
 public import Operations.Machine.Prefix
-public import EsmSplit.CoreJS.ExchangeScript
 
 public section
 
@@ -84,34 +83,17 @@ private def low? (pre : List LinkedUnit) (pivot : LinkedUnit) (n k : Nat) (initi
     | _ => none
   | _ => none
 
-private structure Insertion (us vs : List LinkedUnit) where
-  pre : List LinkedUnit
-  rows : List LinkedUnit
-  pivot : LinkedUnit
-  tail : List LinkedUnit
+private structure Insertion (us vs : List LinkedUnit) extends MachineFamily.Insertion us vs where
   cost : Nat
   block : Block rows cost
-  split : us = pre ++ (rows ++ pivot :: tail)
-  ordered : MachineExchange.Ordered (pre ++ pivot :: (rows ++ tail)) vs
 
 private def insertion? (us vs : List LinkedUnit) (script : Option (List Nat)) :
     Option (Insertion us vs) := do
-  let some (i :: steps) := script | none
-  let start := i - steps.length
-  guard ((List.range (steps.length+1)).reverse.map (start+·) == i :: steps)
-  let ⟨before, last, pivot, tail, cut⟩ ← ExchangeScript.position? us i
-  let .decl .const _ e := pivot.stmt | none
+  let cut ← MachineFamily.insertion? us vs script
+  let .decl .const _ e := cut.pivot.stmt | none
   guard ((e matches .var _) || e.literalValue?.isSome)
-  let pre := before.take start
-  let rows := before.drop start ++ [last]
-  let ⟨k, block⟩ ← block? rows
-  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: (rows ++ tail)) vs).toOption
-  have split : us = pre ++ (rows ++ pivot :: tail) := by
-    rw [cut]
-    change before ++ last :: pivot :: tail = before.take start ++ ((before.drop start ++ [last]) ++ pivot :: tail)
-    rw [List.append_assoc, ← List.append_assoc, List.take_append_drop]
-    rfl
-  return ⟨pre, rows, pivot, tail, k, block, split, ordered⟩
+  let ⟨k, block⟩ ← block? cut.rows
+  return ⟨cut, k, block⟩
 
 private theorem Insertion.runs (m : Insertion us vs) (n : Nat) (s : State w)
     (low : ∀ t, Machine.runUnits (n+2) m.pre s = .ok () t → n+2 < m.cost →
