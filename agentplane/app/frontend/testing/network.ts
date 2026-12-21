@@ -91,7 +91,7 @@ export function publishStreams(pathSuffix: string): void {
   for (const stream of publishedStreams) if (stream.path.endsWith(pathSuffix)) stream.publish();
 }
 
-/** A live facade watch: snapshot frames first, then delta frames when a fixture publishes. */
+/** A live Connect watch: snapshot frames first, then delta frames when a fixture publishes. */
 export function liveRpcWatch(
   path: string,
   initial: readonly unknown[],

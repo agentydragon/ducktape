@@ -706,7 +706,7 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
 });
 
 it.each(["close", "reopen"] as const)(
-  "posts a Session %s to the Dispatcher facade and refuses a rejected one",
+  "sends a Session %s to the Dispatcher over Connect and refuses a rejected one",
   async (action) => {
     const requests: Request[] = [];
     let status = 200;

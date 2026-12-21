@@ -1,5 +1,5 @@
 // Package threads serves App-owned titles. Browsers join Session inventory
-// and History summaries through the owning services' HTTP facades.
+// and History summaries over Connect through the app.
 package threads
 
 import (

@@ -67,7 +67,7 @@ const ThreadListingContext = createContext<ThreadListingState | null>(null);
 const DetailedThreadListingContext = createContext<((detailed: boolean) => void) | null>(null);
 
 /** The Threads stream as one connection over its four watches. A failure that drops several (a network
- * change, a gateway roll) reaches each with the same reason, which the result names once. */
+ * change, an app rollout) reaches each with the same reason, which the result names once. */
 export function combinedConnection(
   history: StreamConnection,
   metadata: StreamConnection,

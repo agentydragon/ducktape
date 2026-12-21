@@ -22,8 +22,8 @@ export async function mountConnectionService(node: ReactNode): Promise<HTMLDivEl
   return container;
 }
 
-/** Answers ConnectionService facade requests in place of the browser network. */
-export function answerConnectionFacade(answer: (sent: Sent, request: Request) => unknown): Sent[] {
+/** Answers ConnectionService RPCs in place of the browser network. */
+export function answerConnectionRPCs(answer: (sent: Sent, request: Request) => unknown): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
     "fetch",

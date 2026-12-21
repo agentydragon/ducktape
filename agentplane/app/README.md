@@ -771,10 +771,10 @@ access through its valid sets; verify actual access through the proxy in use.
 - **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and
-  then delete. A running sandbox answers `DELETE` with 409 and a message saying to suspend it.
-- **Resume is owned by EnvironmentService:** the browser calls the generated
-  `EnvironmentService.ResumeEnvironment` HTTP facade with the current Sandbox UID; the app
-  forwards it to the Sandbox Controller with its App service SVID. The
+  then delete. `DeleteEnvironment` refuses a running Sandbox and asks the operator to suspend it.
+- **Resume is owned by EnvironmentService:** the browser calls
+  `EnvironmentService.ResumeEnvironment` over Connect with the current Sandbox UID. The app
+  forwards the RPC with its App service SVID. The
   service rechecks target state and operator authority before changing desired state; the app does
   not patch `running` or `wakeGeneration`. A response confirms acceptance only, not readiness.
   `wake_on_send` remains a separate setting for automatic wake caused by queued work.

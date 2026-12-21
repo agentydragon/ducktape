@@ -51,7 +51,7 @@ function stateOf(store: LocalCommands, commandId: string): Dispatch["state"] | u
   return store.getSnapshot().commands.find((value) => value.command.commandId === commandId)?.dispatch?.state;
 }
 
-// Dispatch frames are ProtoJSON as emitted by the gRPC-Gateway, with an opaque per-frame cursor.
+// The fixture uses ProtoJSON for dispatch frames with an opaque per-frame cursor.
 function dispatchFrame(commandId: string, state: string, resumeToken: string, updatedAt = "2026-10-19T12:00:00Z") {
   return {
     dispatch: { commandId, sessionId: SESSION, ...COMMAND_TARGET, state, updatedAt },
