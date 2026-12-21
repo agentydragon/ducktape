@@ -89,7 +89,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
   per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices; its
-  Lease permission covers leader election and the writer protocol stamp.
+  Lease permission covers leader election.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -209,8 +209,7 @@ for blocked creates and mixed-version rollback.
 The leader repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
 UID-labelled children without parents, without deleting them. Monitor the leader's
-`agentplane_sandbox_last_success_timestamp_seconds` against pending work,
-`agentplane_sandbox_legacy_writer_blocked` and `agentplane_sandbox_orphan_children`
+`agentplane_sandbox_last_success_timestamp_seconds` against pending work and `agentplane_sandbox_orphan_children`
 on the controller metrics listener, separately from serving readiness.
 
 ## Design notes
