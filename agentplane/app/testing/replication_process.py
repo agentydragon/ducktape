@@ -535,8 +535,8 @@ class BrowserProxy:
                 if key.lower() not in (b"transfer-encoding", b"connection")
             ]
             streaming = response.headers.get("content-type", "").startswith(
-                ("text/event-stream", "application/x-ndjson", "application/connect+proto")
-            ) or (path.endswith(":watch") and response.is_success)
+                ("text/event-stream", "application/connect+json", "application/connect+proto")
+            )
             selected = self.gate is not None and path.endswith("/sync/entities")
             started = False
             if streaming and not selected:
