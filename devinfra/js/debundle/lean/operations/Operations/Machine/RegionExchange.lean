@@ -202,9 +202,12 @@ private theorem oneField {env : Env} {x : Name} {rhs : Expr} {v : Val} {key : St
   obtain ⟨u, ok⟩ := run
   exact ⟨_, _, _, by omega, inRegion_of ok⟩
 
+abbrev Isolated (u : LinkedUnit) (src : Option Addr) :=
+  ∀ w peer, (∀ c, src = some c → c.region ≠ peer+1) → Row w u peer src
+
 /-- Classify a linked declaration once. A closed row has no source premise;
 a variable element names exactly the cell required by the same pair proof. -/
-def row? (peer : Nat) : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (∀ w, Row w u peer src))
+def classify? : (u : LinkedUnit) → Option ((src : Option Addr) × PLift (Isolated u src))
   | (id,.decl .const x e,env) => do
     let ⟨dst,bound⟩ ← (env.vars.lookup x).attach
     if own : dst.region = id+1 then
@@ -212,16 +215,15 @@ def row? (peer : Nat) : (u : LinkedUnit) → Option ((src : Option Addr) × PLif
       | .obj [.init (.str text) rhs] =>
         let ⟨key, decoded⟩ ← text.toString?.attach
         let ⟨_, value⟩ ← rhs.literalValue?.attach
-        return ⟨none, ⟨fun _ => shape ▸ oneField decoded value bound own⟩⟩
+        return ⟨none, ⟨fun _ _ _ => shape ▸ oneField decoded value bound own⟩⟩
       | .arr [.var y] =>
         let ⟨src,found⟩ ← (env.vars.lookup y).attach
-        if away : src.region ≠ peer+1 then return ⟨some src, ⟨fun _ => shape ▸ readArray bound own found away⟩⟩
-        else none
+        return ⟨some src, ⟨fun _ _ away => shape ▸ readArray bound own found (away src rfl)⟩⟩
       | e =>
         if let some ⟨_,lit⟩ := e.literalValue?.attach then
-          return ⟨none, ⟨fun _ => shape ▸ primitive lit bound own⟩⟩
+          return ⟨none, ⟨fun _ _ _ => shape ▸ primitive lit bound own⟩⟩
         let ⟨(_,_),array⟩ ← (OrderedMachine.array? e).attach
-        return ⟨none, ⟨fun _ => shape ▸ literalArray array bound own (arrayOperand array)⟩⟩
+        return ⟨none, ⟨fun _ _ _ => shape ▸ literalArray array bound own (arrayOperand array)⟩⟩
     else none
   | _ => none
 

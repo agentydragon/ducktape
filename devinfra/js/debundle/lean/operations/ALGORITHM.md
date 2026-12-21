@@ -2633,6 +2633,15 @@ derivation first. Only a proof that used host assumptions restricts the
 domain. The observation and exact folds consume this same step. Local
 suppliers also require a proof of isolation; the budget cannot prove it.
 
+The [region proof](Operations/Machine/RegionFrontier.lean) instantiates
+the same dependency scan as binding writes. Summarize each isolated
+allocation by its own region and the region of any required source cell.
+Disjoint writes preserve both the region table size and the other row's
+source initialization. Successful steps at different budgets also succeed
+at their maximum, so the swapped pair reaches the same state for its tail.
+A read from an already written region needs more precise evidence and
+leaves this scan.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.

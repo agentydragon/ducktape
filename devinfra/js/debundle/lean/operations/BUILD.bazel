@@ -6383,12 +6383,23 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_region_frontier",
+    testonly = False,
+    srcs = ["Operations/Machine/RegionFrontier.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_frontier",
+        ":operations_machine_live_bindings",
+    ],
+)
+
+lean_library(
     name = "operations_static_segment",
     testonly = False,
     srcs = ["Operations/StaticSegment.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_live_bindings",
+        ":operations_machine_region_frontier",
         ":operations_schedule_prepare",
     ],
 )
@@ -6399,6 +6410,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.checkSegments?",
         "EsmSplit.Approaches.Operations.MachineExchange.transfer",
+        "EsmSplit.Approaches.Operations.MachineExchange.regionSegment?",
+        "EsmSplit.Approaches.Operations.MachineRegionExchange.exchange",
         "EsmSplit.Approaches.Operations.MachineLiveBindings.analyze",
     ],
     deps = [":operations_static_segment"],
