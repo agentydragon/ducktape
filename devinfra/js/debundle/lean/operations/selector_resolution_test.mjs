@@ -580,6 +580,15 @@ test("two owners cannot claim the same declaration under different aliases", asy
     result,
     /duplicate_claim: binding "a".*already claimed by left as .first.; duplicate owner right as .second./
   );
+  const { counts, outcomes } = result.verdict.selectorFailure;
+  assert.deepEqual(counts, { duplicate_claim: 1 });
+  assert.equal(outcomes[0].placement.logical_module, "right");
+  assert.deepEqual(outcomes[0].outcome, {
+    kind: "duplicate_claim",
+    binding: "a",
+    declaration: { body_index: 0, kind: "const" },
+    claimed_by: { logical_module: "left", entity: { export: "first" } },
+  });
   assert.equal(result.verdict.moves, undefined);
 });
 
