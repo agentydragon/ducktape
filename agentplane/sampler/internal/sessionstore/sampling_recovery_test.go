@@ -265,3 +265,31 @@ func readSamplingReconciliation(t *testing.T, store *Store, sessionID, intentID 
 	}
 	return report
 }
+
+func TestRecoveryRequiresExplicitEvidenceForUndispatchedCell(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind IntentKind
+		wire string
+		want recoveryDecision
+	}{
+		{"lost reply", IntentCell, "", recoveryDecision{eligible: true}},
+		{"partial reply", IntentCell, `{"status":`, recoveryDecision{}},
+		{"unknown dispatch", IntentCell, `{"status":"rejected"}`, recoveryDecision{}},
+		{"already dispatched", IntentCell, `{"status":"rejected","dispatched":true}`, recoveryDecision{}},
+		{
+			"rejected locally", IntentCell, `{"status":"rejected","dispatched":false,"reason":"invalid"}`,
+			recoveryDecision{eligible: true, rejectedCall: "cell", rejectionReason: "invalid"},
+		},
+		{"provider rejection", IntentSampling, `{"status":"rejected"}`, recoveryDecision{eligible: true}},
+		{"interrupt pending", IntentInterrupt, `{"cleanup_complete":false}`, recoveryDecision{eligible: true, interrupted: true}},
+		{"interrupt finished", IntentInterrupt, `{"cleanup_complete":true}`, recoveryDecision{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyPendingResult(&Intent{Kind: tc.kind, ResultWire: []byte(tc.wire), CallID: "cell"})
+			if got != tc.want {
+				t.Fatalf("decision = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
