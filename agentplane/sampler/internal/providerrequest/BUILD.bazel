@@ -29,6 +29,7 @@ go_test(
     srcs = [
         "compatible_test.go",
         "content_test.go",
+        "context_contract_test.go",
         "preparation_test.go",
     ],
     embed = [":providerrequest"],
