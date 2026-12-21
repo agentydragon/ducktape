@@ -116,7 +116,10 @@ capture changes with a native iteration premise. Audit `joint_decision_axioms_te
 an alias exchange after a conditional, with and without an unrelated
 declaration between writer and reader. Require the unconditional machine
 family, then move the read ahead of its supplier and check refusal and
-the actual ReferenceError. `operations_static_segment_test` checks 256
+the actual ReferenceError. Repeat with two arrays reading that cell and
+with an array and a literal. `machine_region_exchange_axioms_test` checks
+both the region law and its application to the shared facts.
+`operations_static_segment_test` checks 256
 shared reads in reverse directly through the scan and refuses a reversed
 read/write dependency. Audit `operations_static_segment_axioms_test`,
 `operations_schedule_index_axioms_test`, `operations_schedule_frontier_axioms_test`

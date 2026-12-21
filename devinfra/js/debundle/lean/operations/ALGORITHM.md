@@ -1693,8 +1693,10 @@ Three cases use the same traversal after a possibly suspending call:
 - [Literal allocation](Operations/Machine/RegionExchange.lean). A successful
   prefix preserves the number of heap regions and the presence of linked
   cells. Check distinct, allocated regions for both declarations. For
-  `const b = [seed]` require the last prefix write to initialize the
-  resolved `seed` cell. The other declaration may allocate `a = [1]`,
+  `const b = [seed]` use the same [initialized cells](Operations/Machine/LiveBindings.lean)
+  as for a scalar read. A declaration between the writer and the read can
+  establish an unrelated cell without losing the first fact. Both arrays
+  can read the same earlier cell. The peer may allocate `a = [1]`,
   but `b = [a]` cannot move ahead of that initialization.
   A single literal data property on a fresh record always completes
   with enough ticks. After two unknown constructor calls, this lets the

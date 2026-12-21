@@ -5,7 +5,6 @@ public import Operations.KeptCrossing
 public import Operations.Machine.Prefix
 public import Operations.Machine.LiveBindings
 public import Operations.Machine.PrivateReset
-public import Operations.Machine.RegionExchange
 
 public section
 
@@ -75,7 +74,6 @@ def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit)
   | .expr (.var _), _ | _, .expr (.var _) => none
   | _, _ =>
     MachineLiveBindings.linkedStep? ready pre a b <|>
-    MachineRegionExchange.step? ready pre a b <|>
     lexical? ready pre a b <|>
     prefixPair? ready pre a b
 
