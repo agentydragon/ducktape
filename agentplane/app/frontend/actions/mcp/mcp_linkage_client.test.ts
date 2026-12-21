@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { StreamConnection } from "../../transport/stream_reader";
 import { disconnectMcpLinkage, followMcpLinkages, startMcpLinkage } from "./mcp_linkage_client";
-import { type ServedWatch, stubWatchFetch } from "../../testing/watch";
+import { type ServedRpcWatch, stubRpcWatchFetch } from "../../testing/rpc_watch";
 import { rpcFetch, rpcRoute } from "../../testing/connect_fetch";
 import {
   OperatorActionService,
@@ -15,15 +15,14 @@ import {
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { create, toJson } from "@bufbuild/protobuf";
 
-let fetchMock: ReturnType<typeof stubWatchFetch>;
+let fetchMock: { served: ServedRpcWatch<typeof OperatorActionService.method.watchMcpServers>[] };
 let frames: WatchMcpServersResponse["frame"][];
 let connections: StreamConnection[];
 let stop: () => void = () => undefined;
-const MCP_LINKAGE_WATCH = "/upstream/actions/agentplane.action_service.OperatorActionService/WatchMcpServers";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  fetchMock = stubWatchFetch();
+  fetchMock = stubRpcWatchFetch("actions", OperatorActionService.method.watchMcpServers);
   frames = [];
   connections = [];
 });
@@ -36,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function watch(index = 0): ServedWatch {
+function watch(index = 0): ServedRpcWatch<typeof OperatorActionService.method.watchMcpServers> {
   const served = fetchMock.served[index];
   if (served === undefined) throw new Error(`watch ${index} was not opened`);
   return served;
@@ -81,34 +80,40 @@ it("replays generated linkage snapshots and upserts", async () => {
     onConnection: (connection) => connections.push(connection),
   });
   await settle();
-  expect(watch().url.pathname).toBe(MCP_LINKAGE_WATCH);
 
   watch().send({
-    snapshot: {
-      linkages: [
-        {
-          serverId: "example",
-          serverUrl: "https://mcp.example.test",
-          status: "MCP_LINKAGE_STATUS_LINKED",
-          scopes: ["openid"],
-        },
-      ],
+    frame: {
+      case: "snapshot",
+      value: {
+        linkages: [
+          {
+            serverId: "example",
+            serverUrl: "https://mcp.example.test",
+            status: McpLinkageStatus.LINKED,
+            scopes: ["openid"],
+          },
+        ],
+      },
     },
   });
   watch().send({
-    snapshot: {
-      linkages: [
-        { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
-      ],
+    frame: {
+      case: "snapshot",
+      value: {
+        linkages: [{ serverId: "second", serverUrl: "https://second.example.test", status: McpLinkageStatus.UNLINKED }],
+      },
     },
   });
-  watch().send({ snapshotComplete: {} });
+  watch().send({ frame: { case: "snapshotComplete", value: {} } });
   watch().send({
-    upsert: {
-      serverId: "example",
-      serverUrl: "https://mcp.example.test",
-      status: "MCP_LINKAGE_STATUS_EXPIRED",
-      scopes: ["openid"],
+    frame: {
+      case: "upsert",
+      value: {
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: McpLinkageStatus.EXPIRED,
+        scopes: ["openid"],
+      },
     },
   });
   await settle();

@@ -31,8 +31,9 @@ agentplane_vitest_test(
     deps = [
         ":dispatcher_subscriptions",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -74,7 +75,8 @@ agentplane_vitest_test(
     deps = [
         ":mailbox_watch",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

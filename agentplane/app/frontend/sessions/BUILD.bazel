@@ -134,7 +134,7 @@ agentplane_vitest_test(
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/proto:command_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
