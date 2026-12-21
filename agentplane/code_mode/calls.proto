@@ -1,7 +1,7 @@
 // Draft: agentplane/sampler/plans/code_mode_isolates.md.
 syntax = "proto3";
 
-package agentplane.code_mode.v1;
+package agentplane.code_mode;
 
 // The supervisor allocates a unique ID per call within a cell. The sampler
 // derives Session and caller identity from the binding, never from JS.

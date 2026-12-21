@@ -72,7 +72,7 @@ unawaited write commits. Measure per-call latency before adding a cache.
 
 ## Sampler to supervisor protocol
 
-The sampler opens one bidirectional [Run stream](../../code_mode/v1/supervisor.proto) per
+The sampler opens one bidirectional [Run stream](../../code_mode/supervisor.proto) per
 cell over authenticated gRPC. Record the placement before sending `Start`. Deduplicate starts
 by Session, cell and supervisor incarnation. Reject conflicting starts and retain a tombstone
 for retired IDs through the retry window. A catalog cache miss must reject the start before
@@ -84,7 +84,7 @@ before replacing the old stream. Reject a stale owner or a different supervisor 
 Replay events after the sampler's committed cursor. While detached, bound the buffer and
 apply backpressure. Release the cell once the sampler acknowledges `Finished`.
 
-An `Ack` advances the durable cursor. A [Reply](../../code_mode/v1/calls.proto) settles a
+An `Ack` advances the durable cursor. A [Reply](../../code_mode/calls.proto) settles a
 particular JS request. For example:
 
 1. Event 12 carries call 3, `store("build", 42)`. The sampler commits the value, result for
@@ -116,8 +116,31 @@ does not require those cells to finish.
 When the supervisor drains, allow a bounded grace period for cells to finish. For a sidecar,
 use the [existing sampler shutdown budget](../SPEC.md) (40 seconds of drain by default) and
 keep the sidecar alive through sampler cleanup. At the deadline, cancel remaining cells and
-report interruptions. If the worker dies first, the sampler settles unfinished cells from
-durable evidence and rejects late writes from the old generation.
+report interruptions. Reserve time before Pod termination to deliver the final event.
+
+For example, a cell prints a build ID and then stalls waiting for a tool. When the drain
+deadline expires, the supervisor stops the isolate and ends the event stream for that cell:
+
+```textproto
+event { seq: 8 output { media_type: "text/plain" data: "Build 42 started" } }
+event { seq: 9 call { call_id: 3 invoke_tool { name: "poll_build" arguments_json: "{}" } } }
+event {
+  seq: 10
+  finished {
+    status: STATUS_INTERRUPTED
+    interruption_reason: INTERRUPTION_REASON_DRAIN_DEADLINE
+  }
+}
+```
+
+The sampler commits event 10 before acknowledging it. The next `wait` returns the unread
+portion of the output marked partial, the drain reason and any unresolved tool outcomes.
+If an earlier wait already returned event 8, omit that text. Do not rerun the cell.
+
+A disconnect alone triggers reattachment. If the supervisor disappears before delivering
+`Finished` and the original worker is confirmed lost, the sampler records an interruption
+with `INTERRUPTION_REASON_WORKER_LOST` from the last durable evidence. It cannot infer a drain
+deadline from a broken stream. Fence late writes from the lost generation.
 
 ## Draining a separate Deployment
 
