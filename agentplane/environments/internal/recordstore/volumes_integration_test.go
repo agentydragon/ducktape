@@ -5,7 +5,11 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -212,30 +216,64 @@ func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeleti
 }
 
 func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
-	s := openMigrated(t)
 	ctx := t.Context()
-	tx, err := s.db.BeginTx(ctx, nil)
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	if err := migrations.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE SCHEMA environment_records`); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := scopedURL(url, "environment_records")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `CREATE TABLE public.session (harness_store_uid uuid, native_continuation bytea)`); err != nil {
+	s, err := Open(ctx, raw, 4)
+	if err != nil {
 		t.Fatal(err)
 	}
-	uid := uuid.New()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES ($1,NULL)`, uid); err != nil {
+	defer s.Close()
+	newVolume := func() uuid.UUID {
+		t.Helper()
+		uid := uuid.New()
+		if _, err := s.CreateVolume(ctx, Volume{UID: uid, Purpose: HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, StorageClass: "fast", CapacityBytes: 1 << 30}); err != nil {
+			t.Fatal(err)
+		}
+		return uid
+	}
+	uid := newVolume()
+	pin, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: uid.String()})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSessionReferences(ctx, tx, uid); !errors.Is(err, ErrRetainedStore) {
+	if _, err := db.ExecContext(ctx, `INSERT INTO public.session
+ (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, environment_deleted_at,
+  closed_at, archived_at, state_value, harness_store_uid, native_continuation)
+ VALUES ('retained', 'gone', gen_random_uuid(), '', now(), now(), now(), now(), now(), 1, $1, $2)`, uid, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, uid); !errors.Is(err, ErrRetainedStore) {
 		t.Fatalf("retained reference: %v", err)
 	}
-	if err := checkSessionReferences(ctx, tx, uuid.New()); err != nil {
+	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
 		t.Fatalf("unrelated store: %v", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES (NULL,'')`); err != nil {
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSessionReferences(ctx, tx, uuid.New()); !errors.Is(err, ErrRetainedStore) {
-		t.Fatalf("unresolved continuation: %v", err)
+	unverified := newVolume()
+	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
+		t.Fatalf("missing constraint: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session ADD CONSTRAINT session_continuation_is_indexed
+ CHECK ((native_continuation IS NULL) = (harness_store_uid IS NULL)) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
+		t.Fatalf("unvalidated constraint: %v", err)
+	}
+	if _, _, deleting, err := s.VolumeReservation(ctx, unverified); deleting || err != nil {
+		t.Fatalf("unverified store deletion state: %t, %v", deleting, err)
 	}
 }

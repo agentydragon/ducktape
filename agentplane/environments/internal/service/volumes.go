@@ -190,7 +190,10 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	}
 	if err := s.records.BeginVolumeDeletion(ctx, id); err != nil {
 		if errors.Is(err, recordstore.ErrRetainedStore) {
-			return nil, status.Error(codes.FailedPrecondition, "a retained Session requires this HarnessStore or has unresolved storage")
+			return nil, status.Error(codes.FailedPrecondition, "a retained Session requires this HarnessStore")
+		}
+		if errors.Is(err, recordstore.ErrHarnessStoreIndexUnavailable) {
+			return nil, status.Error(codes.Unavailable, "retry HarnessStore deletion after Dispatcher migrations finish")
 		}
 		if errors.Is(err, recordstore.ErrVolumeConflict) {
 			return nil, status.Error(codes.FailedPrecondition, "volume attached or retired")
