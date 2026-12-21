@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -109,7 +110,8 @@ func run() error {
 		}
 	}
 	server, err := serving.New(&environmentsconfig.EnvironmentService{
-		PolicyNamespace: proto.String(namespace),
+		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		PolicyNamespace:          proto.String(namespace),
 		Rpc: &listenerconfig.Listener{
 			ListenAddress: proto.String(os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS")),
 			Tls: &listenerconfig.TLS{

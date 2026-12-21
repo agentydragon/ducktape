@@ -42,7 +42,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
-	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/rest"
@@ -238,7 +237,7 @@ func New(
 		return nil, err
 	}
 	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
-	api := API{methods: methods, management: service, authority: &lifecycleAuthority{distributed: settings.GetSandboxOwnershipDuration() != nil, objects: objects, namespace: namespace, records: records}, drain: newWatchDrain()}
+	api := API{methods: methods, management: service, authority: &lifecycleAuthority{namespace: namespace, records: records}, drain: newWatchDrain()}
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	result := &Server{
@@ -395,10 +394,8 @@ func (s *Server) Start(ctx context.Context) error {
 
 type lifecycleAuthority struct {
 	environmentruntimepb.UnimplementedLifecycleAuthorityServer
-	distributed bool
-	objects     client.Reader
-	namespace   string
-	records     *recordstore.Store
+	namespace string
+	records   *recordstore.Store
 }
 
 func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
@@ -438,25 +435,12 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown lifecycle operation")
 	}
-	owned, legacy, err := a.records.CheckController(ctx, sb, f.Holder)
+	owned, err := a.records.CheckController(ctx, sb, f.Holder)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "cannot verify Sandbox owner")
 	}
-	if owned {
-		return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
-	}
-	if a.distributed || !legacy {
+	if !owned {
 		return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
-	}
-	var lease coordinationv1.Lease
-	key.Name = "agentplane-sandbox-controller"
-	if err := a.objects.Get(ctx, key, &lease); err != nil {
-		return nil, status.Error(codes.Unavailable, "cannot verify controller Lease")
-	}
-	spec := lease.Spec
-	if spec.HolderIdentity == nil || *spec.HolderIdentity != f.Holder || spec.RenewTime == nil ||
-		spec.LeaseDurationSeconds == nil || !time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
-		return nil, status.Error(codes.FailedPrecondition, "controller Lease changed or expired")
 	}
 	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
 }

@@ -110,13 +110,9 @@ func (s *Store) ReleaseController(ctx context.Context, holder string) error {
 }
 
 // CheckController checks the holder and revision at the same database instant.
-// Only an unchanged row that has never been claimed can use legacy election.
-func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (owned, legacy bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT
- COALESCE(controller_owner=$3 AND controller_until>clock_timestamp(),false), controller_owner IS NULL
- FROM sandbox_record WHERE uid=$1 AND resource_version=$2`, sb.UID, sb.ResourceVersion, holder).Scan(&owned, &legacy)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
-	}
-	return owned, legacy, err
+func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sandbox_record
+ WHERE uid=$1 AND resource_version=$2 AND controller_owner=$3 AND controller_until>clock_timestamp())`, sb.UID, sb.ResourceVersion, holder).Scan(&ok)
+	return ok, err
 }

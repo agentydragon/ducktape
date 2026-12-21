@@ -1774,30 +1774,20 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	}
 }
 
-func TestQuiesceLosingLeadership(t *testing.T) {
-	for _, loss := range []int{1, 2, 3} {
-		r, c := runningWithRuntime(t)
-		setRunning(t, r, false)
-		checks := 0
-		lost := errors.New("leadership changed")
-		r.CheckLeader = func(context.Context) error {
-			checks++
-			if checks >= loss {
-				return lost
-			}
-			return nil
+func TestQuiesceLosingOwnership(t *testing.T) {
+	r, c := runningWithRuntime(t)
+	r.Owner, r.OwnershipDuration = "first", 2*time.Minute
+	setRunning(t, r, false)
+	quiescer := r.Quiescer.(*fakeQuiescer)
+	quiescer.before = func() {
+		if err := r.Rows.ReleaseController(t.Context(), r.Owner); err != nil {
+			t.Fatal(err)
 		}
-		_, err := r.Reconcile(t.Context(), request)
-		if loss == 1 && !errors.Is(err, lost) {
-			t.Fatalf("expected refusal before recording, got %v", err)
-		}
-		status := getSandbox(t, r).Status
-		if (status.QuiesceAttempt != nil) != (loss > 1) || status.QuiescedIncarnation != nil || getPod(t, c) == nil {
-			t.Fatalf("lease loss at check %d allowed a stale seal or lost the attempt", loss)
-		}
-		if calls := r.Quiescer.(*fakeQuiescer).calls; (calls == 1) != (loss == 3) {
-			t.Fatalf("lease loss at check %d: got %d calls", loss, calls)
-		}
+	}
+	_, _ = r.Reconcile(t.Context(), request)
+	status := getSandbox(t, r).Status
+	if quiescer.calls != 1 || status.QuiesceAttempt == nil || status.QuiescedIncarnation != nil || getPod(t, c) == nil {
+		t.Fatalf("stale controller sealed a workload or lost the attempt: calls=%d status=%+v", quiescer.calls, status)
 	}
 }
 

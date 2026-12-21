@@ -15,7 +15,7 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 
 ## EnvironmentService listener
 
-`environment_service` optionally enables EnvironmentService on every replica, independently of
+`environment_service` configures EnvironmentService on every replica, independently of
 Sandbox ownership. Only the owner reconciles a Sandbox and observes its Runtime facts. RPCs read and write
 Sandboxes as their rows, and every other kind through an uncached Kubernetes client, including watch streams;
 they never use the owner's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice

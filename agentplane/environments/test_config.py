@@ -31,6 +31,7 @@ def _settings() -> config_pb2.Settings:
         ),
         identity_claims=config_pb2.IdentityClaims(disabled=config_pb2.IdentityClaims.Disabled()),
         namespace="test-environments",
+        lifecycle_gateway_target="runtime-gateway.test.svc:8080",
         runner_gateway_target="runner-gateway.test.svc:8080",
         runner_gateway_tls=peertls_pb2.ClientTLS(
             ca_file="/run/test/ca.crt",
@@ -47,6 +48,7 @@ def _settings() -> config_pb2.Settings:
                 spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
             ),
             policy_namespace="test-policy",
+            sandbox_ownership_duration=duration_pb2.Duration(seconds=120),
             service_operators=["spiffe://agentplane/app"],
             service_delegation=delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")], methods=[_RESUME]
@@ -118,13 +120,7 @@ def test_runtime_gateway_settings() -> None:
 
 
 @pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(lambda settings: None, id="svid caller"),
-        _enabled_claims,
-        _no_environment_service,
-        _security_messages,
-    ],
+    "change", [pytest.param(lambda settings: None, id="svid caller"), _enabled_claims, _security_messages]
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
@@ -200,6 +196,9 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
 @pytest.mark.parametrize(
     "change",
     [
+        _no_environment_service,
+        lambda settings: settings.ClearField("lifecycle_gateway_target"),
+        lambda settings: settings.environment_service.ClearField("sandbox_ownership_duration"),
         _no_runner_gateway_caller,
         _ca_only_gateway_tls,
         _svid_of_another_role,

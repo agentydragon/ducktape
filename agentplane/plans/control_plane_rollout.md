@@ -156,40 +156,31 @@ one invariant at a time, starting with wake versus teardown. Keep the external A
 
 ### Controller election handoff
 
-All contenders must use the same records database, schema and election
-namespace. The only controller Lease is `agentplane-sandbox-controller` for
-leader election. PostgreSQL transaction locks serialize passes per Sandbox.
+All controllers share one records database and schema. Each Sandbox has its
+own owner and expiry. PostgreSQL transaction locks serialize passes per name.
+Controllers no longer elect a global leader or need Kubernetes Lease access.
 
-Before rollout, verify every contender already uses scoped locks and child
-create receipts. Never mix these controllers with pre-scoped binaries.
-Once the last compatibility build has drained, remove the obsolete
-`agentplane-sandbox-writer` Lease if present. Earlier scoped builds may
-recreate the marker during a roll; current builds ignore it.
+Before upgrading from election:
 
-**Rolling handoff.** Deploy the bridge release everywhere first, with
-`lifecycle_gateway_target` configured and `environment_service.sandbox_ownership_duration`
-unset. The elected controller now claims rows too. Confirm migration 19,
-that every replica runs the bridge or newer and that the active controller
-owns Sandbox rows. A binary that only supports opt-in ownership is too old:
-without the setting it would ignore another replica's claims.
+1. Deploy the bridge release (#27079) everywhere with migration 19 and
+   `lifecycle_gateway_target` configured. Confirm the elected controller
+   claims Sandbox rows. Older elected binaries ignore per-Sandbox ownership.
+2. Deploy `environment_service.sandbox_ownership_duration` on every replica
+   (#27081, 120s). Observe independent progress during owner failure, takeover
+   and restoration of serving routes. Verify the old election Lease no longer
+   renews. Keep election permissions until the rollback window closes.
+3. Only then deploy the release requiring the duration and dropping Lease
+   access. Remove the stale `agentplane-sandbox-controller` Lease once no
+   older contender remains. Roll back to step 2 with ownership enabled; to
+   restore election, first roll back all binaries and restore RBAC before
+   removing the setting. Keep migration 19.
 
-Now roll out a duration (for example, `120s`, longer than two 45-second
-passes). This removes election from admission. Both generations check the
-same database holder, even if a lifecycle call lands on a different replica.
-On clean shutdown a drained controller expires its claims and wakes peers;
-after a crash peers must wait for expiry.
-
-In distributed mode the first replica to claim a Sandbox owns its observations
-and renews on reconciliation, requeuing within one third of the duration.
-A takeover advances the Sandbox version. The lifecycle gateway checks the
-unexpired holder and that version against PostgreSQL. A follower must not
-withdraw another replica's serving route. Claim sync still serializes by
-namespace. Ownership is sticky; adding a replica does not rebalance live rows.
-
-Before wider use, stop one owner during a pass in a test fleet. Confirm
-unrelated owners keep making progress, the expired row gets a new owner,
-late control requests fail and a fresh authenticated observation restores
-the route. Roll back to the bridge by removing the duration. Keep migration 19. For older binaries, first stop all contenders and drain outstanding work.
+A controller renews on reconciliation and requeues within one third of the
+duration. A clean drain expires its own rows and wakes peers. After a crash
+a peer takes over on expiry, advancing the Sandbox version. The lifecycle
+gateway checks the unexpired holder and that version against PostgreSQL.
+Adding a replica does not rebalance live rows. Claim sync still serializes
+by namespace.
 
 For a stuck scoped create, inspect `sandbox_child_create` in the Environments
 schema, including `started_at`, attempt, name and Sandbox UID. The controller

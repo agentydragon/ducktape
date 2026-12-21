@@ -9,6 +9,7 @@ import (
 
 func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProvenance(t *testing.T) {
 	base := `environment_service:
+  sandbox_ownership_duration: 120s
   policy_namespace: agentplane
   rpc:
     listen_address: ":8082"
@@ -18,7 +19,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
     actors: [{spiffe_id: "spiffe://agentplane/actions"}]
     methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+base))
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+base))
 	c, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 		"Identity URI actor": strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+settings))
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
 			if _, err := LoadConfig(); err == nil {
 				t.Fatal("invalid EnvironmentService delegation was accepted")
 			}
