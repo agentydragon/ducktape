@@ -307,10 +307,12 @@ def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect 
     Framed (id, .decl .const x (.call (.var f) []), env) s :=
   ⟨c.src :: c.summary.cells, dst, c.summary.value, c.summary.cost+12, fun a h => (c.primitive a h).elim, by
     intro fuel t agree heap
-    apply c.step target id fuel (fun a mem => (agree a mem).trans (same a mem))
+    apply (MachineDeclaration.Update.call c target id).replay t
+      (fun a mem => (agree a mem).trans (same a mem)) _ fuel
+    rintro _ rfl
     change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
     rw [heap]
-    exact found⟩
+    exact found.trans c.found.symm⟩
 
 /-- Assignment observes the entire destination binding. Lexical initialization
 does not read its previous value. Both execute at the original machine fuel. -/
@@ -401,7 +403,7 @@ def updateFrame? (x : MachineDeclaration.Update s a) : Option (Framed a s) := do
       return ⟨by intro other eq; rw [hv] at eq; cases eq; exact found⟩
     | _ => none)
   return ⟨x.reads,x.cell,x.value,x.threshold,escape, fun fuel t agree heap =>
-    x.replay t agree (fun _ => by simp only [State.objAt,heap]) fuel⟩
+    x.replay t agree (fun _ _ => by simp only [State.objAt,heap]) fuel⟩
 
 /-- Produce the complete frame before specializing it to a particular
 startup budget. Check the linked destination in the reached store. -/
@@ -418,19 +420,6 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
     else none
   | _ => none
 
-/-- The fixed-fuel path keeps its established admission bound. The shared frame
-supplies the actual machine step once the budget clears its threshold. -/
-private def constantEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
-  | (id, .decl .const x (.call (.var f) []), env) => do
-    let c ← SharedPrefix.callee? s env f
-    let ⟨dest, target⟩ ← (env.vars.lookup x).attach
-    guard (dest != c.src)
-    guard (8 ≤ n)
-    if enough : c.summary.cost+12 ≤ n+8 then
-      return (Framed.constantCall c target id s (fun _ _ => rfl) c.found).effect enough
-    else none
-  | _ => none
-
 theorem commuteReached {n : Nat} (x : Framed a s) (y : Write b)
     (enough : x.threshold ≤ n+8) (apart : x.cell ≠ y.cell) (kept : y.cell ∉ x.reads) :
     Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s :=
@@ -444,9 +433,12 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
   (do
-    let row ← updateFrame? (← MachineDeclaration.update? s u)
+    let update ← MachineDeclaration.update? s u
+    if let some src := update.callee then
+      guard (update.cell != src && 8 ≤ n)
+    let row ← updateFrame? update
     if enough : row.threshold ≤ n+8 then return row.effect enough
-    else none) <|> scalarEffect? n s u <|> constantEffect? n s u
+    else none) <|> scalarEffect? n s u
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/

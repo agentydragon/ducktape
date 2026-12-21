@@ -5976,6 +5976,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
         "EsmSplit.Approaches.Operations.MachineDeclaration.update?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.Update.budget",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.Update.call",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varFunction?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.function?",
     ],

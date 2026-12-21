@@ -2642,6 +2642,12 @@ at their maximum, so the swapped pair reaches the same state for its tail.
 A read from an already written region needs more precise evidence and
 leaves this scan.
 
+A [retained call](Operations/Machine/Declaration.lean) produces the same
+update as a nonallocating declaration. It reads the callee cell and the
+cells reached through the closure. The heap premise is equality of the
+actual function object. A copy can therefore survive a later replacement
+of the original binding, but reading the replacement as the callee fails.
+
 The [exchange checker](Operations/Machine/Exchange.lean) folds the supplied
 positions directly into equality at a bound, on linked starts or on every
 state. Each fold reports the first failing pair and checks final captures.
