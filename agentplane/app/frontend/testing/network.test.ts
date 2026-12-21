@@ -73,3 +73,13 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
   expect(page.nextPageToken).toBe("page");
   expect(page.$unknown).toEqual(request.$unknown);
 });
+
+it("checks fixture replies against the selected method", () => {
+  // @ts-expect-error A page token must be a string.
+  rpcRoute("app", AppService.method.listThreadMetadata, () => ({ nextPageToken: 42 }));
+  // @ts-expect-error A server stream must return a stream of frames.
+  rpcRoute("app", AppService.method.watchThreadMetadata, () => ({ changed: {} }));
+  const frames = liveRpcWatch("watch", [{ updatesConnected: "yes" }], () => [], undefined);
+  // @ts-expect-error Each frame must match WatchThreadMetadataResponse.
+  rpcRoute("app", AppService.method.watchThreadMetadata, () => frames);
+});
