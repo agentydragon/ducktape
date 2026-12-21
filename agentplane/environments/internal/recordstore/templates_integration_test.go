@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -141,7 +143,7 @@ func TestTemplateWritesNotifyTheirName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "create"); got != testTemplate {
+	if got := channeltest.Receive(t, ctx, names, "create"); got != testTemplate {
 		t.Fatalf("create named %q", got)
 	}
 	// A create refused for a taken name changes nothing, so the next name is the next write's.
@@ -151,19 +153,19 @@ func TestTemplateWritesNotifyTheirName(t *testing.T) {
 	if _, err := store.CreateTemplate(ctx, "test-template-other", templateSpec("test-state"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "second create"); got != "test-template-other" {
+	if got := channeltest.Receive(t, ctx, names, "second create"); got != "test-template-other" {
 		t.Fatalf("after a refused create, the next change named %q", got)
 	}
 	if _, err := store.UpdateTemplate(ctx, testTemplate, created.UID, templateSpec("test-updated")); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "update"); got != testTemplate {
+	if got := channeltest.Receive(t, ctx, names, "update"); got != testTemplate {
 		t.Fatalf("update named %q", got)
 	}
 	if err := store.DeleteTemplate(ctx, testTemplate, created.UID); err != nil {
 		t.Fatal(err)
 	}
-	if got := received(t, ctx, names, "delete"); got != testTemplate {
+	if got := channeltest.Receive(t, ctx, names, "delete"); got != testTemplate {
 		t.Fatalf("delete named %q", got)
 	}
 	if got, err := store.TemplateNames(ctx); err != nil || !slices.Equal(got, []string{"test-template-other"}) {
