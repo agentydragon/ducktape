@@ -149,6 +149,7 @@ py_library(
     visibility = [
         "//agentplane/env/e2e/testing:__pkg__",
         "//agentplane/native/claude/x/remote_io:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
     ],
 )
 

@@ -509,7 +509,6 @@ py_library(
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/scenarios:agent_messaging",
-        "//agentplane/system_tests/scenarios:dispatcher_workload",
         "//agentplane/system_tests/scenarios:egress",
         "//agentplane/system_tests/scenarios:launch_presets",
         "//agentplane/system_tests/scenarios:runner_credentials",

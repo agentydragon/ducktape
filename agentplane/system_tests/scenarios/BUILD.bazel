@@ -291,12 +291,10 @@ py_library(
         "//agentplane/system_tests/driver:app_sandbox",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:executor",
-        "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:policy_objects",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:session_spec",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/testing:codex_model",
         "//agentplane/testing:scripted_model",
@@ -411,25 +409,6 @@ py_library(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//tenacity",
-    ],
-)
-
-py_library(
-    name = "dispatcher_workload",
-    srcs = ["dispatcher_workload.py"],
-    deps = [
-        "//agentplane/app/testing:client",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/system_tests/driver:action_cli",
-        "//agentplane/system_tests/driver:agent",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:identity",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:session_spec",
-        "@pypi//more_itertools",
-        "@pypi//protobuf",
     ],
 )
 
