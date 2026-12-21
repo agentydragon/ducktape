@@ -316,7 +316,7 @@ func claimError(identity string, err error) error {
 // stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
 // workload stopped.
 func stopped(resource *sandboxapi.Sandbox) bool {
-	return resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped
+	return !resource.HasRetainedLauncher() && (resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped)
 }
 
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it

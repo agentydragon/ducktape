@@ -175,6 +175,14 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 		t.Fatalf("stop stage = %s, want Stopped after checkpoint", stage)
 	}
 	setRunning(t, r, true)
+	// A checkpoint must not thaw before the issuer accepts the launcher.
+	if _, err := r.Reconcile(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if getPod(t, c).Annotations[FirecrackerRunningAnnotation] != "false" {
+		t.Fatal("resumed with a pending credential")
+	}
+	issueCredential(t, r, sandboxKey)
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}

@@ -196,10 +196,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		}
 		return r.updateStatus(ctx, &sandbox, w, blocked, nil)
 	}
-	priorFirecrackerPod := sandbox.Status.Incarnation != nil ||
-		(sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")
-	if w.pod == nil && priorFirecrackerPod && sandbox.Status.Volumes != nil &&
-		sandbox.Status.Volumes.State != nil && sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage {
+	if w.pod == nil && sandbox.HasRetainedLauncher() {
 		return r.updateStatus(ctx, &sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
 	if changed, err := r.bindDefaults(ctx, &sandbox); changed || err != nil {
@@ -269,9 +266,7 @@ func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sa
 // Sandbox go. Each step's watch event runs the next. It returns why
 // the Sandbox is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
-	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.Status.Volumes != nil && sandbox.Status.Volumes.State != nil &&
-		sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage &&
-		(sandbox.Status.Incarnation != nil || (sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")) {
+	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.HasRetainedLauncher() {
 		return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving checkpoint during deletion", retryAfter: 5 * time.Second}, nil
 	}
 	pvc, err := r.Kube.stateVolume(ctx, sandbox)

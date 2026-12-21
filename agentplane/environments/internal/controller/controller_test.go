@@ -1959,3 +1959,32 @@ func TestThrottleDoesNotStrandCreate(t *testing.T) {
 		t.Fatal("did not recover from 429")
 	}
 }
+
+func TestCheckpointWithMismatchedIdentityCannotWake(t *testing.T) {
+	r, c := newReconciler(t, true, firecrackerTemplate())
+	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
+	r.FirecrackerStatus = status
+	reconcileOnce(t, r)
+	setRunning(t, r, false)
+	reconcileOnce(t, r)
+	status.state.Phase = "suspended"
+	reconcileOnce(t, r)
+	if getSandbox(t, r).Status.StopStage != observedstate.StopStageStopped {
+		t.Fatal("expected stopped checkpoint")
+	}
+	next := policyOf(t, r).CreateIdentityAndWait(t, "new-actor")
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+		spec.Identity = &sandboxapi.IdentityRef{Name: next.Name, UID: next.UID}
+	})
+	setRunning(t, r, true)
+	for range 3 {
+		reconcileOnce(t, r)
+	}
+	p := getPod(t, c)
+	if p == nil || p.Annotations[FirecrackerRunningAnnotation] != "false" {
+		t.Errorf("credential mismatch did not block wake: status=%s", runningReason(t, r))
+	}
+	if runningReason(t, r) != "RunnerCredentialMismatch" {
+		t.Fatal(runningReason(t, r))
+	}
+}
