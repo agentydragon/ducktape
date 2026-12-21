@@ -210,3 +210,32 @@ func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeleti
 		t.Fatalf("retire after recovered and pinned allocation: %v", err)
 	}
 }
+
+func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE public.session (harness_store_uid uuid, native_continuation bytea)`); err != nil {
+		t.Fatal(err)
+	}
+	uid := uuid.New()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES ($1,NULL)`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSessionReferences(ctx, tx, uid); !errors.Is(err, ErrRetainedStore) {
+		t.Fatalf("retained reference: %v", err)
+	}
+	if err := checkSessionReferences(ctx, tx, uuid.New()); err != nil {
+		t.Fatalf("unrelated store: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES (NULL,'')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSessionReferences(ctx, tx, uuid.New()); !errors.Is(err, ErrRetainedStore) {
+		t.Fatalf("unresolved continuation: %v", err)
+	}
+}

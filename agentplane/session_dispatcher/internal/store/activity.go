@@ -233,6 +233,11 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 					break
 				}
 				if !proto.Equal(current, pin) {
+					if row.pin == nil {
+						if err := lockHarnessStore(ctx, tx, uid); err != nil {
+							return err
+						}
+					}
 					data, err := proto.Marshal(pin)
 					if err != nil {
 						return err
@@ -321,4 +326,26 @@ func (s *Store) RenewActivity(ctx context.Context, owner ActivityOwner) error {
 		_, err := owner.table().Renew(ctx, tx, owner.lease, LeaseDuration)
 		return err
 	})
+}
+
+// Serialize the first continuation with deletion of its independent Volume.
+// Legacy Sandbox-owned stores have no Volume row; retired rows are tombstones.
+func lockHarnessStore(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+	var shared bool
+	if err := tx.QueryRowContext(ctx, "SELECT to_regnamespace('environment_records') IS NOT NULL").Scan(&shared); err != nil || !shared {
+		return err
+	}
+	var live bool
+	err := tx.QueryRowContext(ctx, `SELECT purpose='HarnessStore' AND NOT deleting AND NOT retired
+ FROM environment_records.environment_volume WHERE uid=$1 FOR SHARE`, uid).Scan(&live)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !live {
+		return errors.New("HarnessStore unavailable for continuation")
+	}
+	return nil
 }

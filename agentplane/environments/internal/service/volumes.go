@@ -189,6 +189,9 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
 	}
 	if err := s.records.BeginVolumeDeletion(ctx, id); err != nil {
+		if errors.Is(err, recordstore.ErrRetainedStore) {
+			return nil, status.Error(codes.FailedPrecondition, "a retained Session requires this HarnessStore or has unresolved storage")
+		}
 		if errors.Is(err, recordstore.ErrVolumeConflict) {
 			return nil, status.Error(codes.FailedPrecondition, "volume attached or retired")
 		}

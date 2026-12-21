@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -19,6 +21,8 @@ const (
 	Workspace    VolumePurpose = "Workspace"
 	HarnessStore VolumePurpose = "HarnessStore"
 )
+
+var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore")
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
 
@@ -107,11 +111,12 @@ func (s *Store) Volume(ctx context.Context, uid uuid.UUID) (Volume, *ClaimPin, e
 // Retrying a deletion is safe even after an uncertain Kubernetes response.
 func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		var purpose VolumePurpose
 		var sandboxUID sql.NullString
 		var deleting, retired, allocationUncertain bool
 		var allocationStarted sql.NullTime
-		err := tx.QueryRowContext(ctx, `SELECT sandbox_uid::text, deleting, retired, allocation_started_at, allocation_uncertain
-			FROM environment_volume WHERE uid=$1 FOR UPDATE`, uid).Scan(&sandboxUID, &deleting, &retired, &allocationStarted, &allocationUncertain)
+		err := tx.QueryRowContext(ctx, `SELECT purpose, sandbox_uid::text, deleting, retired, allocation_started_at, allocation_uncertain
+			FROM environment_volume WHERE uid=$1 FOR UPDATE`, uid).Scan(&purpose, &sandboxUID, &deleting, &retired, &allocationStarted, &allocationUncertain)
 		if errors.Is(err, sql.ErrNoRows) || retired || sandboxUID.Valid {
 			return ErrVolumeConflict
 		}
@@ -120,6 +125,17 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 		}
 		if allocationStarted.Valid || allocationUncertain {
 			return ErrVolumeAllocationInProgress
+		}
+		if purpose == HarnessStore && !deleting {
+			var shared bool
+			if err := tx.QueryRowContext(ctx, "SELECT current_schema()='environment_records'").Scan(&shared); err != nil {
+				return err
+			}
+			if shared {
+				if err := checkSessionReferences(ctx, tx, uid); err != nil {
+					return err
+				}
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE environment_volume SET deleting=true WHERE uid=$1 AND NOT retired`, uid)
 		return err
@@ -382,4 +398,40 @@ func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name 
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(s.uid::text,''),COALESCE(s.name,''),v.deleting
 FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHERE v.uid=$1 AND NOT v.retired`, id).Scan(&uid, &name, &deleting)
 	return
+}
+
+// Call after locking the Volume. The activity writer takes a conflicting
+// lock before publishing a continuation. Do not filter by current placement,
+// admission or archive status: a detached Session still needs its store.
+func checkSessionReferences(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+	var retained bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT FROM public.session WHERE harness_store_uid=$1
+ )`, uid).Scan(&retained); err != nil {
+		return err
+	}
+	if retained {
+		return ErrRetainedStore
+	}
+	// A previous image can still write an unindexed pin during a rolling upgrade.
+	rows, err := tx.QueryContext(ctx, `SELECT native_continuation FROM public.session WHERE native_continuation IS NOT NULL AND harness_store_uid IS NULL`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		pin := new(harnesshostpb.NativeContinuation)
+		if err := proto.Unmarshal(raw, pin); err != nil {
+			return err
+		}
+		id, err := uuid.Parse(pin.GetHarnessStoreUid())
+		if err != nil || id == uuid.Nil || id == uid {
+			return ErrRetainedStore
+		}
+	}
+	return rows.Err()
 }
