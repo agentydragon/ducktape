@@ -40,7 +40,7 @@ function stubRpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): voi
 }
 
 function subscriptions(initial: MessageInitShape<typeof PushSubscriptionSchema>[] = []) {
-  const watches = rpcWatchRoute("actions", WebPushService.method.watchPushSubscriptions, (watch) => {
+  const watches = rpcWatchRoute(WebPushService.method.watchPushSubscriptions, (watch) => {
     // A reconnect test controls the replacement snapshot itself.
     if (watches.served.length > 1) return;
     watch.send({ frame: { case: "snapshot", value: { pushSubscriptions: initial } } });
@@ -53,8 +53,8 @@ it("updates registered browsers from the stream without a refresh button", async
   const { route, served: streams } = subscriptions();
   stubRpcFetch([
     route,
-    rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
-    rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({})),
+    rpcRoute(WebPushService.method.getPushConfig, () => ({})),
+    rpcRoute(WebPushService.method.listPushSubscriptions, () => ({})),
   ]);
   const container = await mountPushSettings();
   expect(container.textContent).not.toContain("Refresh notification settings");
@@ -97,11 +97,11 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   const deleted: string[] = [];
   stubRpcFetch([
     subscriptions([browser]).route,
-    rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
-    rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({
+    rpcRoute(WebPushService.method.getPushConfig, () => ({})),
+    rpcRoute(WebPushService.method.listPushSubscriptions, () => ({
       pushSubscriptions: registered ? [browser] : [],
     })),
-    rpcRoute("actions", WebPushService.method.deletePushSubscription, (request) => {
+    rpcRoute(WebPushService.method.deletePushSubscription, (request) => {
       registered = false;
       deleted.push(request.endpoint);
       return {};
@@ -125,10 +125,7 @@ it("lists registered browsers, identifies this browser, and unregisters it local
 it.each(["Forbidden", ""])("shows which configuration read failed (status text: %s)", async (statusText) => {
   const body = { detail: { code: "operator_federation_exchange_failed" } };
   const proxy = vi.fn(async () => Response.json(body, { status: 403, statusText }));
-  stubRpcFetch(
-    [subscriptions().route, rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({}))],
-    proxy
-  );
+  stubRpcFetch([subscriptions().route, rpcRoute(WebPushService.method.listPushSubscriptions, () => ({}))], proxy);
   const container = await mountPushSettings();
   expect(proxy).toHaveBeenCalledWith(PUSH_CONFIG, expect.anything());
   expect(container.textContent).toContain("Could not load notification configuration:");
@@ -142,8 +139,8 @@ it("explains pending settings and a failed load without claiming the server is u
   });
   stubRpcFetch([
     subscriptions().route,
-    rpcRoute("actions", WebPushService.method.getPushConfig, () => response),
-    rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({})),
+    rpcRoute(WebPushService.method.getPushConfig, () => response),
+    rpcRoute(WebPushService.method.listPushSubscriptions, () => ({})),
   ]);
   const container = await mountPushSettings();
   expect(container.textContent).toContain("Loading notification settings");
@@ -172,8 +169,8 @@ it("keeps the last device list through a reconnect's replay and fails an upsert 
   const { route, served: streams } = subscriptions([kept]);
   stubRpcFetch([
     route,
-    rpcRoute("actions", WebPushService.method.getPushConfig, () => ({})),
-    rpcRoute("actions", WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [kept] })),
+    rpcRoute(WebPushService.method.getPushConfig, () => ({})),
+    rpcRoute(WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: [kept] })),
   ]);
   const container = await mountPushSettings();
   await act(async () => {

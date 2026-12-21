@@ -101,17 +101,17 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("policy", PolicyService.method.createIdentity, (input) => {
+      rpcRoute(PolicyService.method.createIdentity, (input) => {
         calls.push({ method: "CreateIdentity", request: input });
         return create(PolicyService.method.createIdentity.output, {
           identity: { identity: { namespace: "policies", name: "launched", uid: "identity-uid" } },
         });
       }),
-      rpcRoute("policy", PolicyService.method.grantIdentityPolicyBinding, (input) => {
+      rpcRoute(PolicyService.method.grantIdentityPolicyBinding, (input) => {
         calls.push({ method: "GrantIdentityPolicyBinding", request: input });
         return create(PolicyService.method.grantIdentityPolicyBinding.output, { binding: {} });
       }),
-      rpcRoute("environments", EnvironmentService.method.createEnvironment, (input) => {
+      rpcRoute(EnvironmentService.method.createEnvironment, (input) => {
         calls.push({ method: "CreateEnvironment", request: input });
         return create(EnvironmentService.method.createEnvironment.output, { name: "launched", uid: "sandbox-uid" });
       }),
@@ -152,17 +152,17 @@ it.each([Code.DeadlineExceeded, Code.Unavailable, Code.ResourceExhausted])(
     vi.stubGlobal(
       "fetch",
       rpcFetch([
-        rpcRoute("policy", PolicyService.method.createIdentity, () => {
+        rpcRoute(PolicyService.method.createIdentity, () => {
           calls.push("CreateIdentity");
           return create(PolicyService.method.createIdentity.output, {
             identity: { identity: { namespace: "policies", name: request.name, uid: "identity-uid" } },
           });
         }),
-        rpcRoute("policy", PolicyService.method.grantIdentityPolicyBinding, () => {
+        rpcRoute(PolicyService.method.grantIdentityPolicyBinding, () => {
           calls.push("GrantIdentityPolicyBinding");
           return create(PolicyService.method.grantIdentityPolicyBinding.output, { binding: {} });
         }),
-        rpcRoute("environments", EnvironmentService.method.createEnvironment, () => {
+        rpcRoute(EnvironmentService.method.createEnvironment, () => {
           calls.push("CreateEnvironment");
           throw new ConnectError("unknown result", code);
         }),
@@ -183,21 +183,21 @@ it("deletes the Identity after a definite Environment create refusal", async () 
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("policy", PolicyService.method.createIdentity, () => {
+      rpcRoute(PolicyService.method.createIdentity, () => {
         calls.push("CreateIdentity");
         return create(PolicyService.method.createIdentity.output, {
           identity: { identity: { namespace: "policies", name: "rejected", uid: "identity-uid" } },
         });
       }),
-      rpcRoute("policy", PolicyService.method.grantIdentityPolicyBinding, () => {
+      rpcRoute(PolicyService.method.grantIdentityPolicyBinding, () => {
         calls.push("GrantIdentityPolicyBinding");
         return create(PolicyService.method.grantIdentityPolicyBinding.output, { binding: {} });
       }),
-      rpcRoute("environments", EnvironmentService.method.createEnvironment, () => {
+      rpcRoute(EnvironmentService.method.createEnvironment, () => {
         calls.push("CreateEnvironment");
         throw new ConnectError("invalid request", Code.InvalidArgument);
       }),
-      rpcRoute("policy", PolicyService.method.deleteIdentity, () => {
+      rpcRoute(PolicyService.method.deleteIdentity, () => {
         calls.push("DeleteIdentity");
         return create(PolicyService.method.deleteIdentity.output, {});
       }),
@@ -214,22 +214,22 @@ it("sends the generated exact target to EnvironmentService over Connect", async 
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.suspendEnvironment, (request) => {
+      rpcRoute(EnvironmentService.method.suspendEnvironment, (request) => {
         calls.push({ method: "SuspendEnvironment", request });
         return create(EnvironmentService.method.suspendEnvironment.output, {});
       }),
-      rpcRoute("environments", EnvironmentService.method.resumeEnvironment, (request) => {
+      rpcRoute(EnvironmentService.method.resumeEnvironment, (request) => {
         calls.push({ method: "ResumeEnvironment", request });
         return create(EnvironmentService.method.resumeEnvironment.output, {
           environmentUid: "opaque-uid",
           outcome: ResumeOutcome.REQUESTED,
         });
       }),
-      rpcRoute("environments", EnvironmentService.method.setEnvironmentIdleSuspend, (request) => {
+      rpcRoute(EnvironmentService.method.setEnvironmentIdleSuspend, (request) => {
         calls.push({ method: "SetEnvironmentIdleSuspend", request });
         return create(EnvironmentService.method.setEnvironmentIdleSuspend.output, {});
       }),
-      rpcRoute("environments", EnvironmentService.method.deleteEnvironment, (request) => {
+      rpcRoute(EnvironmentService.method.deleteEnvironment, (request) => {
         calls.push({ method: "DeleteEnvironment", request });
         return create(EnvironmentService.method.deleteEnvironment.output, {});
       }),
@@ -259,13 +259,13 @@ it("reads the current credential and patches an exact stopped Environment identi
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.getEnvironmentIdentityRecord, (request) => {
+      rpcRoute(EnvironmentService.method.getEnvironmentIdentityRecord, (request) => {
         calls.push({ method: "GetEnvironmentIdentityRecord", request });
         return create(EnvironmentService.method.getEnvironmentIdentityRecord.output, {
           identity: { name: "prior", uid: "prior-uid" },
         });
       }),
-      rpcRoute("environments", EnvironmentService.method.setEnvironmentIdentity, (request) => {
+      rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (request) => {
         calls.push({ method: "SetEnvironmentIdentity", request });
         return create(EnvironmentService.method.setEnvironmentIdentity.output, {});
       }),
@@ -291,7 +291,7 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, (request) => {
+      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, (request) => {
         requests.push(request);
         return create(EnvironmentService.method.getRuntimeDiagnostics.output, {
           environmentUid: "sandbox-uid",
@@ -340,7 +340,7 @@ it.each([
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, () => {
+      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, () => {
         return create(EnvironmentService.method.getRuntimeDiagnostics.output, {
           environmentUid: invalid.environmentUid ?? "sandbox-uid",
           incarnationUid: invalid.incarnationUid ?? "fixture-incarnation",
@@ -373,7 +373,7 @@ it("keeps backend diagnostics failures readable", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.getRuntimeDiagnostics, () => {
+      rpcRoute(EnvironmentService.method.getRuntimeDiagnostics, () => {
         throw new ConnectError("Runner is unavailable", Code.Unavailable);
       }),
     ])
@@ -390,7 +390,7 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.listRuntimeAssignments, (request) => {
+      rpcRoute(EnvironmentService.method.listRuntimeAssignments, (request) => {
         requests.push(request);
         const response =
           page++ === 0
@@ -443,7 +443,7 @@ it("stops when the Runtime assignment page token repeats", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("environments", EnvironmentService.method.listRuntimeAssignments, () => {
+      rpcRoute(EnvironmentService.method.listRuntimeAssignments, () => {
         calls++;
         return create(EnvironmentService.method.listRuntimeAssignments.output, { nextPageToken: "same" });
       }),

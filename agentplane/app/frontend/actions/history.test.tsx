@@ -57,12 +57,12 @@ async function renderHistory(
   let resolve = (): void => {};
   const groupsAnswered = new Promise<void>((done) => (resolve = done));
   installActionRpc([
-    rpcRoute("actions", ActionService.method.listActionGroups, () => {
+    rpcRoute(ActionService.method.listActionGroups, () => {
       resolve();
       if (groups instanceof Error) throw groups;
       return { actionGroups: groups };
     }),
-    rpcRoute("actions", ActionService.method.listActionRequestHistory, async () => {
+    rpcRoute(ActionService.method.listActionRequestHistory, async () => {
       await groupsAnswered;
       if (rows instanceof Error) throw rows;
       return historyPage(rows);
@@ -266,8 +266,8 @@ describe("ActionHistory", () => {
   it("loads a bounded history page, follows invalidations, and pages on demand", async () => {
     const cursors: string[] = [];
     installActionRpc([
-      rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute("actions", ActionService.method.listActionRequestHistory, ({ cursor }) => {
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
         cursors.push(cursor ?? "");
         return cursor === "page2"
           ? historyPage([request(ActionState.SUCCEEDED, 2)])
@@ -295,8 +295,8 @@ describe("ActionHistory", () => {
   it("defaults to excluding auto-allows and resets pagination when the filter changes", async () => {
     const requests: Array<{ cursor?: string; includeAutoAllowed?: boolean }> = [];
     installActionRpc([
-      rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute("actions", ActionService.method.listActionRequestHistory, (input) => {
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
         requests.push(input);
         const all = input.includeAutoAllowed === true;
         return historyPage(
@@ -336,15 +336,15 @@ describe("ActionHistory", () => {
     const older = request(ActionState.RUNNING, 2);
     const fetched: string[] = [];
     installActionRpc([
-      rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute("actions", ActionService.method.getActionRequest, ({ requestId }) => {
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
         fetched.push(requestId);
         const update = clone(ActionRequestSchema, older);
         update.state = ActionState.SUCCEEDED;
         update.version = 3n;
         return { actionRequest: update };
       }),
-      rpcRoute("actions", ActionService.method.listActionRequestHistory, ({ cursor }) =>
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) =>
         cursor ? historyPage([older]) : historyPage([request(ActionState.DENIED, 1)], "page2")
       ),
     ]);
@@ -365,8 +365,8 @@ describe("ActionHistory", () => {
     let fail = true;
     const cursors: string[] = [];
     installActionRpc([
-      rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute("actions", ActionService.method.listActionRequestHistory, ({ cursor }) => {
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
         cursors.push(cursor ?? "");
         if (!cursor) return historyPage([request(ActionState.DENIED, 1)], "page2");
         if (fail) throw new ConnectError("try again", Code.Unavailable);
@@ -391,8 +391,8 @@ describe("ActionHistory", () => {
   it("restores the all-actions filter from its URL", async () => {
     const requests: Array<{ includeAutoAllowed?: boolean }> = [];
     installActionRpc([
-      rpcRoute("actions", ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute("actions", ActionService.method.listActionRequestHistory, (input) => {
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
         requests.push(input);
         return historyPage([]);
       }),

@@ -22,7 +22,7 @@ let stop: () => void = () => undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  fetchMock = stubRpcWatchFetch("actions", OperatorActionService.method.watchMcpServers);
+  fetchMock = stubRpcWatchFetch(OperatorActionService.method.watchMcpServers);
   frames = [];
   connections = [];
 });
@@ -49,7 +49,7 @@ it("starts linkage through Connect and returns its authorization URL", async () 
   const method = OperatorActionService.method.startMcpServerLinkage;
   const authorizationUrl = "https://provider.example/authorize?state=flow";
   const start = vi.fn(() => ({ authorizationUrl }));
-  const fetcher = rpcFetch([rpcRoute("actions", method, start)]);
+  const fetcher = rpcFetch([rpcRoute(method, start)]);
   await expect(startMcpLinkage("example docs", ["openid", "read"], fetcher)).resolves.toBe(authorizationUrl);
   expect(start).toHaveBeenCalledWith(
     create(method.input, { serverId: "example docs", scopes: ["openid", "read"] }),
@@ -67,7 +67,7 @@ it("returns disconnect's generated linkage", async () => {
     refreshFailure: { action: McpRefreshAction.RECONNECT, error: "invalid_grant", attempts: 1 },
   });
   const disconnect = vi.fn(() => ({ linkage }));
-  const fetcher = rpcFetch([rpcRoute("actions", method, disconnect)]);
+  const fetcher = rpcFetch([rpcRoute(method, disconnect)]);
   await expect(disconnectMcpLinkage("example", fetcher)).resolves.toEqual(linkage);
   expect(disconnect).toHaveBeenCalledWith(create(method.input, { serverId: "example" }), expect.any(AbortSignal));
 });
@@ -156,7 +156,7 @@ it("replays generated linkage snapshots and upserts", async () => {
 
 it("preserves an unknown linkage enum value for presentation", async () => {
   const fetcher = rpcFetch([
-    rpcRoute("actions", OperatorActionService.method.disconnectMcpServer, () => ({
+    rpcRoute(OperatorActionService.method.disconnectMcpServer, () => ({
       linkage: { serverId: "example", serverUrl: "https://mcp.example.test", status: 91 as McpLinkageStatus },
     })),
   ]);
@@ -164,6 +164,6 @@ it("preserves an unknown linkage enum value for presentation", async () => {
 });
 
 it("rejects a missing disconnect linkage", async () => {
-  const fetcher = rpcFetch([rpcRoute("actions", OperatorActionService.method.disconnectMcpServer, () => ({}))]);
+  const fetcher = rpcFetch([rpcRoute(OperatorActionService.method.disconnectMcpServer, () => ({}))]);
   await expect(disconnectMcpLinkage("example", fetcher)).rejects.toThrow("omitted disconnected MCP linkage");
 });

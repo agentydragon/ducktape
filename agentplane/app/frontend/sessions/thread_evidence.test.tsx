@@ -144,12 +144,12 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", methods.readNativeFrames, (request) => {
+      rpcRoute(methods.readNativeFrames, (request) => {
         requests.push(request);
         if (++rawAttempts === 1) throw new ConnectError("raw unavailable", Code.Unavailable);
         return create(methods.readNativeFrames.output, { frames: [{ sourceSequence: observation }] });
       }),
-      rpcRoute("history", methods.readEntityEvidence, (request) => {
+      rpcRoute(methods.readEntityEvidence, (request) => {
         requests.push(request);
         if (request.afterCursor === observation) return laterPage.promise;
         return create(methods.readEntityEvidence.output, {
@@ -189,7 +189,7 @@ it("aborts an old session's read and ignores its late response after switching s
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("history", method, ({ sessionId }, signal) => {
+      rpcRoute(method, ({ sessionId }, signal) => {
         signals.push(signal);
         return sessionId === "old-thread"
           ? oldResponse.promise

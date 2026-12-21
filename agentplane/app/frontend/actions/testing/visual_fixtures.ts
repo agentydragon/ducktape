@@ -152,42 +152,28 @@ export function actionIntegrationSummaryRoutes(current: () => Record<string, Jso
   }
   return [
     rpcRoute(
-      "actions",
       methods.getGmailThreadSummaries,
       preview(methods.getGmailThreadSummaries.output, "gmail-thread-summaries")
     ),
     rpcRoute(
-      "actions",
       methods.getGmailResourceSummaries,
       preview(methods.getGmailResourceSummaries.output, "gmail-resource-summaries")
     ),
     rpcRoute(
-      "actions",
       methods.getGitHubLabelSummaries,
       preview(methods.getGitHubLabelSummaries.output, "github-label-summaries")
     ),
     rpcRoute(
-      "actions",
       methods.getGitHubPushFilesPreview,
       preview(methods.getGitHubPushFilesPreview.output, "github-push-files-preview")
     ),
+    rpcRoute(methods.getShellCommandPreview, preview(methods.getShellCommandPreview.output, "shell-command-preview")),
+    rpcRoute(methods.getTanaNodeSummaries, preview(methods.getTanaNodeSummaries.output, "tana-node-summaries")),
     rpcRoute(
-      "actions",
-      methods.getShellCommandPreview,
-      preview(methods.getShellCommandPreview.output, "shell-command-preview")
-    ),
-    rpcRoute(
-      "actions",
-      methods.getTanaNodeSummaries,
-      preview(methods.getTanaNodeSummaries.output, "tana-node-summaries")
-    ),
-    rpcRoute(
-      "actions",
       methods.getGoogleCalendarEventPreview,
       preview(methods.getGoogleCalendarEventPreview.output, "google-calendar-event-preview")
     ),
     rpcRoute(
-      "actions",
       methods.getGrocyReferenceSummaries,
       preview(methods.getGrocyReferenceSummaries.output, "grocy-reference-summaries")
     ),

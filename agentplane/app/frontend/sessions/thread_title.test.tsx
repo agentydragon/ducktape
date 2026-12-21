@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("app", AppService.method.renameThread, (body) => {
+      rpcRoute(AppService.method.renameThread, (body) => {
         renameRequests.push(body);
         return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
       }),

@@ -85,7 +85,8 @@ export function controllableStream<T>(
       if (dropped) return;
       dropped = true;
       dropError = error;
-      if ((controller?.desiredSize ?? 0) > 0) scheduleDrop();
+      // An idle watch has nothing to drain. Report the drop at the caller's current clock tick.
+      if ((controller?.desiredSize ?? 0) > 0) fail(error);
     },
   };
 }

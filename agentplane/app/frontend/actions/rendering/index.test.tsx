@@ -439,7 +439,7 @@ describe("Action presentation slots", () => {
 
       const sent: string[] = [];
       installActionRpc([
-        rpcRoute("actions", OperatorActionService.method.getGmailResourceSummaries, (request) => {
+        rpcRoute(OperatorActionService.method.getGmailResourceSummaries, (request) => {
           sent.push(request.requestId);
           return { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] };
         }),
@@ -468,7 +468,7 @@ describe("Action presentation slots", () => {
     let completed = false;
     const sent: string[] = [];
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.getGmailResourceSummaries, (request) => {
+      rpcRoute(OperatorActionService.method.getGmailResourceSummaries, (request) => {
         sent.push(request.requestId);
         return completed
           ? { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] }
@@ -750,7 +750,7 @@ describe("Action presentation slots", () => {
 
     const sent: string[] = [];
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.getGrocyReferenceSummaries, (request) => {
+      rpcRoute(OperatorActionService.method.getGrocyReferenceSummaries, (request) => {
         sent.push(request.requestId);
         return { references: [{ key: "products/11", name: "Coffee" }] };
       }),

@@ -26,7 +26,7 @@ afterEach(() => {
 
 it("applies credential snapshots and UID-fenced changes, then clears on disconnect", async () => {
   vi.useFakeTimers();
-  const watches = stubRpcWatchFetch("egress", EgressAdmin.method.watchCredentials).served;
+  const watches = stubRpcWatchFetch(EgressAdmin.method.watchCredentials).served;
   const { container, unmount } = await mountReact(<Host />);
   const watch = watches[0];
   await act(async () => {

@@ -46,10 +46,10 @@ const THREADS = [
 
 /** Renders Home beside the Sidebar, the way the shell lays them out on desktop. */
 async function render() {
-  const mailboxRoute = rpcWatchRoute("dispatcher", SessionDispatcher.method.watchMailboxStatus, (watch) => {
+  const mailboxRoute = rpcWatchRoute(SessionDispatcher.method.watchMailboxStatus, (watch) => {
     watch.send({ frame: { case: "status", value: {} } });
   });
-  const environmentsRoute = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+  const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     watch.send({ frame: { case: "snapshot", value: { environments: [SANDBOX] } } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });

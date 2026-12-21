@@ -8,9 +8,9 @@ export function threadMetadataRoutes(
   open: (watch: ServedRpcWatch<typeof AppService.method.watchThreadMetadata>) => void
 ): RpcRoute[] {
   const methods = AppService.method;
-  const listing = rpcRoute("app", methods.listThreadMetadata, () =>
+  const listing = rpcRoute(methods.listThreadMetadata, () =>
     create(methods.listThreadMetadata.output, { threads: list() })
   );
-  const watching = rpcWatchRoute("app", methods.watchThreadMetadata, open);
+  const watching = rpcWatchRoute(methods.watchThreadMetadata, open);
   return [listing, watching.route];
 }

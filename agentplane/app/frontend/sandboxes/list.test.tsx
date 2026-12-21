@@ -62,7 +62,7 @@ const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
   vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
-  const identities = rpcWatchRoute("policy", PolicyService.method.watchIdentities, (watch) => {
+  const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
     watch.send({
       frame: {
         case: "snapshot",
@@ -71,7 +71,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  const inventory = rpcWatchRoute("environments", EnvironmentService.method.watchEnvironments, (watch) => {
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (!liveSandboxData.snapshot) return;
     watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });

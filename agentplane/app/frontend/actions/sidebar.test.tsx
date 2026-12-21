@@ -463,7 +463,7 @@ function installPreviews(example: Preview, fixtures: readonly ActionRequest[]) {
     completeLookup = resolve;
   });
   installActionRpc([
-    rpcRoute("actions", example.method, ({ requestId }) => {
+    rpcRoute(example.method, ({ requestId }) => {
       sent.push(requestId);
       const index = fixtures.findIndex(({ id }) => id === requestId);
       if (index === 1) throw new ConnectError("Lookup failed", Code.Unavailable);

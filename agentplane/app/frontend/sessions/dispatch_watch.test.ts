@@ -28,7 +28,7 @@ let stop: () => void = () => undefined;
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers();
-  const watchFetch = stubRpcWatchFetch("dispatcher", SessionDispatcher.method.watchDispatches);
+  const watchFetch = stubRpcWatchFetch(SessionDispatcher.method.watchDispatches);
   const fetch = vi.fn(watchFetch.fetch);
   vi.stubGlobal("fetch", fetch);
   fetchMock = { ...watchFetch, fetch };

@@ -37,7 +37,7 @@ describe("ActionRequests", () => {
   it("shows a refused decision's structured error", async () => {
     const failure = { detail: { code: "operator_federation_exchange_failed" } };
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.decideActionRequest, () => {
+      rpcRoute(OperatorActionService.method.decideActionRequest, () => {
         throw new ConnectError(JSON.stringify(failure), Code.Unavailable);
       }),
     ]);
@@ -110,7 +110,7 @@ describe("ActionRequests", () => {
     await expect(
       listActionRequests(
         undefined,
-        rpcFetch([rpcRoute("actions", ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
@@ -122,7 +122,7 @@ describe("ActionRequests", () => {
     const listed = await listActionRequests(
       ActionState.DECISION_PENDING,
       rpcFetch([
-        rpcRoute("actions", ActionService.method.listActionRequests, (request) => {
+        rpcRoute(ActionService.method.listActionRequests, (request) => {
           cursors.push(request.cursor || null);
           return pages[cursors.length - 1];
         }),
@@ -138,7 +138,7 @@ describe("ActionRequests", () => {
     await expect(
       listActionRequests(
         undefined,
-        rpcFetch([rpcRoute("actions", ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
@@ -213,7 +213,7 @@ describe("ActionRequests", () => {
     const pending = request(ActionState.DECISION_PENDING, 1);
     const decisions: unknown[] = [];
     installActionRpc([
-      rpcRoute("actions", OperatorActionService.method.decideActionRequest, (input) => {
+      rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
         decisions.push(input);
         return { actionRequest: { ...pending, state, version: 2n } };
       }),

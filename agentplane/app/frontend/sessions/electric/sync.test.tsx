@@ -222,10 +222,8 @@ class FakeSync {
   // Each subset answers from further along the log than any stream has read.
   #snapshots = 0;
 
-  readonly #watch = rpcRoute("history", HistoryService.method.watchSessionSummaries, (_, signal) =>
-    this.#scopeWatch(signal)
-  );
-  readonly #read = rpcRoute("history", HistoryService.method.readThreadEntities, async (request) => {
+  readonly #watch = rpcRoute(HistoryService.method.watchSessionSummaries, (_, signal) => this.#scopeWatch(signal));
+  readonly #read = rpcRoute(HistoryService.method.readThreadEntities, async (request) => {
     this.scopeBodies.push(request);
     if (
       request.projectionEpoch !== "" ||

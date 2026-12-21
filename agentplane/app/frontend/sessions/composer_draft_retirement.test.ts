@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute("dispatcher", SessionDispatcher.method.batchGetDispatches, ({ commandIds }) =>
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, ({ commandIds }) =>
         create(SessionDispatcher.method.batchGetDispatches.output, {
           results: commandIds.map((commandId) => {
             const text = receipts.get(commandId);
@@ -57,13 +57,13 @@ beforeEach(() => {
           }),
         })
       ),
-      rpcRoute("app", AppService.method.listThreadDrafts, () =>
+      rpcRoute(AppService.method.listThreadDrafts, () =>
         create(AppService.method.listThreadDrafts.output, {
           accountKey: "test-operator",
           drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
         })
       ),
-      rpcRoute("app", AppService.method.writeThreadDraft, (edit) => {
+      rpcRoute(AppService.method.writeThreadDraft, (edit) => {
         writes.push(edit);
         if (refuseWrites) throw new ConnectError("write refused", Code.FailedPrecondition);
         if (edit.sequence && rejectSequenceCode) throw new ConnectError("sequence refused", rejectSequenceCode);

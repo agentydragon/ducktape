@@ -5,7 +5,7 @@ import { AppService } from "../../app_service_pb";
 import { expect, it, vi } from "vitest";
 
 import type { RpcRoute } from "./connect_fetch";
-import { rpcWatchRoute, type ServedRpcWatch } from "./rpc_watch";
+import { rpcWatchRoute } from "./rpc_watch";
 
 function watchClient(route: RpcRoute) {
   return createClient(
@@ -19,7 +19,7 @@ function watchClient(route: RpcRoute) {
 }
 
 it("delivers queued frames before reporting a dropped watch", async () => {
-  const fixture = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (watch) => {
+  const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
     watch.send({ updatesConnected: true });
     watch.send({ updatesConnected: false });
     watch.drop();
@@ -31,40 +31,32 @@ it("delivers queued frames before reporting a dropped watch", async () => {
   await expect(watch.next()).rejects.toMatchObject({ code: Code.Unavailable });
 });
 
-it("removes an aborted watch and clears its pending disconnect timer on cancellation", async () => {
+it("disconnects an idle watch without advancing the clock", async () => {
   vi.useFakeTimers();
   try {
-    const stopped = new AbortController();
-    let served: ServedRpcWatch<typeof AppService.method.watchThreadMetadata> | undefined;
-    const fixture = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (watch) => {
-      served = watch;
+    const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
       watch.send({ updatesConnected: true });
     });
-    const watch = watchClient(fixture.route)
-      .watchThreadMetadata({}, { signal: stopped.signal })
-      [Symbol.asyncIterator]();
-
+    const watch = watchClient(fixture.route).watchThreadMetadata({})[Symbol.asyncIterator]();
     expect((await watch.next()).value?.updatesConnected).toBe(true);
-    served?.drop();
-    expect(vi.getTimerCount()).toBe(1);
-    await watch.return?.();
+    fixture.served[0]!.drop();
     expect(vi.getTimerCount()).toBe(0);
-
-    const aborting = new AbortController();
-    const abortFixture = rpcWatchRoute("app", AppService.method.watchThreadMetadata, (stream) => {
-      stream.send({ updatesConnected: true });
-    });
-    const abortWatch = watchClient(abortFixture.route)
-      .watchThreadMetadata({}, { signal: aborting.signal })
-      [Symbol.asyncIterator]();
-    expect((await abortWatch.next()).value?.updatesConnected).toBe(true);
-    const pending = abortWatch.next();
-    aborting.abort();
-    await expect(pending).rejects.toThrow("aborted");
-    expect(abortFixture.served[0]?.signal.aborted).toBe(true);
-    await abortWatch.return?.();
-    expect(vi.getTimerCount()).toBe(0);
+    await expect(watch.next()).rejects.toMatchObject({ code: Code.Unavailable });
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("aborts a pending read when the client leaves", async () => {
+  const aborting = new AbortController();
+  const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+    watch.send({ updatesConnected: true });
+  });
+  const frames = watchClient(fixture.route).watchThreadMetadata({}, { signal: aborting.signal });
+  const watch = frames[Symbol.asyncIterator]();
+  expect((await watch.next()).value?.updatesConnected).toBe(true);
+  const pending = watch.next();
+  aborting.abort();
+  await expect(pending).rejects.toThrow("aborted");
+  expect(fixture.served[0]?.signal.aborted).toBe(true);
 });

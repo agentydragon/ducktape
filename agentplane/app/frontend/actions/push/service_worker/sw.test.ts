@@ -116,27 +116,27 @@ function loadWorker(
     clearTimeout,
     caches: { match: async () => (options.previews ? new Response() : undefined) },
     fetch: rpcFetch([
-      rpcRoute("actions", ActionService.method.getActionRequest, (request) => {
+      rpcRoute(ActionService.method.getActionRequest, (request) => {
         requests.push({ url: GET_ACTION_REQUEST, request });
         const action = pending?.find((candidate) => candidate.id === request.requestId);
         if (action === undefined) throw new ConnectError("Action request not found", Code.NotFound);
         return { actionRequest: action };
       }),
-      rpcRoute("actions", ActionService.method.listActionRequests, (request) => {
+      rpcRoute(ActionService.method.listActionRequests, (request) => {
         requests.push({ url: LIST_ACTION_REQUESTS, request });
         if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
         return { actionRequests: pending };
       }),
-      rpcRoute("actions", OperatorActionService.method.decideActionRequest, (request) => {
+      rpcRoute(OperatorActionService.method.decideActionRequest, (request) => {
         requests.push({ url: DECIDE_ACTION_REQUEST, request });
         return { actionRequest: pending?.[0] };
       }),
-      rpcRoute("actions", OperatorActionService.method.getGmailThreadSummaries, async (request) => {
+      rpcRoute(OperatorActionService.method.getGmailThreadSummaries, async (request) => {
         requests.push({ url: GET_GMAIL_THREAD_SUMMARIES, request });
         if (!options.gmail) throw new ConnectError("Preview unavailable", Code.Unavailable);
         return options.gmail();
       }),
-      rpcRoute("actions", OperatorActionService.method.getTanaNodeSummaries, async (request) => {
+      rpcRoute(OperatorActionService.method.getTanaNodeSummaries, async (request) => {
         requests.push({ url: GET_TANA_NODE_SUMMARIES, request });
         if (!options.tana) throw new ConnectError("Preview unavailable", Code.Unavailable);
         return options.tana();
