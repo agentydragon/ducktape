@@ -50,6 +50,7 @@ import {
 import { Operation } from "../../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import {
+  AppService,
   ListThreadMetadataRequestSchema,
   ListThreadMetadataResponseSchema,
   ThreadMetadataSchema,
@@ -191,14 +192,21 @@ it("reads every App metadata page over binary Connect", async () => {
 });
 
 it("rejects incomplete App metadata when page tokens cycle", async () => {
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(metadataPage({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
-    .mockResolvedValueOnce(metadataPage({ nextPageToken: "b" }))
-    .mockResolvedValueOnce(metadataPage({ nextPageToken: "a" }));
-  vi.stubGlobal("fetch", fetch);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.listThreadMetadata, () => {
+        calls += 1;
+        return create(ListThreadMetadataResponseSchema, {
+          threads: calls === 1 ? [{ threadId: "first" }] : [],
+          nextPageToken: calls === 1 ? "a" : calls === 2 ? "b" : "a",
+        });
+      }),
+    ])
+  );
   await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(calls).toBe(3);
 });
 
 it.each([

@@ -1,19 +1,16 @@
 // @vitest-environment happy-dom
-import { create, fromBinary, toBinary, toJson } from "@bufbuild/protobuf";
+import { create, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
-import { RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
-import { connectProtoResponse } from "../testing/connect_proto";
+import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import type { ThreadView } from "./client";
 import { ThreadTitle } from "./thread_title";
 import { threadView } from "./testing/state";
 
-const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
-
-const renamePath = "/upstream/app/agentplane.app.AppService/RenameThread";
 const THREAD: ThreadView = threadView({
   metadata: {
     threadId: "10000000-0000-4000-8000-000000000001",
@@ -22,19 +19,22 @@ const THREAD: ThreadView = threadView({
   },
   summary: { environment: { name: "title-test" } },
 });
+const renameRequests: MessageShape<typeof RenameThreadRequestSchema>[] = [];
 let container: HTMLDivElement;
 beforeEach(() => {
-  vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    const body = fromBinary(RenameThreadRequestSchema, new Uint8Array(await request.arrayBuffer()));
-    const metadata = create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
-    return connectProtoResponse(toBinary(ThreadMetadataSchema, metadata));
-  });
+  renameRequests.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute("app", AppService.method.renameThread, (body) => {
+        renameRequests.push(body);
+        return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
+      }),
+    ])
+  );
 });
 afterEach(async () => {
   await cleanupMounted();
-  vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -67,20 +67,6 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
   });
 }
 
-async function renames(): Promise<Array<{ path: string; method: string; body: unknown }>> {
-  return Promise.all(
-    fetchMock.mock.calls.map(async ([input, init]) => {
-      const request = new Request(input, init);
-      const body = fromBinary(RenameThreadRequestSchema, new Uint8Array(await request.arrayBuffer()));
-      return {
-        path: new URL(request.url).pathname,
-        method: request.method,
-        body: toJson(RenameThreadRequestSchema, body),
-      };
-    })
-  );
-}
-
 it("waits for the thread before taking typing, with the thread id as its placeholder", async () => {
   const { input } = await render(null);
 
@@ -96,12 +82,8 @@ it("commits the trimmed name on Enter", async () => {
   await type(input, "  Test typed name  ");
   await press(input, "Enter");
 
-  expect(await renames()).toEqual([
-    {
-      path: renamePath,
-      method: "POST",
-      body: { threadId: THREAD.metadata.threadId, name: "Test typed name" },
-    },
+  expect(renameRequests).toEqual([
+    create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId, name: "Test typed name" }),
   ]);
   expect(onRenamed).toHaveBeenCalledWith(
     expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
@@ -116,7 +98,7 @@ it("puts the stored name back on Escape and sends nothing", async () => {
   expect(input.value).toBe("Test stored name");
   await act(async () => input.blur());
 
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(renameRequests).toEqual([]);
 });
 
 it("sends nothing when the committed name is the stored one", async () => {
@@ -125,7 +107,7 @@ it("sends nothing when the committed name is the stored one", async () => {
   await type(input, " Test stored name ");
   await press(input, "Enter");
 
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(renameRequests).toEqual([]);
 });
 
 it("keeps historical Thread names read only", async () => {
@@ -141,7 +123,7 @@ it("keeps historical Thread names read only", async () => {
   await type(input, "Changed name");
   await press(input, "Enter");
 
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(renameRequests).toEqual([]);
 });
 
 it("clears the name when a blank one is committed by moving away", async () => {
@@ -150,13 +132,7 @@ it("clears the name when a blank one is committed by moving away", async () => {
   await type(input, "   ");
   await act(async () => input.blur());
 
-  expect(await renames()).toEqual([
-    {
-      path: renamePath,
-      method: "POST",
-      body: { threadId: THREAD.metadata.threadId },
-    },
-  ]);
+  expect(renameRequests).toEqual([create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId })]);
   expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }));
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
