@@ -28,11 +28,11 @@ func TestPRObservationMigrationBackfillsAndTracksLegacyPayloadWriters(t *testing
 	}{{"pull_request", 7, lifecycle}, {"pull_request_review", 7001, review}} {
 		postgres.Exec(t, db, `INSERT INTO github_pr_state_current
 			(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload)
-			VALUES ($1, $2, $3, 7, $4, $5, 1, $6::jsonb)`,
+			VALUES ($1, $2, $3, 7, $4, $5, 1, $6)`,
 			appID, installID, repositoryID, observation.event, observation.entityID, observation.payload)
 		postgres.Exec(t, db, `INSERT INTO github_pr_state_event
 			(app_id, installation_id, repository_id, pull_request_number, event, payload)
-			VALUES ($1, $2, $3, 7, $4, $5::jsonb)`,
+			VALUES ($1, $2, $3, 7, $4, $5)`,
 			appID, installID, repositoryID, observation.event, observation.payload)
 	}
 
@@ -78,7 +78,7 @@ func TestPRObservationMigrationBackfillsAndTracksLegacyPayloadWriters(t *testing
 	legacyLifecycle = strings.Replace(legacyLifecycle, `"closed"`, `"reopened"`, 1)
 	postgres.Exec(t, db, `INSERT INTO github_pr_state_current
 		(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload)
-		VALUES ($1, $2, $3, 8, 'pull_request', 8, 0, $4::jsonb)`,
+		VALUES ($1, $2, $3, 8, 'pull_request', 8, 0, $4)`,
 		appID, installID, repositoryID, legacyLifecycle)
 	var oldState, oldAction string
 	if err := db.QueryRowContext(t.Context(), `SELECT pr_state, action FROM github_pr_state_current
@@ -91,15 +91,16 @@ func TestPRObservationMigrationBackfillsAndTracksLegacyPayloadWriters(t *testing
 	var legacyEventAction string
 	if err := db.QueryRowContext(t.Context(), `INSERT INTO github_pr_state_event
 		(app_id, installation_id, repository_id, pull_request_number, event, payload)
-		VALUES ($1, $2, $3, 8, 'pull_request', $4::jsonb) RETURNING action`,
+		VALUES ($1, $2, $3, 8, 'pull_request', $4) RETURNING action`,
 		appID, installID, repositoryID, legacyLifecycle).Scan(&legacyEventAction); err != nil {
 		t.Fatal("insert legacy event projection:", err)
 	}
 	if legacyEventAction != "reopened" {
 		t.Fatalf("legacy event action = %q, want reopened", legacyEventAction)
 	}
-	postgres.Exec(t, db, `UPDATE github_pr_state_current SET payload = jsonb_set(payload::jsonb, '{state}', '"MERGED"'::jsonb)
-		WHERE pull_request_number = 8 AND event = 'pull_request'`)
+	merged := strings.Replace(legacyLifecycle, `"OPEN"`, `"MERGED"`, 1)
+	postgres.Exec(t, db, `UPDATE github_pr_state_current SET payload = $1
+		WHERE pull_request_number = 8 AND event = 'pull_request'`, merged)
 	if err := db.QueryRowContext(t.Context(), `SELECT pr_state, action FROM github_pr_state_current
 		WHERE pull_request_number = 8 AND event = 'pull_request'`).Scan(&oldState, &oldAction); err != nil {
 		t.Fatal("read legacy update projection:", err)

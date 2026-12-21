@@ -86,13 +86,19 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	missingAppPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":13,"name":"external","status":"in_progress","observedAt":"2026-12-12T10:02:00Z"}`
 	postgres.Exec(t, db, `INSERT INTO github_commit_current
 		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
-		VALUES (1, 2, 7001, $1, 'check_run', '11', 1, $2::jsonb),
-			(1, 2, 7001, $1, 'status', 'ci/unit', 2, $3::jsonb),
-			(1, 2, 7001, $1, 'check_run', '13', 3, $4::jsonb)`, sha, checkPayload, statusPayload, missingAppPayload)
+		VALUES (1, 2, 7001, $1, 'check_run', '11', 1, $2),
+			(1, 2, 7001, $1, 'status', 'ci/unit', 2, $3),
+			(1, 2, 7001, $1, 'check_run', '13', 3, $4)`, sha, checkPayload, statusPayload, missingAppPayload)
 	postgres.Exec(t, db, `INSERT INTO github_commit_event
 		(app_id, installation_id, repository_id, head_sha, event, payload)
-		VALUES (1, 2, 7001, $1, 'check_run', $2::jsonb), (1, 2, 7001, $1, 'status', $3::jsonb)`, sha, checkPayload, statusPayload)
+		VALUES (1, 2, 7001, $1, 'check_run', $2), (1, 2, 7001, $1, 'status', $3)`, sha, checkPayload, statusPayload)
 
+	// Compare against the bytes actually stored by the old schema, which normalizes JSON.
+	var storedCheck string
+	if err := db.QueryRowContext(t.Context(), `SELECT payload::text FROM github_commit_current
+		WHERE entity_key = '11'`).Scan(&storedCheck); err != nil {
+		t.Fatal(err)
+	}
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("upgrade to typed commit observations:", err)
 	}
@@ -126,17 +132,17 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 1 {
 		t.Fatalf("backfilled completed event projections = %d, want one", got)
 	}
-	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE payload::jsonb = $1::jsonb`, checkPayload); got != 1 {
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE entity_key = '11' AND payload::text = $1`, storedCheck); got != 1 {
 		t.Fatalf("migration changed opaque check-run payload count to %d", got)
 	}
 
 	// An older binary writes only payload. The trigger projects both inserts and later payload updates.
 	oldWriterPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":14,"appId":702,"name":"old-writer","status":"completed","conclusion":"failure","observedAt":"2026-12-12T10:03:00Z"}`
 	postgres.Exec(t, db, `INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload)
-		VALUES (1, 2, 7001, $1, 'check_run', $2::jsonb)`, sha, oldWriterPayload)
+		VALUES (1, 2, 7001, $1, 'check_run', $2)`, sha, oldWriterPayload)
 	postgres.Exec(t, db, `INSERT INTO github_commit_current
 		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
-		VALUES (1, 2, 7001, $1, 'check_run', '14', 4, $2::jsonb)`, sha, oldWriterPayload)
+		VALUES (1, 2, 7001, $1, 'check_run', '14', 4, $2)`, sha, oldWriterPayload)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
 		WHERE entity_key = '14' AND provider_id = 14 AND check_app_id = 702 AND check_status = 'completed' AND check_conclusion = 'failure'`); got != 1 {
 		t.Fatalf("old-writer insert projection rows = %d, want one", got)
@@ -144,10 +150,11 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 2 {
 		t.Fatalf("old-writer event projection rows = %d, want two", got)
 	}
-	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = (payload::jsonb - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
-		WHERE entity_key = '14'`)
+	// Updating typed metadata must preserve escapes that JSONB cannot store.
+	updated := strings.Replace(oldWriterPayload, `"appId":702`, `"checkAppId":703,"extra":"\u0000\ud800"`, 1)
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = $1 WHERE entity_key = '14'`, updated)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
-		WHERE entity_key = '14' AND check_app_id = 702 AND payload::jsonb ? 'checkAppId'`); got != 1 {
+		WHERE entity_key = '14' AND check_app_id = 703 AND payload::text = $1`, updated); got != 1 {
 		t.Fatalf("old-writer update projection rows = %d", got)
 	}
 }
@@ -452,7 +459,7 @@ func TestDocumentCutoverResumesWithoutRestoringExpiredBodies(t *testing.T) {
 	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
 		WHERE digest = 'original' AND (fact->>'id')::int = position
 			AND (raw_body IS NULL) = (position % 2 = 1)
-			AND (raw_body IS NULL OR convert_from(raw_body, 'UTF8')::jsonb = fact::jsonb)`); n != 601 {
+			AND (raw_body IS NULL OR raw_body = convert_to(fact::text, 'UTF8'))`); n != 601 {
 		t.Fatalf("preserved %d of 601 receipts", n)
 	}
 	if n := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns

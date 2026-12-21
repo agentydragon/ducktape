@@ -191,7 +191,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	postgres.Exec(t, g.db, `UPDATE github_delivery SET pr_normalized = true, pr_normalized_action = 'opened' WHERE app_id = $1 AND delivery_id = $2`,
 		g.app, normalizedOpened.DeliveryID)
 	nullFact := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("legacy null fact"))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact = 'null'::json WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
 
 	_, overlapPosition := g.storedDelivery(t, g.app, overlap.DeliveryID)
 	_, forkPosition := g.storedDelivery(t, g.app, forkCheck.DeliveryID)

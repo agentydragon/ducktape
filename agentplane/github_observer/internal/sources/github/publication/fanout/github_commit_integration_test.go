@@ -466,7 +466,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitB, githubmodel.CheckRunCompleted, "success")))
 	cutoff := time.Now().Add(-24 * time.Hour)
 	postgres.Exec(t, g.db, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
-	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload::jsonb, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET observed_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND observed_at = $2`, g.app, cutoff.Add(-time.Hour)); got != 2 {
 		t.Fatalf("typed current retention timestamps = %d, want two", got)
 	}
@@ -557,18 +557,23 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	g.ingest(t, normalizedCommitStatusDelivery(g, status))
 	// Older current rows carry the aggregate field names. A retry must leave
 	// those rows and the original transition identities alone.
-	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = CASE event
-		WHEN 'check_run' THEN (payload::jsonb - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
-		WHEN 'status' THEN (payload::jsonb - 'context' - 'sha' - 'state') || jsonb_build_object(
-			'name', payload->'context', 'headSha', payload->'sha', 'status', payload->'state')
-		END WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = (
+		SELECT json_object_agg(CASE key
+			WHEN 'appId' THEN 'checkAppId'
+			WHEN 'context' THEN 'name'
+			WHEN 'sha' THEN 'headSha'
+			WHEN 'state' THEN 'status'
+			ELSE key END, value)
+		FROM json_each(payload)
+	) WHERE app_id = $1`, g.app)
 	run.DetailsURL = "https://checks.example/changed"
 	g.ingest(t, normalizedCheckRunDelivery(g, run))
 	retry := status
 	retry.State = githubmodel.CommitStatusFailure
 	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
-		WHERE app_id = $1 AND (payload::jsonb ? 'checkAppId' OR payload::jsonb ? 'headSha' AND event = 'status')`, g.app); got != 2 {
+		WHERE app_id = $1 AND (event = 'check_run' AND payload->'checkAppId' IS NOT NULL
+			OR event = 'status' AND payload->'headSha' IS NOT NULL)`, g.app); got != 2 {
 		t.Fatalf("unchanged legacy payloads = %d, want two", got)
 	}
 
