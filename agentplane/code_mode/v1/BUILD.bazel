@@ -1,0 +1,32 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:grpc.bzl", "py_grpc_service_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "calls_proto",
+    srcs = ["calls.proto"],
+)
+
+proto_library(
+    name = "supervisor_proto",
+    srcs = ["supervisor.proto"],
+    deps = [":calls_proto"],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "calls_pb2",
+    deps = [":calls_proto"],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "supervisor_pb2",
+    deps = [":supervisor_proto"],
+)
+
+py_grpc_service_library(
+    name = "supervisor_pb2_grpc",
+    proto = ":supervisor_proto",
+    py_proto = ":supervisor_pb2",
+)
