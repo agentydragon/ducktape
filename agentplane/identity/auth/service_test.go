@@ -151,10 +151,7 @@ func testServiceCertificateAdmissionAndDelegation(t *testing.T, serviceOnly bool
 			case "expired":
 				presented = ca.IssueWithValidity(t, peertls.ActionsURI, time.Now().Add(-time.Hour), time.Now().Add(-time.Minute), x509.ExtKeyUsageClientAuth)
 			}
-			pair, err := tls.LoadX509KeyPair(presented.CertFile, presented.KeyFile)
-			if err != nil {
-				t.Fatal(err)
-			}
+			pair := transporttesting.LoadCertificate(t, presented)
 			clientTLS := actorTLS.Clone()
 			clientTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &pair, nil }
 			conn, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)))
@@ -267,15 +264,7 @@ func TestServicesRequiresAnExactServiceCertificate(t *testing.T) {
 func servicePeerContext(t *testing.T, uri string) context.Context {
 	t.Helper()
 	files := transporttesting.NewCA(t).Issue(t, uri)
-	pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}}})
+	return transporttesting.PeerContext(t, t.Context(), files)
 }
 
 func TestServicesDelegationKeepsItsOwnGrantsAndLiveIdentity(t *testing.T) {
