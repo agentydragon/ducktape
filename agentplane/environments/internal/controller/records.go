@@ -56,6 +56,7 @@ func (r *Reconciler) rowChanges() source.Source {
 				}); err != nil {
 					return // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 				}
+				r.auditOwnership(ctx)
 				if err := r.auditChildren(ctx); err != nil {
 					ctrl.LoggerFrom(ctx).Error(err, "Sandbox orphan audit incomplete")
 				}
@@ -80,7 +81,40 @@ var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_
 
 var unconfirmedCreates = prometheus.NewCounter(prometheus.CounterOpts{Name: "agentplane_sandbox_unconfirmed_create_total", Help: "Reconciliations blocked waiting for live evidence of a child create."})
 
-func init() { metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates) }
+var lastPass = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_last_success_timestamp_seconds", Help: "Unix time of the last successful Sandbox reconciliation on this replica."})
+
+var claimAttempts = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Name: "agentplane_sandbox_claim_total", Help: "Sandbox claim attempts by outcome.",
+}, []string{"outcome"})
+
+var ownership = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "agentplane_sandbox_ownership", Help: "Rows by ownership state at the last successful audit. Only local is per replica.",
+}, []string{"state"})
+
+var oldestExpired = prometheus.NewGauge(prometheus.GaugeOpts{
+	Name: "agentplane_sandbox_oldest_expired_seconds", Help: "Time since the oldest outstanding expiry in the namespace at the last audit.",
+})
+
+var ownershipAudit = prometheus.NewGauge(prometheus.GaugeOpts{
+	Name: "agentplane_sandbox_ownership_audit_timestamp_seconds", Help: "Unix time of the last successful ownership audit.",
+})
+
+func init() {
+	metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates, lastPass, claimAttempts, ownership, oldestExpired, ownershipAudit)
+}
+
+func (r *Reconciler) auditOwnership(ctx context.Context) {
+	counts, err := r.Rows.ControllerCounts(ctx, r.Namespace, r.Owner)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "Sandbox ownership audit incomplete")
+		return
+	}
+	ownership.WithLabelValues("local").Set(float64(counts.Local))
+	ownership.WithLabelValues("expired").Set(float64(counts.Expired))
+	ownership.WithLabelValues("unclaimed").Set(float64(counts.Unclaimed))
+	oldestExpired.Set(counts.OldestExpiredSeconds)
+	ownershipAudit.SetToCurrentTime()
+}
 
 // Report drift, never infer authority to delete from a missing parent.
 func (r *Reconciler) auditChildren(ctx context.Context) error {
