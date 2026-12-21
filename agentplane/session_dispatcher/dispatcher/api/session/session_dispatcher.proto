@@ -502,6 +502,8 @@ message SessionStatus {
   bool accepts_detached_input = 11;
   // A continuation is pinned. Destination storage and seal still require verification.
   bool has_native_continuation = 12;
+  // Retained storage, independent of current placement. Never a native conversation ID.
+  string harness_store_uid = 13;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;

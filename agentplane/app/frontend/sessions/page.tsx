@@ -124,12 +124,14 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const [destination, setDestination] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
   const session = thread?.session;
+  const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
       ? (environment.snapshot?.filter(
           (candidate) =>
             sandboxReady(candidate) &&
             candidate.uid !== target?.uid &&
+            (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
             candidate.identityUid === session.identity?.uid &&
             candidate.identityName === session.identity?.name
         ) ?? [])
@@ -274,6 +276,12 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               Thread archived. Showing retained thread history; sending and runtime controls are unavailable.
             </Text>
           )
+        )}
+        {detached && storeUid && inventoryFresh && candidates.length === 0 && (
+          <Text size="sm" role="status" style={{ overflowWrap: "anywhere" }}>
+            No ready Environment with this Identity has harness store {storeUid}. Mount it on a compatible Environment
+            before attaching.
+          </Text>
         )}
         {detached && session && candidates.length > 0 && (
           <Group gap="xs">
