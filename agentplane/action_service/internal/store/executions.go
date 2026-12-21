@@ -172,6 +172,20 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 	if err := outcome.Validate(); err != nil {
 		return err
 	}
+	document := jsonParam(jsonValue(outcome.Result))
+	var encoded []byte
+	var field *string
+	if typed := outcome.RPCResult; typed != nil {
+		data, err := typed.Binary()
+		if err != nil {
+			return err
+		}
+		encoded = data
+		if typed.Field != "" {
+			field = &typed.Field
+		}
+		document = nil
+	}
 	failure, err := encodeExecutionError(outcome.Error)
 	if err != nil {
 		return err
@@ -204,10 +218,10 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE action_execution
 			SET state = $2, result = $3::json, error = $4, completed_at = COALESCE($5, completed_at),
-				reconciled_at = COALESCE($6, reconciled_at)
+				reconciled_at = COALESCE($6, reconciled_at),result_proto=$7,result_field=$8
 			WHERE request_id = $1`,
-			id, outcome.State, jsonParam(jsonValue(outcome.Result)), failure, completedAt,
-			reconciledAt); err != nil {
+			id, outcome.State, document, failure, completedAt,
+			reconciledAt, encoded, field); err != nil {
 			return err
 		}
 		return advance(ctx, tx, &row, terminalActionStates[outcome.State], at, nil)
