@@ -7,6 +7,7 @@ from playwright.async_api import expect
 
 from agentplane.app.testing.replication_process import GatewayAccess
 from agentplane.app.testing.thread_browser import BrowserApp
+from agentplane.environments.v1 import environment_service_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from testing.frontend_visual.capture import VisualPage
 
@@ -56,12 +57,15 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         await page.get_by_role("option", name="browser-identity").click()
         await expect(panel.get_by_text("The next identity can read anything earlier agents left")).to_be_visible()
         async with page.expect_request(
-            lambda request: request.method == "PATCH" and request.url.endswith(":identity")
+            lambda request: request.method == "POST" and request.url.endswith("/SetEnvironmentIdentity")
         ) as patch:
             await panel.get_by_role("button", name="Change identity").click()
-        payload = (await patch.value).post_data_json
-        assert isinstance(payload, dict)
-        assert payload == {"actingIdentityUid": identity.identity.uid}
+        payload = environment_service_pb2.SetEnvironmentIdentityRequest.FromString(
+            (await patch.value).post_data_buffer or b""
+        )
+        assert payload == environment_service_pb2.SetEnvironmentIdentityRequest(
+            environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid
+        )
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
 

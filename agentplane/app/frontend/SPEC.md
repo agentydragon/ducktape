@@ -71,7 +71,7 @@ a complete history. The new-environment identity picker awaits the open creation
 
 List membership, creation order, materialization and required Environment state come from the
 Dispatcher Session watch, including Sessions not yet recorded in History. The browser uses the
-operator-authenticated `/upstream/dispatcher/v1/sessions:watch` proxy and the generated
+operator-authenticated `SessionDispatcher.WatchSessions` Connect stream and the generated
 SessionDispatcher protobuf-es messages. Each browser stream has its own upstream watch. An empty
 token supplies the snapshot and `CaughtUp`; there is no ListSessions bootstrap. The browser retains
 its inventory and in-memory resume token across reconnects, advancing the token only after applying

@@ -46,6 +46,24 @@ can be ahead of a full page. Completion predicates belong to the reader: waiting
 turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
 clients can use History's `FollowSession` gRPC stream.
 
+## Browser RPC transport
+
+The browser uses Connect-Web with binary protobuf. It sends POST requests to
+`/upstream/{backend}/{fully-qualified-service}/{method}`. Unary calls use `application/proto`
+and server streams use `application/connect+proto`. Connect-Web and Connect-Go handle message
+framing, final status and cancellation. App links Connect-Go into the existing server process.
+The [cluster HTTPRoute](../../cluster/cdk8s/agentplane/app.py) already sends these paths to App.
+
+App handles its own `AppService` methods in process. For upstream services it registers Connect
+procedures only for methods with a `google.api.http` binding. The handlers use the same native
+gRPC connections, App credentials and unary deadlines as the JSON gateway. Streams end on client
+disconnect, logout or drain. Actions and Connections receive an exchanged operator bearer.
+Electric shape sync, console SSE, authentication and OAuth callbacks keep their own protocols.
+
+Roll out the App handlers to every replica before publishing the browser bundle. Keep the JSON
+and NDJSON routes for existing tabs and scripts. Roll back the bundle first and keep serving
+Connect while tabs using it remain open. The browser never retries a failed mutation over JSON.
+
 ## Environments health configuration rollout
 
 The status page probes the same `environment_service` peer that the App uses for Sandbox operations.
@@ -74,7 +92,7 @@ owns logical Session records and durable command delivery; [Environments](../env
 owns Runtime transport and the EnvironmentService diagnostics API; the
 [History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
 The app is a client of each service for its distinct operation. The browser's pure History reads
-use the generated ProtoJSON HTTP surface under `/upstream/history/v1/`; the app forwards them to
+use binary Connect under `/upstream/history/`. The app forwards them to
 History over gRPC using its App service SVID. History grants that exact SVID its configured read
 scope, while browser-session authorization stays at the App boundary. These reads do not require an
 app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
@@ -156,9 +174,7 @@ retained Session before reading or writing operator preferences. During rollout,
 a failure from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
-with `GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=…&filter.commandIds=…`. The app's
-plain `/upstream/dispatcher/{path...}` proxy forwards to the Dispatcher's gRPC-Gateway facade,
-which emits `WatchDispatches` frames as ProtoJSON newline-delimited JSON: current Dispatches and retained deletion receipts,
+with `WatchDispatches`. The stream sends current Dispatches and retained deletion receipts,
 then `CaughtUp`, followed by changed receipts and recurring checkpoints. The browser persists the opaque `resumeToken` after completing a fresh snapshot, then after applying
 each incremental frame, and sends it on reconnects with the same effective filter.
 Only the first `CaughtUp` of a fresh snapshot reconciles missing commands; incremental checkpoints leave
@@ -177,12 +193,9 @@ shows a bounded set of outstanding commands. Delivery history pages through olde
 The `/upstream/dispatcher/…` BFF routes expose generated Dispatcher HTTP reads and writes to a browser
 operator session. Agents and Agentplane services call the Dispatcher over native gRPC, not through the app.
 The BFF routes call generated gRPC methods with the app's service SVID and send no bearer metadata.
-Delivery history uses binary Connect for `ListSessionDispatches`. App registers that procedure on
-the Dispatcher gateway mux and shares the same native gRPC connection and unary deadline with
-the JSON routes. The existing [cluster HTTPRoute](../../cluster/cdk8s/agentplane/app.py) sends
-API paths to App, including the Connect POST under `/upstream/dispatcher/`. The
+Delivery history uses `ListSessionDispatches`. The
 [routing test](../../cluster/cdk8s/agentplane/test_frontend.py) checks the static path exceptions
-and the one-hour request timeout. Dispatcher watches stay on NDJSON and end when the operator
+and the one-hour request timeout. Dispatcher watches end when the operator
 session ends, the app drains or the browser disconnects. Reads carry no Thread check, so an operator can read
 the Dispatches of any Session id. Command writes do not check the app's History feed state or model
 catalog before reaching the Dispatcher. The frontend model picker remains catalog-backed; the backend
@@ -226,7 +239,7 @@ with that same fixed executor environment. Before writing Thread metadata, the a
 the merged placement targets the requested Sandbox name and UID. Missing, cleared or mismatched
 targets return HTTP 422. After dispatch, a missing Session or a reply with the wrong Session ID
 or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
-The generated unary gateway runs the app-owned service in process after operator-cookie-or-OIDC-ID-token
+The Connect and JSON handlers run the app-owned service in process after operator-cookie-or-OIDC-ID-token
 admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
 tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
 
@@ -384,14 +397,10 @@ draft leaves both branches available.
 
 The Volumes page and Sandbox form use binary Connect for `ListVolumes`, `CreateVolume` and
 `DeleteVolume` under `/upstream/environments/agentplane.environments.v1.EnvironmentService/`.
-App accepts only these three Connect procedures on this upstream and requires an operator browser
-session. They share the JSON gateway's App SVID, native gRPC connection and unary deadline.
-Deploy the App handlers to every replica before publishing the browser bundle. Keep the existing
-`/upstream/environments/v1/volumes` routes available for older tabs and keep the Connect handlers
-during a frontend rollback. The browser never replays a failed mutation over another transport.
+The App requires an operator browser session for these procedures.
 
-The shared Sandbox inventory uses the generated EnvironmentService watch through
-`/upstream/environments/v1/environments:watch`. Protobuf snapshot chunks replace the inventory
+The shared Sandbox inventory uses the generated EnvironmentService watch `WatchEnvironments`.
+Protobuf snapshot chunks replace the inventory
 when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The
 Action Service watch separately streams the execution account's effective Action policy.
 The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
@@ -452,8 +461,7 @@ Session. Dispatcher owns the archive flag and enforces archived Sessions being c
 
 ## Sidebar inventory updates
 
-The browser's SessionDispatcher protobuf-es client follows `/upstream/dispatcher/v1/sessions:watch`
-through the App's plain proxy to the Dispatcher's gRPC-Gateway JSON facade. The App checks its
+The browser follows `SessionDispatcher.WatchSessions` over Connect. The App checks its
 operator-only caller policy and current browser OIDC login; request cancellation, logout, expiry
 and drain end the stream and its upstream native gRPC call. Dispatcher authenticates the App as
 `spiffe://agentplane/app` under the existing service caller grant. Each browser stream has one
@@ -553,7 +561,7 @@ Kubernetes restarts the replica.
 
 ```text
 browser (OIDC session)
-   |  REST + Electric sync + inventory SSE, through the cluster gateway
+   |  Connect + Electric sync + console SSE, through the cluster gateway
 integration app
    |-- EnvironmentService: inventory, management, GetRuntimeDiagnostics --> Environments
    |-- gRPC Dispatcher --> Session Dispatcher -- privileged Runtime proxy --> Environments
@@ -605,12 +613,10 @@ Identity share receipts while submitted Actions preserve exact connection proven
 ## Action review
 
 `/#/actions` renders Action Service receipts through the app's authenticated BFF. The browser
-lists and reads receipts under `/upstream/actions/v1/action-requests`, decides through
-`/upstream/actions/v1/operator/action-requests/{request_id}/decision`, and watches pending requests
-at `/upstream/actions/v1/action-requests:watch`. The BFF validates each route and calls the generated
+lists and reads receipts, submits decisions and watches pending requests under
+`/upstream/actions/`. The BFF validates each route and calls the generated
 Action Service gRPC APIs with the current operator session's federated bearer; browser cookies and
-credentials are not sent upstream. Responses use ProtoJSON's lower-camel field names and symbolic
-enum names. The
+credentials are not sent upstream. The
 frontend converts generated messages into local presentation types while preserving caller
 arguments and execution results as their original JSON. A receipt names its caller ServiceAccount,
 whether a Pod or a Connection acting as it submitted it.
@@ -655,11 +661,10 @@ Egress credential descriptions and target methods come from the EgressAdmin cred
 the generated app facade. The watch exposes presentation metadata, never credential sources or values.
 
 The browser reads and updates Connections through the app's authenticated BFF under
-`/upstream/connections/v1/operator/`: list, watch, rename, rebind, unbind, caller accounts, and consent.
-The app calls the generated Connection Service gRPC API and serializes its responses as ProtoJSON;
-`WatchConnections` streams NDJSON, replacing the snapshot after reconnect and applying
+`/upstream/connections/`. The app calls the Connection Service gRPC API.
+`WatchConnections` replaces the snapshot after reconnect and applies
 upserts by Connection ID. Generated protobuf messages stay in browser state, with int64 versions as
-`bigint` and ProtoJSON decimal strings on `expectedVersion`; an `ABORTED` response refreshes the inventory and asks for review,
+`bigint`, including `expectedVersion`. An `ABORTED` response refreshes the inventory and asks for review,
 never automatically retrying a destructive operation. The app owns no Connection state. Reconnect
 requires fresh OAuth authorization from the external client; the management rebind is a separate
 operator-authorized retarget of an existing token. Policy editing and deployment are outside this
@@ -673,11 +678,9 @@ Each service has its own gRPC health probe.
 
 The MCP servers tab lists the Action Service's OAuth-linked MCP server groups and links or
 disconnects each one. It follows independent gRPC `WatchMcpServers` and `WatchActionGroups` streams
-through the app's NDJSON BFF routes at `/upstream/actions/v1/operator/mcp-servers:watch` and
-`/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`. Both replay a bounded snapshot before upserts; the tab
+through the app's Connect handlers under `/upstream/actions/`. Both replay a bounded snapshot before upserts; the tab
 joins their latest states by group key/server ID without coupling their change rates. Link and
-disconnect use the app's `POST /upstream/actions/v1/operator/mcp-servers/{id}/linkage/start` and
-`.../linkage/disconnect` routes, which call the Operator Action Service with the request-bound
+disconnect call the Operator Action Service through App with the request-bound
 operator bearer. The provider's
 registered redirect remains the app's public `GET /mcp-linkage/callback`; the app forwards the
 one-shot state capability and authorization code to Action Service and returns the browser to
@@ -696,10 +699,9 @@ constructing OIDC callback URLs, so there is no released-port allocation window.
 ## Launch presets
 
 The browser reads configured models, Sandbox presets and browser-safe search settings through the
-generated `AppService` ProtoJSON routes `/upstream/app-config/v1/models`,
-`/upstream/app-config/v1/presets` and `/upstream/app-config/v1/frontend-config`. These in-process
-handlers share the app's caller authentication boundary; the service and HTTP mapping are defined in
-`app_service.proto`. `POST /upstream/environments/v1/environments` stores the selected preset
+generated `AppService` methods `ListModels`, `ListSandboxPresets` and `GetFrontendConfig`.
+These in-process handlers share the app's caller authentication boundary.
+`EnvironmentService.CreateEnvironment` stores the selected preset
 label alongside the concrete Sandbox choices; it does not
 store per-Sandbox Session defaults. When creating a new Thread, the app resolves the defaults from its
 configured preset catalog using that Sandbox label, then overlays fields explicitly supplied for
