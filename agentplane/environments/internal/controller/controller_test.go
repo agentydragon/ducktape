@@ -1775,6 +1775,48 @@ func TestQuiesceLosingLeadership(t *testing.T) {
 	}
 }
 
+func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	old := restartController(r, c, &fakeQuiescer{})
+	ran := false
+	var prior *sandboxapi.Sandbox
+	r.Credentials = racingBind{Lifecycle: r.Credentials, race: func(ctx context.Context) error {
+		ran = true
+		_, _, err := old.ensureRuntimeCredential(ctx, prior, workload{}, true)
+		if !errors.Is(err, recordstore.ErrChanged) {
+			t.Fatalf("expected stale workload rejection, got %v", err)
+		}
+		pod := getPod(t, c)
+		rec := readRecord(t, r, prior)
+		if rec.Spec.Binding == nil || rec.Spec.Binding.PodUID != pod.UID {
+			t.Errorf("old empty workload reset successor binding with Pod %s live", pod.UID)
+		}
+		return nil
+	}}
+	for range 5 {
+		issueCredential(t, r, sandboxKey)
+		prior = getSandbox(t, r)
+		if getPod(t, c) != nil {
+			t.Fatal("expected no Pod before create")
+		}
+		if _, err := r.Reconcile(t.Context(), request); err != nil {
+			t.Fatal(err)
+		}
+		if ran {
+			break
+		}
+	}
+	if !ran {
+		t.Fatal("binding hook not reached")
+	}
+	r.Credentials = old.Credentials
+	original := getPod(t, c)
+	reconcileOnce(t, r)
+	if latest := getPod(t, c); latest == nil || latest.UID != original.UID {
+		t.Fatalf("replaced successor Pod %s", original.UID)
+	}
+}
+
 func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	sb := getSandbox(t, r)
