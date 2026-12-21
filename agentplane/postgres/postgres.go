@@ -57,6 +57,9 @@ func Transaction(ctx context.Context, db *sql.DB, options sql.TxOptions, f func(
 	}
 	defer tx.Rollback()
 	if err := f(tx); err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			return errors.Join(err, rollbackErr)
+		}
 		return err
 	}
 	return tx.Commit()
