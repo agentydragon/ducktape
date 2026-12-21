@@ -1,10 +1,9 @@
 """GitHub Observer workload, webhook endpoint and persistence."""
 
 from collections.abc import Mapping
-from dataclasses import replace
 
 from cdk8s import ApiObjectMetadata, Size
-from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, DeploymentStrategy, EnvValue, MemoryResources
+from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
@@ -83,8 +82,6 @@ class GitHubObserver(Construct):
             self,
             env,
             serves=[endpoint, http],
-            # Hold through migration 60 verification: old writers require the dropped JSONB columns.
-            replica_profile=replace(env.replicas, strategy=DeploymentStrategy.recreate()),
             container="github-observer",
             image=f"{_IMAGE}:unset",
             env_variables=variables,

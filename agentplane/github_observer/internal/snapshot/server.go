@@ -132,7 +132,7 @@ func (s *Server) resources(ctx context.Context, tx *sql.Tx, p *readspb.PullReque
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	checks, err := tx.QueryContext(ctx, `SELECT event,entity_key,coalesce(check_name,''::bytea),coalesce(check_status,commit_state,''),coalesce(check_conclusion,'')
+	checks, err := tx.QueryContext(ctx, `SELECT event,entity_key,coalesce(check_name_bytes,convert_to(check_name,'UTF8'),''::bytea),coalesce(check_status,commit_state,''),coalesce(check_conclusion,'')
  FROM github_commit_current WHERE app_id=$1 AND installation_id=$2 AND repository_id=$3 AND head_sha=$4
  ORDER BY event,entity_key`, s.AppID, installation, repo, p.HeadSha)
 	if err != nil {

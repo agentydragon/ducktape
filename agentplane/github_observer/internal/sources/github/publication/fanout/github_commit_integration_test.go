@@ -564,7 +564,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 			WHEN 'sha' THEN 'headSha'
 			WHEN 'state' THEN 'status'
 			ELSE key END, value)
-		FROM json_each(payload)
+		FROM json_each(payload_json)
 	) WHERE app_id = $1`, g.app)
 	run.DetailsURL = "https://checks.example/changed"
 	g.ingest(t, normalizedCheckRunDelivery(g, run))

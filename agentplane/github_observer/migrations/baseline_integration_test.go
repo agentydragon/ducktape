@@ -152,10 +152,27 @@ func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) 
 	}
 	// Updating typed metadata must preserve escapes that JSONB cannot store.
 	updated := strings.Replace(oldWriterPayload, `"appId":702`, `"checkAppId":703,"extra":"\u0000\ud800"`, 1)
-	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = $1 WHERE entity_key = '14'`, updated)
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = github_legacy_projection($1::json),
+		payload_json = $1::json, check_name_bytes = convert_to(check_name, 'UTF8') WHERE entity_key = '14'`, updated)
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
-		WHERE entity_key = '14' AND check_app_id = 703 AND payload::text = $1`, updated); got != 1 {
-		t.Fatalf("old-writer update projection rows = %d", got)
+		WHERE entity_key = '14' AND check_app_id = 703 AND payload_json::text = $1`, updated); got != 1 {
+		t.Fatalf("dual-write projection rows = %d", got)
+	}
+	postgres.Exec(t, db, "CALL github_copy_documents()")
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE entity_key = '14'
+		AND payload_json::text = $1`, updated); got != 1 {
+		t.Fatal("backfill overwrote an opaque observation")
+	}
+	// A replica still on the previous version supersedes the current observation.
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = $1 WHERE entity_key = '14'`, oldWriterPayload)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE entity_key = '14'
+		AND check_app_id = 702 AND payload_json IS NULL AND check_name_bytes IS NULL`); got != 1 {
+		t.Fatal("legacy update left a stale observation")
+	}
+	postgres.Exec(t, db, "CALL github_copy_documents()")
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE entity_key = '14'
+		AND payload_json::text = payload::text AND check_name_bytes = convert_to(check_name, 'UTF8')`); got != 1 {
+		t.Fatal("retry missed the legacy update")
 	}
 }
 
@@ -433,7 +450,7 @@ func TestCommentActivationSkipsMixedWriterHistory(t *testing.T) {
 	}
 }
 
-func TestDocumentCutoverResumesWithoutRestoringExpiredBodies(t *testing.T) {
+func TestDocumentCopyResumesWithoutRestoringExpiredBodies(t *testing.T) {
 	db := cloneDatabase(t)
 	migratetest.UpTo(t, db, schema, 56)
 	postgres.Exec(t, db, `INSERT INTO github_delivery
@@ -446,26 +463,23 @@ func TestDocumentCutoverResumesWithoutRestoringExpiredBodies(t *testing.T) {
 		BEGIN PERFORM nextval('stop_copy'); RETURN NEW; END $$`)
 	postgres.Exec(t, db, `CREATE TRIGGER interrupt_copy BEFORE UPDATE ON github_delivery
 		FOR EACH ROW EXECUTE FUNCTION interrupt_copy()`)
-	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "stop_copy") {
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("startup must not backfill", err)
+	}
+	if _, err := db.ExecContext(t.Context(), "CALL github_copy_documents()"); err == nil || !strings.Contains(err.Error(), "stop_copy") {
 		t.Fatalf("expected interruption during second batch, got %v", err)
 	}
 	if n := postgres.Count(t, db, "SELECT count(*) FROM github_delivery WHERE fact_json IS NOT NULL"); n != 500 {
 		t.Fatalf("copied %d receipts before interruption", n)
 	}
 	postgres.Exec(t, db, "DROP TRIGGER interrupt_copy ON github_delivery")
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	// Expire a retained body between retries, just as maintenance does.
+	postgres.Exec(t, db, "UPDATE github_delivery SET payload = NULL, raw_body = NULL WHERE position = 600")
+	postgres.Exec(t, db, "CALL github_copy_documents()")
 	if n := postgres.Count(t, db, `SELECT count(*) FROM github_delivery
-		WHERE digest = 'original' AND (fact->>'id')::int = position
-			AND (raw_body IS NULL) = (position % 2 = 1)
-			AND (raw_body IS NULL OR raw_body = convert_to(fact::text, 'UTF8'))`); n != 601 {
+		WHERE digest = 'original' AND (fact_json->>'id')::int = position
+			AND (raw_body IS NULL) = (position % 2 = 1 OR position = 600)
+			AND (raw_body IS NULL OR raw_body = convert_to(fact_json::text, 'UTF8'))`); n != 601 {
 		t.Fatalf("preserved %d of 601 receipts", n)
-	}
-	if n := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name LIKE 'github_%'
-			AND (column_name IN ('payload_json', 'fact_json', 'check_name_bytes')
-				OR table_name = 'github_delivery' AND column_name = 'payload')`); n != 0 {
-		t.Fatalf("%d duplicate storage columns after cutover", n)
 	}
 }

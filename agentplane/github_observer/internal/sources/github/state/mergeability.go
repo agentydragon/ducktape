@@ -175,7 +175,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO github_mergeability_event
-		(app_id, installation_id, repository_id, pull_request_number, payload) VALUES ($1, $2, $3, $4, $5::json)`,
+		(app_id, installation_id, repository_id, pull_request_number, payload, payload_json) VALUES ($1, $2, $3, $4, github_legacy_projection($5::json), $5::json)`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number, string(payload)); err != nil {
 		return err
 	}
