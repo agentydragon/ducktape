@@ -782,6 +782,12 @@ aliased captures on both schedules. When an effect can cross a capture, remove
 its property read from the effective premises, including grouped observations.
 Transport the remaining proof to the original world contract.
 
+**Statement evidence.** Each linked occurrence provides a binding frame at
+incoming facts, a lazy region proof and an ordinary budget at a reached state.
+Interval scans consume the same linked rows. Either scan justifies the same
+run equality; if both fail, replay the prescribed adjacent exchanges using
+their own prefix states. Keep the binding conflict for diagnostics.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,

@@ -496,6 +496,11 @@ Use `property_read_test` for independent methods and both crossing directions,
 `stable_member_read_test` and `corpus_captures_test` for replacement by a call
 or alias, and `admitted_capture_cut_test` for the effective premise domain.
 
+Audit `MachineLiveBindings.evidence` and `MachineExchange.interval?` with
+`machine_region_exchange_axioms_test` and `operations_static_segment_axioms_test`.
+Run `record_prefix_test`, `machine_exchange_test` and `joint_decision_axioms_test`
+to check composition, including a prefix that prevents a later read.
+
 Recheck entry output with `math_member_test` and `reached_fields_test`;
 `property_read_test` distinguishes an initial log from a replaced logger.
 Keep `writable_intrinsic_snapshot_test` for writes hidden behind local calls.

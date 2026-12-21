@@ -7,6 +7,7 @@ public import Operations.ForwardedClosure
 public import Operations.RecordRotation
 public import Operations.Machine.RegExp
 public import Operations.Machine.StringAppendPlacement
+public import Operations.Machine.LiveBindings
 public import Operations.Machine.Prefix
 public import Operations.Machine.Scope.Check
 
@@ -19,7 +20,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Each step proves its exact exhaustion threshold and post-state in
 the state produced by the previous step, regardless of syntax. -/
 private def basic? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachinePrefix.ordinary? nativeSpread s u <|> MachineStringAppendPlacement.retained? s u <|>
+  (MachineLiveBindings.evidence u).ordinary nativeSpread s <|> MachineStringAppendPlacement.retained? s u <|>
     ArithmeticPlacement.row? s u <|> DenseDecision.record? s u <|>
     ForwardedClosure.step? s u <|> CallRow.check? s u
 

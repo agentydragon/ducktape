@@ -58,12 +58,26 @@ def segment? (us vs : List LinkedUnit) (f := Facts.empty)
     bindingSwap slots path.actions path.units path.ready
   return ⟨⟨ok⟩⟩
 
-def regionSegment? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory) := do
-  let some block := MachineRegionExchange.collect f size {} us | throw (ScheduleIndex.Failure.other "unproved region isolation")
+def regionSegment? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory)
+    (rows : Rows us := (analyze f none us).rows) := do
+  let some block := MachineRegionExchange.collect f size {} us rows | throw (ScheduleIndex.Failure.other "unproved region isolation")
   certify? (vs := vs) (enabled := @MachineRegionExchange.Enabled)
     (P := fun s => f.Holds s ∧ s.heap.size = size)
     MachineRegionExchange.exchange slots block.actions block.units
     (fun s h => block.ready s s h.1 h.2 (fun _ _ => id))
+
+/-- Both scans consume the same linked rows and rank index. Normalize
+their different preconditions here; preserve the binding conflict for a
+diagnostic if even the local exchanges cannot justify this interval. -/
+def interval? (us vs : List LinkedUnit) (f : Facts) (size : Nat) (slots : Schedule.Inventory)
+    (path : Analysis f us) :
+    Except ScheduleIndex.Failure (PLift (∀ {w} (s : State w), f.Holds s → s.heap.size = size →
+      ∀ n, Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) := do
+  match segment? us vs f (some slots) path with
+  | .ok ⟨cert⟩ => return ⟨fun s h _ n => cert.run s h n⟩
+  | .error failed =>
+    let ⟨cert⟩ ← (regionSegment? us vs f size slots path.rows).mapError (fun _ => failed)
+    return ⟨fun s h eq n => cert s ⟨h,eq⟩ n⟩
 
 def checkSegments? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
   (segment? us vs).toOption.map fun ⟨cert⟩ => ⟨cert.machine⟩
