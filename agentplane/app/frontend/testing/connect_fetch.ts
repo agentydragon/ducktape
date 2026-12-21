@@ -115,6 +115,7 @@ function fixtureRequest(
   const snake =
     method.parent === HistoryService ||
     method.name === "WatchSubscriptions" ||
+    method.name === "ListSubscriptions" ||
     method.name === "WatchMailbox" ||
     method.name === "WatchSessions" ||
     method.name === "WatchHistoricalThreads" ||
@@ -125,7 +126,15 @@ function fixtureRequest(
     const key = snake ? field.name : field.jsonName;
     if (field.jsonName in json) queryFields(query, values[key], key);
   }
-  if (method.name === "WatchSubscriptions" && !query.has("after_version")) query.set("after_version", "0");
+  if (method.name === "WatchSessionSummaries") {
+    const request = fromBinary(HistoryService.method.watchSessionSummaries.input, data);
+    const paths = request.selected?.fieldMask?.paths;
+    if (paths) query.set("selected.field_mask", paths.join(","));
+  }
+  if (["WatchSessions", "WatchHistoricalThreads"].includes(method.name) && !query.has("resume_token"))
+    query.set("resume_token", "");
+  if (["WatchSubscriptions", "ListSubscriptions"].includes(method.name) && !query.has("after_version"))
+    query.set("after_version", "0");
   if (method.name === "WatchMailbox" && !query.has("after_cursor")) query.set("after_cursor", "0");
   if (method.name === "ListActionRequestHistory" && !query.has("includeAutoAllowed"))
     query.set("includeAutoAllowed", "false");
