@@ -6206,11 +6206,9 @@ lean_proof_test(
     modules = ["Operations.RotationObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostRotation.firstArgument",
-        "EsmSplit.Approaches.Operations.HostRotation.argumentWindow?",
         "EsmSplit.Approaches.Operations.HostRotation.window",
         "EsmSplit.Approaches.Operations.HostRotation.window?",
         "EsmSplit.Approaches.Operations.HostRotation.group?",
-        "EsmSplit.Approaches.Operations.HostRotation.computed?",
         "EsmSplit.Approaches.Operations.HostRotation.pathLiteral?",
         "EsmSplit.Approaches.Operations.HostRotation.method?",
         "EsmSplit.Approaches.Operations.HostRotation.captured?",

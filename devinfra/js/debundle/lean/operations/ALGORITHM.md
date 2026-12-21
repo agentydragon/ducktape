@@ -2387,6 +2387,13 @@ lists, including captured scopes. A call or a block can then cross successive
 declarations with the same `rotate?` induction. Each step must supply the
 next state, a budget threshold, and agreement after the crossing. This is
 an up-to-stop observation; strict startup still needs its machine family.
+
+For a final row inserted earlier, `window?` finds its position in the other
+schedule once per direction. The prefix and crossed rows come from the
+schedule containing the final row. Before any isolation, alias, enum or
+computed-key proof, `onRows?` checks both full orders. Only the forward
+direction allows the computed-key proof. Recheck `computed_keys_test`
+for a changed key and `machine_read_argument_test` for captured arguments.
 Recheck `rotation_observation_axioms_test`, `host_exchange_test`,
 `dense_redirect_test` and `ordered_alias_test`.
 

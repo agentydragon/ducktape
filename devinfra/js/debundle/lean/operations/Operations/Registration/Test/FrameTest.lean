@@ -312,7 +312,7 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
       unless printed.files.size == 3 &&
           ["entry.mjs", "writer.mjs", "callback.mjs"].all (fun name => (printed.files.get? name).isSome) do
         throw (IO.userError "missing physical split")
-      let ⟨actual, decoded, installed⟩ ← stagedReadback input state printed
+      let ⟨_actual, decoded, installed⟩ ← stagedReadback input state printed
       corrupt input state printed "writer.mjs" fun text =>
         (text.replace "live = next" "live = false").replace "return live" "return next"
       corrupt input state printed "entry.mjs" fun text =>
