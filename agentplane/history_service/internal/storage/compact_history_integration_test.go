@@ -79,7 +79,11 @@ func logicalFrames(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[uint64][]b
 		t.Fatal(err)
 	}
 	for rows.Next() {
-		block, err := scanStoredBlock(rows)
+		var block storedBlock
+		err := rows.Scan(&block.first, &block.last, &block.kind, &block.cursors, &block.sizes, &block.payload, &block.storedBytes)
+		if err == nil {
+			block, err = validateStoredBlock(block)
+		}
 		if err != nil {
 			rows.Close()
 			t.Fatal(err)

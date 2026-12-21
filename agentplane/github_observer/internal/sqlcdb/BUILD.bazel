@@ -1,0 +1,38 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    queries = [
+        "server.sql",
+        "fanout_branch_entries.sql",
+        "fanout_deliveries.sql",
+        "fanout_ingest.sql",
+        "fanout_mergeability_entries.sql",
+        "fanout_observation_entries.sql",
+        "fanout_receipt_metrics.sql",
+        "fanout_retention.sql",
+        "publication.sql",
+        "subscription.sql",
+        "api_budget.sql",
+        "branch.sql",
+        "comments.sql",
+        "commit.sql",
+        "completion.sql",
+        "ingest.sql",
+        "mergeability.sql",
+        "nudge.sql",
+        "pr.sql",
+        "reconcile.sql",
+        "repair_metrics.sql",
+        "state.sql",
+        "status.sql",
+        "watch_claims.sql",
+        "watchrow.sql",
+        "watch_mailbox_metrics.sql",
+        "watch_source_schedule.sql",
+        "watch_subscriptions.sql",
+        "watch_watch_metrics.sql",
+    ],
+    schema = "//agentplane/github_observer/migrations:sql",
+)

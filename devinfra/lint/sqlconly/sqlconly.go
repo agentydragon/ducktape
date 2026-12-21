@@ -22,7 +22,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	service, _, _ := strings.Cut(path, "/")
 	switch service {
-	case "action_service", "app", "egress", "environments", "mcp_edge", "policy_controller", "thread_service":
+	case "action_service", "app", "egress", "environments", "github_observer", "history_service", "mcp_edge", "policy_controller", "thread_service":
 	default:
 		return nil, nil
 	}

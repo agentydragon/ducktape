@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strconv"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
@@ -23,18 +25,19 @@ func BindSubscriptionTx(ctx context.Context, tx transaction.Tx, appID, installat
 		GitHubSubjectKind:  sql.NullString{String: kind, Valid: true},
 		GitHubSubjectKey:   sql.NullString{String: key, Valid: true},
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT
-		(SELECT coalesce(max(position), 0) FROM github_delivery),
-		(SELECT coalesce(max(sequence), 0) FROM github_commit_event),
-		(SELECT coalesce(max(sequence), 0) FROM github_pr_state_event),
-		(SELECT coalesce(max(sequence), 0) FROM github_mergeability_event)`).Scan(
-		&binding.GitHubStartPosition, &binding.GitHubCommitAfterSequence,
-		&binding.GitHubPRStateAfterSequence, &binding.GitHubMergeabilityAfterSequence); err != nil {
+	subscriptionHeadRow, err := tx.Queries.SubscriptionHead(ctx)
+	binding.GitHubStartPosition = sql.NullInt64{Int64: subscriptionHeadRow.Delivery, Valid: true}
+	binding.GitHubCommitAfterSequence = subscriptionHeadRow.Commits
+	binding.GitHubPRStateAfterSequence = subscriptionHeadRow.States
+	binding.GitHubMergeabilityAfterSequence = subscriptionHeadRow.Merges
+	if err != nil {
 		return model.SubscriptionBinding{}, err
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO github_subject (repository_id, kind, subject_key, generation) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING`,
-		repositoryID, kind, key); err != nil {
+	if err := tx.Queries.InsertSubject(ctx, sqlcdb.InsertSubjectParams{
+		RepositoryID: int64(repositoryID),
+		Kind:         kind,
+		SubjectKey:   key,
+	}); err != nil {
 		return model.SubscriptionBinding{}, err
 	}
 	return binding, nil
@@ -53,46 +56,16 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 }
 
 // Both creation snapshots require a current grant for the fact's exact installation and repository.
-const snapshotAccess = `
-		JOIN github_repository_access a ON a.app_id = c.app_id AND a.installation_id = c.installation_id
-			AND a.repository_id = c.repository_id AND a.valid_until > now() AND a.error IS NULL
-		JOIN github_installation i ON i.app_id = a.app_id AND i.installation_id = a.installation_id
-			AND i.generation = a.validated_installation_generation`
-
 // snapshotGitHubCommitObservations stores the current native state for current PR-head revisions at the
 // subscription's immutable creation boundary. New transitions have larger sequences and remain replayable.
 func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
 	repositoryID int64, key string, source githubmodel.Source,
 ) error {
 	selection := source.CommitObservationSelection()
-	args := githubfilters.Args{subscriptionID, appID, repositoryID, key, installationID}
-	selected := args.CommitObservationClause("c", selection)
-	if selected == "" {
+	if !selection.CheckRuns && !selection.CommitStatuses {
 		return nil
 	}
-	// Commit-status context is already the entity_key. Checks use their typed App and name,
-	// falling back to entity_key when the provider omitted an App ID.
-	_, err := tx.ExecContext(ctx, `INSERT INTO github_commit_subscription_snapshot
-		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload_json)
-		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload_json
-		FROM (
-			SELECT c.*, row_number() OVER (
-				PARTITION BY c.installation_id, c.repository_id, c.event,
-					CASE WHEN c.event = 'check_run' THEN c.check_app_id END,
-					CASE WHEN c.event = 'check_run' THEN c.check_name_bytes END,
-					CASE WHEN c.event = 'status' OR c.check_app_id IS NULL
-						THEN c.entity_key END
-				ORDER BY c.provider_id DESC
-			) AS attempt
-			FROM github_commit_current c
-			JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $4 AND p.head_sha = c.head_sha
-			`+snapshotAccess+`
-			WHERE c.app_id = $2 AND c.repository_id = $3 AND c.installation_id = $5
-		) c
-		-- Apply the completed filter after choosing the newest attempt, so a rerun hides its old result.
-		WHERE c.attempt = 1 AND `+selected+`
-		ON CONFLICT DO NOTHING`, args...)
-	return err
+	return tx.Queries.SnapshotCommit(ctx, sqlcdb.SnapshotCommitParams{SubscriptionID: subscriptionID, AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, SubjectKey: key, CheckRuns: selection.CheckRuns, CompletedOnly: selection.CompletedCheckRunsOnly, Statuses: selection.CommitStatuses})
 }
 
 func snapshotGitHubPRState(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
@@ -102,18 +75,9 @@ func snapshotGitHubPRState(ctx context.Context, tx transaction.Tx, subscriptionI
 	if err != nil {
 		return err
 	}
-	args := githubfilters.Args{subscriptionID, appID, installationID, repositoryID, number}
-	selected := args.PRStateClause("c", source)
-	if selected == "" {
+	selection := githubfilters.Select(source.Filters(), true)
+	if len(selection.Events)+len(selection.Actions) == 0 {
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO github_pr_state_subscription_snapshot
-		(subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload_json)
-		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload_json
-		FROM github_pr_state_current c
-		`+snapshotAccess+`
-		WHERE c.app_id = $2 AND c.installation_id = $3 AND c.repository_id = $4 AND c.pull_request_number = $5
-			AND c.last_sequence > 0 AND `+selected+`
-		ON CONFLICT DO NOTHING`, args...)
-	return err
+	return tx.Queries.SnapshotPR(ctx, sqlcdb.SnapshotPRParams{SubscriptionID: subscriptionID, AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, PrNumber: number, Events: selection.Events, ActionEvents: selection.ActionEvents, Actions: selection.Actions})
 }

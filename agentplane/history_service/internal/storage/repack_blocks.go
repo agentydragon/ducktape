@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -30,11 +32,26 @@ type storedBlock struct {
 	storedBytes int64
 }
 
-func scanStoredBlock(scanner interface{ Scan(...any) error }) (storedBlock, error) {
-	var block storedBlock
-	if err := block.scan(scanner); err != nil {
+func blockSizes(sizes []int32) pq.Int64Array {
+	out := make(pq.Int64Array, len(sizes))
+	for i, size := range sizes {
+		out[i] = int64(size)
+	}
+	return out
+}
+
+func stored(row sqlcdb.InventoryBlocksRow) storedBlock {
+	return storedBlock{first: uint64(row.FirstCursor), last: uint64(row.LastCursor), kind: historypb.EventKind(row.Kind), cursors: row.Cursors, sizes: blockSizes(row.Sizes), payload: row.Payload, storedBytes: int64(row.PgColumnSize)}
+}
+
+func scanStoredBlock(row sqlcdb.FindRepackBlockRow, err error) (storedBlock, error) {
+	if err != nil {
 		return storedBlock{}, err
 	}
+	return validateStoredBlock(stored(sqlcdb.InventoryBlocksRow(row)))
+}
+
+func validateStoredBlock(block storedBlock) (storedBlock, error) {
 	frames, err := decodeStoredBlock(block.payload)
 	if err != nil {
 		return storedBlock{}, err
@@ -44,10 +61,6 @@ func scanStoredBlock(scanner interface{ Scan(...any) error }) (storedBlock, erro
 	}
 	block.frames = frames
 	return block, nil
-}
-
-func (block *storedBlock) scan(scanner interface{ Scan(...any) error }) error {
-	return scanner.Scan(&block.first, &block.last, &block.kind, &block.cursors, &block.sizes, &block.payload, &block.storedBytes)
 }
 
 func validStoredBlockIndex(block storedBlock, frames []rawFrame) bool {
@@ -83,8 +96,12 @@ func storedBlockFrames(entries []*eventlogpb.EventEntry, wire [][]byte) []rawFra
 }
 
 func insertRawFrame(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, frame rawFrame) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,kind,payload,compactable)
-		VALUES($1,$2,$3,$4,false)`, sessionID, int64(frame.cursor), frame.kind, frame.payload)
+	err := sqlcdb.New(tx).InsertRawFrame(ctx, sqlcdb.InsertRawFrameParams{
+		SessionID: sessionID,
+		Cursor:    int64(int64(frame.cursor)),
+		Kind:      int32(frame.kind),
+		Payload:   frame.payload,
+	})
 	return err
 }
 
@@ -99,17 +116,12 @@ func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error
 		return inventory, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,payload,pg_column_size(payload)
-		FROM session_event_block ORDER BY session_id,first_cursor`)
+	rows, err := sqlcdb.New(tx).InventoryBlocks(ctx)
 	if err != nil {
 		return inventory, err
 	}
-	for rows.Next() {
-		var block storedBlock
-		if err := block.scan(rows); err != nil {
-			rows.Close()
-			return inventory, err
-		}
+	for _, inventoryBlocksRow := range rows {
+		block := stored(sqlcdb.InventoryBlocksRow(inventoryBlocksRow))
 		inventory.Blocks++
 		inventory.StoredBytes += block.storedBytes
 		frames, decodeErr := decodeStoredBlock(block.payload)
@@ -118,18 +130,16 @@ func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error
 			inventory.InvalidBlocks++
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+
+	rawInventoryRow, err := sqlcdb.New(tx).RawInventory(ctx)
+	inventory.OrdinaryRows = rawInventoryRow.Count
+	inventory.OrdinaryStoredBytes = rawInventoryRow.Total
+	if err != nil {
 		return inventory, err
 	}
-	if err := rows.Close(); err != nil {
-		return inventory, err
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(pg_column_size(payload)),0) FROM session_event`).
-		Scan(&inventory.OrdinaryRows, &inventory.OrdinaryStoredBytes); err != nil {
-		return inventory, err
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_history`).Scan(&inventory.Sessions); err != nil {
+	historyCountRow, err := sqlcdb.New(tx).HistoryCount(ctx)
+	inventory.Sessions = historyCountRow
+	if err != nil {
 		return inventory, err
 	}
 	return inventory, tx.Commit()
@@ -142,4 +152,12 @@ type BlockInventory struct {
 	Blocks              int64 `json:"blocks"`
 	InvalidBlocks       int64 `json:"invalid_blocks"`
 	StoredBytes         int64 `json:"block_stored_bytes"`
+}
+
+func storedSizes[T ~int64 | ~int](sizes []T) []int32 {
+	out := make([]int32, len(sizes))
+	for i, size := range sizes {
+		out[i] = int32(size)
+	}
+	return out
 }

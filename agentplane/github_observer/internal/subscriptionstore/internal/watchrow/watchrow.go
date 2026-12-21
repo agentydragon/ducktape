@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 
@@ -35,25 +37,12 @@ type Subscription struct {
 	SourceStatus sourceadapter.SubscriptionStatus
 }
 
-const Columns = `s.id, s.creation_proto, s.source_provider, s.expires_at,
-	s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt`
-
-type rowScanner interface{ Scan(...any) error }
-
-// Scan returns both the current state and the immutable creation
-// used to compare retries. A renewal changes expiry but not the original lifetime.
-func Scan(row rowScanner, viewedAt time.Time, extra ...any) (Subscription, sourceadapter.Subscribe, error) {
-	var subscription Subscription
-	var creationProto []byte
-	var sourceProvider string
-	var message, kind sql.NullString
-	var lastSuccess, since, observed, nextAttempt sql.NullTime
-	if err := row.Scan(append([]any{
-		&subscription.ID, &creationProto, &sourceProvider, &subscription.ExpiresAt, &lastSuccess, &message, &kind,
-		&since, &observed, &nextAttempt,
-	}, extra...)...); err != nil {
-		return Subscription{}, sourceadapter.Subscribe{}, err
-	}
+// Decode returns the current state and the immutable creation used to compare retries.
+func Decode(row sqlcdb.ReadWatchRow, viewedAt time.Time) (Subscription, sourceadapter.Subscribe, error) {
+	subscription := Subscription{ID: row.ID, ExpiresAt: row.ExpiresAt}
+	creationProto, sourceProvider := row.CreationProto, row.SourceProvider
+	message, kind := row.Error, row.ErrorKind
+	lastSuccess, since, observed, nextAttempt := row.LastSuccessAt, row.ErrorSince, row.ErrorObservedAt, row.NextAttempt
 	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscription.ID, creationProto, sourceProvider)
 	if err != nil {
 		return Subscription{}, sourceadapter.Subscribe{}, err
@@ -99,8 +88,7 @@ func (s *Subscription) LoadSourceStatus(ctx context.Context, q querier) error {
 
 // querier is the read surface a database and a transaction share.
 type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	sqlcdb.DBTX
 }
 
 // Owner identifies the Session execution Identity.
@@ -110,7 +98,7 @@ type Owner struct {
 
 // LockWatch serializes Follows of one watch.
 func LockWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription/"+id.String())
+	err := tx.Queries.LockWatch(ctx, "subscription/"+id.String())
 	return err
 }
 
@@ -119,18 +107,25 @@ func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, p
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-			INSERT INTO subscription (id, creation_proto, source_provider, actions_after_sequence,
-				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
-				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
-				github_mergeability_after_sequence, generation, expires_at, next_attempt, due_reason, due_reason_at,
-				owner_identity_name, owner_identity_uid)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $14, $15, 'follow', $15, $16, $17)`,
-		id, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
-		binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
-		binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
-		binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expires, written,
-		owner.Identity.Name, owner.Identity.UID); err != nil {
+	if err := tx.Queries.InsertWatch(ctx, sqlcdb.InsertWatchParams{
+		ID:                              id,
+		CreationProto:                   prepared.CreationProto,
+		SourceProvider:                  prepared.SourceProvider,
+		ActionsAfterSequence:            binding.ActionsAfterSequence,
+		GithubStartPosition:             binding.GitHubStartPosition,
+		GithubAppID:                     binding.GitHubApp,
+		GithubInstallationID:            binding.GitHubInstallation,
+		GithubRepositoryID:              binding.GitHubRepository,
+		GithubSubjectKind:               binding.GitHubSubjectKind,
+		GithubSubjectKey:                binding.GitHubSubjectKey,
+		GithubCommitAfterSequence:       int64(binding.GitHubCommitAfterSequence),
+		GithubPrStateAfterSequence:      int64(binding.GitHubPRStateAfterSequence),
+		GithubMergeabilityAfterSequence: int64(binding.GitHubMergeabilityAfterSequence),
+		ExpiresAt:                       expires,
+		NextAttempt:                     sql.NullTime{Time: written, Valid: true},
+		OwnerIdentityName:               owner.Identity.Name,
+		OwnerIdentityUID:                owner.Identity.UID,
+	}); err != nil {
 		return err
 	}
 	if err := prepared.InitializeTx(ctx, tx, id); err != nil {

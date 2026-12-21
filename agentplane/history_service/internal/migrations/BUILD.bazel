@@ -38,4 +38,5 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["history/*.sql"]),
     probe_table = "history_store",
+    visibility = ["//agentplane/history_service/internal/sqlcdb:__pkg__"],
 )

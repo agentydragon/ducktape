@@ -7,6 +7,8 @@ import (
 	"errors"
 	"reflect"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -35,9 +37,13 @@ type summary struct {
 func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary, error) {
 	var found summary
 	var attached, end []byte
-	err := tx.QueryRowContext(ctx, `SELECT first_event_at, last_event_at, last_turn_status, attached, "end", idle_since
-		FROM thread_history_summary WHERE thread_id = $1`, threadID).
-		Scan(&found.firstEventAt, &found.lastEventAt, &found.lastTurnStatus, &attached, &end, &found.idleSince)
+	loadSummaryRow, err := sqlcdb.New(tx).LoadSummary(ctx, threadID)
+	found.firstEventAt = loadSummaryRow.FirstEventAt
+	found.lastEventAt = loadSummaryRow.LastEventAt
+	found.lastTurnStatus = loadSummaryRow.LastTurnStatus
+	attached = loadSummaryRow.Attached
+	end = loadSummaryRow.End
+	found.idleSince = loadSummaryRow.IdleSince
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -47,11 +53,15 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 
 // store writes the columns the projection derives from events. last_model_activity_at has its own writer.
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
-	_, err := tx.ExecContext(ctx, `UPDATE thread_history_summary
-		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5::json, "end" = $6::json,
-			idle_since = $7
-		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, nullable(s.attached),
-		nullable(s.end), s.idleSince)
+	err := sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
+		ThreadID:       threadID,
+		FirstEventAt:   s.firstEventAt,
+		LastEventAt:    s.lastEventAt,
+		LastTurnStatus: s.lastTurnStatus,
+		Column5:        s.attached,
+		Column6:        s.end,
+		IdleSince:      s.idleSince,
+	})
 	return err
 }
 
@@ -132,8 +142,10 @@ func isModelActivity(event *eventpb.Event) bool {
 func recordModelActivity(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for index := len(entries) - 1; index >= 0; index-- {
 		if isModelActivity(entries[index].GetEvent()) {
-			_, err := tx.ExecContext(ctx, "UPDATE thread_history_summary SET last_model_activity_at = $2 WHERE thread_id = $1",
-				threadID, eventTime(entries[index].GetEvent()))
+			err := sqlcdb.New(tx).RecordModelActivity(ctx, sqlcdb.RecordModelActivityParams{
+				ThreadID:            threadID,
+				LastModelActivityAt: sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true},
+			})
 			return err
 		}
 	}

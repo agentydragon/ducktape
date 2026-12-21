@@ -34,3 +34,25 @@ SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0)):
 
 -- name: TryBindingLock :one
 SELECT pg_try_advisory_xact_lock_shared(hashtextextended(sqlc.arg(lock_key)::text, 0))::boolean;
+
+-- name: ClaimController :one
+UPDATE sandbox_record SET
+ resource_version=CASE WHEN controller_owner=sqlc.arg(holder)::text AND controller_until>statement_timestamp()
+ THEN resource_version ELSE GREATEST(nextval('sandbox_record_version'),resource_version+1) END,
+ controller_owner=sqlc.arg(holder)::text,controller_until=clock_timestamp()+sqlc.arg(micros)::bigint*interval '1 microsecond'
+ WHERE uid=$1 AND resource_version=$2 AND
+ (controller_owner IS NULL OR controller_owner=sqlc.arg(holder)::text OR controller_until<=statement_timestamp())
+ RETURNING resource_version::text;
+
+-- name: ReleaseController :exec
+WITH released AS (
+    UPDATE sandbox_record SET controller_until=clock_timestamp()
+    WHERE controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp()
+    RETURNING namespace,name
+)
+SELECT pg_notify(sqlc.arg(channel)::text, namespace || '/' || name) FROM released;
+
+-- name: CheckController :one
+SELECT COALESCE(controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp(),false)::boolean AS owned,
+    (controller_owner IS NULL)::boolean AS legacy
+FROM sandbox_record WHERE uid=sqlc.arg(uid) AND resource_version=sqlc.arg(resource_version);

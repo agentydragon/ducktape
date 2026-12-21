@@ -8,11 +8,12 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const (
@@ -72,7 +73,8 @@ func (s *Store) PruneCodeModeFrames(ctx context.Context, sessionID uuid.UUID, ap
 		return run.result, errors.New("code-mode frame pruning requires the boundary record block packer")
 	}
 	var through uint64
-	err := s.db.QueryRowContext(ctx, `SELECT last_cursor FROM session_history WHERE id=$1`, sessionID).Scan(&through)
+	pruneEndRow, err := sqlcdb.New(s.db).PruneEnd(ctx, sessionID)
+	through = uint64(pruneEndRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return run.result, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -180,15 +182,14 @@ func (r *codeModeFramePruneRun) applyBatch(ctx context.Context, sessionID uuid.U
 func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uuid.UUID, after, through uint64) (uint64, error) {
 	// The kind/cursor index limits the length probe to a small page. Read at most one block's
 	// worth of ordinary payload from that page. An over-limit row advances the keyset alone.
-	rows, err := r.store.db.QueryContext(ctx, `WITH candidates AS MATERIALIZED (
-		SELECT cursor,octet_length(payload) AS bytes FROM session_event
-		WHERE session_id=$1 AND kind=$2 AND cursor>$3 AND cursor<=$4 ORDER BY cursor LIMIT $5
-	), prefix AS (
-		SELECT cursor,bytes,sum(bytes) OVER (ORDER BY cursor) AS total,row_number() OVER (ORDER BY cursor) AS ordinal FROM candidates
-	)
-	SELECT e.cursor,e.compactable,prefix.bytes>$6,CASE WHEN prefix.bytes<=$6 THEN e.payload END,pg_column_size(e.payload)
-	FROM prefix JOIN session_event e ON e.session_id=$1 AND e.cursor=prefix.cursor
-	WHERE prefix.total<=$6 OR prefix.ordinal=1 ORDER BY e.cursor`, sessionID, codeModeFrameKind, after, through, codeModeFrameOrdinaryPage, eventblock.MaxBytes)
+	rows, err := sqlcdb.New(r.store.db).PruneCandidates(ctx, sqlcdb.PruneCandidatesParams{
+		SessionID: sessionID,
+		Kind:      int32(codeModeFrameKind),
+		Cursor:    int64(after),
+		Cursor_2:  int64(through),
+		Limit:     int32(codeModeFrameOrdinaryPage),
+		Column6:   int64(eventblock.MaxBytes),
+	})
 	if err != nil {
 		return 0, err
 	}
@@ -198,15 +199,16 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 	var cursors []int64
 	var originals, replacements [][]byte
 	var compactable []bool
-	for rows.Next() {
+	for _, pruneCandidatesRow := range rows {
 		var cursor uint64
 		var canPack, oversized bool
 		var payload []byte
 		var storedBytes int64
-		if err := rows.Scan(&cursor, &canPack, &oversized, &payload, &storedBytes); err != nil {
-			rows.Close()
-			return 0, err
-		}
+		cursor = uint64(pruneCandidatesRow.Cursor)
+		canPack = pruneCandidatesRow.Compactable
+		oversized = pruneCandidatesRow.Column3
+		payload = pruneCandidatesRow.Payload
+		storedBytes = int64(pruneCandidatesRow.PgColumnSize)
 		next = cursor
 		sourceBytes += storedBytes
 		if oversized {
@@ -238,26 +240,28 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 		batch.beforeBytes += storedBytes
 		batch.afterBytes += int64(len(wire) + 4)
 	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
+
 	if next == 0 {
 		return 0, nil
 	}
 	err = r.applyBatch(ctx, sessionID, sourceBytes, batch, func(ctx context.Context, tx *sql.Tx) (int64, error) {
-		result, err := tx.ExecContext(ctx, `UPDATE session_event e SET payload=p.replacement
-			FROM unnest($3::bigint[],$4::bytea[],$5::bytea[],$6::boolean[]) p(cursor,original,replacement,compactable)
-			WHERE e.session_id=$1 AND e.kind=$2 AND e.cursor=p.cursor AND e.payload=p.original AND e.compactable=p.compactable`,
-			sessionID, codeModeFrameKind, pq.Array(cursors), pq.Array(originals), pq.Array(replacements), pq.Array(compactable))
+		result, err := sqlcdb.New(tx).ReplaceFrames(ctx, sqlcdb.ReplaceFramesParams{
+			SessionID: sessionID,
+			Kind:      int32(codeModeFrameKind),
+			Column3:   cursors,
+			Column4:   originals,
+			Column5:   replacements,
+			Column6:   compactable,
+		})
 		if err := expectCodeModeFrameUpdates(result, err, batch.rows); err != nil {
 			return 0, err
 		}
 		var stored int64
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(pg_column_size(payload)),0) FROM session_event
-			WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors)).Scan(&stored)
+		prunedSizeRow, err := sqlcdb.New(tx).PrunedSize(ctx, sqlcdb.PrunedSizeParams{
+			SessionID: sessionID,
+			Column2:   cursors,
+		})
+		stored = prunedSizeRow
 		return stored, err
 	})
 	return next, err
@@ -265,12 +269,21 @@ func (r *codeModeFramePruneRun) ordinaryBatch(ctx context.Context, sessionID uui
 
 func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.UUID, after, through uint64) (uint64, error) {
 	var source storedBlock
-	var cursors, indexedSizes []byte
-	err := r.store.db.QueryRowContext(ctx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,
-		CASE WHEN octet_length(payload)<=$5 THEN payload END,pg_column_size(payload)
-		FROM session_event_block WHERE session_id=$1 AND kind=$2 AND first_cursor>$3 AND first_cursor<=$4 ORDER BY first_cursor LIMIT 1`,
-		sessionID, codeModeFrameKind, after, through, eventblock.MaxStoredBytes).
-		Scan(&source.first, &source.last, &source.kind, &cursors, &indexedSizes, &source.payload, &source.storedBytes)
+
+	pruneBlockRow, err := sqlcdb.New(r.store.db).PruneBlock(ctx, sqlcdb.PruneBlockParams{
+		SessionID:     sessionID,
+		Kind:          int32(codeModeFrameKind),
+		FirstCursor:   int64(after),
+		FirstCursor_2: int64(through),
+		Column5:       eventblock.MaxStoredBytes,
+	})
+	source.first = uint64(pruneBlockRow.FirstCursor)
+	source.last = uint64(pruneBlockRow.LastCursor)
+	source.kind = historypb.EventKind(pruneBlockRow.Kind)
+	source.cursors = pruneBlockRow.Cursors
+	source.sizes = blockSizes(pruneBlockRow.Sizes)
+	source.payload = pruneBlockRow.Payload
+	source.storedBytes = int64(pruneBlockRow.PgColumnSize)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -279,7 +292,7 @@ func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.U
 	}
 	sourceBytes := int64(len(source.payload))
 	entries, frames, err := decodeBlock(source.payload)
-	if err != nil || source.cursors.Scan(cursors) != nil || source.sizes.Scan(indexedSizes) != nil ||
+	if err != nil ||
 		!validStoredBlockIndex(source, storedBlockFrames(entries, frames)) {
 		r.result.SkippedMalformedBlocks++
 		r.noteSkip(source.first, source.last)
@@ -312,25 +325,36 @@ func (r *codeModeFramePruneRun) blockBatch(ctx context.Context, sessionID uuid.U
 	batch.beforeBytes = source.storedBytes
 	batch.afterBytes = int64(len(payload) + 4)
 	err = r.applyBatch(ctx, sessionID, sourceBytes, batch, func(ctx context.Context, tx *sql.Tx) (int64, error) {
-		result, err := tx.ExecContext(ctx, `UPDATE session_event_block SET sizes=$8,payload=$9
-			WHERE session_id=$1 AND first_cursor=$2 AND last_cursor=$3 AND kind=$4 AND cursors=$5 AND sizes=$6 AND payload=$7`,
-			sessionID, source.first, source.last, source.kind, source.cursors, source.sizes, source.payload, sizes, payload)
+		result, err := sqlcdb.New(tx).ReplaceBlock(ctx, sqlcdb.ReplaceBlockParams{
+			SessionID:   sessionID,
+			FirstCursor: int64(source.first),
+			LastCursor:  int64(source.last),
+			Kind:        int32(source.kind),
+			Cursors:     source.cursors,
+			Sizes:       storedSizes(source.sizes),
+			Payload:     source.payload,
+			Sizes_2:     storedSizes(sizes),
+			Payload_2:   payload,
+		})
 		if err := expectCodeModeFrameUpdates(result, err, 1); err != nil {
 			return 0, err
 		}
 		var stored int64
-		err = tx.QueryRowContext(ctx, `SELECT pg_column_size(payload) FROM session_event_block WHERE session_id=$1 AND first_cursor=$2`,
-			sessionID, source.first).Scan(&stored)
+		blockBytesRow, err := sqlcdb.New(tx).BlockBytes(ctx, sqlcdb.BlockBytesParams{
+			SessionID:   sessionID,
+			FirstCursor: int64(source.first),
+		})
+		stored = int64(blockBytesRow)
 		return stored, err
 	})
 	return source.first, err
 }
 
-func expectCodeModeFrameUpdates(result sql.Result, err error, count int64) error {
+func expectCodeModeFrameUpdates(result int64, err error, count int64) error {
 	if err != nil {
 		return err
 	}
-	updated, err := result.RowsAffected()
+	updated := result
 	if err == nil && updated != count {
 		return errStaleRepackCandidate
 	}

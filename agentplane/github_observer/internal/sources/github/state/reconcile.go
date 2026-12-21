@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 )
@@ -51,8 +53,11 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
 	}
 	var prState githubmodel.PullRequestState
-	err = g.db.QueryRowContext(ctx, `SELECT state FROM github_pull_request WHERE repository_id = $1 AND number = $2`,
-		key.RepositoryID, number).Scan(&prState)
+	subjectRow, err := sqlcdb.New(g.db).Subject(ctx, sqlcdb.SubjectParams{
+		RepositoryID: int64(key.RepositoryID),
+		Number:       int64(number),
+	})
+	prState = githubmodel.PullRequestState(subjectRow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
 	}
@@ -63,8 +68,9 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
 	var name string
-	if err := g.db.QueryRowContext(ctx, `SELECT full_name FROM github_repository WHERE repository_id = $1`,
-		repositoryID).Scan(&name); err != nil {
+	repositoryNameRow, err := sqlcdb.New(g.db).RepositoryName(ctx, int64(repositoryID))
+	name = repositoryNameRow
+	if err != nil {
 		return "", fmt.Errorf("github_repository %d: %w", repositoryID, err)
 	}
 	return name, nil
@@ -89,32 +95,40 @@ func GrantTx(ctx context.Context, tx transaction.Tx, key AccessKey, repositoryNa
 	if err := ensureRepository(ctx, tx, key.RepositoryID, repositoryName); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
-		ON CONFLICT DO NOTHING`, key.AppID, key.InstallationID, key.RepositoryID)
+	err := tx.Queries.GrantAccess(ctx, sqlcdb.GrantAccessParams{
+		AppID:          int64(key.AppID),
+		InstallationID: int64(key.InstallationID),
+		RepositoryID:   int64(key.RepositoryID),
+	})
 	return err
 }
 
 func ensureInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-		appID, installationID)
+	err := tx.Queries.EnsureInstallation(ctx, sqlcdb.EnsureInstallationParams{
+		AppID:          int64(appID),
+		InstallationID: int64(installationID),
+	})
 	return err
 }
 
 // Only a successful access refresh may rename a known repository.
 func ensureRepository(ctx context.Context, tx transaction.Tx, repositoryID int64, name string) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		repositoryID, name)
+	err := tx.Queries.EnsureRepository(ctx, sqlcdb.EnsureRepositoryParams{
+		RepositoryID: int64(repositoryID),
+		FullName:     name,
+	})
 	return err
 }
 
 // SubjectGenerationTx reads the generation fenced by a recorded source page in its publication transaction.
 func SubjectGenerationTx(ctx context.Context, tx transaction.Tx, key SubjectKey) (int64, error) {
 	var generation int64
-	err := tx.QueryRowContext(ctx, `SELECT generation FROM github_subject
-		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, key.RepositoryID, key.Kind, key.Key).Scan(&generation)
+	subjectGenerationRow, err := tx.Queries.SubjectGeneration(ctx, sqlcdb.SubjectGenerationParams{
+		RepositoryID: int64(key.RepositoryID),
+		Kind:         key.Kind,
+		SubjectKey:   key.Key,
+	})
+	generation = subjectGenerationRow
 	if err != nil {
 		return 0, fmt.Errorf("github_subject %+v: %w", key, err)
 	}

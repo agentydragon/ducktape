@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -23,7 +24,7 @@ const githubIngressLock = 0x474854504E
 
 func Lock(ctx context.Context, tx transaction.Tx) error {
 	started := time.Now()
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock)
+	err := tx.Queries.LockGitHub(ctx, int64(githubIngressLock))
 	if err == nil {
 		tx.MarkGitHubLockAcquired()
 	}
@@ -33,8 +34,7 @@ func Lock(ctx context.Context, tx transaction.Tx) error {
 
 // Querier is the read-only SQL surface used for source-state reads inside the caller's transaction.
 type Querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	sqlcdb.DBTX
 }
 
 // AccessKey names one installation's access to one repository, which is shared by every subscription
@@ -85,16 +85,6 @@ var (
 	accessRefresh  = refreshTable("github_repository_access", "app_id", "installation_id", "repository_id")
 	subjectRefresh = refreshTable("github_subject", "repository_id", "kind", "subject_key")
 )
-
-// refreshWhere is the key's table, WHERE clause, and key arguments. The WHERE placeholders start at $1.
-func refreshWhere(key RefreshKey) (table, where string, args []any) {
-	t, args := key.refresh()
-	terms := make([]string, len(t.Key))
-	for i, column := range t.Key {
-		terms[i] = fmt.Sprintf("%s = $%d", column, i+1)
-	}
-	return t.Name, strings.Join(terms, " AND "), args
-}
 
 func (k AccessKey) refresh() (lease.Table, []any) {
 	return accessRefresh, []any{k.AppID, k.InstallationID, k.RepositoryID}
@@ -183,54 +173,46 @@ type refreshRow struct {
 	validUntil                      sql.NullTime
 }
 
-const refreshColumns = `generation, last_success_at, error_kind, error, error_since, error_observed_at, next_attempt,
-	claim, claim_until, api_wait_since`
-
-const accessColumns = refreshColumns + `, app_api_wait_since, validated_installation_generation, checked_at, valid_until,
-	(SELECT i.generation FROM github_installation i
-	 WHERE i.app_id = github_repository_access.app_id AND i.installation_id = github_repository_access.installation_id)`
-
-func (row *refreshRow) refreshDestinations() []any {
-	return []any{
-		&row.generation, &row.lastSuccessAt, &row.errorKind, &row.errorMessage, &row.errorSince,
-		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil, &row.waits.installation,
-	}
-}
-
-func (row *refreshRow) accessDestinations() []any {
-	return append(row.refreshDestinations(), &row.waits.app, &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
-}
-
 func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
 	return readRefresh(ctx, q, key, false)
 }
 
 // readRefresh can require a resource and its PR parent to exist in the same snapshot.
-func readRefresh(ctx context.Context, q Querier, key RefreshKey, requireResourceParent bool) (refreshRow, error) {
-	table, where, args := refreshWhere(key)
-	if requireResourceParent {
-		switch key.(type) {
-		case CommitRefreshKey, feedbackResource:
-			where += ` AND EXISTS (SELECT 1 FROM github_pull_request p
-				WHERE p.repository_id = ` + table + `.repository_id AND p.number::text = ` + table + `.subject_key`
-			if _, ok := key.(CommitRefreshKey); ok {
-				where += ` AND p.head_sha != ''`
-			}
-			where += `)`
+func readRefresh(ctx context.Context, db Querier, key RefreshKey, requireResourceParent bool) (refreshRow, error) {
+	q := sqlcdb.New(db)
+	switch k := key.(type) {
+	case AccessKey:
+		r, err := q.LoadAccessRefresh(ctx, sqlcdb.LoadAccessRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.RepositoryID})
+		if err != nil {
+			return refreshRow{}, fmt.Errorf("github_repository_access %+v: %w", key, err)
 		}
+		return accessRow(r), nil
+	case SubjectKey:
+		r, err := q.LoadSubjectRefresh(ctx, sqlcdb.LoadSubjectRefreshParams{RepositoryID: k.RepositoryID, Kind: k.Kind, SubjectKey: k.Key})
+		if err != nil {
+			return refreshRow{}, fmt.Errorf("github_subject %+v: %w", key, err)
+		}
+		return sharedRow(sqlcdb.LoadSubjectRefreshRow(r)), nil
+	case ReviewRefreshKey:
+		r, err := q.LoadReviewRefresh(ctx, sqlcdb.LoadReviewRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, RequireParent: requireResourceParent})
+		if err != nil {
+			return refreshRow{}, fmt.Errorf("github_review_refresh %+v: %w", key, err)
+		}
+		return sharedRow(sqlcdb.LoadSubjectRefreshRow(r)), nil
+	case CommentRefreshKey:
+		r, err := q.LoadCommentRefresh(ctx, sqlcdb.LoadCommentRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), RequireParent: requireResourceParent})
+		if err != nil {
+			return refreshRow{}, fmt.Errorf("github_comment_refresh %+v: %w", key, err)
+		}
+		return sharedRow(sqlcdb.LoadSubjectRefreshRow(r)), nil
+	case CommitRefreshKey:
+		r, err := q.LoadCommitRefresh(ctx, sqlcdb.LoadCommitRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), RequireParent: requireResourceParent})
+		if err != nil {
+			return refreshRow{}, fmt.Errorf("github_commit_refresh %+v: %w", key, err)
+		}
+		return sharedRow(sqlcdb.LoadSubjectRefreshRow(r)), nil
 	}
-	var row refreshRow
-	var dests []any
-	var columns string
-	if _, ok := key.(AccessKey); ok {
-		columns, dests = accessColumns, row.accessDestinations()
-	} else {
-		columns, dests = refreshColumns, row.refreshDestinations()
-	}
-	if err := q.QueryRowContext(ctx, "SELECT "+columns+" FROM "+table+" WHERE "+where, args...).Scan(dests...); err != nil {
-		return refreshRow{}, fmt.Errorf("%s %+v: %w", table, key, err)
-	}
-	return row, nil
+	panic("unknown refresh key")
 }
 
 func (row refreshRow) accessValid(at time.Time) bool {
@@ -249,14 +231,16 @@ func (f AccessFence) ValidTx(ctx context.Context, q transaction.Tx) (bool, error
 
 // AddRevisionTx associates a subject with a commit in its repository.
 func AddRevisionTx(ctx context.Context, tx transaction.Tx, key SubjectKey, sha string) (bool, error) {
-	result, err := tx.ExecContext(ctx, `
-		INSERT INTO github_subject_revision (repository_id, kind, subject_key, sha)
-		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key, sha)
+	result, err := tx.Queries.AddRevision(ctx, sqlcdb.AddRevisionParams{
+		RepositoryID: int64(key.RepositoryID),
+		Kind:         key.Kind,
+		SubjectKey:   key.Key,
+		Sha:          sha,
+	})
 	if err != nil {
 		return false, err
 	}
-	n, err := result.RowsAffected()
-	return n > 0, err
+	return result > 0, nil
 }
 
 // State is the refresh state shared by every subscription that reads the same repository access or
@@ -389,7 +373,9 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		// Receipt positions are allocated in commit order. A snapshot of the queue
 		// tail suffices because applied receipts cannot be applied again.
 		var tail int64
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&tail); err != nil {
+		lastDeliveryRow, err := tx.Queries.LastDelivery(ctx)
+		tail = lastDeliveryRow
+		if err != nil {
 			return err
 		}
 		acquired.receiptsQueued = tail > 0
@@ -430,10 +416,7 @@ func deferUnlocked(ctx context.Context, q Querier, key RefreshKey, row refreshRo
 	if backoff {
 		return deferRefreshBackoff(ctx, q, key, row)
 	}
-	table, where, args := refreshWhere(key)
-	var until time.Time
-	err := q.QueryRowContext(ctx, fmt.Sprintf(`SELECT claim_until FROM %s WHERE %s AND claim_until > clock_timestamp()`,
-		table, where), args...).Scan(&until)
+	until, err := refreshDeadline(ctx, sqlcdb.New(q), key, time.Time{}, false)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -447,10 +430,9 @@ func deferRefreshBackoff(ctx context.Context, tx Querier, key RefreshKey, row re
 	until := row.nextAttempt.Time
 	if row.claimUntil.Valid {
 		// A live lease takes precedence over backoff and is timed by the database clock.
-		table, where, args := refreshWhere(key)
-		query := fmt.Sprintf(`SELECT CASE WHEN claim_until > clock_timestamp() THEN claim_until ELSE $%d END
-			FROM %s WHERE %s`, len(args)+1, table, where)
-		if err := tx.QueryRowContext(ctx, query, append(args, until)...).Scan(&until); err != nil {
+		var err error
+		until, err = refreshDeadline(ctx, sqlcdb.New(tx), key, until, true)
+		if err != nil {
 			return err
 		}
 	}
@@ -538,16 +520,7 @@ func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceF
 			since = row.errorSince.Time
 		}
 		next = at.Add(retry.AfterWait(at.Sub(since)))
-		table, where, args := refreshWhere(lease.Key)
-		kindPlaceholder := len(args) + 1
-		set := fmt.Sprintf(`error_kind = $%d, error = $%d, error_since = $%d, error_observed_at = $%d, next_attempt = $%d`,
-			kindPlaceholder, kindPlaceholder+1, kindPlaceholder+2, kindPlaceholder+3, kindPlaceholder+4)
-		if _, ok := lease.Key.(AccessKey); ok {
-			set += fmt.Sprintf(`, valid_until = NULL, checked_at = $%d`, kindPlaceholder+3)
-		}
-		query := fmt.Sprintf("UPDATE %s SET %s WHERE %s", table, set, where)
-		updateArgs := append(append([]any(nil), args...), string(kind), message, since, at, next)
-		if _, err := tx.ExecContext(ctx, query, updateArgs...); err != nil {
+		if err := failRefresh(ctx, tx.Queries, lease.Key, string(kind), message, since, at, next); err != nil {
 			return err
 		}
 		return releaseRefresh(ctx, tx, lease)
@@ -559,4 +532,100 @@ func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceF
 func releaseRefresh(ctx context.Context, tx transaction.Tx, refresh RefreshLease) error {
 	table, _ := refresh.Key.refresh()
 	return table.Release(ctx, tx, refresh.held)
+}
+
+func stringValue(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func actionPointer(x sql.NullString) *string {
+	if !x.Valid {
+		return nil
+	}
+	return &x.String
+}
+
+func optionalTime(p *time.Time) sql.NullTime {
+	if p == nil {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: *p, Valid: true}
+}
+
+func optionalBool(p *bool) sql.NullBool {
+	if p == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *p, Valid: true}
+}
+
+func optionalInt64(p *int64) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *p, Valid: true}
+}
+
+func optionalString(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
+}
+
+func accessRow(r sqlcdb.LoadAccessRefreshRow) refreshRow {
+	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: nullableClaim(r.Claim), claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
+	row.waits.app = r.AppApiWaitSince
+	row.validatedInstallationGeneration = r.ValidatedInstallationGeneration
+	row.checkedAt = r.CheckedAt
+	row.validUntil = r.ValidUntil
+	row.installationGeneration = r.InstallationGeneration
+	return row
+}
+
+func sharedRow(r sqlcdb.LoadSubjectRefreshRow) refreshRow {
+	row := refreshRow{generation: r.Generation, lastSuccessAt: r.LastSuccessAt, errorKind: r.ErrorKind, errorMessage: r.Error, errorSince: r.ErrorSince, errorObservedAt: r.ErrorObservedAt, nextAttempt: r.NextAttempt, claim: nullableClaim(r.Claim), claimUntil: r.ClaimUntil, waits: apiWaits{installation: r.ApiWaitSince}}
+	return row
+}
+
+func refreshDeadline(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, fallback time.Time, useFallback bool) (time.Time, error) {
+	switch k := key.(type) {
+	case AccessKey:
+		return q.DeadlineAccessRefresh(ctx, sqlcdb.DeadlineAccessRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.RepositoryID, Fallback: fallback, UseFallback: useFallback})
+	case SubjectKey:
+		return q.DeadlineSubjectRefresh(ctx, sqlcdb.DeadlineSubjectRefreshParams{RepositoryID: k.RepositoryID, Kind: k.Kind, SubjectKey: k.Key, Fallback: fallback, UseFallback: useFallback})
+	case ReviewRefreshKey:
+		return q.DeadlineReviewRefresh(ctx, sqlcdb.DeadlineReviewRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Fallback: fallback, UseFallback: useFallback})
+	case CommentRefreshKey:
+		return q.DeadlineCommentRefresh(ctx, sqlcdb.DeadlineCommentRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), Fallback: fallback, UseFallback: useFallback})
+	case CommitRefreshKey:
+		return q.DeadlineCommitRefresh(ctx, sqlcdb.DeadlineCommitRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), Fallback: fallback, UseFallback: useFallback})
+	}
+	panic("unknown refresh key")
+}
+
+func failRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, failure, message string, since, at, next time.Time) error {
+	switch k := key.(type) {
+	case AccessKey:
+		return q.FailAccessRefresh(ctx, sqlcdb.FailAccessRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.RepositoryID, Failure: failure, Message: message, Since: since, Observed: optionalTime(&at), RetryAt: next})
+	case SubjectKey:
+		return q.FailSubjectRefresh(ctx, sqlcdb.FailSubjectRefreshParams{RepositoryID: k.RepositoryID, Kind: k.Kind, SubjectKey: k.Key, Failure: failure, Message: message, Since: since, Observed: at, RetryAt: next})
+	case ReviewRefreshKey:
+		return q.FailReviewRefresh(ctx, sqlcdb.FailReviewRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Failure: failure, Message: message, Since: since, Observed: at, RetryAt: next})
+	case CommentRefreshKey:
+		return q.FailCommentRefresh(ctx, sqlcdb.FailCommentRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), Failure: failure, Message: message, Since: since, Observed: at, RetryAt: next})
+	case CommitRefreshKey:
+		return q.FailCommitRefresh(ctx, sqlcdb.FailCommitRefreshParams{AppID: k.AppID, InstallationID: k.InstallationID, RepositoryID: k.Subject.RepositoryID, SubjectKind: k.Subject.Kind, SubjectKey: k.Subject.Key, Event: string(k.Event), Failure: failure, Message: message, Since: since, Observed: at, RetryAt: next})
+	}
+	panic("unknown refresh key")
+}
+
+func nullableClaim(p *uuid.UUID) uuid.NullUUID {
+	if p == nil {
+		return uuid.NullUUID{}
+	}
+	return uuid.NullUUID{UUID: *p, Valid: true}
 }

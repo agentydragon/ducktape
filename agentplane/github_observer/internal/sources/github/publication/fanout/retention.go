@@ -2,7 +2,10 @@ package fanout
 
 import (
 	"context"
+	"database/sql"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -14,14 +17,10 @@ const retentionPageSize = 1000
 // Row locks serialize with receipt deletion and let other cleaners skip our batch without blocking ingress.
 func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
 	return c.runner.RunNamed(ctx, transaction.OperationCleanupPayloads, func(tx transaction.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			WITH expired AS (
-				SELECT position FROM github_delivery
-				WHERE received_at < $1 AND raw_body IS NOT NULL
-				ORDER BY received_at, position LIMIT $2
-				FOR UPDATE SKIP LOCKED
-			)
-			UPDATE github_delivery d SET raw_body = NULL FROM expired e WHERE d.position = e.position`, cutoff, retentionPageSize)
+		err := tx.Queries.CleanupPayloads(ctx, sqlcdb.CleanupPayloadsParams{
+			ReceivedAt: cutoff,
+			Limit:      int32(retentionPageSize),
+		})
 		return err
 	})
 }
@@ -35,49 +34,39 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		if err := githubstate.Lock(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM github_delivery WHERE position IN (
-				SELECT position FROM github_delivery WHERE received_at < $1
-				AND NOT EXISTS (SELECT 1 FROM github_delivery_work WHERE delivery_position = github_delivery.position)
-				ORDER BY received_at, position LIMIT $2
-			)`, cutoff, retentionPageSize); err != nil {
+		if err := tx.Queries.DeleteDeliveries(ctx, sqlcdb.DeleteDeliveriesParams{
+			ReceivedAt: cutoff,
+			Limit:      int32(retentionPageSize),
+		}); err != nil {
 			return err
 		}
 		// Each event log has its own sequence and its own page.
-		for _, table := range []string{"github_mergeability_event", "github_commit_event", "github_pr_state_event", "github_comment_event"} {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE sequence IN (
-				SELECT sequence FROM `+table+` WHERE created_at < $1 ORDER BY created_at, sequence LIMIT $2
-			)`, cutoff, retentionPageSize); err != nil {
-				return err
-			}
+		if err := tx.Queries.DeleteOldMergeability(ctx, sqlcdb.DeleteOldMergeabilityParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+			return err
+		}
+		if err := tx.Queries.DeleteOldCommit(ctx, sqlcdb.DeleteOldCommitParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+			return err
+		}
+		if err := tx.Queries.DeleteOldPRState(ctx, sqlcdb.DeleteOldPRStateParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+			return err
+		}
+		if err := tx.Queries.DeleteOldComment(ctx, sqlcdb.DeleteOldCommentParams{Column1: cutoff, Limit: retentionPageSize}); err != nil {
+			return err
 		}
 		// One event can have many followers. Page orphaned checkpoints separately
 		// after deleting events. Any eligible page is safe, so avoid sorting the backlog.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM github_subscription_observation
-			WHERE (subscription_id, event, sequence) IN (
-				SELECT g.subscription_id, g.event, g.sequence FROM github_subscription_observation g
-				WHERE g.created_at < $1
-				AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
-				AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)
-				AND NOT EXISTS (SELECT 1 FROM github_comment_event e WHERE e.event = g.event AND e.sequence = g.sequence)
-				LIMIT $2
-			)`, cutoff, retentionPageSize); err != nil {
+		if err := tx.Queries.ClearObservations(ctx, sqlcdb.ClearObservationsParams{
+			CreatedAt: cutoff,
+			Limit:     int32(retentionPageSize),
+		}); err != nil {
 			return err
 		}
 		// Old heads cease to be current snapshots once no live PR subscription follows them.
 		// Keep the active head's deduplication facts even when its checks have not changed recently.
-		_, err := tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE
-			(app_id, installation_id, repository_id, head_sha, event, entity_key) IN (
-				SELECT c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key
-				FROM github_commit_current c WHERE c.observed_at < $1
-				AND NOT EXISTS (
-					SELECT 1 FROM subscription s JOIN github_pull_request p
-						ON p.repository_id = s.github_repository_id AND p.number::text = s.github_subject_key
-					WHERE s.github_app_id = c.app_id AND s.github_subject_kind = 'pull_request'
-						AND s.expires_at > now() AND p.head_sha = c.head_sha
-						AND s.github_repository_id = c.repository_id AND s.github_installation_id = c.installation_id)
-				ORDER BY c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key LIMIT $2
-			)`, cutoff, retentionPageSize)
+		err := tx.Queries.ClearCommits(ctx, sqlcdb.ClearCommitsParams{
+			ObservedAt: sql.NullTime{Time: cutoff, Valid: true},
+			Limit:      int32(retentionPageSize),
+		})
 		return err
 	})
 }

@@ -10,11 +10,9 @@ Dispatcher; this service holds subscriptions, source state and source scheduling
 Service writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
 and the GitHub fanout coordinator. It delegates the SQL lifecycle to
 `postgres.Transaction`; participants do not own that lifecycle. Its callback
-receives a concrete `transaction.Tx` wrapping an unexported `*sql.Tx`, with only
-`QueryContext`, `QueryRowContext` and `ExecContext`.
-There is no unwrap, commit, rollback, begin or database accessor on this capability.
-SQL argument lists use the driver's variadic SQL values; domain boundaries remain
-closed typed sums.
+receives a concrete `transaction.Tx` with generated sqlc queries bound to that transaction.
+The underlying executor is private. Lease and notification helpers use its promoted
+database methods without exposing commit or rollback.
 
 Participant methods accept `transaction.Tx` and perform their writes directly.
 An operation opens one runner callback at its outer boundary; a participant never

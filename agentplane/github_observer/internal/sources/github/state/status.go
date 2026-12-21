@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/google/uuid"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -160,10 +162,13 @@ func (row refreshRow) status() (RefreshStatus, error) {
 func LoadSubscriptionStatus(ctx context.Context, q Querier, id uuid.UUID) (Status, error) {
 	var app, installation, repository int64
 	subject := SubjectKey{}
-	if err := q.QueryRowContext(ctx, `
-		SELECT github_app_id, github_installation_id, github_repository_id, github_subject_kind, github_subject_key
-		FROM subscription WHERE id = $1`, id).
-		Scan(&app, &installation, &repository, &subject.Kind, &subject.Key); err != nil {
+	subscriptionStatusRow, err := sqlcdb.New(q).SubscriptionStatus(ctx, id)
+	app = subscriptionStatusRow.GithubAppID.Int64
+	installation = subscriptionStatusRow.GithubInstallationID.Int64
+	repository = subscriptionStatusRow.GithubRepositoryID.Int64
+	subject.Kind = subscriptionStatusRow.GithubSubjectKind.String
+	subject.Key = subscriptionStatusRow.GithubSubjectKey.String
+	if err != nil {
 		return Status{}, fmt.Errorf("subscription %s GitHub binding: %w", id, err)
 	}
 	subject.RepositoryID = repository

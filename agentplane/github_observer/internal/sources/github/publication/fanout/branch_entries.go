@@ -7,6 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model"
 )
@@ -20,11 +22,19 @@ func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page
 	var head, previous sql.NullString
 	var observedAt time.Time
 	var webhookSeen sql.NullBool
-	err := tx.QueryRowContext(ctx, `SELECT b.version, b.repository_name, b.branch_name, b.head_sha,
-		b.previous_head_sha, b.observed_at, b.webhook_seen
-		FROM github_branch_observation b LEFT JOIN github_branch_subscription_checkpoint c ON c.subscription_id = $3
-		WHERE b.repository_id = $1 AND b.branch_name = $2 AND b.app_id = $4 AND (c.version IS NULL OR c.version < b.version)`,
-		subject.RepositoryID, subject.Key, subscriptionID, appID).Scan(&version, &repository, &branch, &head, &previous, &observedAt, &webhookSeen)
+	branchHeadRow, err := tx.Queries.BranchHead(ctx, sqlcdb.BranchHeadParams{
+		RepositoryID:   int64(subject.RepositoryID),
+		BranchName:     subject.Key,
+		SubscriptionID: subscriptionID,
+		AppID:          int64(appID),
+	})
+	version = branchHeadRow.Version
+	repository = branchHeadRow.RepositoryName
+	branch = branchHeadRow.BranchName
+	head = optionalString(branchHeadRow.HeadSha)
+	previous = optionalString(branchHeadRow.PreviousHeadSha)
+	observedAt = branchHeadRow.ObservedAt
+	webhookSeen = branchHeadRow.WebhookSeen
 	if errors.Is(err, sql.ErrNoRows) {
 		return page{}, nil
 	}
@@ -58,9 +68,18 @@ func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page
 	return page{
 		entries: []entry{{key: identity.SourceEventKey(), payload: payload}},
 		commits: []func(context.Context, transaction.Tx) error{func(ctx context.Context, tx transaction.Tx) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO github_branch_subscription_checkpoint (subscription_id, version)
-				VALUES ($1, $2) ON CONFLICT (subscription_id) DO UPDATE SET version = GREATEST(github_branch_subscription_checkpoint.version, EXCLUDED.version)`, subscriptionID, version)
+			err := tx.Queries.RecordBranch(ctx, sqlcdb.RecordBranchParams{
+				SubscriptionID: subscriptionID,
+				Version:        int64(version),
+			})
 			return err
 		}},
 	}, nil
+}
+
+func optionalString(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
 }

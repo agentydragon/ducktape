@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"go.opentelemetry.io/otel"
@@ -110,10 +112,13 @@ func pullRequestStateTx(ctx context.Context, tx transaction.Tx, app, installatio
 		return "none", nil
 	}
 	var state githubmodel.PullRequestState
-	err := tx.QueryRowContext(ctx, `SELECT pr_state FROM github_pr_state_current
-		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
-			AND pull_request_number = $4 AND event = 'pull_request' AND entity_id = $4`,
-		app, installation, subject.RepositoryID, PRNumber(subject)).Scan(&state)
+	pullRequestStateRow, err := tx.Queries.PullRequestState(ctx, sqlcdb.PullRequestStateParams{
+		AppID:             int64(app),
+		InstallationID:    int64(installation),
+		RepositoryID:      int64(subject.RepositoryID),
+		PullRequestNumber: int64(PRNumber(subject)),
+	})
+	state = githubmodel.PullRequestState(stringValue(pullRequestStateRow))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "unknown", nil
 	}

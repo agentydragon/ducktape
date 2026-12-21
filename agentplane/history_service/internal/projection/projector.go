@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -228,13 +230,14 @@ func (p *Projector) projectEntries(
 
 // querier is the read side database/sql shares between a pool and a transaction.
 type querier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	sqlcdb.DBTX
 }
 
 // checkpointCursor is how far the fold has folded the Session; zero before its first batch.
 func checkpointCursor(ctx context.Context, db querier, threadID uuid.UUID) (uint64, error) {
 	var through uint64
-	err := db.QueryRowContext(ctx, "SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", threadID).Scan(&through)
+	checkpointCursorRow, err := sqlcdb.New(db).CheckpointCursor(ctx, threadID)
+	through = uint64(checkpointCursorRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

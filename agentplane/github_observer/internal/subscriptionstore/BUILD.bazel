@@ -17,6 +17,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore",
     deps = [
         "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sqlcdb",
         "//agentplane/github_observer/internal/subscriptionstore/internal/watchrow",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/github_observer/internal/wakeup",

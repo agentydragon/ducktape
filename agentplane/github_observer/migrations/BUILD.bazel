@@ -32,4 +32,5 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["notifications/*.sql"]),
     probe_table = "github_branch_observation",
+    visibility = ["//agentplane/github_observer/internal/sqlcdb:__pkg__"],
 )

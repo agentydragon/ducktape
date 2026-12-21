@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notifications/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -82,11 +84,13 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 			return false, false, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
+	if err := tx.Queries.LockReceipt(ctx, int64(receiptLock)); err != nil {
 		return false, false, err
 	}
 	if !async {
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
+		hasAsyncRow, err := tx.Queries.HasAsync(ctx)
+		async = hasAsyncRow
+		if err != nil {
 			return false, false, err
 		}
 	}
@@ -118,24 +122,21 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	var position int64
 	var receivedAt time.Time
 	var priorDigest []byte
-	err := tx.QueryRowContext(ctx, `
-		WITH prior AS (
-			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
-		), inserted AS (
-			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8::bytea, $9::json
-			WHERE NOT EXISTS (SELECT FROM prior)
-			RETURNING position, received_at
-		), queued AS (
-			INSERT INTO github_delivery_work (delivery_position, projection)
-			SELECT position, $10::text::json
-			FROM inserted WHERE $10::text IS NOT NULL
-		)
-		SELECT position, received_at, digest FROM prior
-		UNION ALL
-		SELECT position, received_at, NULL FROM inserted`,
-		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
-		ingest.Digest, rawPayload, string(ingest.Fact), projection).Scan(&position, &receivedAt, &priorDigest)
+	receiveRow, err := tx.Queries.Receive(ctx, sqlcdb.ReceiveParams{
+		AppID:          int64(ingest.AppID),
+		DeliveryID:     ingest.DeliveryID,
+		InstallationID: int64(ingest.InstallationID),
+		RepositoryID:   optionalInt64(repositoryID),
+		Event:          ingest.Event,
+		Action:         optionalString(ingest.Action),
+		Digest:         ingest.Digest,
+		Column8:        rawPayload,
+		Column9:        ingest.Fact,
+		Projection:     projection,
+	})
+	position = receiveRow.Position
+	receivedAt = receiveRow.ReceivedAt
+	priorDigest = receiveRow.Digest
 	if err != nil {
 		return false, false, err
 	}
@@ -168,7 +169,9 @@ type QueuedReceipt struct {
 func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error) {
 	// A stale or coalesced wake need not queue behind refreshes.
 	var pending bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&pending); err != nil || !pending {
+	hasPendingRow, err := tx.Queries.HasPending(ctx)
+	pending = hasPendingRow
+	if err != nil || !pending {
 		return nil, err
 	}
 	if err := Lock(ctx, tx); err != nil {
@@ -178,11 +181,15 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	var at time.Time
 	var raw, fact []byte
 	var d Ingest
-	err := tx.QueryRowContext(ctx, `
-        SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
-            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact_json END
-        FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
-        JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at, &fact)
+	nextDeliveryRow, err := tx.Queries.NextDelivery(ctx)
+	position = nextDeliveryRow.DeliveryPosition
+	raw = nextDeliveryRow.Projection
+	d.AppID = nextDeliveryRow.AppID
+	d.InstallationID = nextDeliveryRow.InstallationID
+	d.Event = nextDeliveryRow.Event
+	d.Action = actionPointer(nextDeliveryRow.Action)
+	at = nextDeliveryRow.ReceivedAt
+	fact = nextDeliveryRow.CommentFact
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -196,7 +203,7 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	if err := applyDelivery(ctx, tx, position, d, at); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM github_delivery_work WHERE delivery_position = $1", position)
+	err = tx.Queries.DeleteWork(ctx, int64(position))
 	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
 }
 
@@ -222,9 +229,11 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		}
 	}
 	for _, key := range ingest.Subjects {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO github_subject (repository_id, kind, subject_key, generation) VALUES ($1, $2, $3, 0)
-			ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key); err != nil {
+		if err := tx.Queries.InsertDeliverySubjectKey(ctx, sqlcdb.InsertDeliverySubjectKeyParams{
+			RepositoryID: int64(key.RepositoryID),
+			Kind:         key.Kind,
+			SubjectKey:   key.Key,
+		}); err != nil {
 			return err
 		}
 		if ingest.HeadSHA != nil {
@@ -328,16 +337,23 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `
-        UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5,
-            comment_covered_through = $6
-        WHERE position = $1`, position, ingest.HeadSHA, commitNormalized, prNormalized, prNormalizedAction, covered); err != nil {
+	if err := tx.Queries.SetHead(ctx, sqlcdb.SetHeadParams{
+		Position:              int64(position),
+		HeadSha:               optionalString(ingest.HeadSHA),
+		CommitNormalized:      commitNormalized,
+		PrNormalized:          prNormalized,
+		PrNormalizedAction:    optionalString(prNormalizedAction),
+		CommentCoveredThrough: optionalTime(covered),
+	}); err != nil {
 		return err
 	}
 	for _, key := range ingest.Subjects {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO github_delivery_subject (delivery_position, repository_id, kind, subject_key) VALUES ($1, $2, $3, $4)
-			ON CONFLICT DO NOTHING`, position, key.RepositoryID, key.Kind, key.Key); err != nil {
+		if err := tx.Queries.InsertDeliverySubject(ctx, sqlcdb.InsertDeliverySubjectParams{
+			DeliveryPosition: int64(position),
+			RepositoryID:     int64(key.RepositoryID),
+			Kind:             key.Kind,
+			SubjectKey:       key.Key,
+		}); err != nil {
 			return err
 		}
 	}
@@ -347,37 +363,36 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // invalidateInstallation moves on the generation of an installation and of everything validated or refreshed
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 1)
-		ON CONFLICT (app_id, installation_id) DO UPDATE SET generation = github_installation.generation + 1`,
-		appID, installationID); err != nil {
+	if err := tx.Queries.InsertInstallation(ctx, sqlcdb.InsertInstallationParams{
+		AppID:          int64(appID),
+		InstallationID: int64(installationID),
+	}); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE github_subject SET generation = generation + 1, last_success_at = NULL, claim = NULL, claim_until = NULL
-		WHERE repository_id IN (
-			SELECT repository_id FROM github_repository_access WHERE app_id = $1 AND installation_id = $2)`,
-		appID, installationID); err != nil {
+	if err := tx.Queries.InvalidateSubjects(ctx, sqlcdb.InvalidateSubjectsParams{
+		AppID:          int64(appID),
+		InstallationID: int64(installationID),
+	}); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `
-		UPDATE github_repository_access
-		SET generation = generation + 1, valid_until = NULL, claim = NULL, claim_until = NULL
-		WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
+	err := tx.Queries.InvalidateAccess(ctx, sqlcdb.InvalidateAccessParams{
+		AppID:          int64(appID),
+		InstallationID: int64(installationID),
+	})
 	if err != nil {
 		return err
 	}
-	for _, table := range []string{commitRefresh.Name, reviewRefresh.Name} {
-		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET generation = generation + 1, last_success_at = NULL,
-			next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-			WHERE app_id = $1 AND installation_id = $2`, appID, installationID); err != nil {
-			return err
-		}
+	if err := tx.Queries.InvalidateCommitGrants(ctx, sqlcdb.InvalidateCommitGrantsParams{AppID: appID, InstallationID: installationID}); err != nil {
+		return err
+	}
+	if err := tx.Queries.InvalidateReviewGrants(ctx, sqlcdb.InvalidateReviewGrantsParams{AppID: appID, InstallationID: installationID}); err != nil {
+		return err
 	}
 	// Force a fresh read under the next valid grant, but keep the incremental
 	// cursor. Resetting it would replay older versions after retention expires.
-	_, err = tx.ExecContext(ctx, `UPDATE github_comment_refresh SET generation = generation + 1,
-		next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt ELSE now() END,
-		claim = NULL, claim_until = NULL WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
+	err = tx.Queries.InvalidateComments(ctx, sqlcdb.InvalidateCommentsParams{
+		AppID:          int64(appID),
+		InstallationID: int64(installationID),
+	})
 	return err
 }

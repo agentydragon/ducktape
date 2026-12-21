@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -16,7 +18,11 @@ import (
 func (s *Store) ProviderSubscription(ctx context.Context, id uuid.UUID) (*Subscription, error) {
 	var result *Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceStatus, func(tx transaction.Tx) error {
-		sub, _, err := watchrow.Scan(tx.QueryRowContext(ctx, `SELECT `+watchrow.Columns+` FROM subscription s WHERE s.id=$1`, id), watchrow.Now())
+		row, err := sqlcdb.New(tx).ReadWatch(ctx, id)
+		if err != nil {
+			return err
+		}
+		sub, _, err := watchrow.Decode(row, watchrow.Now())
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

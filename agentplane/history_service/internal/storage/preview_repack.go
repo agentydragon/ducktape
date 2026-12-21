@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -44,7 +46,9 @@ func (s *Store) previewHistorySession(ctx context.Context, sessionID uuid.UUID,
 	}
 	defer tx.Rollback()
 	var through uint64
-	if err := tx.QueryRowContext(ctx, `SELECT last_cursor FROM session_history WHERE id=$1`, sessionID).Scan(&through); err != nil {
+	previewEndRow, err := sqlcdb.New(tx).PreviewEnd(ctx, sessionID)
+	through = uint64(previewEndRow)
+	if err != nil {
 		return total, err
 	}
 	for _, kind := range kinds {
@@ -186,27 +190,35 @@ func (stream *repackPreviewStream) next(ctx context.Context) (repackRawFrame, bo
 
 func (stream *repackPreviewStream) loadRawPage(ctx context.Context) error {
 	stream.rawPage, stream.rawIndex = nil, 0
-	rows, err := stream.tx.QueryContext(ctx, `SELECT cursor,octet_length(payload),pg_column_size(payload) FROM session_event
-		WHERE session_id=$1 AND kind=$2 AND cursor>$3 AND cursor<=$4 ORDER BY cursor LIMIT $5`,
-		stream.sessionID, stream.kind, stream.rawAfter, stream.through, eventblock.MaxEntries)
+	rows, err := sqlcdb.New(stream.tx).RawPage(ctx, sqlcdb.RawPageParams{
+		SessionID: stream.sessionID,
+		Kind:      int32(stream.kind),
+		Cursor:    int64(stream.rawAfter),
+		Cursor_2:  int64(stream.through),
+		Limit:     int32(eventblock.MaxEntries),
+	})
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
+
+	for _, rawPageRow := range rows {
 		var meta repackRawMeta
-		if err := rows.Scan(&meta.cursor, &meta.size, &meta.storedBytes); err != nil {
-			return err
-		}
+		meta.cursor = uint64(rawPageRow.Cursor)
+		meta.size = int(rawPageRow.OctetLength)
+		meta.storedBytes = int64(rawPageRow.PgColumnSize)
 		stream.rawPage = append(stream.rawPage, meta)
 	}
-	return rows.Err()
+	return nil
 }
 
 func (stream *repackPreviewStream) loadBlock(ctx context.Context) (storedBlock, bool, error) {
-	block, err := scanStoredBlock(stream.tx.QueryRowContext(ctx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,payload,pg_column_size(payload)
-		FROM session_event_block WHERE session_id=$1 AND kind=$2 AND first_cursor>$3 AND first_cursor<=$4
-		ORDER BY first_cursor LIMIT 1`, stream.sessionID, stream.kind, stream.blockAfter, stream.through))
+	row, err := sqlcdb.New(stream.tx).PreviewBlock(ctx, sqlcdb.PreviewBlockParams{
+		SessionID:     stream.sessionID,
+		Kind:          int32(stream.kind),
+		FirstCursor:   int64(stream.blockAfter),
+		FirstCursor_2: int64(stream.through),
+	})
+	block, err := scanStoredBlock(sqlcdb.FindRepackBlockRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedBlock{}, false, nil
 	}

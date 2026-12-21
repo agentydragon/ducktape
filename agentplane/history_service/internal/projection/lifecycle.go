@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -71,11 +73,12 @@ func projectLifecycle(
 		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
 		// before that input's startup/delivery outcome arrives.
 		var pendingCommand bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM thread_entity entity
-				JOIN thread_checkpoint checkpoint ON checkpoint.thread_id = entity.thread_id
-					AND checkpoint.projection_epoch = entity.projection_epoch
-				WHERE entity.thread_id = $1 AND entity.entity_kind = $2 AND entity.pending)`,
-			threadID, threadfold.KindCommand).Scan(&pendingCommand); err != nil {
+		hasLifecycleRow, err := sqlcdb.New(tx).HasLifecycle(ctx, sqlcdb.HasLifecycleParams{
+			ThreadID:   threadID,
+			EntityKind: string(threadfold.KindCommand),
+		})
+		pendingCommand = hasLifecycleRow
+		if err != nil {
 			return false, err
 		}
 		end = nil

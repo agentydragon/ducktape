@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -48,25 +50,20 @@ type watchKey struct {
 // watchCounts reads one snapshot. pr_state is the state last stored for the PR, unknown before its first read,
 // and empty for other subjects.
 func (s *Store) watchCounts(ctx context.Context) (map[watchKey]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT s.source_provider, coalesce(s.github_subject_kind, ''),
-			CASE WHEN s.github_subject_kind = 'pull_request' THEN coalesce(lower(p.state::text), 'unknown') ELSE '' END,
-			s.expires_at > now(), count(*)
-		FROM subscription s
-		LEFT JOIN github_pull_request p ON s.github_subject_kind = 'pull_request'
-			AND p.repository_id = s.github_repository_id AND p.number::text = s.github_subject_key
-		GROUP BY 1, 2, 3, 4`)
+	rows, err := sqlcdb.New(s.db).WatchCounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	counts := map[watchKey]int64{}
-	for rows.Next() {
+	for _, watchCountsRow := range rows {
 		var key watchKey
 		var n int64
-		if err := rows.Scan(&key.provider, &key.subjectKind, &key.prState, &key.live, &n); err != nil {
-			return nil, err
-		}
+		key.provider = watchCountsRow.SourceProvider
+		key.subjectKind = watchCountsRow.GithubSubjectKind
+		key.prState = watchCountsRow.Column3
+		key.live = watchCountsRow.Column4
+		n = watchCountsRow.Count
 		// Labels stay bounded even when a newer release stores a value this one does not know.
 		key.provider = bounded(key.provider, "actions", "github")
 		key.subjectKind = bounded(key.subjectKind, "", "pull_request", "commit", "branch")
@@ -76,7 +73,7 @@ func (s *Store) watchCounts(ctx context.Context) (map[watchKey]int64, error) {
 		}
 		counts[key] += n
 	}
-	return counts, rows.Err()
+	return counts, nil
 }
 
 func bounded(value string, known ...string) string {

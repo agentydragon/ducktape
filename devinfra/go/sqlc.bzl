@@ -66,7 +66,7 @@ def _go_type(value):
         result["import"] = path
     return result
 
-def sqlc_go_library(name, schema, queries, column_types = {}, db_types = {}, deps = [], srcs = []):
+def sqlc_go_library(name, schema, queries, column_types = {}, db_types = {}, deps = [], srcs = [], visibility = None):
     """Generate sqlcdb with optional Go types keyed by table.column or PostgreSQL type."""
     package = native.package_name()
     overrides = [
@@ -86,7 +86,7 @@ def sqlc_go_library(name, schema, queries, column_types = {}, db_types = {}, dep
         name = name,
         srcs = [":" + name + "_generated"] + srcs,
         importpath = "github.com/agentydragon/ducktape/" + package,
-        visibility = ["//" + package.rpartition("/")[0] + ":__subpackages__"],
+        visibility = visibility or ["//" + package.rpartition("/")[0] + ":__subpackages__"],
         deps = ["@com_github_google_uuid//:uuid", "@com_github_lib_pq//:pq"] + deps,
     )
 

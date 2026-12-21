@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
+
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const (
@@ -72,8 +73,13 @@ func (s *Store) writeEvents(ctx context.Context, tx *sql.Tx, id uuid.UUID, pendi
 }
 
 func (f tailFrame) insert(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.EventKind, compactable bool) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,payload,kind,compactable) VALUES($1,$2,$3,$4,$5)`,
-		id, f.cursor, f.payload, kind, compactable)
+	err := sqlcdb.New(tx).AppendEvent(ctx, sqlcdb.AppendEventParams{
+		SessionID:   id,
+		Cursor:      int64(f.cursor),
+		Payload:     f.payload,
+		Kind:        int32(kind),
+		Compactable: compactable,
+	})
 	return err
 }
 
@@ -113,23 +119,24 @@ func appendKind(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Ev
 
 // Only the compactable suffix after the last sealed block is eligible.
 func readTail(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.EventKind) ([]tailFrame, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT cursor,octet_length(payload),pg_column_size(payload) FROM session_event
-		WHERE session_id=$1 AND kind=$2 AND compactable AND cursor>COALESCE(
-			(SELECT last_cursor FROM session_event_block WHERE session_id=$1 AND kind=$2 ORDER BY last_cursor DESC LIMIT 1),0)
-		ORDER BY cursor LIMIT $3`, id, kind, eventblock.MaxEntries)
+	rows, err := sqlcdb.New(tx).ReadTail(ctx, sqlcdb.ReadTailParams{
+		SessionID: id,
+		Kind:      int32(kind),
+		Limit:     int32(eventblock.MaxEntries),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
 	var tail []tailFrame
-	for rows.Next() {
+	for _, readTailRow := range rows {
 		var f tailFrame
-		if err := rows.Scan(&f.cursor, &f.size, &f.stored); err != nil {
-			return nil, err
-		}
+		f.cursor = readTailRow.Cursor
+		f.size = int(readTailRow.OctetLength)
+		f.stored = int(readTailRow.PgColumnSize)
 		tail = append(tail, f)
 	}
-	return tail, rows.Err()
+	return tail, nil
 }
 
 func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.EventKind, p *eventblock.Packer, cut []tailFrame, decision eventblock.Decision, measured *appendMeasurements) error {
@@ -166,7 +173,7 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 		var frames [][]byte
 		if old > 0 {
 			var err error
-			frames, err = postgres.QueryColumn[[]byte](ctx, tx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, id, pq.Array(cursors[:old]))
+			frames, err = sqlcdb.New(tx).PackFrames(ctx, sqlcdb.PackFramesParams{SessionID: id, Column2: cursors[:old]})
 			if err != nil {
 				measured.addPackCut(kind, packOutcomeOldTailReadError)
 				return err
@@ -196,16 +203,27 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 				outcome = packOutcomeFullSealed
 			}
 			measured.addPackCut(kind, outcome)
-			if _, err := tx.ExecContext(ctx, `INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
-				VALUES($1,$2,$3,$4,$5,$6,$7)`, id, cursors[0], cursors[len(cursors)-1], kind, pq.Array(cursors), pq.Array(sizes), block); err != nil {
+			if err := sqlcdb.New(tx).InsertBlock(ctx, sqlcdb.InsertBlockParams{
+				SessionID:   id,
+				FirstCursor: cursors[0],
+				LastCursor:  cursors[len(cursors)-1],
+				Kind:        int32(kind),
+				Cursors:     cursors,
+				Sizes:       storedSizes(sizes),
+				Payload:     block,
+			}); err != nil {
 				return err
 			}
 			measured.addStorageEvent(kind, storageOperationPackedFresh, int64(len(cut)-old))
 			if old > 0 {
-				var result sql.Result
-				result, err = tx.ExecContext(ctx, `DELETE FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, id, pq.Array(cursors[:old]))
+				var result int64
+				result, err = sqlcdb.New(tx).DeleteTail(ctx, sqlcdb.DeleteTailParams{
+					SessionID: id,
+					Column2:   cursors[:old],
+				})
 				if err == nil {
-					if deleted, countErr := result.RowsAffected(); countErr == nil {
+					{
+						deleted := result
 						measured.addStorageEvent(kind, storageOperationPackedOldTailDelete, deleted)
 					}
 				}
@@ -216,7 +234,10 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 	measured.addPackCut(kind, outcome)
 	// Leave incomplete tails eligible for a later seal.
 	if old > 0 && !partial {
-		if _, err := tx.ExecContext(ctx, `UPDATE session_event SET compactable=false WHERE session_id=$1 AND cursor=ANY($2)`, id, pq.Array(cursors[:old])); err != nil {
+		if err := sqlcdb.New(tx).MarkTail(ctx, sqlcdb.MarkTailParams{
+			SessionID: id,
+			Column2:   cursors[:old],
+		}); err != nil {
 			return err
 		}
 	}

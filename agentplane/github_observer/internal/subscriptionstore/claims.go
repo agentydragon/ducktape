@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 
@@ -42,14 +44,11 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionClaim, func(tx transaction.Tx) error {
 		var found Claim
 		var overdueSeconds float64
-		err := tx.QueryRowContext(ctx, `
-			SELECT id, owner_identity_name, owner_identity_uid,
-				GREATEST(0, EXTRACT(EPOCH FROM now() - next_attempt)) FROM subscription
-			WHERE expires_at > now() AND next_attempt <= now()
-				AND (claim_until IS NULL OR claim_until <= now())
-			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
-			&found.SubscriptionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID, &overdueSeconds,
-		)
+		claimSourceRow, err := tx.Queries.ClaimSource(ctx)
+		found.SubscriptionID = claimSourceRow.ID
+		found.Owner.Identity.Name = claimSourceRow.OwnerIdentityName
+		found.Owner.Identity.UID = claimSourceRow.OwnerIdentityUID
+		overdueSeconds = claimSourceRow.Column4
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -124,21 +123,14 @@ func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
 // NextSourceWorkAt is the earliest durable source deadline after a subscription lease expires. Nil when no live
 // subscription has source work scheduled.
 func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
-	return s.nextDeadline(ctx, `
-		SELECT min(greatest(next_attempt, claim_until)) FROM subscription
-		WHERE expires_at > now() AND next_attempt IS NOT NULL`)
-}
-
-// nextDeadline reads the one deadline query selects, nil when it selects none.
-func (s *Store) nextDeadline(ctx context.Context, query string) (*time.Time, error) {
-	var deadline sql.NullTime
-	if err := s.db.QueryRowContext(ctx, query).Scan(&deadline); err != nil {
-		return nil, err
-	}
-	if !deadline.Valid {
+	deadline, err := sqlcdb.New(s.db).NextDeadline(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return watchrow.UTC(deadline.Time), nil
+	if err != nil {
+		return nil, err
+	}
+	return watchrow.UTC(deadline), nil
 }
 
 // DueSubscription is a subscription whose source is due to be read.
@@ -155,14 +147,19 @@ type DueSubscription struct {
 // Source returns the claimed subscription if its source is still due, or nil: a subscription expired or
 // rescheduled since it was claimed is not.
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
-	var afterSequence, app, installation, repository sql.NullInt64
-	var generation int64
-	var reason *string
-	subscription, _, err := watchrow.Scan(s.db.QueryRowContext(ctx, `
-		SELECT `+watchrow.Columns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
-			s.github_repository_id, `+dueReasonColumn+` FROM subscription s
-		WHERE s.id = $1 AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
-		watchrow.Now(), &afterSequence, &generation, &app, &installation, &repository, &reason)
+	row, err := sqlcdb.New(s.db).DueWatch(ctx, claim.SubscriptionID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	afterSequence, app, installation, repository := row.ActionsAfterSequence, row.GithubAppID, row.GithubInstallationID, row.GithubRepositoryID
+	generation, reason := row.Generation, row.DueReason
+	if !row.CurrentReason {
+		reason = nil
+	}
+	var subscription watchrow.Subscription
+	if err == nil {
+		subscription, _, err = watchrow.Decode(sqlcdb.ReadWatchRow{ID: row.ID, CreationProto: row.CreationProto, SourceProvider: row.SourceProvider, ExpiresAt: row.ExpiresAt, LastSuccessAt: row.LastSuccessAt, Error: row.Error, ErrorKind: row.ErrorKind, ErrorSince: row.ErrorSince, ErrorObservedAt: row.ErrorObservedAt, NextAttempt: row.NextAttempt}, watchrow.Now())
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -188,21 +185,26 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 		failed := watchrow.Now()
 		var failingFor time.Duration
 		var since sql.NullTime
-		if err := tx.QueryRowContext(ctx,
-			`SELECT error_since FROM subscription WHERE id = $1 AND error_kind = $2`, source.ID, kind,
-		).Scan(&since); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		sourceErrorSinceRow, err := tx.Queries.SourceErrorSince(ctx, sqlcdb.SourceErrorSinceParams{
+			ID:        source.ID,
+			ErrorKind: sql.NullString{String: string(kind), Valid: true},
+		})
+		since = sourceErrorSinceRow
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if since.Valid {
 			failingFor = failed.Sub(since.Time)
 		}
 		retryAfter = retry.AfterWait(failingFor)
-		result, err := tx.ExecContext(ctx, `
-			UPDATE subscription SET next_attempt = $3, due_reason = $6, due_reason_at = $3,
-				error_since = CASE WHEN error_kind IS DISTINCT FROM $4 THEN $2 ELSE error_since END,
-				error_kind = $4, error = $5, error_observed_at = $2
-			WHERE id = $1 AND expires_at > $2`,
-			source.ID, failed, failed.Add(retryAfter), kind, message, DueFailureRetry)
+		result, err := tx.Queries.SourceFailed(ctx, sqlcdb.SourceFailedParams{
+			ID:              source.ID,
+			ErrorObservedAt: sql.NullTime{Time: failed, Valid: true},
+			NextAttempt:     sql.NullTime{Time: failed.Add(retryAfter), Valid: true},
+			ErrorKind:       sql.NullString{String: string(kind), Valid: true},
+			Error:           sql.NullString{String: string(message), Valid: true},
+			DueReason:       new(string(DueFailureRetry)),
+		})
 		if err != nil {
 			return err
 		}
@@ -225,9 +227,12 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 // postpone it.
 func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time, reason DueReason) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
-		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $2, due_reason = $4, due_reason_at = $2 WHERE id = $1 AND generation = $3`,
-			source.ID, until, source.Generation, reason)
+		result, err := tx.Queries.SourceDeferred(ctx, sqlcdb.SourceDeferredParams{
+			ID:          source.ID,
+			NextAttempt: sql.NullTime{Time: until, Valid: true},
+			Generation:  int64(source.Generation),
+			DueReason:   new(string(reason)),
+		})
 		if err != nil {
 			return err
 		}
@@ -236,10 +241,9 @@ func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubsc
 	})
 }
 
-func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) (bool, error) {
-	changed, err := result.RowsAffected()
-	if err != nil || changed == 0 {
-		return false, err
+func notifyIfChanged(ctx context.Context, tx transaction.Tx, changed int64) (bool, error) {
+	if changed == 0 {
+		return false, nil
 	}
 	return true, watchrow.Notify(ctx, tx)
 }

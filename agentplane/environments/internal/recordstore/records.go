@@ -82,14 +82,7 @@ func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 // (including re-acquisition after expiry) advances the Sandbox version so
 // delayed writes and lifecycle requests cannot use the previous observation.
 func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, holder string, duration time.Duration) (bool, error) {
-	var version string
-	err := s.db.QueryRowContext(ctx, `UPDATE sandbox_record SET
- resource_version=CASE WHEN controller_owner=$3 AND controller_until>statement_timestamp()
- THEN resource_version ELSE GREATEST(nextval('sandbox_record_version'),resource_version+1) END,
- controller_owner=$3,controller_until=clock_timestamp()+$4*interval '1 microsecond'
- WHERE uid=$1 AND resource_version=$2 AND
- (controller_owner IS NULL OR controller_owner=$3 OR controller_until<=statement_timestamp())
- RETURNING resource_version::text`, sb.UID, sb.ResourceVersion, holder, duration.Microseconds()).Scan(&version)
+	version, err := sqlcdb.New(s.db).ClaimController(ctx, sqlcdb.ClaimControllerParams{UID: string(sb.UID), ResourceVersion: sb.ResourceVersion, Holder: holder, Micros: duration.Microseconds()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -100,25 +93,18 @@ func (s *Store) ClaimController(ctx context.Context, sb *sandboxapi.Sandbox, hol
 	return true, nil
 }
 
-// ReleaseController expires only this process's claims after a clean drain.
-// Keep the owner so an expired row never looks like a pre-ownership row.
+// ReleaseController expires this process's claims after a clean drain.
+// Retain the owner so expired rows cannot use legacy election.
 func (s *Store) ReleaseController(ctx context.Context, holder string) error {
-	_, err := s.db.ExecContext(ctx, `WITH released AS (
- UPDATE sandbox_record SET controller_until=clock_timestamp()
- WHERE controller_owner=$1 AND controller_until>clock_timestamp()
- RETURNING namespace,name
- ) SELECT pg_notify($2, namespace || '/' || name) FROM released`, holder, Channel)
-	return err
+	return sqlcdb.New(s.db).ReleaseController(ctx, sqlcdb.ReleaseControllerParams{Holder: holder, Channel: Channel})
 }
 
 // CheckController checks the holder and revision at the same database instant.
 // Only an unchanged row that has never been claimed can use legacy election.
 func (s *Store) CheckController(ctx context.Context, sb *sandboxapi.Sandbox, holder string) (owned, legacy bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT
- COALESCE(controller_owner=$3 AND controller_until>clock_timestamp(),false), controller_owner IS NULL
- FROM sandbox_record WHERE uid=$1 AND resource_version=$2`, sb.UID, sb.ResourceVersion, holder).Scan(&owned, &legacy)
+	row, err := sqlcdb.New(s.db).CheckController(ctx, sqlcdb.CheckControllerParams{UID: string(sb.UID), ResourceVersion: sb.ResourceVersion, Holder: holder})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}
-	return owned, legacy, err
+	return row.Owned, row.Legacy, err
 }
