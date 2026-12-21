@@ -742,6 +742,12 @@ invariance by induction on enabled steps, using conflict order on each
 resource to recover its latest producer. This is a theorem about summaries;
 the validator need not enumerate cuts.
 
+**BigInt arithmetic.** [Operators](../EsmSplit/CoreJS/Runtime/Operators.lean)
+limits result magnitudes to 1,048,576 bits, excluding the sign. A larger
+result stops evaluation. A right shift past the magnitude returns the
+sign extension directly. Products with a minimum width above the limit
+stop before multiplication. Powers use the same checked products.
+
 ## Validation
 
 `GraphState.replayInvariant` composes the installed baseline, source rows,

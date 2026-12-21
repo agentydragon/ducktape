@@ -464,6 +464,10 @@ entry too would change its value to 15. Reject that layout.
   source call, native conformance proof or [arbitrary client guarantee](PLAN.md#research-client-interaction-equivalence).
   Keep the native comparisons.
 
+**BigInt bounds.** In `certified_startup_test`, compare shifts, products
+and powers at the same magnitude boundary. Check both signs against Node
+and require a stop without publication when the result exceeds the limit.
+
 ## Recheck after a change
 
 For prefix composition run `operations_shared_prefix_test`,

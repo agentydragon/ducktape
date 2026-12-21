@@ -308,6 +308,35 @@ test("BigInt calls preserve precision, identity, type and truthiness", () => {
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("BigInt shifts sign-extend and arithmetic respects the magnitude limit", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const count = 1n << 80n;
+    if ((-5n >> 1n) !== -3n || (-5n << -1n) !== -3n) throw 1;
+    if ((-3n >> count) !== -1n || (3n >> count) !== 0n || (0n << -count) !== 0n) throw 2;
+    const edge = 1n << 1048575n;
+    if (edge !== 2n ** 1048575n || -edge !== (-2n) ** 1048575n) throw 3;
+    if ((1n << 524287n) * (1n << 524288n) !== edge) throw 4;
+    if ((edge * 0n) !== 0n || ((-1n) ** count) !== 1n) throw 5;
+  `;
+  const native = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.end, "normal");
+  for (const expression of [
+    "1n << 1048576n",
+    "2n ** 1048576n",
+    "(1n << 530000n) * (1n << 530000n)",
+    "((1n << 524288n) - 1n) * ((1n << 524289n) - 1n)",
+    "(1n << 1048575n) + (1n << 1048575n)",
+  ]) {
+    const refused = run(exact + expression + ";", { flags, status: 1 });
+    assert.match(refused.reason, /BigInt .*exceeds the modeled size/, expression);
+    assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
 test("BigInt conversion throws for invalid primitives and refuses effectful or unsupported operations", () => {
   const flags = ["--host-promise", "ecmascript"];
   for (const call of ['BigInt("1.0")', "BigInt(3.5)", "BigInt(null)", "BigInt()", "new BigInt(1)"]) {
